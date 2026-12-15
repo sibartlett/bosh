@@ -191,8 +191,11 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
     };
   }
 
+  // The show's Play button and its single Continue Watching card agree.
+  const nextEpisode = () => episodes.find((film) => resume(film.id)) ?? episodes.find((film) => !seen(film.id));
+
   function show(): Schema["ShowDetail"] {
-    const next = episodes.find((film) => resume(film.id)) ?? episodes.find((film) => !seen(film.id)) ?? episodes[0]!;
+    const next = nextEpisode() ?? episodes[0]!;
     const watched = watchedEpisodes();
     return {
       ...detail(showId)!,
@@ -254,9 +257,12 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
 
   function home(library?: string): Schema["Home"] {
     const inLibrary = (id: string) => !library || detail(id)?.library?.id === library;
-    const continuing = playable.filter(
-      (film) => inLibrary(film.id) && resume(film.id) && !state.watch[film.id]?.hidden,
-    );
+    const next = nextEpisode();
+    const continuing = playable.filter((film) => {
+      if (!inLibrary(film.id) || state.watch[film.id]?.hidden) return false;
+      if (!film.episode) return !!resume(film.id);
+      return film === next && !state.watch[showId]?.hidden && (!!resume(film.id) || watchedEpisodes() > 0);
+    });
     return {
       featured: library
         ? []

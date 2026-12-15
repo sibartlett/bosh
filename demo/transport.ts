@@ -642,8 +642,10 @@ export function createTransport(
       if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;
       const previous = state.watch[film.id];
+      if (film.episode && state.watch[showId]?.hidden) state.watch[showId].hidden = false;
       state.watch[film.id] = {
         ...previous,
+        hidden: false,
         position: watched ? 0 : body.position_ms,
         watched: watched || !!previous?.watched,
       };
@@ -688,9 +690,12 @@ export function createTransport(
       }
       if (change[2] === "hidden") {
         if (typeof body.hidden !== "boolean") return badRequest("Say whether it's hidden.");
-        state.watch[id] = { position: 0, watched: false, ...previous, hidden: body.hidden };
+        // Removing an episode hides the show, including the next episode.
+        const target = data.filmById(id)?.episode ? showId : id;
+        const was = state.watch[target];
+        state.watch[target] = { position: 0, watched: false, ...was, hidden: body.hidden };
         save(state, profile);
-        return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
+        return json({ hidden: body.hidden, was_hidden: was?.hidden ?? false });
       }
       if (change[2] === "rating") {
         const { rating } = body as Partial<Schema["RatingChange"]>;
