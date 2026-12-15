@@ -1,3 +1,5 @@
+import { navigate } from "../navigation";
+import { segmentInput } from "../navigation/segments";
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
 // nearest control that way, and Back closes a menu or goes back a page
 // (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
@@ -369,9 +371,14 @@ function available(el: HTMLElement) {
   return !el.matches(":disabled, [aria-disabled=true], .card-more") && shown(el);
 }
 
-function shellStart() {
+function currentRail() {
   const rail = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current]");
-  if (rail && available(rail)) return rail;
+  return rail && available(rail) ? rail : undefined;
+}
+
+function shellStart() {
+  const rail = currentRail();
+  if (rail) return rail;
   const controls = candidates(null).filter(available);
   return (
     controls.find((el) => part(el) === "bar") ?? controls.find((el) => part(el) === "rail" && !el.closest(".rail-head"))
@@ -523,14 +530,12 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   )
     return;
   if (here && scope() === document) {
-    // At Mine, leave Downloads without wrapping the radio group to Everyone.
-    if (e.key === "ArrowLeft" && here.matches(".dl-whose input[value=mine]")) {
-      const link = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current=page]");
-      if (link && shown(link)) {
-        e.preventDefault();
-        move(link, e.key);
-        return;
-      }
+    const result = navigate({ from: here, key: e.key, pad, rail: currentRail });
+    if (result === "native") return;
+    if (result !== "exit") {
+      e.preventDefault();
+      if (result !== "handled") move(result, e.key);
+      return;
     }
     if (e.key === "ArrowDown" && here.matches('[role="search"] input')) {
       const result = searchResult();
@@ -726,7 +731,7 @@ function desktopKey(e: KeyboardEvent) {
   const here = document.activeElement;
   const area = scope();
   if (area !== document && !(area instanceof Element && area.matches('[role="dialog"][data-tv=panel]'))) return;
-  const exit = fieldExit(here) || (desktopArrows && here?.matches(".dl-whose input[type=radio]"));
+  const exit = fieldExit(here) || (desktopArrows && here?.matches(segmentInput));
   if (
     (!exit && here?.closest("form, input")) ||
     here?.closest(

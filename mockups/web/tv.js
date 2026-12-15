@@ -472,7 +472,7 @@
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {
-      const exit = fieldExit(here) || (desktopArrows && here?.matches(".dl-whose input[type=radio]"));
+      const exit = fieldExit(here) || (desktopArrows && here?.matches("[data-nav-segments] input[type=radio]"));
       if (
         player ||
         (!exit && here?.closest("form, input")) ||
@@ -529,7 +529,15 @@
       return;
     }
     if (!arrows.includes(e.key)) return;
-    if (e.key === "ArrowLeft" && here?.matches(".dl-whose input[value=mine]")) {
+    const segments = here?.closest("[data-nav-segments]");
+    if (
+      e.key === "ArrowLeft" &&
+      segments &&
+      here ===
+        [...segments.querySelectorAll("input[type=radio]:enabled")]
+          .filter(shown)
+          .at(getComputedStyle(segments).direction === "rtl" ? -1 : 0)
+    ) {
       const link = candidates(here).find((el) => part(el) === "rail" && el.hasAttribute("aria-current"));
       if (link) {
         e.preventDefault();

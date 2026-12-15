@@ -347,6 +347,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   profile, and removable), and is the only one with Rename, Remove
   device and Remove downloads once watched. With directional navigation,
   Left from Mine returns to the Downloads sidebar link when visible.
+  Segmented controls that opt into this exit use the leftmost enabled
+  choice. Desktop Tab and pointer entry keep native radio behavior.
   The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
   "Other profiles" for anyone else. Open the panel from the device name and

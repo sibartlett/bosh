@@ -137,6 +137,7 @@ function PageHead(props: { manages: boolean; whose: Whose; onWhose: (whose: Whos
         <div className="dl-whose">
           <Segmented
             legend={t("mineEveryone.legend")}
+            exitToSidebar
             quietLegend
             value={props.whose}
             choices={[

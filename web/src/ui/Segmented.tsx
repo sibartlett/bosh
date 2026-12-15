@@ -7,6 +7,8 @@ export function Segmented<T extends string>(props: {
   legend: string;
   /** The legend for screen readers only, where what's around it says it. */
   quietLegend?: boolean;
+  /** Allow directional navigation back to the sidebar at the left edge. */
+  exitToSidebar?: boolean;
   value: T;
   /** Each choice's label, and, where the label is short ("24 hours"), what it says in full to screen readers. */
   choices: { value: T; label: string; spoken?: string; disabled?: boolean }[];
@@ -14,7 +16,7 @@ export function Segmented<T extends string>(props: {
 }) {
   const name = useId();
   return (
-    <fieldset className="flex flex-col gap-1.5">
+    <fieldset data-nav-segments={props.exitToSidebar ? "" : undefined} className="flex flex-col gap-1.5">
       <legend className={props.quietLegend ? "sr-only" : "mb-1.5 text-sm font-semibold text-ink-soft"}>
         {props.legend}
       </legend>

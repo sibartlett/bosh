@@ -212,7 +212,7 @@ test.each(["tv", "desktop", "controller"])("Left from Mine returns to Downloads 
         </a>
       </aside>
       <main data-browse="">
-        <div className="dl-whose">
+        <div data-nav-segments="">
           <input type="radio" name="whose" value="mine" data-n="1" defaultChecked />
           <input type="radio" name="whose" value="everyone" data-n="2" />
         </div>
@@ -1360,4 +1360,32 @@ test("each controller's stick lets go on its own", () => {
   one.axes = [0.9, 0];
   frame();
   expect(focused()).toBe("1");
+});
+
+test("a segmented control exits at the first enabled choice without changing selection", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <>
+      <aside data-tv="rail">
+        <a href="/" aria-current="page" data-n="0">
+          Home
+        </a>
+      </aside>
+      <main>
+        <fieldset data-nav-segments="">
+          <input name="period" type="radio" disabled data-n="1" />
+          <input name="period" type="radio" defaultChecked data-n="2" />
+          <input name="period" type="radio" data-n="3" />
+        </fieldset>
+      </main>
+    </>,
+  );
+  const [, first, last] = screen.getAllByRole("radio") as HTMLInputElement[];
+  last!.focus();
+  expect(fireEvent.keyDown(last!, { key: "ArrowLeft" })).toBe(true);
+  first!.focus();
+  fireEvent.keyDown(first!, { key: "ArrowLeft" });
+  expect(focused()).toBe("0");
+  expect(first!.checked).toBe(true);
 });

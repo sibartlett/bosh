@@ -1458,7 +1458,7 @@
   // and where this device can't keep downloads.
   const whoseSeg = () =>
     manager() && !offline
-      ? `<fieldset class="seg dl-whose"><legend class="adm-sr">Whose downloads</legend><div class="seg-track">${[
+      ? `<fieldset data-nav-segments class="seg dl-whose"><legend class="adm-sr">Whose downloads</legend><div class="seg-track">${[
           ["mine", "Mine"],
           ["everyone", "Everyone"],
         ]
