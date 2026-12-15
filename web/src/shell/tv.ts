@@ -101,6 +101,7 @@ let listReturn: HTMLElement | null = null;
 // Where focus last was, when choosing there changes the page under it: an
 // area in that list, a tab, one of a set of choices. Focus stays on it.
 let inList = false;
+let inPage = false;
 let inTabs = false;
 let inChoice = "";
 /**
@@ -342,7 +343,8 @@ function focusFirst(key?: string) {
   }
   // An area chosen from the list beside it: focus stays on the list.
   const kept =
-    (inList && currentList()) ||
+    // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
+    ((inList || !inPage) && currentList()) ||
     (inTabs &&
       [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available)) ||
     (inChoice &&
@@ -823,6 +825,7 @@ export function useTvFocus() {
       const here = document.activeElement;
       if (here && !nowhere(here)) {
         inList = !!here.closest("[data-tv=list]");
+        inPage = !inList && !!here.closest("main");
         inTabs = !inList && !!here.closest("main nav");
         inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
       }

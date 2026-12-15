@@ -129,6 +129,8 @@ async function accessibility(page) {
 }
 
 async function journey(browser, scenario, path, tv, run) {
+  // `ONLY=appearance,settings` runs those alone, while working on one.
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
   const page = await browser.newPage({
     viewport: { width: 1366, height: 830 },
     serviceWorkers: "block",
@@ -329,24 +331,92 @@ for (const engine of [chromium, webkit]) {
     });
     await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key }) => {
       await page.locator("input[name=look-palette][value=tide]").waitFor({ state: "attached" });
-      await focus("main a");
-      await key("ArrowRight", "main input");
-      await key("ArrowDown", "main button");
-      await key("ArrowDown", "input[name=look-palette][value=tide]");
-      await key("ArrowRight", "input[value=plum]:checked");
-      await key("ArrowLeft", "input[value=tide]:checked");
+      // The page opens on its area in the list, not in the Name field.
+      await focus("[data-tv=list] a[aria-current=page]");
+      await key("ArrowDown", "[data-tv=list] a:not([aria-current])");
+      await key("ArrowUp", "[data-tv=list] a[aria-current=page]");
+      await key("ArrowRight", "[data-nav-rows] :is(a, button, input)");
+      for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement.name === "look-palette")); i++)
+        await key("ArrowDown");
+      // Into a set of choices: on the chosen one, and Left and Right choose along it.
+      await focus("input[name=look-palette][value=bosh]:checked");
+      await key("ArrowRight", "input[name=look-palette]:checked:not([value=bosh])");
+      await key("ArrowLeft", "input[name=look-palette][value=bosh]:checked");
     });
     await journey(browser, "account administration", "settings/users", true, async ({ page, focus, key }) => {
       const guest = page.locator('a[href$="/settings/users/a/demo-guest"]');
       await guest.waitFor();
-      await focus('main a[href$="/settings/libraries"]');
-      await key("ArrowRight", 'main a[href$="/settings/users"]');
-      await key("ArrowDown", "input[value=all]");
+      await focus('[data-tv=list] a[href$="/settings/users"]');
+      // Right never climbs into the top bar, and Left comes back to this area.
+      await key("ArrowRight", "[data-nav-rows] :is(a, button)");
+      await key("ArrowLeft", '[data-tv=list] a[href$="/settings/users"]');
+      await key("ArrowRight", "[data-nav-rows] :is(a, button)");
+      for (let i = 0; i < 6 && !(await page.evaluate(() => document.activeElement.matches("input[value=all]"))); i++)
+        await key("ArrowDown");
+      await focus("input[value=all]");
       await key("ArrowRight", "input[value=admins]:checked");
       await guest.waitFor({ state: "hidden" });
       await page.locator('a[href$="/settings/users/a/demo-account"]').waitFor();
       await key("ArrowLeft", "input[value=all]:checked");
       await guest.waitFor();
+    });
+    await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key }) => {
+      await focus('[data-tv=list] a[href$="/settings/playback"]');
+      await page.locator("[data-nav-rows] :is(button, input, select)").first().waitFor();
+      await key("ArrowRight", "[data-nav-rows] :is(a, button, input, select)");
+      // Down the whole form: every stop is in the form, never the list or the top bar.
+      const seen = new Set();
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("ArrowDown");
+        const at = await page.evaluate(() => {
+          const here = document.activeElement;
+          const box = here.getBoundingClientRect();
+          return { inside: !!here.closest("[data-nav-rows]"), id: here.outerHTML, top: box.top, bottom: box.bottom };
+        });
+        assert.ok(at.inside, "Down left the form for " + at.id);
+        assert.ok(at.top >= 0 && at.bottom <= 830, "focus out of sight on " + at.id);
+        if (seen.has(at.id)) break;
+        seen.add(at.id);
+      }
+      assert.ok(seen.size > 3, "the form has rows to walk");
+      // Right at a row's end stays; Left from its start returns to the area.
+      for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+      assert.ok(await page.evaluate(() => !!document.activeElement.closest("[data-nav-rows]")));
+      for (let i = 0; i < 8 && !(await page.evaluate(() => !!document.activeElement.closest("[data-tv=list]"))); i++)
+        await page.keyboard.press("ArrowLeft");
+      await focus('[data-tv=list] a[href$="/settings/playback"]');
+      // Choosing another area keeps focus on it.
+      await key("ArrowUp", "[data-tv=list] a");
+      const href = await page.evaluate(() => document.activeElement.getAttribute("href"));
+      await page.keyboard.press("Enter");
+      await focus(`[data-tv=list] a[href="${href}"][aria-current=page]`);
+    });
+    await journey(browser, "settings dialog", "settings/users", true, async ({ page, focus, key }) => {
+      await page.locator('a[href$="/settings/users/a/demo-guest"]').waitFor();
+      await focus('[data-tv=list] a[href$="/settings/users"]');
+      // The first button that asks its question in a dialog.
+      const opener = await page.evaluate(async () => {
+        for (const button of document.querySelectorAll("[data-nav-rows] button")) {
+          button.focus();
+          button.click();
+          await new Promise((done) => setTimeout(done, 200));
+          if (document.querySelector("dialog[open]")) return button.textContent;
+        }
+      });
+      assert.ok(opener, "a button on Users opens a dialog");
+      await page.locator("dialog[open]").waitFor();
+      // Arrows stay in the dialog, and closing it returns focus to its button.
+      for (const arrow of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"]) {
+        await page.keyboard.press(arrow);
+        assert.ok(
+          await page.evaluate(() => !!document.activeElement.closest("dialog[open]")),
+          arrow + " left the dialog",
+        );
+      }
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      await focus("[data-nav-rows] button");
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), opener);
     });
     await journey(browser, "offline", "my-list", true, async ({ page, key, focus }) => {
       await page.locator(".dl-empty").waitFor();
