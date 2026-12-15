@@ -215,8 +215,21 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
   return best;
 }
 
+// Keep the result only while its search page is mounted and the filter is unchanged.
+const lastResult = new WeakMap<Element, { query: string; link: HTMLElement }>();
+function searchResult() {
+  const head = document.querySelector("main .search");
+  const saved = head && lastResult.get(head);
+  if (saved && saved.query === location.search && saved.link.isConnected && shown(saved.link)) return saved.link;
+  return document.querySelector<HTMLElement>("main .search-kind a[href]");
+}
+
 function move(el: HTMLElement, key: string) {
   const previous = document.activeElement;
+  if (previous instanceof HTMLElement && previous.matches("main .search-kind a[href]")) {
+    const head = document.querySelector("main .search");
+    if (head) lastResult.set(head, { query: location.search, link: previous });
+  }
   const row = previous?.closest(".poster-row");
   if (row && previous instanceof HTMLElement && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
   el.focus({ preventScroll: true });
@@ -471,6 +484,14 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   )
     return;
   if (here && scope() === document) {
+    if (e.key === "ArrowDown" && here.matches('[role="search"] input')) {
+      const result = searchResult();
+      if (result && shown(result)) {
+        e.preventDefault();
+        move(result, e.key);
+        return;
+      }
+    }
     if (here.matches(".home-feature .detail-link") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       const back = e.key === "ArrowLeft";
       const step = here
@@ -661,15 +682,6 @@ function desktopKey(e: KeyboardEvent) {
   }
   // In particular, a focusable scroll region keeps native scrolling.
   if (!exit && !here?.matches("a[href], button, summary, [aria-current]")) return;
-  if (exit && e.key === "ArrowDown" && here?.matches('[role="search"] input')) {
-    const result = document.querySelector<HTMLElement>("main .search-kind a[href]");
-    if (result && shown(result)) {
-      e.preventDefault();
-      desktopArrows = true;
-      move(result, e.key);
-      return;
-    }
-  }
   moveByArrow(e, here, false);
   if (e.defaultPrevented) desktopArrows = true;
 }

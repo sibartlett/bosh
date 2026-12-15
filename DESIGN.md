@@ -4748,7 +4748,8 @@ What the mockup uses, and the rules for the client:
   controller navigation show the ring even after a mouse click.
   In a single-line text field reached by arrow, Up and Down leave the field.
   Left leaves at the start and Right at the end. Down from Search goes
-  straight to the first available result. Selected text, open suggestions,
+  back to the last focused result, or the first available result after a
+  query or filter change. Selected text, open suggestions,
   multiline fields and fields reached by click, Tab or `/` keep their keys.
   Selection controls, playback, the guide, other form controls and scrolling
   text keep their keys. The layout stays the same.

@@ -2092,9 +2092,9 @@ confirmed web-client session:
   Enter activates the focused item. Opening a title this way focuses Play or
   Resume. Pointer use or Tab ends directional navigation.
   In a single-line text field reached by keyboard or controller arrows,
-  Up and Down move focus,
-  Left leaves at the beginning and Right at the end. Down from Search
-  goes to the first available result, skipping the filters. With selected
+  Up and Down move focus. Left leaves at the beginning and Right at the end. Down from Search
+  returns to the last focused result, skipping the filters. A new query,
+  changed filter or missing result starts at the first result. With selected
   text, open suggestions, composition or a modifier key, preserve native
   editing. Mouse movement alone preserves how the field was entered.
   Fields reached by click, Tab or `/` keep their arrows. Keep the desktop

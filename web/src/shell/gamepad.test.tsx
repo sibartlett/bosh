@@ -434,6 +434,56 @@ test("Down from arrow-entered Search skips filters while editing and other entry
   expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
 });
 
+test("Down remembers the result until the search query or filter changes", () => {
+  startTv();
+  render(
+    <>
+      <form role="search" data-tv="bar">
+        <input type="search" data-n="0" />
+      </form>
+      <main data-browse="">
+        <div className="search">
+          <button data-n="3">Filter</button>
+          <section className="search-kind">
+            <a href="/first" data-n="6">
+              First
+            </a>
+            <a href="/second" data-n="7">
+              Second
+            </a>
+          </section>
+        </div>
+      </main>
+    </>,
+  );
+  const arrow = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+  const backToField = () => {
+    screen.getByText("Second").focus();
+    arrow("ArrowUp");
+    arrow("ArrowUp");
+    expect(focused()).toBe("0");
+  };
+  const original = location.href;
+  try {
+    history.replaceState(null, "", "/search?q=a");
+    backToField();
+    arrow("ArrowDown");
+    expect(focused()).toBe("7");
+    for (const path of ["/search?q=a&kind=titles", "/search?q=b&kind=titles"]) {
+      backToField();
+      history.replaceState(null, "", path);
+      arrow("ArrowDown");
+      expect(focused()).toBe("6");
+    }
+    backToField();
+    screen.getByText("Second").hidden = true;
+    arrow("ArrowDown");
+    expect(focused()).toBe("6");
+  } finally {
+    history.replaceState(null, "", original);
+  }
+});
+
 test("desktop arrows leave fields, widgets, scroll regions, guide and player controls alone", () => {
   startTv();
   render(

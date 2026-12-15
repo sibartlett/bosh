@@ -305,8 +305,21 @@
     }
     return best;
   }
+  // Keep the result only while its search page is mounted and the filter is unchanged.
+  const lastResult = new WeakMap();
+  function searchResult() {
+    const head = document.querySelector("main .search-head");
+    const saved = head && lastResult.get(head);
+    if (saved && saved.query === location.hash && saved.link.isConnected && shown(saved.link)) return saved.link;
+    return document.querySelector("main .search-head ~ .movie-shelf a[href]");
+  }
+
   function move(el, key) {
     const previous = document.activeElement;
+    if (previous instanceof HTMLElement && previous.matches("main .search-head ~ .movie-shelf a[href]")) {
+      const head = document.querySelector("main .search-head");
+      if (head) lastResult.set(head, { query: location.hash, link: previous });
+    }
     const row = previous?.closest(".poster-row");
     if (row && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
     if (part(el) !== "rail") railReturn = null;
@@ -467,15 +480,6 @@
         return;
       }
       if (!exit && !here.matches("a[href], button, summary, [aria-current]")) return;
-      if (exit && e.key === "ArrowDown" && here.matches('[role="search"] input')) {
-        const result = document.querySelector("main .search-head ~ .movie-shelf a[href]");
-        if (result && shown(result)) {
-          e.preventDefault();
-          desktopArrows = true;
-          move(result, e.key);
-          return;
-        }
-      }
     }
     if (player) {
       // Back does what Escape does there: closes a panel, then leaves.
@@ -515,6 +519,15 @@
       return;
     }
     if (!arrows.includes(e.key)) return;
+    if (e.key === "ArrowDown" && here?.matches('[role="search"] input')) {
+      const result = searchResult();
+      if (result && shown(result)) {
+        e.preventDefault();
+        if (desktop) desktopArrows = true;
+        move(result, e.key);
+        return;
+      }
+    }
     if (here?.matches(".home-feature .detail-link") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       if (desktop) desktopArrows = true;
