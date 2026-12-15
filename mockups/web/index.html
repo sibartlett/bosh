@@ -9459,6 +9459,12 @@
         previous.setAttribute("aria-disabled", String(current === 0));
         next.setAttribute("aria-disabled", String(current === items.length - 1));
       }
+      carousel.addEventListener("bosh-slide", (event) => {
+        if (!items[current + event.detail]) return;
+        event.preventDefault();
+        move(event.detail);
+        copies[current].querySelector(".detail-link")?.focus({ preventScroll: true });
+      });
       previous.onclick = () => move(-1);
       next.onclick = () => move(1);
       hero.addEventListener(

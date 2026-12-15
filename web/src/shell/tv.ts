@@ -133,8 +133,7 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
   let bestScore = Infinity;
   for (const el of set) {
     // The full-width carousel is one vertical stop, even from a far-right card.
-    const hero =
-      (key === "ArrowUp" || key === "ArrowDown") && el.matches(".detail-link") && el.closest(".home-feature");
+    const hero = (key === "ArrowUp" || key === "ArrowDown") && el.closest("[data-nav-vertical]");
     const r = (hero || el).getBoundingClientRect();
     const rx = r.left + r.width / 2;
     const ry = r.top + r.height / 2;
@@ -517,22 +516,6 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
         move(result, e.key);
         return;
       }
-    }
-    if (here.matches(".home-feature .detail-link") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      const back = e.key === "ArrowLeft";
-      const step = here
-        .closest(".home-feature")
-        ?.querySelector<HTMLButtonElement>(
-          back ? ".feature-controls button:first-child" : ".feature-controls button:last-child",
-        );
-      e.preventDefault();
-      if (step && step.getAttribute("aria-disabled") !== "true") step.click();
-      else if (back) {
-        const rail = candidates(here).filter((el) => part(el) === "rail" && !el.closest(".rail-head"));
-        const link = rail.find((el) => el.hasAttribute("aria-current")) ?? rail[0];
-        if (link) move(link, e.key);
-      }
-      return;
     }
     const tab = document.querySelector<HTMLElement>("main .library-sections [aria-current]");
     const first =

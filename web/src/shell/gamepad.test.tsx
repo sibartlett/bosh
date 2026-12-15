@@ -301,7 +301,7 @@ test("a controller skips pagination and remembers each row across the carousel",
           Second
         </button>
       </div>
-      <section className="home-feature">
+      <section className="home-feature" data-nav-vertical="">
         <div className="feature-controls">
           <button data-n="4">Next slide</button>
         </div>

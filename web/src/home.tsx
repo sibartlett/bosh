@@ -30,6 +30,7 @@ import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle }
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
+import { bindDirection } from "./navigation/direction";
 import { onTv } from "./shell/tv";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -430,8 +431,22 @@ function HomeCarousel({
       text: t("hero.slide", { title: next.work.title, at, total: items.length }),
     });
   };
+  useLayoutEffect(() => {
+    const link = detailsLink.current;
+    if (!link) return;
+    return bindDirection(link, ({ key, rail }) => {
+      if (key === "ArrowLeft" && index === 0) return rail() ?? "handled";
+      if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+      move(key === "ArrowLeft" ? -1 : 1);
+      return "handled";
+    });
+  });
   return (
-    <section className={compact ? "home-feature compact" : "home-feature"} aria-label={t("hero.recentlyAdded")}>
+    <section
+      data-nav-vertical=""
+      className={compact ? "home-feature compact" : "home-feature"}
+      aria-label={t("hero.recentlyAdded")}
+    >
       <div
         className="hero feature-hero"
         onTouchStart={(event) => {

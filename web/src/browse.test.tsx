@@ -609,7 +609,10 @@ test("TV arrows change slides on Details and stop at the ends", async () => {
     start("/");
     const first = await screen.findByRole("link", { name: "Details for Heat" });
     await waitFor(() => expect(document.activeElement === first).toBe(true));
+    const pagination = vi.fn();
+    document.querySelector(".feature-controls")!.addEventListener("click", pagination);
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(pagination).not.toHaveBeenCalled();
     const second = screen.getByRole("link", { name: "Details for Ronin" });
     expect(document.activeElement).toBe(second);
     expect(second.getAttribute("href")).toBe("/works/w2");

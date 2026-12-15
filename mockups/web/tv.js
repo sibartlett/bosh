@@ -569,11 +569,8 @@
       if (desktop) desktopArrows = true;
       const carousel = here.closest(".home-feature");
       const back = e.key === "ArrowLeft";
-      const step = carousel.querySelector(`[data-feature-step="${back ? -1 : 1}"]`);
-      if (step && step.getAttribute("aria-disabled") !== "true") {
-        step.click();
-        carousel.querySelector(".hero-copy:not([inert]) .detail-link")?.focus({ preventScroll: true });
-      } else if (back) {
+      const slide = new CustomEvent("bosh-slide", { cancelable: true, detail: back ? -1 : 1 });
+      if (carousel.dispatchEvent(slide) && back) {
         const rail = candidates(here).filter((el) => part(el) === "rail" && !el.closest(".rail-head"));
         const link = rail.find((el) => el.hasAttribute("aria-current")) || rail[0];
         if (link) move(link, e.key);
