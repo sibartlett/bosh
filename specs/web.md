@@ -1999,8 +1999,9 @@ confirmed web-client session:
   "reduce motion".
 - The player's controls are buttons with names, its progress is a slider,
   and captions are always reachable.
-- Checked with axe in the end-to-end tests, and by hand with VoiceOver and
-  NVDA before each release.
+- Checked with axe in the browser journeys and the end-to-end tests
+  ([Testing](#testing)), and by hand with VoiceOver and NVDA before each
+  release.
 
 ## Languages
 
@@ -2266,7 +2267,14 @@ confirmed web-client session:
 
 - **Unit**: Vitest with Testing Library for components and rules (the
   device profile's corrections, the player's reports, the rule builder).
-- **End to end** (not built yet: only Vitest runs): Playwright in Chrome, Firefox and WebKit, against a real
+- **Browser journeys**: Playwright in Chromium and WebKit against the
+  built client and the demo's data (`site/capture/navigation.mjs`), in
+  CI with the web checks: arrows, a controller and Tab through shelves,
+  the guide, search, dropdowns, a large library, the player's queue,
+  settings and offline Downloads. Each journey ends with axe's WCAG A
+  and AA rules on the state it reached; the rules left out are named
+  there with their issue.
+- **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and, if passkeys are taken on, a
   passkey with a virtual authenticator), browsing, playing direct and converted, a step

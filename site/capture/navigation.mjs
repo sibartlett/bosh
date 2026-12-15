@@ -7,6 +7,7 @@ import { chromium, webkit } from "playwright-core";
 const dist = new URL("../../demo/dist/", import.meta.url);
 const client = new URL("../../web/dist/", import.meta.url);
 const base = "https://bosh.test/demo/";
+const axe = await readFile(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
 const films = JSON.parse(await readFile(new URL("../../demo/media.json", import.meta.url), "utf8"));
 const assets = Object.fromEntries(
   films.map(({ id }) => [id, { width: 1280, height: 720, duration: 180000, segments: Array(90).fill(2000) }]),
@@ -113,6 +114,20 @@ function setup({ tv, scenario }) {
   };
 }
 
+// WCAG A and AA in the state each journey ends in. Two rules wait on
+// their fixes: cards named apart from the words they show, and one
+// crowded target on a phone (issue 491).
+async function accessibility(page) {
+  await page.evaluate(axe);
+  return page.evaluate(async () => {
+    const { violations } = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      rules: { "label-content-name-mismatch": { enabled: false }, "target-size": { enabled: false } },
+    });
+    return violations.map((v) => v.id + ": " + v.nodes[0].target.join(" "));
+  });
+}
+
 async function journey(browser, scenario, path, tv, run) {
   const page = await browser.newPage({
     viewport: { width: 1366, height: 830 },
@@ -139,6 +154,7 @@ async function journey(browser, scenario, path, tv, run) {
     if (!offline) await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
     await run({ page, focus, key, pad });
     assert.deepEqual(errors, []);
+    assert.deepEqual(await accessibility(page), []);
     console.log(browser.browserType().name(), scenario, "passed");
   } catch (error) {
     const stop = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
