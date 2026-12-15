@@ -640,7 +640,12 @@ export function Guide(props: {
           </button>
         </p>
       )}
-      <div ref={panel} className="lv-guide" style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}>
+      <div
+        ref={panel}
+        className="lv-guide"
+        data-lv-guide=""
+        style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}
+      >
         {onTv() && (
           <div className="lv-focused">
             {focused && (

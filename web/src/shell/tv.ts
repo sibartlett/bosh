@@ -1,3 +1,4 @@
+import { guidePanel, enterGuide } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
@@ -102,9 +103,9 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
       const saved = enterShelf(from, found);
       if (saved && set.includes(saved)) return saved;
     }
-    // Enter the guide at its roving tab stop (Now or the selected program).
-    if (key === "ArrowDown" && found?.closest(".lv-guide") && !from.closest(".lv-guide")) {
-      return found.closest(".lv-guide")?.querySelector<HTMLElement>("[data-key][tabindex='0']") ?? found;
+    if (found) {
+      const stop = enterGuide(from, found, key);
+      if (stop) return stop;
     }
     if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
       const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
@@ -202,8 +203,9 @@ function move(el: HTMLElement, key: string) {
     return;
   }
   railReturn = null;
-  if (el.closest(".lv-guide")) {
-    el.closest(".lv-guide")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  const panel = guidePanel(el);
+  if (panel) {
+    panel.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return;
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
@@ -378,12 +380,6 @@ function onKey(e: KeyboardEvent) {
 }
 
 function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
-  // The guide owns time and channel movement, including controller keys.
-  if (
-    here?.matches(".lv-guide [data-key]") &&
-    !(e.key === "ArrowUp" && here.getAttribute("data-key")?.startsWith("0:"))
-  )
-    return;
   if (here && scope() === document) {
     const result = navigate({
       from: here,
@@ -522,7 +518,7 @@ function desktopKey(e: KeyboardEvent) {
   if (
     (!exit && here?.closest("form, input")) ||
     here?.closest(
-      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .lv-guide, .player",
+      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], [data-lv-guide], .player",
     )
   )
     return;

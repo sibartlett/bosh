@@ -533,7 +533,7 @@ test("desktop arrows leave fields, widgets, scroll regions, guide and player con
       </select>
       <div tabIndex={0}>Read</div>
       <div role="slider" tabIndex={0} />
-      <div className="lv-guide">
+      <div className="lv-guide" data-lv-guide="">
         <button>Channel</button>
       </div>
       <div className="player">
@@ -1572,4 +1572,32 @@ test("a rating receives the original controller direction once even without canc
   beginNavigation(pad);
   press(pad, "right");
   expect(rate).toHaveBeenCalledOnce();
+});
+
+test("Down enters the selected guide cell and only Up from the first channel exits", () => {
+  const move = vi.fn();
+  render(
+    <main>
+      <button data-n="0">Guide filters</button>
+      <div data-lv-guide="" onKeyDown={move}>
+        <div role="row" aria-rowindex={1}>
+          <button data-key="channel" data-n="3" tabIndex={-1}>
+            Channel
+          </button>
+          <button data-key="now" data-n="4" tabIndex={0}>
+            Now
+          </button>
+        </div>
+      </div>
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "down");
+  expect(focused()).toBe("4");
+  press(pad, "left");
+  expect(move).toHaveBeenCalledOnce();
+  expect(focused()).toBe("4");
+  press(pad, "up");
+  expect(focused()).toBe("0");
 });

@@ -1,3 +1,4 @@
+import { guide } from "./guide";
 import { grid } from "./grid";
 import { search } from "./fields";
 import { library } from "./library";
@@ -6,7 +7,7 @@ import { shelf } from "./shelf";
 import type { Handler, Navigation } from "./direction";
 import { segments } from "./segments";
 
-const handlers: Handler[] = [grid, search, library, localDirection, shelf, segments];
+const handlers: Handler[] = [guide, grid, search, library, localDirection, shelf, segments];
 
 export function navigate(input: Navigation) {
   for (const handler of handlers) {
