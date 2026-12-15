@@ -1479,3 +1479,33 @@ test("a controller collapses selected text before leaving the field", () => {
   press(pad, "right");
   expect(focused()).toBe("2");
 });
+
+test("poster grids keep horizontal moves on the row and reach a short last row before Show more", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <div className="poster-grid">
+        {[0, 1, 2, 3].map((n) => (
+          <a key={n} data-n={n} className="entry" href={"/" + n}>
+            Film {n}
+          </a>
+        ))}
+      </div>
+      <button data-n="8" data-load-more="">
+        Show more
+      </button>
+    </main>,
+  );
+  screen.getByText("Film 2").focus();
+  for (const [key, to] of [
+    ["Right", "2"],
+    ["Down", "3"],
+    ["Right", "3"],
+    ["Down", "8"],
+    ["Up", "3"],
+  ]) {
+    fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
+    expect(focused()).toBe(to);
+  }
+});

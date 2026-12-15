@@ -2099,6 +2099,9 @@ confirmed web-client session:
   sidebar link, then a top bar control if the sidebar is hidden. Left can
   reach the sidebar during loading. A late response leaves a choice the
   viewer has already made alone. An open dialog keeps focus inside it.
+- **Poster grids** keep horizontal moves on the current row. Up and Down
+  visit the adjacent row before leaving the grid, including a short last
+  row before Show more. Left at the edge can return to the sidebar.
 - **Desktop arrows** work automatically from 681px on media browsing pages.
   Desktop opens without a directional focus ring. Moving or clicking the
   pointer hides it. The ring stays visible when rows scroll under a stationary

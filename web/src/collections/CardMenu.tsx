@@ -423,27 +423,6 @@ export function CardFoot({ note }: { note: CardNote | null }) {
   );
 }
 
-/**
- * Where focus goes once a card has left its grid: the card now in its
- * place, else the one before; with none left, `fallbacks` in turn (Clear
- * the search, the empty state's action), else the page's heading.
- */
-export function focusAfterLeaving(grid: Element | null, at: number, fallbacks: string[]) {
-  const page = grid?.closest("main") ?? document.querySelector("main") ?? document.body;
-  const cards = grid?.isConnected ? [...grid.querySelectorAll<HTMLElement>(".card > a")] : [];
-  const next = cards[Math.min(at, cards.length - 1)];
-  if (next) return next.focus();
-  for (const selector of fallbacks) {
-    const found = page.querySelector<HTMLElement>(selector);
-    if (found) return found.focus();
-  }
-  const heading = page.querySelector<HTMLElement>("h1, h2");
-  if (heading) {
-    heading.tabIndex = -1;
-    heading.focus();
-  }
-}
-
 /* ---- A film's or a show's card ---- */
 
 /**

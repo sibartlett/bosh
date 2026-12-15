@@ -201,6 +201,21 @@
       const saved = lastCard.get(card.closest(".poster-row"));
       return all.includes(saved) ? saved : card;
     };
+    const grid = from.closest(".grid");
+    if (grid && from.matches(".entry")) {
+      const y = from.getBoundingClientRect().top;
+      const across = key === "ArrowLeft" || key === "ArrowRight";
+      const cards = all.filter((el) => grid.contains(el) && el.matches(".entry"));
+      const gap = (el) => (el.getBoundingClientRect().top - y) * (key === "ArrowUp" ? -1 : 1);
+      const distance = across ? 0 : Math.min(...cards.map(gap).filter((d) => d > 4));
+      const next = closest(
+        from,
+        key,
+        cards.filter((el) => Math.abs(gap(el) - distance) < 4),
+      );
+      if (next || key === "ArrowRight") return next;
+      if (key === "ArrowLeft") return all.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ?? null;
+    }
     const shelf = from.closest(".movie-shelf");
     if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
       const cards = all.filter(
@@ -608,7 +623,7 @@
       return;
     }
     const next = nearest(from, e.key);
-    if (!next && !(e.key === "ArrowRight" && from?.closest(".movie-shelf"))) return;
+    if (!next && !(e.key === "ArrowRight" && from?.closest(".movie-shelf, .grid"))) return;
     e.preventDefault();
     if (desktop) desktopArrows = true;
     if (next) move(next, e.key);
