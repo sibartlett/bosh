@@ -111,6 +111,7 @@ async function checkCaptions(page, width) {
       .evaluate((card) => {
         const title = card.querySelector(":scope > strong");
         const facts = title.nextElementSibling;
+        const remove = card.closest(".resume-item")?.querySelector(".resume-hide");
         const original = [...title.childNodes];
         const measureTitle = (name) => {
           title.textContent = name;
@@ -118,6 +119,7 @@ async function checkCaptions(page, width) {
           return {
             height: card.getBoundingClientRect().height,
             title: box.height,
+            removeOffset: remove?.getBoundingClientRect().top - box.top,
             gap: facts.getBoundingClientRect().top - box.bottom,
           };
         };
@@ -129,5 +131,10 @@ async function checkCaptions(page, width) {
     assert.ok(Math.abs(long.title - 2 * short.title) < 1, label + " title clamp");
     assert.ok(short.gap >= 0 && short.gap <= 4, label + " facts follow the title");
     assert.ok(Math.abs(short.height - long.height) < 1, label + " stable card height");
+    if (width === 390 && selector.includes(".resume-card")) {
+      for (const size of [short, long]) {
+        assert.ok(Math.abs(size.removeOffset) < 1, label + " Remove aligns with the title");
+      }
+    }
   }
 }

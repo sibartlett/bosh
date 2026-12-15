@@ -1258,9 +1258,12 @@
       /* Keep the menu beside the first lines even when the caption is short. */
       bottom: calc(var(--poster-caption) - 44px);
     }
-    .resume-row .resume-card::after {
+    .resume-row {
       /* Two title lines, one episode or year and one playback status. */
-      block-size: calc(8px + 2lh + 1.5 * (var(--text-sm) + var(--text-xs)));
+      --resume-lines: calc(2lh + 1.5 * (var(--text-sm) + var(--text-xs)));
+    }
+    .resume-row .resume-card::after {
+      block-size: calc(8px + var(--resume-lines));
     }
     .movie-shelf .poster-row .entry > strong,
     .resume-row .resume-card > strong {
@@ -3173,7 +3176,7 @@
     }
     @media (hover: none) {
       html:not(.tv, .pad) .resume-item .resume-hide {
-        inset: auto 0 0 auto;
+        inset: calc(100% - var(--resume-lines)) 0 auto auto;
         width: 44px;
         height: 44px;
         color: var(--color-muted);

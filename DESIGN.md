@@ -901,7 +901,7 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   word, so the card doesn't use it. Pressing either card plays it, a film
   from where it was left. A play triangle precedes the remaining time or
   next episode label. On touch screens the Home row’s 44px Remove button
-  sits beside the caption, clear of the still.
+  aligns with the top of the title, clear of the still.
 - The season count beside a show's title takes focus to the selected season
   or to Episodes on a single-season show.
 - **The show library** has Sort and Filters as Movies has: Watch status
