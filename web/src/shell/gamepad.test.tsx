@@ -285,7 +285,11 @@ test("desktop arrows forget a hidden stop and leave Tab in control", () => {
   second.hidden = false;
   fireEvent.keyDown(first, { key: "ArrowRight" });
   fireEvent.pointerMove(document.body, { clientX: 10 });
+  expect(document.activeElement).toBe(document.body);
+  // Tab starts from the stop the pointer hid, in every browser.
   expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
+  expect(document.activeElement).toBe(second);
+  second.blur();
   fireEvent.keyDown(document.body, { key: "ArrowRight" });
   expect(document.activeElement).toBe(first);
 });

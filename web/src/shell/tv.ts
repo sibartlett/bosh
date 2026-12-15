@@ -503,7 +503,20 @@ function resumeArrows(key?: string) {
 }
 
 function desktopKey(e: KeyboardEvent) {
-  if (e.key === "Tab") leaveArrows();
+  if (e.key === "Tab") {
+    // The pointer hid the arrows' stop by blurring it. WebKit would start
+    // Tab over from the top of the page: start it from that stop instead.
+    const stop = desktopStop;
+    leaveArrows();
+    if (
+      stop?.isConnected &&
+      nowhere(document.activeElement) &&
+      scope() === document &&
+      stop.matches(focusable) &&
+      available(stop)
+    )
+      stop.focus({ preventScroll: true });
+  }
   if (
     !arrows.has(e.key) ||
     e.defaultPrevented ||

@@ -285,6 +285,18 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
       await key("ArrowRight", ".library-sections a");
     });
+    await journey(browser, "tab after pointer", "", false, async ({ page, key }) => {
+      await page.locator(".resume-card").first().waitFor();
+      await key("ArrowDown", ".resume-card");
+      await key("ArrowDown", ".detail-link");
+      await key("ArrowDown", ".poster-row .entry");
+      await key("ArrowRight", ".poster-row .entry");
+      await page.mouse.move(350, 250);
+      await page.waitForFunction(() => document.activeElement === document.body);
+      // Tab carries on from the card the pointer hid, not from the top of the page.
+      const tab = engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      await key(tab, ".poster-row a, .poster-row button");
+    });
     await journey(browser, "search", "", false, async ({ page, key, focus }) => {
       await page.locator(".resume-card").first().waitFor();
       await key("ArrowDown", ".resume-card");
