@@ -1,3 +1,4 @@
+import { fieldExit, fieldOwns, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
 import { segmentInput } from "../navigation/segments";
@@ -184,21 +185,9 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
   return best;
 }
 
-// Keep the result only while its search page is mounted and the filter is unchanged.
-const lastResult = new WeakMap<Element, { query: string; link: HTMLElement }>();
-function searchResult() {
-  const head = document.querySelector("main .search");
-  const saved = head && lastResult.get(head);
-  if (saved && saved.query === location.search && saved.link.isConnected && shown(saved.link)) return saved.link;
-  return document.querySelector<HTMLElement>("main .search-kind a[href]");
-}
-
 function move(el: HTMLElement, key: string) {
   const previous = document.activeElement;
-  if (previous instanceof HTMLElement && previous.matches("main .search-kind a[href]")) {
-    const head = document.querySelector("main .search");
-    if (head) lastResult.set(head, { query: location.search, link: previous });
-  }
+  rememberResult(previous);
   rememberCard(previous);
   el.focus({ preventScroll: true });
   rememberField(previous);
@@ -240,24 +229,14 @@ function move(el: HTMLElement, key: string) {
 function owns(el: Element | null, key: string, pad = false): boolean {
   if (!el || el === document.body) return false;
   const across = key === "ArrowLeft" || key === "ArrowRight";
+  if (fieldOwns(el, key, pad)) return true;
   if (pad) return across && padAdjusts(el, key === "ArrowRight" ? 1 : -1);
-  if (el.matches("textarea")) return true;
   if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
-  if (el instanceof HTMLInputElement && !["checkbox", "button", "submit"].includes(el.type) && across) {
-    try {
-      return key === "ArrowLeft" ? (el.selectionStart ?? 0) > 0 : (el.selectionEnd ?? 0) < el.value.length;
-    } catch {
-      // A field without a caret (a number's): it keeps them.
-      return true;
-    }
-  }
   if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
   // A list that moves its own focus (Settings → Logs' lines): all but Left, back to the menu.
   if (el.closest("[data-tv-arrows]") && key !== "ArrowLeft") return true;
   return false;
 }
-
-const typed = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
 
 /** A controller's Left or Right, done to a control that takes it: whether it did. */
 function padAdjusts(el: Element, across: 1 | -1): boolean {
@@ -295,17 +274,6 @@ function padAdjusts(el: Element, across: 1 | -1): boolean {
     if (el.value === before) return false;
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
-  if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.matches(typed)) {
-    let at: number | null;
-    try {
-      at = step > 0 ? el.selectionEnd : el.selectionStart;
-    } catch {
-      return false;
-    }
-    if (at === null || (step < 0 && at === 0) || (step > 0 && at === el.value.length)) return false;
-    el.setSelectionRange(at + step, at + step);
     return true;
   }
   return false;
@@ -509,14 +477,6 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
       if (result !== "handled") move(result, e.key);
       return;
     }
-    if (e.key === "ArrowDown" && here.matches('[role="search"] input')) {
-      const result = searchResult();
-      if (result && shown(result)) {
-        e.preventDefault();
-        move(result, e.key);
-        return;
-      }
-    }
   }
   if (owns(here, e.key, pad)) {
     // A controller's arrow a control has taken (`padAdjusts`) goes no
@@ -560,33 +520,6 @@ function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }
 
-// Only an arrow that actually moved focus into a field can hand it back.
-// Typing can change the search route while the same input stays focused.
-let arrowField: HTMLInputElement | null = null;
-function rememberField(previous: Element | null) {
-  const field = document.activeElement;
-  if (!(field instanceof HTMLInputElement) || field === previous || field.selectionStart === null) return;
-  arrowField = field;
-  field.addEventListener(
-    "blur",
-    () => {
-      arrowField = null;
-    },
-    { once: true },
-  );
-}
-
-function fieldExit(here: Element | null) {
-  return (
-    here instanceof HTMLInputElement &&
-    here === arrowField &&
-    here.selectionStart !== null &&
-    here.selectionStart === here.selectionEnd &&
-    !here.list &&
-    !here.closest('[aria-expanded="true"], [role=combobox]')
-  );
-}
-
 let pointerX: number | undefined;
 let pointerY: number | undefined;
 
@@ -601,7 +534,7 @@ function leaveArrows(e?: PointerEvent) {
     pointerY = e.clientY;
   } else desktopStop = null;
   if (e?.type !== "pointermove") {
-    arrowField = null;
+    forgetField();
     cancelPending();
   }
   const pad = document.documentElement.hasAttribute("data-pad-focus");

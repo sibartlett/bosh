@@ -1459,3 +1459,23 @@ test("library sections move across links and return to the last playable shelf c
     expect(focused()).toBe(to);
   }
 });
+
+test("a controller collapses selected text before leaving the field", () => {
+  render(
+    <main>
+      <button data-n="0">Before</button>
+      <input data-n="1" defaultValue="Test" />
+      <button data-n="2">After</button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  const field = screen.getByRole<HTMLInputElement>("textbox");
+  field.focus();
+  field.select();
+  press(pad, "right");
+  expect(focused()).toBe("1");
+  expect(field.selectionStart).toBe(4);
+  press(pad, "right");
+  expect(focused()).toBe("2");
+});

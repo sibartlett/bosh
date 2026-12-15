@@ -381,7 +381,10 @@
     // A text field moves its caret, until the caret reaches the end it's moving to.
     if (el.matches("input:not([type=checkbox]):not([type=button]):not([type=submit])") && across) {
       try {
-        return key === "ArrowLeft" ? el.selectionStart > 0 : el.selectionEnd < el.value.length;
+        if (el.selectionStart !== el.selectionEnd) return true;
+        return (key === "ArrowRight") !== (getComputedStyle(el).direction === "rtl")
+          ? el.selectionEnd < el.value.length
+          : el.selectionStart > 0;
       } catch {
         return true;
       }
@@ -416,7 +419,12 @@
     if (el.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])")) {
       let at;
       try {
+        if (getComputedStyle(el).direction === "rtl") step *= -1;
         at = step > 0 ? el.selectionEnd : el.selectionStart;
+        if (el.selectionStart !== el.selectionEnd) {
+          el.setSelectionRange(at, at);
+          return true;
+        }
       } catch {
         return false;
       }
