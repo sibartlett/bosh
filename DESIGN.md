@@ -4774,12 +4774,18 @@ What the mockup uses, and the rules for the client:
   as the sidebar is: Left from the page lands on the area you're in,
   Right returns to the control Left came from (else the page's first),
   Up and Down stay in the list, and choosing an area keeps focus on it.
+  Such a page opens on its area in the list, never in its first field;
+  a tab or a choice that changes the page keeps focus on itself.
   Their forms, and every dialog's, move by the rows they're drawn in
   instead of by distance: Up and Down go to the row above or below (the
   control most in line; Up after Down returns where Down began), Left
   and Right along the row and no further, so every control can be
-  reached. OK ticks a checkbox and chooses a radio; radios one above
-  another are left with Left and Right, as any control is.
+  reached. Into tabs or a set of choices, focus lands on the current
+  one. OK ticks a checkbox and chooses a radio; radios one above
+  another are left with Left and Right, as any control is. In these
+  forms a controller's Left and Right pass over a dropdown without
+  changing it (most save at once), and A opens its choices.
+  A sideways move never lands on a part of the page out of sight.
   A control that disables itself while its change saves takes focus
   back once it can, or its neighbor does. Closing a dialog returns
   focus to what opened it. Nothing scrolled out of a list's or a

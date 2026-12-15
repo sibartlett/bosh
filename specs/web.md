@@ -2101,7 +2101,13 @@ confirmed web-client session:
   The areas' forms and every dialog move by rows: Up and Down to the
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
-  in the top bar. With a remote, OK ticks a checkbox and chooses a radio.
+  in the top bar, nor on a part of the page out of sight. With a remote,
+  OK ticks a checkbox and chooses a radio. In these forms a controller's
+  Left and Right pass over a dropdown without changing it; A opens it.
+  A page with the list opens on its area's link, not in its first field.
+  A card whose controls sit at different heights is marked as one row
+  (`data-nav-row`); a part with columns of its own (a profile's limits)
+  keeps the distance rules (`data-nav-rows="off"`).
   A tab or a choice that is still there once the address changed keeps
   focus. A focused control that disables itself while saving takes focus
   back when it can; after 0.7 s still disabled, the nearest control does.
