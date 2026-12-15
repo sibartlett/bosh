@@ -1,9 +1,9 @@
-import { openPlayer, playOnOK, showPlayerControls, playerCommand, type PlayerButton } from "../navigation/player";
 // Game controllers, in any browser (DESIGN.md#focus-and-keyboard, "A game
 // controller"; mockups/web/tv.js): read with the Gamepad API's standard
 // layout and sent on as the keys a TV's remote and the player already
 // take (tv.ts), so focus moves exactly as the arrows move it. The first
 // controller input turns TV mode on for the tab, as `?tv` does.
+import { openPlayer, playOnOK, showPlayerControls, playerCommand, type PlayerButton } from "../navigation/player";
 import { focusIsNowhere, focusPageStart, padPress, turnOnTv } from "./tv";
 
 type Press = "up" | "down" | "left" | "right" | "a" | "b" | PlayerButton | "start";

@@ -1,13 +1,13 @@
 import { shown } from "../ui/focusable";
-import type { Handler } from "./direction";
+import { across, edge, type Handler } from "./direction";
 import { cards, remembered } from "./shelf";
 
 export const library: Handler = ({ from, key, nearest, rail }) => {
   const strip = from.closest(".library-sections");
   const row = from.closest(".poster-row");
-  if (strip && (key === "ArrowLeft" || key === "ArrowRight")) {
+  if (strip && across(key)) {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((el) => el !== from && shown(el));
-    return nearest(links) ?? (key === "ArrowLeft" ? (rail() ?? "exit") : "handled");
+    return nearest(links) ?? edge(key, rail);
   }
   if (!(strip && key === "ArrowDown") && !(row && key === "ArrowUp")) return;
   const main = from.closest("main");

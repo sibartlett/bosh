@@ -1,4 +1,4 @@
-import type { Handler } from "./direction";
+import { across, forward as toward, type Handler } from "./direction";
 import { shown } from "../ui/focusable";
 // Keep the result only while its search page is mounted and the filter is unchanged.
 const lastResult = new WeakMap<Element, { query: string; link: HTMLElement }>();
@@ -58,11 +58,11 @@ export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
   if (el.matches("input:is([type=radio],[type=checkbox],[type=range],[type=button],[type=submit])")) return false;
   if (!pad && el instanceof HTMLTextAreaElement) return true;
-  if (key !== "ArrowRight" && key !== "ArrowLeft") return false;
+  if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;
   if (start === null || end === null) return false;
-  const forward = (key === "ArrowRight") !== (getComputedStyle(el).direction === "rtl");
+  const forward = toward(el, key);
   const caret = forward ? end : start;
   const next = start !== end ? caret : caret + (forward ? 1 : -1);
   if (next < 0 || next > el.value.length) return false;

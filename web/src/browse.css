@@ -1463,14 +1463,14 @@ progress.home-strip-bar {
   border-left: 8px solid currentColor;
 }
 @media (hover: none) {
-  html:not(.tv, .pad) .home-continue .resume-hide {
+  html:not(.tv) .home-continue .resume-hide {
     inset: calc(100% - var(--resume-lines)) 0 auto auto;
     width: 44px;
     height: 44px;
     color: var(--color-muted);
     background: var(--color-well);
   }
-  html:not(.tv, .pad) .home-continue .resume-card > :is(strong, .resume-episode, small) {
+  html:not(.tv) .home-continue .resume-card > :is(strong, .resume-episode, small) {
     margin-right: 50px;
   }
 }

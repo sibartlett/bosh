@@ -44,9 +44,14 @@ export function adjustSelect(el: HTMLSelectElement, step: number) {
   while (el.options[i]?.matches(unavailable)) i += step;
   if (!el.options[i]) return false;
   el.selectedIndex = i;
+  commit(el);
+  return true;
+}
+
+/** React hears a value set from code only through both events. */
+export function commit(el: Element) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
-  return true;
 }
 
 function openTvSelect(select: HTMLSelectElement) {
@@ -77,8 +82,7 @@ function openTvSelect(select: HTMLSelectElement) {
       close();
       if (option.selected || !select.contains(option) || option.matches(unavailable)) return;
       select.selectedIndex = option.index;
-      select.dispatchEvent(new Event("input", { bubbles: true }));
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      commit(select);
     };
     dialog.append(button);
     return button;

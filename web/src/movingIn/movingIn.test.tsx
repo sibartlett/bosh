@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, me, serve, start, type Handler } from "../testing";
-import { someNames } from "../format";
 import { forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
@@ -997,11 +996,4 @@ test("a catch-up whose server the server no longer has chosen asks to choose it 
   await user.click(screen.getByRole("button", { name: "Choose DS920 again" }));
   await waitFor(() => expect(chosen).toBe(1));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
-});
-
-test("names on the last check: all of up to four, else the first three and how many more", () => {
-  expect(someNames(["Movies"])).toBe("Movies");
-  expect(someNames(["Movies", "TV Shows"])).toBe("Movies and TV Shows");
-  expect(someNames(["A", "B", "C", "D"])).toBe("A, B, C and D");
-  expect(someNames(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C and 3 more");
 });

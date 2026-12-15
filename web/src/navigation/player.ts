@@ -1,4 +1,5 @@
 import { controlDirection } from "./controls";
+import { across } from "./direction";
 
 export type PlayerButton = "y" | "lb" | "rb" | "lt" | "rt";
 
@@ -37,8 +38,7 @@ export function showPlayerControls(nowhere: boolean) {
 
 // Leave playback shortcuts and seeking on the bar to the player.
 export function playerDirection(open: HTMLElement, here: Element | null, key: string, pad: boolean) {
-  const across = key === "ArrowLeft" || key === "ArrowRight";
-  if (!here || !open.contains(here) || here === open || (here.matches(".p-bar") && across)) return "native";
+  if (!here || !open.contains(here) || here === open || (here.matches(".p-bar") && across(key))) return "native";
   reveal(open);
   return controlDirection(here, key, pad);
 }

@@ -1,3 +1,8 @@
+// TV browsers (Samsung's and LG's): a remote's arrows move focus to the
+// nearest control that way, and Back closes a menu or goes back a page
+// (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
+// The profile menu sets a browser preference. URL overrides and controllers
+// apply to the tab. Styles are tv.css, under html.tv.
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel, enterGuide } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
@@ -5,11 +10,6 @@ import { fieldExit, forgetField, rememberField, rememberResult } from "../naviga
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
 import { segmentInput } from "../navigation/segments";
-// TV browsers (Samsung's and LG's): a remote's arrows move focus to the
-// nearest control that way, and Back closes a menu or goes back a page
-// (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
-// The profile menu sets a browser preference. URL overrides and controllers
-// apply to the tab. Styles are tv.css, under html.tv.
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
@@ -100,19 +100,18 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
     const found = closest(from, key, set);
-    if (vertical && found) {
+    if (!found) continue;
+    if (vertical) {
       const saved = enterShelf(from, found);
       if (saved && set.includes(saved)) return saved;
     }
-    if (found) {
-      const stop = enterGuide(from, found, key);
-      if (stop) return stop;
-    }
-    if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
+    const stop = enterGuide(from, found, key);
+    if (stop) return stop;
+    if (key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
       const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
       return here && all.includes(here) ? here : found;
     }
-    if (found) return found;
+    return found;
   }
   return null;
 }
@@ -224,8 +223,13 @@ function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
 }
 
+/** A controller is driving focus (gamepad.ts sets the attribute). */
+function padFocus() {
+  return document.documentElement.hasAttribute("data-pad-focus");
+}
+
 export function directional() {
-  return onTv() || document.documentElement.hasAttribute("data-pad-focus") || (desktopArrows && !!desktopPage());
+  return onTv() || padFocus() || (desktopArrows && !!desktopPage());
 }
 
 let pending: MutationObserver | undefined;
@@ -280,7 +284,7 @@ function focusFirst(key?: string) {
   ].find(available);
   // Wait for earlier content (profiles above Sign out). A later busy
   // region such as a guide row needn't hold up the page's first control.
-  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), :scope > [data-spinner]");
+  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
   const page = () =>
     candidates(null).filter((el) => main.contains(el) && available(el) && !el.closest("[aria-busy=true]"));
   const to = first ?? page()[0];
@@ -310,9 +314,7 @@ function focusFirst(key?: string) {
   // A shelf can still be settling when Enter opens a title. A few pixels
   // of scroll there must not put focus on Back instead of Play.
   const play =
-    (desktopArrows || document.documentElement.hasAttribute("data-pad-focus")) &&
-    first?.closest(".sheet-actions") &&
-    first.getBoundingClientRect().bottom > 0;
+    (desktopArrows || padFocus()) && first?.closest(".sheet-actions") && first.getBoundingClientRect().bottom > 0;
   const start = window.scrollY > 0 && !play ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
   if (!to) {
@@ -457,7 +459,7 @@ function leaveArrows(e?: PointerEvent) {
     forgetField();
     cancelPending();
   }
-  const pad = document.documentElement.hasAttribute("data-pad-focus");
+  const pad = padFocus();
   if (!desktopArrows && !pad) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
   desktopArrows = false;
@@ -549,7 +551,7 @@ function listen() {
   started = true;
   // Before the page's own listeners, React's among them, so the player's
   // keys (the seek bar's Up and Down) are kept from it where the arrows
-  // move between its buttons. What a control keeps, it gets (`owns`).
+  // move between its buttons. A control keeps what `controlDirection` calls native.
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("keydown", desktopKey);
   document.addEventListener("pointermove", leaveArrows);
@@ -599,10 +601,7 @@ export function setTvMode(on: boolean) {
     }
   }
   if (on) listen();
-  else {
-    railReturn = null;
-    cancelPending();
-  }
+  else railReturn = null;
   document.documentElement.classList.toggle("tv", on);
   tvWatchers.forEach((changed) => changed());
 }
@@ -639,13 +638,12 @@ export function stopTv() {
   document.removeEventListener("pointermove", leaveArrows);
   document.removeEventListener("pointerdown", leaveArrows, true);
   document.documentElement.classList.remove("tv");
-  cancelPending();
   if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
   started = false;
   turnedOff = false;
 }
 
-// Keys a game controller made up (gamepad.ts): see `owns`.
+// Keys a game controller made up (gamepad.ts).
 const fromPad = new WeakSet<Event>();
 
 /**

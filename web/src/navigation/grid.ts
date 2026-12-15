@@ -1,5 +1,5 @@
 import { focusable, shown } from "../ui/focusable";
-import type { Handler } from "./direction";
+import { across as sideways, edge, type Handler } from "./direction";
 
 // VirtualList keeps adjacent rows mounted. Read their actual positions so
 // resizing, RTL, missing films and a short last row need no column counts.
@@ -9,17 +9,19 @@ export const grid: Handler = ({ from, key, nearest, rail }) => {
   if (!list || (!more && !from.matches(".entry"))) return;
   if (more && from.closest("main")?.querySelectorAll(".poster-grid").length !== 1) return;
   const origin = from.getBoundingClientRect();
-  const across = key === "ArrowLeft" || key === "ArrowRight";
+  const across = sideways(key);
   const down = key === "ArrowDown";
   let distance = Infinity;
   const row: HTMLElement[] = [];
   for (const el of list.querySelectorAll<HTMLElement>(".entry")) {
-    if (el === from || !el.matches(focusable) || el.matches(":disabled,[aria-disabled=true]") || !shown(el)) continue;
+    if (el === from) continue;
     const delta = el.getBoundingClientRect().top - origin.top;
     const gap = down ? delta : -delta;
-    if (across) {
-      if (Math.abs(delta) < 4) row.push(el);
-    } else if (gap > 4 && gap <= distance + 3) {
+    // Rule a card out by its row before the costlier visibility check.
+    if (across ? Math.abs(delta) >= 4 : gap <= 4 || gap > distance + 3) continue;
+    if (!el.matches(focusable) || el.matches(":disabled,[aria-disabled=true]") || !shown(el)) continue;
+    if (across) row.push(el);
+    else {
       if (gap < distance - 3) row.length = 0;
       distance = Math.min(distance, gap);
       row.push(el);
@@ -27,9 +29,7 @@ export const grid: Handler = ({ from, key, nearest, rail }) => {
   }
   const next = nearest(row);
   if (next) return next;
-  if (key === "ArrowRight") return "handled";
-  if (key === "ArrowLeft") return rail() ?? "exit";
-  return "exit";
+  return across ? edge(key, rail) : "exit";
 };
 
 /**

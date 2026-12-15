@@ -128,21 +128,21 @@ html.tv .sheet-actions .split-play:not([data-alternatives]) .action:first-child 
   border-radius: var(--radius-full);
 }
 
-:is(.tv, .pad) .sheet-actions {
+.tv .sheet-actions {
   scroll-margin-block: 72px 24px;
 }
-:is(.tv, .pad) .poster-row {
+.tv .poster-row {
   padding: 16px 20px 18px;
   column-gap: 24px;
   margin-inline: -20px;
   scroll-padding-inline: 20px;
 }
 
-:is(.tv, .pad) .resume-hide {
+.tv .resume-hide {
   visibility: hidden;
   opacity: 0;
 }
-:is(.tv, .pad) .resume-item:focus-within .resume-hide {
+.tv .resume-item:focus-within .resume-hide {
   visibility: visible;
   opacity: 1;
 }
