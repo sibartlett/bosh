@@ -360,6 +360,13 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "input[value=all]:checked");
       await guest.waitFor();
     });
+    await journey(browser, "sidebar return", "", true, async ({ focus, key }) => {
+      // Remove hides once its card loses focus: Right from the sidebar still returns to the page.
+      await focus(".resume-card");
+      await key("ArrowUp", ".resume-hide");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await key("ArrowRight", ".resume-card, .resume-hide");
+    });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');
       await page.locator("[data-nav-rows] :is(button, input, select)").first().waitFor();

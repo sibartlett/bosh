@@ -113,7 +113,18 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   const all = candidates(from).filter(
     (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more"),
   );
-  if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
+  if (key === "ArrowRight" && part(from) === "rail") {
+    // Back to the item the sidebar covered. Without one that can still take
+    // focus (a card's Remove hides with its card): the list beside the
+    // page, else where the page starts, never whatever is level.
+    const back = railReturn && all.includes(railReturn) ? railReturn : (currentList() ?? pageStart());
+    if (back && all.includes(back)) return back;
+  }
+  // Down from the top bar, beside a list of areas: the area you're in, not the page's first field.
+  if (key === "ArrowDown" && part(from) === "bar") {
+    const list = currentList();
+    if (list && all.includes(list)) return list;
+  }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
     let found = closest(from, key, set);
@@ -351,7 +362,16 @@ function focusFirst(key?: string) {
       [...main.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].find(
         (el) => el.name === inChoice && available(el),
       ));
-  if (kept) return kept.focus({ preventScroll: true });
+  const sight = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight;
+  };
+  // A page opened part-way down (Appearance) starts on what's in sight instead.
+  if (kept && (sight(kept) || window.scrollY === 0)) {
+    kept.focus({ preventScroll: true });
+    if (!sight(kept)) kept.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+    return;
+  }
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = [...main.querySelectorAll<HTMLElement>(starts)].find(available);
   // Wait for earlier content (profiles above Sign out). A later busy

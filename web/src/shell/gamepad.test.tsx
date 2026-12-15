@@ -486,6 +486,10 @@ test("a settings page moves by rows, beside a list of areas that keeps Up and Do
   // Right returns to the control Left came from.
   key("ArrowRight");
   expect(focused()).toBe("4");
+  // Down from the top bar lands on the area you're in.
+  screen.getByText("Menu").focus();
+  key("ArrowDown");
+  expect(focused()).toBe("6");
   // Radios one above another are left sideways, and chosen with OK.
   const send = screen.getByLabelText<HTMLInputElement>("Send");
   screen.getByLabelText("Burn in").focus();
