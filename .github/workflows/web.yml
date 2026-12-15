@@ -13,6 +13,9 @@ on:
       - web/**
       - demo/**
       - site/worker.mjs
+      - site/capture/navigation.mjs
+      - site/package.json
+      - site/bun.lock
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -25,6 +28,9 @@ on:
       - web/**
       - demo/**
       - site/worker.mjs
+      - site/capture/navigation.mjs
+      - site/package.json
+      - site/bun.lock
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -63,7 +69,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run build
-      - run: bun run check
+      # build:app includes the demo type check. The navigation fixtures
+      # supply media metadata, so CI does not download the sample films.
+      - run: bun run build:app
         working-directory: demo
       - run: bun test
         working-directory: demo
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      - run: node node_modules/playwright-core/cli.js install --with-deps chromium webkit
+        working-directory: site
+      - run: node capture/navigation.mjs
+        working-directory: site

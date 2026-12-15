@@ -113,3 +113,33 @@ After fixes, repeat three checks on Samsung and LG remotes and a physical contro
 
 Real hardware, offline storage, screen readers and every permission or dialog combination
 remain unverified.
+
+## Stress testing after the migrations
+
+The follow-up started from `28f31916`. It found two ways to lose a visible selection.
+
+- After moving along a shelf, pointer movement hid focus as expected. Returning
+  with controller A could select another title, sometimes outside the visible
+  part of the row. Desktop arrows and controller activation now share the saved
+  stop and skip horizontally hidden shelf cards during recovery.
+- After selecting the eighth movie on Home, changing the viewport from 700 to
+  1280 pixels clipped the poster by 17 pixels in desktop layout. Crossing the
+  1600-pixel TV zoom breakpoint could hide the entire poster. Resizing now reveals
+  the focused card through the shelf's existing resize observer. Both engines
+  kept the same card in view across the tested widths from 700 to 1600 pixels.
+
+For a performance probe, the browser repeated demo posters to make flat shelves
+of 15, 150 and 600 entries. It dispatched 12 consecutive Right keys per size.
+Checking the adjacent card before scanning the row reduced the middle sample
+at 600 entries from about 2 ms to 0.7 ms in Chromium. WebKit stayed around
+20–21 ms. These local synchronous event timings exclude paint. They are useful
+for investigation, not a frame rate or a performance guarantee.
+
+The [browser suite](../site/capture/navigation.mjs) exercises the built web client
+with local fixtures. It checks light and dark poster ring contrast against the
+page, outline clearance, reduced motion, shelf resizing, input changes, nested
+Back, the guide, collapsed sidebar, keyboard order, search editing, removal and
+Undo, dropdowns, a virtualized 1,200-title library, a simulated recording conflict
+and a delayed retry after an error. [Run it locally](../demo/README.md#navigation-regression-tests)
+or use the Web workflow. Playback, physical controls and screen readers still
+need separate coverage.
