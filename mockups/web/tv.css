@@ -107,7 +107,7 @@ html:is(.tv, .pad) .entry:focus strong {
 }
 
 /* Snapping to a different card can push the focused card past the edge. */
-html:is(.tv, .pad) .poster-row:focus-within {
+.poster-row:focus-within {
   scroll-snap-type: none;
 }
 html:is(.tv, .pad) .film-banner .back.on-art {

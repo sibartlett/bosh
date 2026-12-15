@@ -2101,6 +2101,8 @@ confirmed web-client session:
   viewer has already made alone. An open dialog keeps focus inside it.
   Dismissing a program returns focus to the guide cell that opened it
   when that cell is still available.
+- **Shelves** suspend scroll snapping while focused in every layout.
+  Horizontal directions reveal the selected card immediately.
 - **Poster grids** keep horizontal moves on the current row. Up and Down
   visit the adjacent row before leaving the grid, including a short last
   row before Show more. Left at the edge can return to the sidebar.

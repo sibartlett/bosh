@@ -210,11 +210,12 @@ function move(el: HTMLElement, key: string) {
     return;
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
-  const smooth = !prefersStill();
+  // Remotes may send a fresh keydown for every step, even while held.
+  const skipAnimation = prefersStill() || (!vertical && el.closest(".poster-row"));
   el.scrollIntoView?.({
     block: vertical ? "center" : "nearest",
     inline: "nearest",
-    behavior: smooth ? "smooth" : "auto",
+    behavior: skipAnimation ? "instant" : "smooth",
   });
 }
 

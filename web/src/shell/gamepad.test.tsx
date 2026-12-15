@@ -1648,3 +1648,27 @@ test("OK in a player dropdown commits the choice without toggling playback", () 
   expect(change).toHaveBeenCalledOnce();
   expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("French");
 });
+
+test.each([false, true])("shelf moves reveal each new card immediately (repeat %s)", (repeat) => {
+  startTv();
+  render(
+    <main data-browse="">
+      <div className="poster-row">
+        <button className="entry" data-n="0">
+          One
+        </button>
+        <button className="entry" data-n="1">
+          Two
+        </button>
+      </div>
+    </main>,
+  );
+  const first = screen.getByText("One");
+  const next = screen.getByText("Two");
+  const scroll = vi.fn();
+  next.scrollIntoView = scroll;
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowRight", repeat });
+  expect(document.activeElement).toBe(next);
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }));
+});

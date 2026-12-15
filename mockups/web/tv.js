@@ -378,7 +378,7 @@
     el.scrollIntoView({
       block: vertical ? "center" : "nearest",
       inline: "nearest",
-      behavior: reduce() ? "auto" : "smooth",
+      behavior: reduce() || (!vertical && el.closest(".poster-row")) ? "instant" : "smooth",
     });
   }
   // Keys a control keeps for itself. A controller's keys are made up by this

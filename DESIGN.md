@@ -4782,7 +4782,8 @@ What the mockup uses, and the rules for the client:
   sits inside each row. On artwork the Back link has a dark surround.
   A poster's ring sits 3px outside the frame. The picture zooms within it
   (scale 1.06, none with reduced motion) and the title turns `primary-strong`.
-  A shelf stops snapping while focus is inside it to keep the ring visible.
+  In every layout a shelf stops snapping while focus is inside it to keep
+  the ring visible. Moving Left or Right reveals each card immediately.
 - **A game controller**, in any browser (the Gamepad API's standard
   layout) leaves the layout and focus alone until the first input.
   That input turns TV mode on for the tab unless the user menu or

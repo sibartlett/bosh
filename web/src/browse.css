@@ -346,6 +346,10 @@
   scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
+/* Snapping to a different card can push the focused card past the edge. */
+.poster-row:focus-within {
+  scroll-snap-type: none;
+}
 .poster-row::-webkit-scrollbar {
   display: none;
 }
