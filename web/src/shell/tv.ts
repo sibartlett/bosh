@@ -294,7 +294,13 @@ function focusFirst(key?: string) {
   // sight, below the top bar.
   const inSight = () => {
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
-    const visible = page();
+    // A horizontally scrolled shelf can have many cards at the same height.
+    const visible = page().filter((el) => {
+      const row = el.closest(".poster-row")?.getBoundingClientRect();
+      if (!row) return true;
+      const rect = el.getBoundingClientRect();
+      return rect.left >= row.left && rect.right <= row.right;
+    });
     const box = (el: HTMLElement) => el.getBoundingClientRect();
     return (
       visible.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
@@ -473,10 +479,10 @@ function leaveArrows(e?: PointerEvent) {
   }
 }
 
-function resumeArrows(key: string) {
+function resumeArrows(key?: string) {
   const stop = desktopStop;
   desktopStop = null;
-  if (stop?.isConnected && stop.matches(focusable) && shown(stop)) {
+  if (scope() === document && stop?.isConnected && stop.matches(focusable) && available(stop)) {
     const box = stop.getBoundingClientRect();
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
     const row = stop.closest(".poster-row")?.getBoundingClientRect();
@@ -487,6 +493,7 @@ function resumeArrows(key: string) {
       box.left < (row?.right ?? window.innerWidth)
     ) {
       stop.focus({ preventScroll: true });
+      if (row) stop.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
       if (document.activeElement === stop) return;
     }
   }
@@ -660,7 +667,7 @@ export function focusIsNowhere(): boolean {
 
 /** Focus to the page's first action, if it's nowhere (gamepad.ts's A). */
 export function focusPageStart() {
-  focusFirst();
+  resumeArrows();
 }
 
 /** During directional navigation, a page opens on its first action. */

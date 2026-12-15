@@ -133,6 +133,7 @@
         box.left < (row?.right ?? window.innerWidth)
       ) {
         stop.focus({ preventScroll: true });
+        if (row) stop.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         if (document.activeElement === stop) return;
       }
     }
@@ -767,7 +768,13 @@
           sessionStorage.setItem(key, "1");
         } catch {}
       }
-      if (name !== "B" && !playerOpen() && focusFirst()) return;
+      if (name !== "B" && !playerOpen()) {
+        if (desktopStop && document.activeElement === document.body && scope() === document) {
+          resumeArrows();
+          return;
+        }
+        if (focusFirst()) return;
+      }
     }
     if (name.startsWith("Arrow")) send(name);
     else if (name === "A") confirm();

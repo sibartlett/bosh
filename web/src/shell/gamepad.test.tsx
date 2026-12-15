@@ -1713,3 +1713,28 @@ test("desktop arrows leave the first channel and stay inside program details", (
   arrow("ArrowUp");
   expect(focused()).toBe("4");
 });
+
+test("controller input resumes the desktop stop after a pointer move without activating it", () => {
+  startTv();
+  setTvMode(false);
+  const click = vi.fn();
+  render(
+    <main data-browse="">
+      <button data-n="0">Start</button>
+      <button data-n="1" onClick={click}>
+        Second
+      </button>
+    </main>,
+  );
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(focused()).toBe("1");
+  fireEvent.pointerMove(document.body);
+  expect(document.activeElement).toBe(document.body);
+  const pad = makePad();
+  beginNavigation(pad);
+  expect(focused()).toBe("1");
+  expect(click).not.toHaveBeenCalled();
+  press(pad, "a");
+  expect(click).toHaveBeenCalledOnce();
+});

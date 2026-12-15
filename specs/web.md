@@ -2113,7 +2113,9 @@ confirmed web-client session:
   With no control focused it restores the previous stop if still visible on
   this page, otherwise it focuses the first action. Subsequent arrows use
   the remote's directional navigation. TV and controller focus stays visible
-  even when the browser last received pointer input.
+  even when the browser last received pointer input. In desktop layout
+  the first controller press after pointer movement resumes the same
+  visible stop as a keyboard arrow, without activating it.
   Enter activates the focused item. Opening a title this way focuses Play or
   Resume. Pointer use or Tab ends directional navigation.
   In a single-line text field reached by keyboard or controller arrows,
