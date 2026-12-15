@@ -143,3 +143,31 @@ Undo, dropdowns, a virtualized 1,200-title library, a simulated recording confli
 and a delayed retry after an error. [Run it locally](../demo/README.md#navigation-regression-tests)
 or use the Web workflow. Playback, physical controls and screen readers still
 need separate coverage.
+
+## WebKit shelf performance follow-up
+
+Starting from `b6f9667b`, direct browser focus and scrolling cost almost as much as
+dispatching Right through Bosh. Disabling the shared shell stylesheet removed most
+of the cost. Isolating rules showed that nesting `:focus-within` inside `:is()` or
+`:not()` could slow focus changes even when the rule targeted a different component.
+Use separate hover and focus selectors, or a default state with a positive focus
+override. Desktop cards and Continue Watching now also check the neighboring card
+before measuring a full row, as flat shelves already did.
+
+For the local WebKit comparison, open Home at 1366 × 830 and focus the first movie
+shelf. Clone the first child of the row, including any wrapper, until it contains
+the target number of cards. Focus the first card and dispatch 12 synchronous
+ArrowRight keydowns, verifying each destination. Repeat four times per size and
+discard the warm-up pass. These are approximate median milliseconds per keydown
+across the remaining 36 moves, excluding paint.
+
+| Layout | 15 cards | 150 cards | 600 cards |
+| --- | --- | --- | --- |
+| TV, before | 2 | 6 | 20 |
+| TV, after | 1 | 1–2 | 5–7 |
+| Desktop, before | 2 | 10 | 39 |
+| Desktop, after | 1 | 3 | 15 |
+
+The TV range reflects repeated runs. These synthetic shelves are much longer than
+the demo's normal rows. Timings vary with system load. The regression tests check
+which cards get measured and where focus lands, without enforcing a timing threshold.

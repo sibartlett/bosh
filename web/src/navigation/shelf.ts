@@ -35,13 +35,14 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if ((key !== "ArrowLeft" && key !== "ArrowRight") || !from.matches(card)) return;
   const row = from.closest(".poster-row");
   if (!row) return;
-  // Most shelves are a flat strip. Check the adjacent card before
-  // measuring every poster. Wrapped cards and gaps use the full search.
-  if (from.parentElement === row) {
+  // Desktop posters and Continue Watching wrap the link with secondary
+  // actions. Check the neighboring slot before measuring the whole row.
+  const slot = from.closest(".poster-row > *");
+  if (slot && (slot === from || slot.matches(".card, .resume-item"))) {
     const forward = (key === "ArrowRight") !== (getComputedStyle(row).direction === "rtl");
-    const adjacent = forward ? from.nextElementSibling : from.previousElementSibling;
-    if (adjacent instanceof HTMLElement && adjacent.matches(card) && playable(adjacent) && nearest([adjacent]))
-      return adjacent;
+    const sibling = forward ? slot.nextElementSibling : slot.previousElementSibling;
+    const adjacent = sibling?.matches(card) ? sibling : sibling?.querySelector(":scope > :is(.entry, .resume-card)");
+    if (adjacent instanceof HTMLElement && playable(adjacent) && nearest([adjacent])) return adjacent;
   }
   const next = nearest(cards(row).filter((el) => el !== from));
   return next ?? (key === "ArrowLeft" ? (rail() ?? "exit") : "handled");

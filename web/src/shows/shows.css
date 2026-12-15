@@ -450,7 +450,7 @@ html.tv .episode:focus-within .ep-seen {
   visibility: visible;
   opacity: 1;
 }
-html.tv .episode.is-watched:not(:focus-within) .ep-media::after {
+html.tv .episode.is-watched .ep-media::after {
   content: "";
   position: absolute;
   top: 8px;
@@ -461,6 +461,9 @@ html.tv .episode.is-watched:not(:focus-within) .ep-media::after {
   background: var(--color-primary)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
     center / 15px no-repeat;
+}
+html.tv .episode.is-watched:focus-within .ep-media::after {
+  content: none;
 }
 html.tv .sheet-actions .sheet-secondary.tv-start {
   display: inline-flex;

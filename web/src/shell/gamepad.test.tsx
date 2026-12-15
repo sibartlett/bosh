@@ -1739,34 +1739,45 @@ test("controller input resumes the desktop stop after a pointer move without act
   expect(click).toHaveBeenCalledOnce();
 });
 
-test("a flat shelf measures only the next card and skips unavailable neighbors", () => {
-  startTv();
-  render(
-    <main data-browse="">
-      <div className="poster-row">
-        <button className="entry" data-n="0">
-          First
-        </button>
-        <button className="entry" data-n="1">
-          Next
-        </button>
-        <button className="entry" disabled>
-          Missing
-        </button>
-        <button className="entry" data-n="2">
-          Last
-        </button>
-      </div>
-    </main>,
-  );
-  const first = screen.getByText("First");
-  first.focus();
-  const last = screen.getByText("Last");
-  const measure = vi.fn(() => new DOMRect(200, 0, 80, 80));
-  last.getBoundingClientRect = measure;
-  fireEvent.keyDown(first, { key: "ArrowRight" });
-  expect(focused()).toBe("1");
-  expect(measure).not.toHaveBeenCalled();
-  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
-  expect(document.activeElement).toBe(last);
-});
+test.each(["flat", "card", "resume-item"])(
+  "a %s shelf measures only the next card and skips unavailable neighbors",
+  (kind) => {
+    startTv();
+    render(
+      <main data-browse="">
+        <div className="poster-row">
+          {["First", "Next", "Missing", "Last"].map((name, index) => {
+            const button = (
+              <button
+                key={name}
+                className={kind === "resume-item" ? "resume-card" : "entry"}
+                disabled={name === "Missing"}
+                data-n={index === 3 ? 2 : index}
+              >
+                {name}
+              </button>
+            );
+            return kind === "flat" ? (
+              button
+            ) : (
+              <div key={name} className={kind}>
+                {button}
+                <button>More</button>
+              </div>
+            );
+          })}
+        </div>
+      </main>,
+    );
+    const first = screen.getByText("First");
+    first.focus();
+    const last = screen.getByText("Last");
+    const measure = vi.fn(() => new DOMRect(200, 0, 80, 80));
+    last.getBoundingClientRect = measure;
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(focused()).toBe("1");
+    expect(measure).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(last);
+  },
+);

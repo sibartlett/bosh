@@ -135,10 +135,6 @@
     width: 28px;
     height: 28px;
   }
-  html.tv .rail:focus-within .rail-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 
   /* Moving: the column eases between its widths; the names go at once
      when it closes and the widening sidebar uncovers them when it opens.
@@ -181,11 +177,11 @@
     padding-inline: 0;
   }
   .shell[data-rail="collapsed"] .rail-head .brand-logo,
-  html.tv .rail:not(:focus-within) .brand-logo {
+  html.tv .rail .brand-logo {
     display: none;
   }
   .shell[data-rail="collapsed"] .rail-head .brand-icon,
-  html.tv .rail:not(:focus-within) .brand-icon {
+  html.tv .rail .brand-icon {
     display: block;
     width: 34px;
     height: 34px;
@@ -206,7 +202,7 @@
   }
   /* The names stay in the page for screen readers, out of sight. */
   .shell[data-rail="collapsed"] .rail-name,
-  html.tv .rail:not(:focus-within) .rail-name {
+  html.tv .rail .rail-name {
     @apply sr-only;
   }
   /* "Libraries" becomes a hairline, as on the TV. */
@@ -224,7 +220,7 @@
   }
   /* A library whose icon another shares carries its initial, as on the TV. */
   .shell[data-rail="collapsed"] .rail-initial,
-  html.tv .rail:not(:focus-within) .rail-initial {
+  html.tv .rail .rail-initial {
     display: block;
     position: absolute;
     right: 3px;
@@ -237,6 +233,19 @@
     color: var(--color-on-night);
     font: 700 10px / 15px var(--font-sans);
     text-align: center;
+  }
+
+  /* Make the closed state the default. Nested :not(:focus-within)
+     forces expensive style updates on every focus change in WebKit. */
+  html.tv .rail:focus-within .brand-logo {
+    display: block;
+  }
+  html.tv .rail:focus-within .brand-icon,
+  html.tv .rail:focus-within .rail-initial {
+    display: none;
+  }
+  html.tv .rail:focus-within .rail-name {
+    @apply not-sr-only truncate;
   }
 }
 

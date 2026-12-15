@@ -1375,8 +1375,12 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   margin-bottom: 12px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .dl-row:not(:hover, :focus-within) .dl-x {
+  .dl-row .dl-x {
     opacity: 0;
+  }
+  .dl-row:hover .dl-x,
+  .dl-row:focus-within .dl-x {
+    opacity: 1;
   }
 }
 
