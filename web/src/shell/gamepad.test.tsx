@@ -433,6 +433,95 @@ test("Left past a shelf's start skips what another shelf scrolled out of view", 
   expect(document.activeElement).toBe(remove);
 });
 
+test("a settings page moves by rows, beside a list of areas that keeps Up and Down", () => {
+  setTvMode(true);
+  render(
+    <>
+      <header data-tv="bar">
+        <button data-n="2">Menu</button>
+      </header>
+      <main>
+        <nav data-tv="list">
+          <a href="/settings/libraries" data-n="3">
+            Libraries
+          </a>
+          <a href="/settings/playback" aria-current="page" data-n="6">
+            Playback
+          </a>
+        </nav>
+        <div data-nav-rows="">
+          <button data-n="4">Fewer</button>
+          <button data-n="5">More</button>
+          <input type="checkbox" aria-label="Convert" data-n="8" />
+          <input type="radio" name="subtitles" aria-label="Burn in" data-n="10" />
+          <input type="radio" name="subtitles" aria-label="Send" data-n="13" />
+        </div>
+      </main>
+    </>,
+  );
+  const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+  screen.getByText("Fewer").focus();
+  key("ArrowRight");
+  expect(focused()).toBe("5");
+  // The row's end, never the top bar level with it.
+  expect(key("ArrowRight")).toBe(false);
+  expect(focused()).toBe("5");
+  key("ArrowDown");
+  expect(focused()).toBe("8");
+  // OK ticks: a remote has no Space.
+  key("Enter");
+  expect(screen.getByLabelText<HTMLInputElement>("Convert").checked).toBe(true);
+  // Up returns where Down came from, not to the row's first control.
+  key("ArrowUp");
+  expect(focused()).toBe("5");
+  key("ArrowLeft");
+  // Left from the row's start lands on this area in the list, not the link level with it.
+  key("ArrowLeft");
+  expect(focused()).toBe("6");
+  // The list keeps Down to itself.
+  key("ArrowDown");
+  expect(focused()).toBe("6");
+  key("ArrowUp");
+  expect(focused()).toBe("3");
+  // Right returns to the control Left came from.
+  key("ArrowRight");
+  expect(focused()).toBe("4");
+  // Radios one above another are left sideways, and chosen with OK.
+  const send = screen.getByLabelText<HTMLInputElement>("Send");
+  screen.getByLabelText("Burn in").focus();
+  key("ArrowDown");
+  expect(document.activeElement).toBe(send);
+  expect(send.checked).toBe(false);
+  key("Enter");
+  expect(send.checked).toBe(true);
+  expect(key("ArrowDown")).toBe(false);
+  expect(document.activeElement).toBe(send);
+  key("ArrowLeft");
+  expect(focused()).toBe("6");
+});
+
+test("a control scrolled out of a list isn't a target from outside it", () => {
+  setTvMode(true);
+  render(
+    <main>
+      <button data-n="1">Find</button>
+      <div style={{ overflowY: "auto" }} data-n="4">
+        <button data-n="4">Line in view</button>
+        <button data-n="7">Line below the list</button>
+      </div>
+      <button data-n="10">Newer</button>
+    </main>,
+  );
+  const find = screen.getByText("Find");
+  find.focus();
+  fireEvent.keyDown(find, { key: "ArrowDown" });
+  expect(focused()).toBe("4");
+  screen.getByText("Line in view").remove();
+  find.focus();
+  fireEvent.keyDown(find, { key: "ArrowDown" });
+  expect(focused()).toBe("10");
+});
+
 test("desktop arrows leave a text field only at the matching caret boundary", () => {
   startTv();
   render(

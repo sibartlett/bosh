@@ -178,7 +178,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
       )}
       <Locked proxies={proxies} />
       {proxies.changes && (
-        <form onSubmit={submit} noValidate className="flex max-w-[36rem] flex-wrap items-end gap-3">
+        <form onSubmit={submit} noValidate data-nav-row="" className="flex max-w-[36rem] flex-wrap items-end gap-3">
           <Field
             ref={field}
             label={t("network.proxies.field")}

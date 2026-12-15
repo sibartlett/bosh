@@ -55,6 +55,7 @@ export function LimitsLayout({ tab, main, panel }: { tab: LimitsTab; main: React
   // One tree either way, so crossing the width keeps what's being edited.
   return (
     <div
+      data-nav-rows="off"
       className={cx(
         "items-start",
         stacked ? "flex flex-col gap-6" : "grid grid-cols-[minmax(0,1fr)_minmax(17.5rem,21.25rem)] gap-section",

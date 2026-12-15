@@ -43,7 +43,8 @@ html:is(.tv, [data-pad-focus])
   outline-offset: 4px;
 }
 /* An inset ring stays inside adjacent rows, including the selected row. */
-html:is(.tv, [data-pad-focus]) :is(.rail a, .section-links a, [data-tv="panel"] :is(a, button, [aria-current])):focus {
+html:is(.tv, [data-pad-focus])
+  :is(.rail a, .section-links a, nav.tabs a, [data-tv="panel"] :is(a, button, [aria-current])):focus {
   outline-offset: -4px;
 }
 html:is(.tv, [data-pad-focus]) .player:not(.mini) :is(.p-button, .p-bar):focus,

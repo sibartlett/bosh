@@ -2093,6 +2093,18 @@ confirmed web-client session:
 - **Sidebar**: with a remote, desktop arrows or a controller, opening a
   destination keeps focus on its sidebar link. Up and Down continue through
   the menu, and Right moves into the page.
+- **Settings and Account** (their list of areas beside the page): the
+  list is a part of its own, as the sidebar is. Choosing an area keeps
+  focus on its link; Up and Down stay in the list; Right goes to the
+  control Left came from, else the page's first; Left from the page
+  lands on the current area, and Left from the list on the sidebar.
+  The areas' forms and every dialog move by rows: Up and Down to the
+  row above or below, Left and Right along it and no further, so no
+  control depends on distances to be reached. Left and Right never land
+  in the top bar. With a remote, OK ticks a checkbox and chooses a radio.
+  A tab or a choice that is still there once the address changed keeps
+  focus. A focused control that disables itself while saving takes focus
+  back when it can; after 0.7 s still disabled, the nearest control does.
 - **Directional focus recovery** waits for history restoration and for the
   page to finish loading. Opening a title with a controller starts on Play or
   Resume even with TV mode off. If a focused action disappears, such as

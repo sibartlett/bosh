@@ -385,6 +385,14 @@ test("a menu whose current place can't take focus starts on its first link", asy
   expect(document.activeElement?.textContent).toBe("There");
 });
 
+test("a dialog taken off the page while open closes first, so its opener gets focus back", () => {
+  const { container, unmount } = render(<Dialog open onClose={() => {}} title="Remove Movies?" />);
+  const dialog = container.querySelector("dialog")!;
+  expect(dialog.open).toBe(true);
+  unmount();
+  expect(dialog.open).toBe(false);
+});
+
 test("a dialog closed and opened again by the page stays open", () => {
   const closed = vi.fn();
   const { rerender } = render(<Dialog open onClose={closed} title="Edit" />);

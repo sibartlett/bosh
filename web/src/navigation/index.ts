@@ -6,8 +6,9 @@ import { localDirection } from "./direction";
 import { shelf } from "./shelf";
 import type { Handler, Navigation } from "./direction";
 import { segments } from "./segments";
+import { rows } from "./rows";
 
-const handlers: Handler[] = [guide, grid, search, library, localDirection, shelf, segments];
+const handlers: Handler[] = [guide, grid, search, library, localDirection, shelf, rows, segments];
 
 export function navigate(input: Navigation) {
   for (const handler of handlers) {

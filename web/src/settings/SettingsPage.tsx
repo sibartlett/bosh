@@ -166,7 +166,9 @@ function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
       <div className="max-wide:hidden">
         <Nav current={area} />
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0" data-nav-rows="">
+        {children}
+      </div>
     </div>
   );
 }
@@ -175,7 +177,7 @@ function Nav({ current }: { current: AreaId | null }) {
   const { t } = useTranslation(["settings", "shell"]);
   const playing = useQuery(playingQuery);
   return (
-    <nav aria-label={t("title")} className="flex flex-col gap-5">
+    <nav aria-label={t("title")} data-tv={current === null ? undefined : "list"} className="flex flex-col gap-5">
       {groups.map((group, n) => (
         <div key={group.id} className="flex flex-col gap-1">
           <p id={`settings-group-${n}`} className="px-3 text-sm text-muted">

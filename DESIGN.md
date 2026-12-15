@@ -4768,11 +4768,26 @@ What the mockup uses, and the rules for the client:
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the
   page scrolls: the sidebar is reached with Left, the top bar with Up from
-  the top of the page. Skip to content stays in Tab order only.
+  the top of the page. Left and Right never land in the top bar.
+  Skip to content stays in Tab order only.
+  Settings and Account keep their list of areas as a part of its own,
+  as the sidebar is: Left from the page lands on the area you're in,
+  Right returns to the control Left came from (else the page's first),
+  Up and Down stay in the list, and choosing an area keeps focus on it.
+  Their forms, and every dialog's, move by the rows they're drawn in
+  instead of by distance: Up and Down go to the row above or below (the
+  control most in line; Up after Down returns where Down began), Left
+  and Right along the row and no further, so every control can be
+  reached. OK ticks a checkbox and chooses a radio; radios one above
+  another are left with Left and Right, as any control is.
+  A control that disables itself while its change saves takes focus
+  back once it can, or its neighbor does. Closing a dialog returns
+  focus to what opened it. Nothing scrolled out of a list's or a
+  shelf's view is a target from outside it.
   Up from a card reaches a button in its corner
   (Remove from Continue Watching), Down goes back to the card; where
   touch puts Remove beside the title, Down reaches it and Up goes back.
-  Sideways never lands on what another shelf has scrolled out of view. A text
+  A text
   field keeps Left and Right until its caret reaches the end; a date
   or a time keeps Right for its parts and gives up Left, and a number
   gives up both; radios and
