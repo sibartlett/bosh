@@ -21,9 +21,14 @@ alone and kept focus on Search when the user had moved there.
 
 [Browsing tests](../web/src/browse.test.tsx) cover direct entry, history, retry, library
 tabs and controller activation. [Input tests](../web/src/shell/gamepad.test.tsx) cover
-loading, manual departure, dialogs and hidden rails. Component migration and the broader
-device matrix remain open. Right from an empty page's sidebar still follows the existing
-geometry.
+loading, manual departure, dialogs and hidden rails. Right from an empty page's sidebar
+still follows the existing geometry.
+
+Step 4 splits directional behavior into [navigation modules](../web/src/navigation).
+Segmented controls, shelves, the Home carousel, library tabs, search fields, poster grids,
+menus, sliders and ratings, the Live TV guide, and the player and queue now own their
+movement rules. The shell still resolves spatial exits and applies focus and scrolling.
+The broader device matrix in step 5 remains open.
 
 ## Reproduced failures
 

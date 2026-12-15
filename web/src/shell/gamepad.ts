@@ -1,3 +1,4 @@
+import { openPlayer, playOnOK, showPlayerControls, playerCommand, type PlayerButton } from "../navigation/player";
 // Game controllers, in any browser (DESIGN.md#focus-and-keyboard, "A game
 // controller"; mockups/web/tv.js): read with the Gamepad API's standard
 // layout and sent on as the keys a TV's remote and the player already
@@ -5,7 +6,7 @@
 // controller input turns TV mode on for the tab, as `?tv` does.
 import { focusIsNowhere, focusPageStart, padPress, turnOnTv } from "./tv";
 
-type Press = "up" | "down" | "left" | "right" | "a" | "b" | "y" | "lb" | "rb" | "lt" | "rt" | "start";
+type Press = "up" | "down" | "left" | "right" | "a" | "b" | PlayerButton | "start";
 
 // The standard layout's buttons; the left stick is axes 0 and 1.
 const BUTTONS: [number, Press][] = [
@@ -29,11 +30,6 @@ const ARROWS: Partial<Record<Press, string>> = {
   left: "ArrowLeft",
   right: "ArrowRight",
 };
-
-// The player's keys (player/keys.ts) the shoulders, triggers and Y stand
-// for; in the live player, the triggers change channel (live/player).
-const PLAYER: Partial<Record<Press, string>> = { lb: "j", rb: "l", lt: "N", rt: "n", y: "s" };
-const LIVE: Partial<Record<Press, string>> = { lb: "j", rb: "l", lt: "ChannelDown", rt: "ChannelUp" };
 
 /** How far the stick leans before it counts as a direction. */
 export const DEADZONE = 0.5;
@@ -111,14 +107,10 @@ const TYPED = new Set([
   "datetime-local",
 ]);
 
-const player = () => document.querySelector<HTMLElement>("section.player:not(.mini)");
-
 /** A is OK: it presses what has focus, or plays and pauses in the player with nothing focused. */
 function ok() {
   const here = document.activeElement;
-  const open = player();
-  // The seek bar, too: a click there would seek to where no pointer is.
-  if (open && (focusIsNowhere() || here === open || !open.contains(here) || here?.matches(".p-bar"))) {
+  if (playOnOK(here)) {
     padPress("k");
     return;
   }
@@ -142,21 +134,12 @@ function ok() {
   here.click();
 }
 
-/** Start shows the player's controls, with focus on Play if it was nowhere. */
-function start() {
-  const open = player();
-  if (!open) return;
-  open.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-  if (focusIsNowhere() || document.activeElement === open)
-    open.querySelector<HTMLElement>(".p-play")?.focus({ preventScroll: true });
-}
-
 function act(press: Press, repeat: boolean) {
   if (!document.documentElement.hasAttribute("data-pad-focus")) {
     turnOnTv();
     document.documentElement.toggleAttribute("data-pad-focus", true);
     // With nothing selected, show the starting point before acting on it.
-    if (press !== "b" && focusIsNowhere() && !player()) {
+    if (press !== "b" && focusIsNowhere() && !openPlayer()) {
       focusPageStart();
       return;
     }
@@ -165,10 +148,9 @@ function act(press: Press, repeat: boolean) {
   if (arrow) padPress(arrow, repeat);
   else if (press === "a") ok();
   else if (press === "b") padPress("GoBack");
-  else if (press === "start") start();
+  else if (press === "start") showPlayerControls(focusIsNowhere());
   else {
-    const open = player();
-    const key = open && (open.classList.contains("lv-player") ? LIVE : PLAYER)[press];
+    const key = playerCommand(press);
     if (key) padPress(key);
   }
 }

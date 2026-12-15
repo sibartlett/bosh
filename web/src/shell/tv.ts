@@ -1,3 +1,4 @@
+import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel, enterGuide } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
@@ -47,7 +48,7 @@ function savedLayout() {
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
 function scope(): ParentNode {
-  return activeMenu() ?? document.querySelector(".player:not(.mini) .p-queue") ?? document;
+  return activeMenu() ?? playerQueue() ?? document;
 }
 
 function candidates(from: Element | null): HTMLElement[] {
@@ -267,7 +268,7 @@ function focusFirst(key?: string) {
   }
   const main = document.querySelector("main");
   if (!main) {
-    if (!document.querySelector("section.player:not(.mini)")) waitForContent(document.body);
+    if (!openPlayer()) waitForContent(document.body);
     return;
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
@@ -344,7 +345,7 @@ function onKey(e: KeyboardEvent) {
     (here ?? document.body).dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
-  const player = document.querySelector("section.player:not(.mini)");
+  const player = openPlayer();
   if (player && !here?.closest(".tv-select")) {
     // Back does what Escape does there: closes a panel, then leaves.
     if (back) {
@@ -352,13 +353,8 @@ function onKey(e: KeyboardEvent) {
       escape();
       return;
     }
-    // The player keeps its own keys with nothing focused, and Left and
-    // Right on the seek bar; from its buttons, the arrows move between them.
-    const across = e.key === "ArrowLeft" || e.key === "ArrowRight";
-    if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across))
-      return;
-    player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    const control = controlDirection(here, e.key, pad);
+    if (!arrows.has(e.key) || !here) return;
+    const control = playerDirection(player, here, e.key, pad);
     if (control === "native") return;
     e.stopImmediatePropagation();
     if (control === "handled") {
@@ -618,7 +614,7 @@ export function turnOnTv() {
   tvWatchers.forEach((changed) => changed());
   // Once the page has drawn again for TV mode.
   firstFrame = requestAnimationFrame(() => {
-    if (onTv() && !document.querySelector("section.player:not(.mini)")) focusFirst();
+    if (onTv() && !openPlayer()) focusFirst();
   });
 }
 

@@ -722,7 +722,11 @@
   function confirm() {
     const here = document.activeElement;
     const nowhere = !here || here === document.body || here.matches("main");
-    if (playerOpen() && (nowhere || here.matches("section.player, .p-bar") || !here.closest("section.player"))) {
+    if (
+      playerOpen() &&
+      !here?.closest(".tv-select") &&
+      (nowhere || here.matches("section.player, .p-bar") || !here.closest("section.player"))
+    ) {
       send("k");
       return;
     }

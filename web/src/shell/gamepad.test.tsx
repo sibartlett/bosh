@@ -1601,3 +1601,50 @@ test("Down enters the selected guide cell and only Up from the first channel exi
   press(pad, "up");
   expect(focused()).toBe("0");
 });
+
+test("the queue keeps controller focus inside and receives Back as Escape once", () => {
+  const escape = vi.fn();
+  render(
+    <section
+      className="player"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") escape();
+      }}
+    >
+      <button data-n="0">Background</button>
+      <aside className="p-queue">
+        <button data-n="1">Queue one</button>
+        <button data-n="4">Queue two</button>
+      </aside>
+    </section>,
+  );
+  const pad = makePad();
+  plug(pad);
+  screen.getByText("Queue one").focus();
+  press(pad, "left");
+  expect(focused()).toBe("1");
+  press(pad, "down");
+  expect(focused()).toBe("4");
+  press(pad, "b");
+  expect(escape).toHaveBeenCalledOnce();
+});
+
+test("OK in a player dropdown commits the choice without toggling playback", () => {
+  const change = vi.fn();
+  render(
+    <section className="player">
+      <select data-n="0" onChange={change}>
+        <option>English</option>
+        <option>French</option>
+      </select>
+    </section>,
+  );
+  const pad = makePad();
+  plug(pad);
+  screen.getByRole("combobox").focus();
+  press(pad, "a");
+  press(pad, "down");
+  press(pad, "a");
+  expect(change).toHaveBeenCalledOnce();
+  expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("French");
+});
