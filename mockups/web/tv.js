@@ -46,9 +46,36 @@
   const browsing = () =>
     matchMedia("(min-width: 681px)").matches &&
     !!document.querySelector(
-      "main :is(.movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
+      "main :is(.search-browse, [data-edit-search], .movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
     );
   let desktopStop = null;
+
+  // Only an arrow that actually moved focus into a field can hand it back.
+  // Typing can change the search route while the same input stays focused.
+  let arrowField = null;
+  function rememberField(previous) {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLInputElement) || field === previous || field.selectionStart === null) return;
+    arrowField = field;
+    field.addEventListener(
+      "blur",
+      () => {
+        arrowField = null;
+      },
+      { once: true },
+    );
+  }
+
+  function fieldExit(here) {
+    return (
+      here instanceof HTMLInputElement &&
+      here === arrowField &&
+      here.selectionStart !== null &&
+      here.selectionStart === here.selectionEnd &&
+      !here.list &&
+      !here.closest('[aria-expanded="true"], [role=combobox]')
+    );
+  }
 
   let pointerX, pointerY;
   function leaveArrows(e) {
@@ -58,6 +85,7 @@
       pointerX = e.clientX;
       pointerY = e.clientY;
     } else desktopStop = null;
+    arrowField = null;
     if (!desktopArrows && !padMode) return;
     if (e && padMode) {
       padMode = false;
@@ -420,11 +448,13 @@
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {
+      const exit = fieldExit(here);
       if (
         player ||
+        (!exit && here?.closest("form, input")) ||
         document.querySelector("dialog[open]") ||
         here?.closest(
-          "form, input, textarea, select, [contenteditable], [role=slider], [role=tablist], [role=combobox], [role=listbox], [role=radiogroup], .lv-guide, details.mock",
+          "textarea, select, [contenteditable], [role=slider], [role=tablist], [role=combobox], [role=listbox], [role=radiogroup], .lv-guide, details.mock",
         )
       )
         return;
@@ -432,9 +462,18 @@
         desktopArrows = true;
         e.preventDefault();
         resumeArrows();
+        rememberField(here);
         return;
       }
-      if (!here.matches("a[href], button, summary, [aria-current]")) return;
+      if (!exit && !here.matches("a[href], button, summary, [aria-current]")) return;
+      if (exit && e.key === "ArrowDown" && here.matches('[role="search"] input')) {
+        const result = document.querySelector("main .search-head ~ .movie-shelf a[href]");
+        if (result && shown(result)) {
+          e.preventDefault();
+          move(result, e.key);
+          return;
+        }
+      }
     }
     if (player) {
       // Back does what Escape does there: closes a panel, then leaves.
@@ -500,6 +539,7 @@
     e.preventDefault();
     if (desktop) desktopArrows = true;
     if (next) move(next, e.key);
+    if (desktop) rememberField(here);
   });
   // A page opens with focus on its first action, so the remote has somewhere to start.
   function focusFirst() {

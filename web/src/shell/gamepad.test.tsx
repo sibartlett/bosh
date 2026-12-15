@@ -335,6 +335,84 @@ test("Down skips carousel controls and the card's context menu shortcut", () => 
   expect(focused()).toBe("9");
 });
 
+test("desktop arrows leave a text field only at the matching caret boundary", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <button data-n="0">Before</button>
+      <input data-n="1" defaultValue="film" />
+      <button data-n="2">After</button>
+      <button data-n="4">Below</button>
+    </main>,
+  );
+  const before = screen.getByText("Before");
+  const after = screen.getByText("After");
+  const field = screen.getByRole<HTMLInputElement>("textbox");
+  before.focus();
+  fireEvent.keyDown(before, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(field);
+  field.setSelectionRange(0, 4);
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowDown"]) expect(fireEvent.keyDown(field, { key })).toBe(true);
+  field.setSelectionRange(0, 0);
+  expect(fireEvent.keyDown(field, { key: "ArrowRight" })).toBe(true);
+  fireEvent.keyDown(field, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(before);
+  fireEvent.keyDown(before, { key: "ArrowRight" });
+  field.setSelectionRange(4, 4);
+  expect(fireEvent.keyDown(field, { key: "ArrowLeft" })).toBe(true);
+  fireEvent.keyDown(field, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(after);
+  fireEvent.keyDown(after, { key: "ArrowLeft" });
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(focused()).toBe("4");
+});
+
+test("Down from arrow-entered Search skips filters while editing and other entry methods keep native keys", () => {
+  startTv();
+  render(
+    <>
+      <form role="search" data-tv="bar">
+        <input type="search" data-n="0" />
+      </form>
+      <main data-browse="">
+        <button data-n="3">Filter</button>
+        <section className="search-kind">
+          <a href="/film" data-n="6">
+            Film
+          </a>
+        </section>
+      </main>
+    </>,
+  );
+  const filter = screen.getByText("Filter");
+  const field = screen.getByRole("searchbox");
+  filter.focus();
+  const enter = () => {
+    fireEvent.keyDown(filter, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(field);
+  };
+  enter();
+  for (const options of [{ shiftKey: true }, { ctrlKey: true }, { isComposing: true }]) {
+    expect(fireEvent.keyDown(field, { key: "ArrowDown", ...options })).toBe(true);
+  }
+  field.setAttribute("aria-expanded", "true");
+  expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
+  field.removeAttribute("aria-expanded");
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(focused()).toBe("6");
+  field.focus();
+  expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
+  filter.focus();
+  enter();
+  fireEvent.pointerDown(field);
+  expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
+  filter.focus();
+  enter();
+  fireEvent.keyDown(field, { key: "Tab" });
+  expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
+});
+
 test("desktop arrows leave fields, widgets, scroll regions, guide and player controls alone", () => {
   startTv();
   render(

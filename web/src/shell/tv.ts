@@ -542,6 +542,33 @@ function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }
 
+// Only an arrow that actually moved focus into a field can hand it back.
+// Typing can change the search route while the same input stays focused.
+let arrowField: HTMLInputElement | null = null;
+function rememberField(previous: Element | null) {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement) || field === previous || field.selectionStart === null) return;
+  arrowField = field;
+  field.addEventListener(
+    "blur",
+    () => {
+      arrowField = null;
+    },
+    { once: true },
+  );
+}
+
+function fieldExit(here: Element | null) {
+  return (
+    here instanceof HTMLInputElement &&
+    here === arrowField &&
+    here.selectionStart !== null &&
+    here.selectionStart === here.selectionEnd &&
+    !here.list &&
+    !here.closest('[aria-expanded="true"], [role=combobox]')
+  );
+}
+
 let pointerX: number | undefined;
 let pointerY: number | undefined;
 
@@ -555,6 +582,7 @@ function leaveArrows(e?: PointerEvent) {
     pointerX = e.clientX;
     pointerY = e.clientY;
   } else desktopStop = null;
+  arrowField = null;
   const pad = document.documentElement.hasAttribute("data-pad-focus");
   if (!desktopArrows && !pad) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
@@ -615,9 +643,11 @@ function desktopKey(e: KeyboardEvent) {
   const here = document.activeElement;
   const area = scope();
   if (area !== document && !(area instanceof Element && area.matches('[role="dialog"][data-tv=panel]'))) return;
+  const exit = fieldExit(here);
   if (
+    (!exit && here?.closest("form, input")) ||
     here?.closest(
-      "form, input, textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .lv-guide, .player",
+      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .lv-guide, .player",
     )
   )
     return;
@@ -625,11 +655,21 @@ function desktopKey(e: KeyboardEvent) {
     desktopArrows = true;
     e.preventDefault();
     resumeArrows();
+    rememberField(here);
     return;
   }
   // In particular, a focusable scroll region keeps native scrolling.
-  if (!here?.matches("a[href], button, summary, [aria-current]")) return;
+  if (!exit && !here?.matches("a[href], button, summary, [aria-current]")) return;
+  if (exit && e.key === "ArrowDown" && here?.matches('[role="search"] input')) {
+    const result = document.querySelector<HTMLElement>("main .search-kind a[href]");
+    if (result && shown(result)) {
+      e.preventDefault();
+      move(result, e.key);
+      return;
+    }
+  }
   moveByArrow(e, here, false);
+  rememberField(here);
   if (e.defaultPrevented) desktopArrows = true;
 }
 

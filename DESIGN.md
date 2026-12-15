@@ -4744,9 +4744,13 @@ What the mockup uses, and the rules for the client:
   Enter opens the selected title with focus on Play or Resume. Tab and
   Shift+Tab resume normal focus order with visible keyboard focus.
   Moving or clicking the pointer hides the desktop arrow ring. TV and
-  controller navigation show the ring even after a mouse click. Fields,
-  selection controls, playback, the guide, forms and scrolling text keep
-  their keys. The layout stays the same.
+  controller navigation show the ring even after a mouse click.
+  In a single-line text field reached by arrow, Up and Down leave the field.
+  Left leaves at the start and Right at the end. Down from Search goes
+  straight to the first available result. Selected text, open suggestions,
+  multiline fields and fields reached by click, Tab or `/` keep their keys.
+  Selection controls, playback, the guide, other form controls and scrolling
+  text keep their keys. The layout stays the same.
 - **A TV's remote** (TV browsers only): the arrows move focus to the
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the

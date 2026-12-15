@@ -2087,7 +2087,12 @@ confirmed web-client session:
   the remote's directional navigation. TV and controller focus stays visible
   even when the browser last received pointer input.
   Enter activates the focused item. Opening a title this way focuses Play or
-  Resume. Pointer use or Tab ends directional navigation. Keep the desktop
+  Resume. Pointer use or Tab ends directional navigation.
+  In a single-line text field reached by arrow, Up and Down move focus,
+  Left leaves at the beginning and Right at the end. Down from Search
+  goes to the first available result, skipping the filters. With selected
+  text, open suggestions, composition or a modifier key, preserve native
+  editing. Fields reached by click, Tab or `/` keep their arrows. Keep the desktop
   layout, normal Tab order, Escape behavior and existing keys for fields,
   forms, selection controls, scrolling text, the guide and playback.
 - **TV mode** in the user menu switches layouts in place from 681px up.
