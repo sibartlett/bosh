@@ -3,7 +3,8 @@ import { across, edge, forward as toward, type Handler } from "./direction";
 
 const card = ".entry,.resume-card";
 function playable(el: HTMLElement) {
-  return el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true], .unavailable") && shown(el);
+  // An unavailable title is still a stop: its page says why it can't play.
+  return el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true]") && shown(el);
 }
 
 export function cards(row: Element) {

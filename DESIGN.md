@@ -564,7 +564,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
   enlarged card and its ring. Coming back restores the selected card and
-  the shelf’s scroll position when the card still exists. Right stops on the last card. Down from
+  the shelf’s scroll position when the card still exists. Right stops on the last card. An unavailable
+  card is a stop like any other: its page says why it can't play. Down from
   library tabs enters the first playable row and Up returns to the selected tab,
   by way of the row's own link (All, View collection) from the card under it.
 - Home opens with **Continue Watching** with Undo, then recent arrivals,

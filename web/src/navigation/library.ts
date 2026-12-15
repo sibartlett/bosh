@@ -14,7 +14,7 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
   const main = from.closest("main");
   const tab = main?.querySelector<HTMLElement>(".library-sections [aria-current]");
   if (!main || !tab || !shown(tab)) return;
-  // Ignore shelves that contain only placeholders or unavailable items.
+  // Ignore shelves that contain only placeholders or disabled items.
   for (const shelf of main.querySelectorAll(".poster-row")) {
     const first = cards(shelf)[0];
     if (!first) continue;

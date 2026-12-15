@@ -128,21 +128,27 @@ html.tv .sheet-actions .split-play:not([data-alternatives]) .action:first-child 
   border-radius: var(--radius-full);
 }
 
-.tv .sheet-actions {
+/* A controller without the TV layout gets the same room at a row's ends
+   and the same Remove button, without moving anything on the page: its
+   mark comes and goes with the pointer. */
+:is(.tv, [data-pad-focus]) .sheet-actions {
   scroll-margin-block: 72px 24px;
 }
-.tv .poster-row {
-  padding: 16px 20px 18px;
-  column-gap: 24px;
+:is(.tv, [data-pad-focus]) .poster-row {
+  padding-inline: 20px;
   margin-inline: -20px;
   scroll-padding-inline: 20px;
 }
+.tv .poster-row {
+  padding-block: 16px 18px;
+  column-gap: 24px;
+}
 
-.tv .resume-hide {
+:is(.tv, [data-pad-focus]) .resume-hide {
   visibility: hidden;
   opacity: 0;
 }
-.tv .resume-item:focus-within .resume-hide {
+:is(.tv, [data-pad-focus]) .resume-item:focus-within .resume-hide {
   visibility: visible;
   opacity: 1;
 }

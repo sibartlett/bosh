@@ -804,6 +804,20 @@ client's downloads are built)
   [playback.md: progress and
   markers](playback.md#progress-and-markers).
 
+**CLI-27 · Arrows on a TV's remote and a controller**
+- Set up: a Samsung TV's and an LG TV's browser with their remotes, and
+  a desktop browser with a game controller and the TV layout turned
+  off; a server with Live TV and a library with long shelves.
+- Do, with each: open a later program in the guide, go Back, then press
+  Right. Hold Right across a long shelf, let go, then go the other way.
+  Open the player's queue, move inside it and go Back once.
+- Pass: Right lands on the next program on the same channel. The
+  focused title and its whole ring stay in view. Playback stays open
+  after Back, and the next arrow moves from a player control in sight.
+  Note the TV, its browser and the controller.
+- Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),
+  [web.md: browsers and devices](web.md#browsers-and-devices).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -1003,6 +1017,7 @@ built:
   VAAPI).
 - **Live TV's 1080p feed**: CLI-20.
 - **Game controllers**: CLI-21.
+- **Arrows on a remote and a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 - **Before the web client's downloads are built** (under consideration):

@@ -1874,3 +1874,26 @@ test("on a TV a date keeps Right for its parts and gives up Left, and a number g
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
   expect(focused()).toBe("8");
 });
+
+test("an unavailable card is a stop in its shelf", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <div className="poster-row">
+        <a href="/a" className="entry" data-n="0">
+          Here
+        </a>
+        <a href="/b" className="entry unavailable" data-n="1">
+          Offline
+        </a>
+        <a href="/c" className="entry" data-n="2">
+          After
+        </a>
+      </div>
+    </main>,
+  );
+  screen.getByText("Here").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(focused()).toBe("1");
+});
