@@ -1738,3 +1738,35 @@ test("controller input resumes the desktop stop after a pointer move without act
   press(pad, "a");
   expect(click).toHaveBeenCalledOnce();
 });
+
+test("a flat shelf measures only the next card and skips unavailable neighbors", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <div className="poster-row">
+        <button className="entry" data-n="0">
+          First
+        </button>
+        <button className="entry" data-n="1">
+          Next
+        </button>
+        <button className="entry" disabled>
+          Missing
+        </button>
+        <button className="entry" data-n="2">
+          Last
+        </button>
+      </div>
+    </main>,
+  );
+  const first = screen.getByText("First");
+  first.focus();
+  const last = screen.getByText("Last");
+  const measure = vi.fn(() => new DOMRect(200, 0, 80, 80));
+  last.getBoundingClientRect = measure;
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(focused()).toBe("1");
+  expect(measure).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(last);
+});

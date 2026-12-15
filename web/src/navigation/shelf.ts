@@ -2,10 +2,12 @@ import { shown, focusable } from "../ui/focusable";
 import type { Handler } from "./direction";
 
 const card = ".entry,.resume-card";
+function playable(el: HTMLElement) {
+  return el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true], .unavailable") && shown(el);
+}
+
 export function cards(row: Element) {
-  return [...row.querySelectorAll<HTMLElement>(card)].filter(
-    (el) => el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true], .unavailable") && shown(el),
-  );
+  return [...row.querySelectorAll<HTMLElement>(card)].filter(playable);
 }
 
 // The row owns its last stop. Removing a row discards its memory.
@@ -33,6 +35,14 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if ((key !== "ArrowLeft" && key !== "ArrowRight") || !from.matches(card)) return;
   const row = from.closest(".poster-row");
   if (!row) return;
+  // Most shelves are a flat strip. Check the adjacent card before
+  // measuring every poster. Wrapped cards and gaps use the full search.
+  if (from.parentElement === row) {
+    const forward = (key === "ArrowRight") !== (getComputedStyle(row).direction === "rtl");
+    const adjacent = forward ? from.nextElementSibling : from.previousElementSibling;
+    if (adjacent instanceof HTMLElement && adjacent.matches(card) && playable(adjacent) && nearest([adjacent]))
+      return adjacent;
+  }
   const next = nearest(cards(row).filter((el) => el !== from));
   return next ?? (key === "ArrowLeft" ? (rail() ?? "exit") : "handled");
 };
