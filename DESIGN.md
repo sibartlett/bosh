@@ -4769,7 +4769,8 @@ What the mockup uses, and the rules for the client:
   the top of the page. Skip to content stays in Tab order only.
   Up from a card reaches a button in its corner
   (Remove from Continue Watching), Down goes back to the card. A text
-  field keeps Left and Right until its caret reaches the end; radios and
+  field keeps Left and Right until its caret reaches the end, and a date
+  or a time keeps them for its parts; radios and
   tabs keep Left and Right. OK on a dropdown opens the choices with the
   current one checked and focused. Up and Down move through available
   choices. OK applies the choice and Back cancels. Both return to the field.

@@ -19,8 +19,9 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
     if (!first) continue;
     if (strip) return remembered(shelf) ?? first;
     if (row !== shelf) return;
-    // A shelf's own link (All, View collection) sits between it and the tabs.
+    // A shelf's own link (All, View collection) comes first from the cards
+    // that reach it: the one below it, and a short row's last.
     const link = shelf.closest(".shelf")?.querySelector<HTMLElement>(".heading a");
-    return link && shown(link) ? undefined : tab;
+    return (link && shown(link) ? nearest([link]) : null) ?? tab;
   }
 };

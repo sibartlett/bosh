@@ -122,7 +122,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
     save.mutate(change);
   };
   const hardware = transcoder ? encoderNames(transcoder.hardware) : [];
-  const limits = useOpened(fewer || aboutFields(save.error));
+  const limits = useOpened(fewer || aboutFields(save.error), !hardware.length);
   return (
     <>
       {!transcoder && (
@@ -158,7 +158,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
       {transcoder?.rockchip_chip_unknown && <ChipUnknown hidden={transcoder.rockchip_chip_hidden} className="mt-6" />}
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
-          <details className="mt-6 rounded-lg bg-sunken p-5" {...limits} open={!hardware.length || limits.open}>
+          <details className="mt-6 rounded-lg bg-sunken p-5" {...limits}>
             <summary className="cursor-pointer font-semibold">
               {t("playback.limits")} ·{" "}
               <span className="font-normal">

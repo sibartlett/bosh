@@ -52,6 +52,8 @@ export function forgetField() {
   arrowField = null;
 }
 
+const parted = "input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
+
 // Keyboard input uses native editing. Synthetic controller events need
 // an explicit caret move or selection collapse, including at either edge.
 export function fieldOwns(el: Element, key: string, pad: boolean) {
@@ -61,8 +63,8 @@ export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;
-  // A field without a caret (a number's, a date's) keeps Right for its own parts.
-  if (start === null || end === null) return !pad && key === "ArrowRight" && el.value.length > 0;
+  // A date or a time has parts and no caret: a remote's Left and Right move between them.
+  if (start === null || end === null) return !pad && el.matches(parted);
   const forward = toward(el, key);
   const caret = forward ? end : start;
   const next = start !== end ? caret : caret + (forward ? 1 : -1);

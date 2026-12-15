@@ -1844,18 +1844,27 @@ test("Up from a library's first shelf reaches the shelf's own link before the ta
   screen.getByText("Two").focus();
   fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
   expect(focused()).toBe("5");
+  // A card the link isn't above still returns to the selected tab.
+  screen.getByText("One").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(focused()).toBe("0");
 });
 
-test("a field without a caret keeps Right for its own parts on a TV", () => {
+test("on a TV a date keeps Left and Right for its parts, and a number gives them up", () => {
   startTv();
   setTvMode(true);
   render(
     <main>
-      <input type="number" aria-label="Streams" defaultValue="12" data-n="3" />
-      <button data-n="4">Next</button>
+      <input type="date" aria-label="Since" defaultValue="2026-12-01" data-n="3" />
+      <input type="number" aria-label="Streams" defaultValue="12" data-n="4" />
+      <button data-n="5">More</button>
     </main>,
   );
-  screen.getByLabelText("Streams").focus();
+  screen.getByLabelText("Since").focus();
   expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" })).toBe(true);
   expect(focused()).toBe("3");
+  screen.getByLabelText("Streams").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(focused()).toBe("5");
 });
