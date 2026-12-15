@@ -399,6 +399,8 @@ test("Down from arrow-entered Search skips filters while editing and other entry
   field.setAttribute("aria-expanded", "true");
   expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
   field.removeAttribute("aria-expanded");
+  // Moving the mouse while typing must not strand focus in Search.
+  fireEvent.pointerMove(document.body, { clientX: 120, clientY: 30 });
   fireEvent.keyDown(field, { key: "ArrowDown" });
   expect(focused()).toBe("6");
   field.focus();

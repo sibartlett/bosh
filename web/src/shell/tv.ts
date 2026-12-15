@@ -582,7 +582,7 @@ function leaveArrows(e?: PointerEvent) {
     pointerX = e.clientX;
     pointerY = e.clientY;
   } else desktopStop = null;
-  arrowField = null;
+  if (e?.type !== "pointermove") arrowField = null;
   const pad = document.documentElement.hasAttribute("data-pad-focus");
   if (!desktopArrows && !pad) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
@@ -664,6 +664,7 @@ function desktopKey(e: KeyboardEvent) {
     const result = document.querySelector<HTMLElement>("main .search-kind a[href]");
     if (result && shown(result)) {
       e.preventDefault();
+      desktopArrows = true;
       move(result, e.key);
       return;
     }

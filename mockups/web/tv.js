@@ -85,7 +85,7 @@
       pointerX = e.clientX;
       pointerY = e.clientY;
     } else desktopStop = null;
-    arrowField = null;
+    if (e?.type !== "pointermove") arrowField = null;
     if (!desktopArrows && !padMode) return;
     if (e && padMode) {
       padMode = false;
@@ -470,6 +470,7 @@
         const result = document.querySelector("main .search-head ~ .movie-shelf a[href]");
         if (result && shown(result)) {
           e.preventDefault();
+          desktopArrows = true;
           move(result, e.key);
           return;
         }
