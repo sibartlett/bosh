@@ -1672,3 +1672,44 @@ test.each([false, true])("shelf moves reveal each new card immediately (repeat %
   expect(document.activeElement).toBe(next);
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }));
 });
+
+test("desktop arrows leave the first channel and stay inside program details", () => {
+  startTv();
+  const { rerender } = render(
+    <main data-browse="">
+      <button data-n="0">Filters</button>
+      <div data-lv-guide="">
+        <div role="row" aria-rowindex={1}>
+          <button data-key="now" data-n="3">
+            Now
+          </button>
+        </div>
+      </div>
+    </main>,
+  );
+  const arrow = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+  screen.getByText("Filters").focus();
+  arrow("ArrowDown");
+  expect(focused()).toBe("3");
+  arrow("ArrowUp");
+  expect(focused()).toBe("0");
+  rerender(
+    <main data-browse="">
+      <button data-n="1">Background</button>
+      <dialog open data-tv="panel">
+        <h2 tabIndex={-1} data-n="0">
+          Program
+        </h2>
+        <button data-n="3">Watch</button>
+        <button data-n="4">Record</button>
+      </dialog>
+    </main>,
+  );
+  screen.getByText("Program").focus();
+  arrow("ArrowDown");
+  expect(focused()).toBe("3");
+  arrow("ArrowRight");
+  expect(focused()).toBe("4");
+  arrow("ArrowUp");
+  expect(focused()).toBe("4");
+});

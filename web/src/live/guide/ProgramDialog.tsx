@@ -106,7 +106,7 @@ export function ProgramDialog(props: {
     p.rating,
   ].filter(Boolean);
   return (
-    <dialog {...modal} className="lv-dialog" aria-labelledby="lv-dlg-title">
+    <dialog {...modal} data-tv="panel" className="lv-dialog" aria-labelledby="lv-dlg-title">
       <div className="lv-dlg-hero">
         <ProgramPicture
           work={p.work}

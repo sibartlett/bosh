@@ -224,7 +224,7 @@ function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
 }
 
-function directional() {
+export function directional() {
   return onTv() || document.documentElement.hasAttribute("data-pad-focus") || (desktopArrows && !!desktopPage());
 }
 
@@ -510,12 +510,13 @@ function desktopKey(e: KeyboardEvent) {
     return;
   const here = document.activeElement;
   const area = scope();
-  if (area !== document && !(area instanceof Element && area.matches('[role="dialog"][data-tv=panel]'))) return;
+  if (area !== document && !(area instanceof Element && area.matches('[data-tv=panel]:is(dialog, [role="dialog"])')))
+    return;
   const exit = fieldExit(here) || (desktopArrows && here?.matches(segmentInput));
   if (
     (!exit && here?.closest("form, input")) ||
     here?.closest(
-      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], [data-lv-guide], .player",
+      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .player",
     )
   )
     return;
@@ -527,7 +528,9 @@ function desktopKey(e: KeyboardEvent) {
     return;
   }
   // In particular, a focusable scroll region keeps native scrolling.
-  if (!exit && !here?.matches("a[href], button, summary, [aria-current]")) return;
+  if (here && guidePanel(here) && !here.matches("[data-key]")) return;
+  const heading = area !== document && here?.matches('h2[tabindex="-1"]');
+  if (!exit && !heading && !here?.matches("a[href], button, summary, [aria-current]")) return;
   moveByArrow(e, here, false);
   if (e.defaultPrevented) desktopArrows = true;
 }

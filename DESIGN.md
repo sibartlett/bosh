@@ -4806,7 +4806,9 @@ What the mockup uses, and the rules for the client:
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
   it; numbers typed go to that channel. On TV, Down into today's guide
-  starts on the current program. Returning to the grid keeps the chosen
+  starts on the current program. With desktop arrow navigation, Up from
+  the first channel returns to the toolbar. Arrows in program details move
+  from the heading to the actions within the dialog. Returning to the grid keeps the chosen
   time until the viewer selects Now. A line above the time
   scale shows the focused program’s full name and time, even for a
   narrow cell. In the live player, Page Up and

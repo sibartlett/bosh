@@ -28,7 +28,7 @@ import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon, matches, PHONE } from "../../ui";
-import { onTv } from "../../shell/tv";
+import { directional, onTv } from "../../shell/tv";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -533,6 +533,9 @@ export function Guide(props: {
     if (!target || event.altKey || event.ctrlKey || event.metaKey) return;
     const [rowText, which] = (target.dataset.key ?? "").split(":");
     const row = Number(rowText);
+    // Let desktop directional navigation take Up to the toolbar. Tab entry
+    // keeps the guide's normal key handling. TV handles exits on capture.
+    if (row === 0 && event.key === "ArrowUp" && directional() && !event.shiftKey) return;
     const data = rowData(row);
     const programs = unitsIn(data?.programs ?? []);
     const here = which === "c" ? -1 : programs.findIndex((p) => String(p.start) === which);

@@ -2125,6 +2125,9 @@ confirmed web-client session:
   Fields reached by click, Tab or `/` keep their arrows. Keep the desktop
   layout, normal Tab order, Escape behavior and existing keys for fields,
   forms, selection controls, scrolling text, the guide and playback.
+  When entered by arrow, Up from the first guide channel returns to the
+  toolbar. In a program dialog arrows move from its heading to its actions
+  and stay in the dialog.
 - **TV mode** in the user menu switches layouts in place from 681px up.
   **Exit TV mode** is available at any width. Return focus to the profile
   button. A choice applies across profiles in this browser and overrides

@@ -530,13 +530,17 @@
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {
+      const dialog = document.querySelector("dialog[open]");
+      const program = dialog?.querySelector(".lv-dlg-actions");
+      const guideExit = desktopArrows && e.key === "ArrowUp" && here?.closest('.lv-guide [aria-rowindex="1"]');
       const exit = fieldExit(here) || (desktopArrows && here?.matches("[data-nav-segments] input[type=radio]"));
       if (
         player ||
         (!exit && here?.closest("form, input")) ||
-        document.querySelector("dialog[open]") ||
+        (dialog && !program) ||
+        (!guideExit && here?.closest(".lv-guide")) ||
         here?.closest(
-          "textarea, select, [contenteditable], [role=slider], [role=tablist], [role=combobox], [role=listbox], [role=radiogroup], .lv-guide, details.mock",
+          "textarea, select, [contenteditable], [role=slider], [role=tablist], [role=combobox], [role=listbox], [role=radiogroup], details.mock",
         )
       )
         return;
@@ -547,7 +551,8 @@
         rememberField(here);
         return;
       }
-      if (!exit && !here.matches("a[href], button, summary, [aria-current]")) return;
+      if (!exit && !(program && here.matches("h2")) && !here.matches("a[href], button, summary, [aria-current]"))
+        return;
     }
     if (player) {
       // Back does what Escape does there: closes a panel, then leaves.
