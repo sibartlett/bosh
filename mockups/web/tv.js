@@ -312,6 +312,7 @@
     if (part(el) !== "rail") railReturn = null;
     else if (previous && part(previous) === "page") railReturn = previous;
     el.focus({ preventScroll: true });
+    rememberField(previous);
     const vertical = key === "ArrowUp" || key === "ArrowDown";
     el.scrollIntoView({
       block: vertical ? "center" : "nearest",
@@ -540,7 +541,6 @@
     e.preventDefault();
     if (desktop) desktopArrows = true;
     if (next) move(next, e.key);
-    if (desktop) rememberField(here);
   });
   // A page opens with focus on its first action, so the remote has somewhere to start.
   function focusFirst() {

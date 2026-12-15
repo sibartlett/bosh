@@ -220,6 +220,7 @@ function move(el: HTMLElement, key: string) {
   const row = previous?.closest(".poster-row");
   if (row && previous instanceof HTMLElement && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
   el.focus({ preventScroll: true });
+  rememberField(previous);
   if (document.activeElement !== el) return;
   const rail = el.closest<HTMLElement>("[data-tv=rail]");
   if (rail) {
@@ -670,7 +671,6 @@ function desktopKey(e: KeyboardEvent) {
     }
   }
   moveByArrow(e, here, false);
-  rememberField(here);
   if (e.defaultPrevented) desktopArrows = true;
 }
 

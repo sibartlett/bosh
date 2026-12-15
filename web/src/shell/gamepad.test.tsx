@@ -368,6 +368,25 @@ test("desktop arrows leave a text field only at the matching caret boundary", ()
   expect(focused()).toBe("4");
 });
 
+test("a keyboard can leave Search entered with a controller in desktop layout", () => {
+  startTv();
+  setTvMode(false);
+  render(
+    <main data-browse="">
+      <input type="search" data-n="0" />
+      <button data-n="3">Movie</button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  screen.getByText("Movie").focus();
+  press(pad, "up");
+  expect(focused()).toBe("0");
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "ArrowDown" });
+  expect(focused()).toBe("3");
+  expect(onTv()).toBe(false);
+});
+
 test("Down from arrow-entered Search skips filters while editing and other entry methods keep native keys", () => {
   startTv();
   render(
