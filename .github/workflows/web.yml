@@ -77,7 +77,21 @@ jobs:
         working-directory: demo
       - run: bun install --frozen-lockfile
         working-directory: site
-      - run: node node_modules/playwright-core/cli.js install --with-deps chromium webkit
+      # The browsers are kept between runs, by the versions the lockfile
+      # names. Their system packages still come from the runner's mirror,
+      # which has stalled a run: give up on it after four minutes and try
+      # once more.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('site/bun.lock') }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: node node_modules/playwright-core/cli.js install chromium webkit
+        working-directory: site
+      - run: |
+          deps() { timeout 240 node node_modules/playwright-core/cli.js install-deps chromium webkit; }
+          deps || deps
         working-directory: site
       - run: node capture/navigation.mjs
         working-directory: site
