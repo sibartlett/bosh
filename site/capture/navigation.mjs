@@ -1,15 +1,47 @@
-// Run against demo/dist. All responses stay local, including the media stand-ins.
+// Run against demo/dist and web/dist. All responses stay local, including the media stand-ins.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright-core";
 
 const dist = new URL("../../demo/dist/", import.meta.url);
+const client = new URL("../../web/dist/", import.meta.url);
 const base = "https://bosh.test/demo/";
 const films = JSON.parse(await readFile(new URL("../../demo/media.json", import.meta.url), "utf8"));
 const assets = Object.fromEntries(
   films.map(({ id }) => [id, { width: 1280, height: 720, duration: 180000, segments: Array(90).fill(2000) }]),
 );
+
+// A silent mono WAV keeps the player open without fetching a film or requiring video codecs.
+function silence() {
+  const sound = Buffer.alloc(44 + 8000 * 100, 128);
+  sound.write("RIFF");
+  sound.writeUInt32LE(sound.length - 8, 4);
+  sound.write("WAVEfmt ", 8);
+  sound.writeUInt32LE(16, 16);
+  sound.writeUInt16LE(1, 20);
+  sound.writeUInt16LE(1, 22);
+  sound.writeUInt32LE(8000, 24);
+  sound.writeUInt32LE(8000, 28);
+  sound.writeUInt16LE(1, 32);
+  sound.writeUInt16LE(8, 34);
+  sound.write("data", 36);
+  sound.writeUInt32LE(sound.length - 44, 40);
+  return sound;
+}
+
+// Serve the same marked shell that the worker returns when the server is unreachable.
+async function serveOffline(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (url.origin !== new URL(base).origin || url.pathname.startsWith("/api/")) return route.abort();
+  if (request.isNavigationRequest()) {
+    const html = await readFile(new URL("index.html", client), "utf8");
+    return route.fulfill({ contentType: "text/html", body: html.replace("<html ", "<html data-offline ") });
+  }
+  const file = new URL(url.pathname.slice(1), client);
+  return file.href.startsWith(client.href) ? route.fulfill({ path: fileURLToPath(file) }) : route.abort();
+}
 
 async function serve(route) {
   const request = route.request();
@@ -99,11 +131,12 @@ async function journey(browser, scenario, path, tv, run) {
   };
   const pad = (i) => page.evaluate((i) => window.pressPad(i), i);
   try {
-    await page.route("**/*", serve);
+    const offline = scenario === "offline";
+    await page.route("**/*", offline ? serveOffline : serve);
     await page.clock.setFixedTime(new Date("2026-12-15T08:55:00Z"));
     await page.addInitScript(setup, { tv, scenario });
-    await page.goto(base + path);
-    await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
+    await page.goto(new URL(path, offline ? new URL("/", base) : base).href);
+    if (!offline) await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
     await run({ page, focus, key, pad });
     assert.deepEqual(errors, []);
     console.log(browser.browserType().name(), scenario, "passed");
@@ -249,6 +282,56 @@ for (const engine of [chromium, webkit]) {
       await page.locator("[role=search] input").click();
       await key("ArrowDown");
       await focus("[role=search] input");
+    });
+    await journey(browser, "player overlays", "", true, async ({ page, focus, key, pad }) => {
+      await page.route("**/*.mp4*", (route) => route.fulfill({ contentType: "audio/wav", body: silence() }));
+      await focus(".resume-card");
+      await key("Enter", ".p-play");
+      const player = page.url();
+      await key("q", ".p-queue .p-button");
+      await key("ArrowDown", ".p-queue .q-btn");
+      await pad(1);
+      await page.locator(".p-queue").waitFor({ state: "hidden" });
+      await focus(".p-qbtn, .p-play");
+      await key("?", ".p-help .p-button");
+      await pad(1);
+      await page.locator(".p-help").waitFor({ state: "hidden" });
+      await focus(".p-qbtn, .p-play");
+      assert.equal(page.url(), player);
+    });
+    await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key }) => {
+      await page.locator("input[name=look-palette][value=tide]").waitFor({ state: "attached" });
+      await focus("main a");
+      await key("ArrowRight", "main input");
+      await key("ArrowDown", "main button");
+      await key("ArrowDown", "input[name=look-palette][value=tide]");
+      await key("ArrowRight", "input[value=plum]:checked");
+      await key("ArrowLeft", "input[value=tide]:checked");
+    });
+    await journey(browser, "account administration", "settings/users", true, async ({ page, focus, key }) => {
+      const guest = page.locator('a[href$="/settings/users/a/demo-guest"]');
+      await guest.waitFor();
+      await focus('main a[href$="/settings/libraries"]');
+      await key("ArrowRight", 'main a[href$="/settings/users"]');
+      await key("ArrowDown", "input[value=all]");
+      await key("ArrowRight", "input[value=admins]:checked");
+      await guest.waitFor({ state: "hidden" });
+      await page.locator('a[href$="/settings/users/a/demo-account"]').waitFor();
+      await key("ArrowLeft", "input[value=all]:checked");
+      await guest.waitFor();
+    });
+    await journey(browser, "offline", "my-list", true, async ({ page, key, focus }) => {
+      await page.locator(".dl-empty").waitFor();
+      await page.locator(".dl-offline-line:not(.is-back)").waitFor();
+      await key("ArrowLeft", ".dl-page summary");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await key("ArrowRight", ".dl-page summary");
+      await page.route("**/api/v1/server", (route) => route.fulfill({ json: { version: "test" } }));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".dl-offline-line.is-back a").waitFor();
+      assert.equal(new URL(page.url()).pathname, "/downloads");
+      await focus(".dl-page summary");
+      await key("ArrowUp", '.dl-offline-line a[href="/"]');
     });
     await journey(browser, "undo", "", true, async ({ page, focus, key }) => {
       await focus(".resume-card");

@@ -140,9 +140,16 @@ with local fixtures. It checks light and dark poster ring contrast against the
 page, outline clearance, reduced motion, shelf resizing, input changes, nested
 Back, the guide, collapsed sidebar, keyboard order, search editing, removal and
 Undo, dropdowns, a virtualized 1,200-title library, a simulated recording conflict
-and a delayed retry after an error. [Run it locally](../demo/README.md#navigation-regression-tests)
-or use the Web workflow. Playback, physical controls and screen readers still
-need separate coverage.
+and a delayed retry after an error. It also checks controller Back from the player
+queue and keyboard shortcuts, profile palette changes and the administrator account
+filter.
+
+The offline journey loads the built client with the offline marker the service
+worker normally supplies. It checks navigation between empty Downloads and the
+sidebar, then simulates a server response and checks that Go to Home becomes
+reachable without taking focus. [Run the suite locally](../demo/README.md#navigation-regression-tests)
+or use the Web workflow. Service worker caching, real video playback, physical
+controls and screen readers still need separate coverage.
 
 ## WebKit shelf performance follow-up
 

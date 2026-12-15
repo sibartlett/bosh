@@ -101,10 +101,12 @@ return a demo-only message.
 ## Navigation regression tests
 
 With the root and web dependencies installed, run these commands from the repository root.
-The suite loads the built demo directly in Chromium and WebKit. It uses local stand-ins
-for media, a simulated controller and a fixed clock. No server or film downloads are needed.
+The suite loads the built demo and the offline web client directly in Chromium and WebKit.
+It uses local media fixtures, a simulated controller and a fixed clock. No server or
+film downloads are needed.
 
 ```sh
+(cd web && bun run build)
 (cd demo && bun run build:app)
 (cd site && bun install --frozen-lockfile)
 node site/node_modules/playwright-core/cli.js install chromium webkit
