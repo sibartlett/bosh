@@ -114,9 +114,15 @@ html:is(.tv, .pad) .film-banner .back.on-art {
   scroll-margin-block-start: 76px;
 }
 :is(.tv, .pad) .poster-row {
-  margin-inline: -20px;
-  padding: 16px 20px 18px;
-  scroll-padding-inline: 20px;
+  --row-inset: min(20px, var(--space-gutter));
+  margin-inline: calc(-1 * var(--row-inset));
+  padding-inline: var(--row-inset);
+  scroll-padding-inline: var(--row-inset);
+}
+/* The taller rows are the TV layout's alone, so nothing moves when a
+   controller's mark comes and goes. */
+.tv .poster-row {
+  padding-block: 16px 18px;
   column-gap: 24px;
 }
 /* Continue Watching's ×: only on the card with focus, so the remote reaches

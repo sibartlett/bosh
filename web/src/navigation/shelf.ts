@@ -47,7 +47,7 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
   return next ?? edge(key, rail);
 };
 
-// Up reaches All directly above, or from the last playable card in a short row.
+// Up reaches All directly above, or from the last card that's a stop in a short row.
 export function shelfHeading(from: Element, to: Element, key: string, overlap: number, beyond: boolean) {
   if (!to.matches(".shelf .heading a")) return;
   if (key === "ArrowDown") return "skip";

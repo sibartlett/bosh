@@ -220,8 +220,7 @@
     const shelf = from.closest(".movie-shelf");
     if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
       const cards = all.filter(
-        (el) =>
-          shelf.contains(el) && el.matches(".entry, .resume-card") && !el.matches("[aria-disabled=true], .unavailable"),
+        (el) => shelf.contains(el) && el.matches(".entry, .resume-card") && !el.matches("[aria-disabled=true]"),
       );
       const adjacent = closest(from, key, cards);
       if (adjacent || key === "ArrowRight") return adjacent;
@@ -246,9 +245,7 @@
     const activeTab = document.querySelector(".library-sections [aria-current]");
     if (activeTab) {
       const first = [
-        ...document.querySelectorAll(
-          "main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true], .unavailable)",
-        ),
+        ...document.querySelectorAll("main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true])"),
       ].find(shown);
       if (first && key === "ArrowDown" && from.closest(".library-sections")) return remembered(first);
       if (key === "ArrowUp" && shelf && shelf.contains(first)) return activeTab;
@@ -335,10 +332,7 @@
             el.closest(".movie-shelf")?.contains(row) &&
             [...row.querySelectorAll(".entry, .resume-card")]
               .filter(
-                (card) =>
-                  card.matches(focusable) &&
-                  !card.matches(":disabled, [aria-disabled=true], .unavailable") &&
-                  shown(card),
+                (card) => card.matches(focusable) && !card.matches(":disabled, [aria-disabled=true]") && shown(card),
               )
               .at(-1) === from
           )

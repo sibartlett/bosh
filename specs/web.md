@@ -824,7 +824,8 @@ time left on the end's status.
   strip scrolls horizontally and keeps the selected section in view.
   On touch screens, each tab has a target at least 44 px tall, extending
   into the strip's padding without shifting the label.
-  On a remote, Down from the tabs enters the first playable shelf.
+  On a remote, Down from the tabs enters the first shelf with a card to
+  stop on; an unavailable poster is a stop, as its page says why.
   Up from that shelf returns to the active tab. Right at the end of a
   shelf keeps focus on its last card.
   Recommended uses the same two-line title and facts areas as Home,
@@ -2146,7 +2147,10 @@ confirmed web-client session:
   Connecting a controller, loading the page with one attached, or returning
   to the tab leaves the layout and focus unchanged. The first mapped button
   press or left-stick movement past the deadzone turns TV mode on for the
-  tab unless the user menu or `?tv=0` turned it off. While browsing with
+  tab unless the user menu or `?tv=0` turned it off. With it off, the
+  controller still gets a shelf's room at its ends (no more than the page's
+  edge) and, where there's a pointer to hover with, Continue Watching's
+  Remove on the focused card alone; nothing on the page moves. While browsing with
   nothing selected, the first direction or A highlights the first action.
   The D-pad and the left stick are the remote's arrows, repeating
   when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the

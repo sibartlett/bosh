@@ -1740,7 +1740,7 @@ test("controller input resumes the desktop stop after a pointer move without act
 });
 
 test.each(["flat", "card", "resume-item"])(
-  "a %s shelf measures only the next card and skips unavailable neighbors",
+  "a %s shelf measures only the next card and skips disabled neighbors",
   (kind) => {
     startTv();
     render(

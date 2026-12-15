@@ -130,27 +130,40 @@ html.tv .sheet-actions .split-play:not([data-alternatives]) .action:first-child 
 
 /* A controller without the TV layout gets the same room at a row's ends
    and the same Remove button, without moving anything on the page: its
-   mark comes and goes with the pointer. */
+   mark comes and goes with the pointer. The room is never more than the
+   page's own edge, so a narrow page doesn't scroll sideways. */
 :is(.tv, [data-pad-focus]) .sheet-actions {
   scroll-margin-block: 72px 24px;
 }
 :is(.tv, [data-pad-focus]) .poster-row {
-  padding-inline: 20px;
-  margin-inline: -20px;
-  scroll-padding-inline: 20px;
+  --row-inset: min(20px, var(--space-gutter));
+  padding-inline: var(--row-inset);
+  margin-inline: calc(-1 * var(--row-inset));
+  scroll-padding-inline: var(--row-inset);
 }
 .tv .poster-row {
   padding-block: 16px 18px;
   column-gap: 24px;
 }
 
-:is(.tv, [data-pad-focus]) .resume-hide {
+.tv .resume-hide {
   visibility: hidden;
   opacity: 0;
 }
-:is(.tv, [data-pad-focus]) .resume-item:focus-within .resume-hide {
+.tv .resume-item:focus-within .resume-hide {
   visibility: visible;
   opacity: 1;
+}
+/* A touch screen keeps its own Remove button under the title (browse.css). */
+@media (hover: hover) {
+  [data-pad-focus] .resume-hide {
+    visibility: hidden;
+    opacity: 0;
+  }
+  [data-pad-focus] .resume-item:focus-within .resume-hide {
+    visibility: visible;
+    opacity: 1;
+  }
 }
 
 html.tv .home-continue .resume-row {
