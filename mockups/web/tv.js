@@ -394,6 +394,8 @@
     // Choices in a row (radios, sliders) take Left and Right; Up and Down leave
     // them. A closed select takes none: OK opens it.
     if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
+    // A number has no caret and no parts: it gives up both.
+    if (el.matches("input[type=number]")) return false;
     // A text field moves its caret, until the caret reaches the end it's moving to.
     if (el.matches("input:not([type=checkbox]):not([type=button]):not([type=submit])") && across) {
       try {

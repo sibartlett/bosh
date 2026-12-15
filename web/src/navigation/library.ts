@@ -9,7 +9,8 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((el) => el !== from && shown(el));
     return nearest(links) ?? edge(key, rail);
   }
-  if (!(strip && key === "ArrowDown") && !(row && key === "ArrowUp")) return;
+  const link = !row && key === "ArrowUp" && from.matches(".shelf .heading a");
+  if (!(strip && key === "ArrowDown") && !(row && key === "ArrowUp") && !link) return;
   const main = from.closest("main");
   const tab = main?.querySelector<HTMLElement>(".library-sections [aria-current]");
   if (!main || !tab || !shown(tab)) return;
@@ -18,10 +19,11 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
     const first = cards(shelf)[0];
     if (!first) continue;
     if (strip) return remembered(shelf) ?? first;
+    // The first shelf's own link (All, View collection) is one stop on the way up.
+    if (link) return from.closest(".shelf")?.contains(shelf) ? tab : undefined;
     if (row !== shelf) return;
-    // A shelf's own link (All, View collection) comes first from the cards
-    // that reach it: the one below it, and a short row's last.
-    const link = shelf.closest(".shelf")?.querySelector<HTMLElement>(".heading a");
-    return (link && shown(link) ? nearest([link]) : null) ?? tab;
+    // It comes first from the cards that reach it: the one below it, and a short row's last.
+    const own = shelf.closest(".shelf")?.querySelector<HTMLElement>(".heading a");
+    return (own && shown(own) ? nearest([own]) : null) ?? tab;
   }
 };

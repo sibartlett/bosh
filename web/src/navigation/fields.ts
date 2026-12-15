@@ -63,8 +63,9 @@ export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;
-  // A date or a time has parts and no caret: a remote's Left and Right move between them.
-  if (start === null || end === null) return !pad && el.matches(parted);
+  // A date or a time has parts and no caret: a remote's Right moves through
+  // them and Left leaves, as before. A number has none and gives up both.
+  if (start === null || end === null) return !pad && key === "ArrowRight" && el.matches(parted) && !!el.value;
   const forward = toward(el, key);
   const caret = forward ? end : start;
   const next = start !== end ? caret : caret + (forward ? 1 : -1);

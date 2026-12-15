@@ -82,6 +82,8 @@ export function PlaybackStep(props: StepProps) {
       {settings.isPending && <Skeleton className="mt-8 h-80 w-full" />}
       {settings.data && (
         <PlaybackForm
+          // What Try again finds starts the form over: its limits and whether they show.
+          key={String(!!settings.data.transcoder)}
           {...props}
           view={settings.data}
           retrying={settings.isFetching}
