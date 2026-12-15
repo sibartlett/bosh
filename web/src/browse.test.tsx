@@ -161,6 +161,35 @@ test("Back restores the tapped poster and its shelf even when the tap did not mo
   expect(back.closest(".poster-row")?.scrollLeft).toBe(180);
 });
 
+test("Back restores the same show when Continue Watching advances to another episode", async () => {
+  const episode = (number: number) =>
+    work("ep" + number, "Episode " + number, 2020, {
+      kind: "episode",
+      episode: { show: "s1", show_title: "Slow Horses", season: 1, number, next: true },
+    });
+  let number = 2;
+  const home = () => ({
+    rows: [{ kind: "continue_watching", title: "Continue Watching", items: [heat, episode(number)] }],
+  });
+  signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: home() }),
+    "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+  });
+  const { client } = start("/");
+  const card = await screen.findByRole("button", { name: /^Play Slow Horses, S1 E2/ });
+  card.closest(".poster-row")!.scrollLeft = 180;
+  fireEvent.click(card);
+  expect(at.current).toBe("/play/ep2");
+  number = 3;
+  act(() => {
+    client.setQueryData(["home"], home());
+    at.go(-1);
+  });
+  const next = await screen.findByRole("button", { name: /^Play Slow Horses, S1 E3/ });
+  await waitFor(() => expect(document.activeElement === next).toBe(true));
+  expect(next.closest(".poster-row")?.scrollLeft).toBe(180);
+});
+
 test.each([
   ["movie", "Resume Heat", "Resume", { position_ms: 90_000 }, null],
   ["episode", "Resume Slow Horses, S1 E2 · Heat", "Resume", { position_ms: 90_000 }, null],

@@ -72,6 +72,9 @@ const focusable = "main a[href], main button, main [tabindex]:not([tabindex='-1'
 
 /** A control, as it's found again once it's drawn anew: a link by its address, else by its name. */
 function nameOf(el: Element): string {
+  // Continue Watching has one card per show, even as the next episode changes.
+  const show = el.getAttribute("data-resume-show");
+  if (show) return `resume-show ${show}`;
   const work = el.matches(".resume-card") && el.closest<HTMLElement>("[data-work]")?.dataset.work;
   if (work) return `resume ${work}`;
   if (el instanceof HTMLAnchorElement) return `a ${el.getAttribute("href") ?? ""}`;

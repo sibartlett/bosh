@@ -59,6 +59,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
       <button
         type="button"
         className="resume-card"
+        data-resume-show={show.show}
         aria-label={label}
         aria-disabled={!work.available || undefined}
         onClick={() => start(resumes ? undefined : 0)}

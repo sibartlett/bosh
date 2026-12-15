@@ -1210,6 +1210,8 @@ reports what it sees and does what the server answers.
   browsing, until closed. All four corners are available to keep focus
   and restored cards visible. Back returns to the page that opened playback,
   restoring the initiating card and shelf position when available.
+  When Continue Watching advances to another episode, focus returns to
+  the same show's card.
   Another Back continues through the browsing history. Queue advances
   share one player history entry.
 
