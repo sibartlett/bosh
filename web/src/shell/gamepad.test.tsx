@@ -906,6 +906,9 @@ test("OK opens a dropdown, Back cancels and OK commits a single choice", () => {
           <option value="c" hidden>
             Hidden
           </option>
+          <optgroup label="Hidden group" hidden>
+            <option value="hidden">Hidden too</option>
+          </optgroup>
           <option value="d">Drama</option>
         </select>
       </label>
@@ -924,8 +927,9 @@ test("OK opens a dropdown, Back cancels and OK commits a single choice", () => {
   expect(document.activeElement).toBe(select);
   expect(changed).not.toHaveBeenCalled();
   press(pad, "a");
-  screen.getByRole("button", { name: "Any" }).dataset.n = "0";
-  screen.getByRole("button", { name: "Drama" }).dataset.n = "3";
+  // The menu follows option order independently of layout and scroll.
+  press(pad, "up");
+  expect(document.activeElement?.textContent).toBe("Any");
   press(pad, "down");
   expect(document.activeElement?.textContent).toBe("Drama");
   expect(changed).not.toHaveBeenCalled();
@@ -1508,4 +1512,25 @@ test("poster grids keep horizontal moves on the row and reach a short last row b
     fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
     expect(focused()).toBe(to);
   }
+});
+
+test("controller selection skips disabled and hidden option groups", () => {
+  render(
+    <main>
+      <select data-n="0" defaultValue="a">
+        <option value="a">A</option>
+        <optgroup label="Unavailable" disabled>
+          <option value="b">B</option>
+        </optgroup>
+        <optgroup label="Hidden" hidden>
+          <option value="c">C</option>
+        </optgroup>
+        <option value="d">D</option>
+      </select>
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "right");
+  expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("d");
 });

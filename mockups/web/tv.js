@@ -417,7 +417,8 @@
       return document.activeElement?.getAttribute?.("aria-valuenow") !== before;
     }
     if (el.matches("select")) {
-      const i = el.selectedIndex + step;
+      let i = el.selectedIndex + step;
+      while (el.options[i]?.matches(":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *")) i += step;
       if (i < 0 || i >= el.options.length) return false;
       el.selectedIndex = i;
       el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -514,7 +515,15 @@
       }
       if (arrows.includes(e.key)) e.preventDefault();
     }
-    if (here?.closest(".tv-select") && arrows.includes(e.key)) e.preventDefault();
+    const menu = here?.closest(".tv-select");
+    if (menu && arrows.includes(e.key)) {
+      e.preventDefault();
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const buttons = [...menu.querySelectorAll("button")];
+        buttons[buttons.indexOf(here) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+      }
+      return;
+    }
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {

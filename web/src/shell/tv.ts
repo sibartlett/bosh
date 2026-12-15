@@ -12,7 +12,7 @@ import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { afterRestore, isRestoring } from "./scrollPlace";
-import { openTvSelect } from "./tvSelect";
+import { activeMenu, dismissMenu, selectKey, adjustSelect } from "../navigation/menus";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
@@ -45,11 +45,7 @@ function savedLayout() {
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
 function scope(): ParentNode {
-  return (
-    [...document.querySelectorAll("dialog[open], [role=dialog]")].pop() ??
-    document.querySelector(".player:not(.mini) .p-queue") ??
-    document
-  );
+  return activeMenu() ?? document.querySelector(".player:not(.mini) .p-queue") ?? document;
 }
 
 function candidates(from: Element | null): HTMLElement[] {
@@ -257,16 +253,7 @@ function padAdjusts(el: Element, across: 1 | -1): boolean {
     const key = across > 0 ? "ArrowRight" : "ArrowLeft";
     return !el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   }
-  if (el instanceof HTMLSelectElement) {
-    // The next choice that way that may be chosen, as a keyboard's would be.
-    let i = el.selectedIndex + step;
-    while (el.options[i]?.disabled || el.options[i]?.hidden) i += step;
-    if (i < 0 || i >= el.options.length) return false;
-    el.selectedIndex = i;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
+  if (el instanceof HTMLSelectElement) return adjustSelect(el, step);
   if (el instanceof HTMLInputElement && el.type === "range") {
     const before = el.value;
     if (step > 0) el.stepUp();
@@ -399,12 +386,7 @@ function onKey(e: KeyboardEvent) {
   // Listening for a controller alone (the layout left off): its keys only.
   if (!pad && !onTv()) return;
   const here = document.activeElement;
-  if (here instanceof HTMLSelectElement && !here.multiple && here.size <= 1 && (e.key === "Enter" || e.key === " ")) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (!e.repeat) openTvSelect(here);
-    return;
-  }
+  if (selectKey(here, e)) return;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
   const escape = () =>
@@ -412,7 +394,7 @@ function onKey(e: KeyboardEvent) {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
   const player = document.querySelector("section.player:not(.mini)");
-  if (player) {
+  if (player && !here?.closest(".tv-select")) {
     // Back does what Escape does there: closes a panel, then leaves.
     if (back) {
       e.preventDefault();
@@ -438,21 +420,10 @@ function onKey(e: KeyboardEvent) {
   }
   if (back) {
     e.preventDefault();
-    // A dialog closes as Escape closes it (a script's Escape doesn't
-    // cancel a modal dialog: its cancel is sent itself); a menu, too; else
-    // back a page.
-    const open = [...document.querySelectorAll("dialog[open], [role=dialog]")].pop();
-    if (open instanceof HTMLDialogElement) {
-      if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) open.close();
-    } else if (open) escape();
-    else history.back();
+    if (!dismissMenu(escape)) history.back();
     return;
   }
   if (!arrows.has(e.key)) return;
-  if (here?.closest(".tv-select")) e.preventDefault();
-  // A closed dropdown is a navigation stop. At a page edge an unhandled
-  // arrow must not silently change its value.
-  if (here instanceof HTMLSelectElement && !here.multiple && here.size <= 1) e.preventDefault();
   moveByArrow(e, here, pad);
 }
 
