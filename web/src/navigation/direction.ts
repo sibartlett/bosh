@@ -5,6 +5,7 @@ export interface Navigation {
   from: Element;
   key: string;
   pad: boolean;
+  nearest: (within: HTMLElement[]) => HTMLElement | null;
   rail: () => HTMLElement | undefined;
 }
 export type Handler = (input: Navigation) => Direction | undefined;

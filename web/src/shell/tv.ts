@@ -1,3 +1,4 @@
+import { enterShelf, rememberCard, remembered, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
 import { segmentInput } from "../navigation/segments";
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
@@ -86,15 +87,6 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
 
 // Right from the expanded rail returns to the item it covered.
 let railReturn: HTMLElement | null = null;
-// The row owns its last stop. Removing a row discards its memory.
-const lastCard = new WeakMap<Element, HTMLElement>();
-
-function remembered(row: Element | null | undefined) {
-  if (!row) return null;
-  const card = lastCard.get(row);
-  return card && row.contains(card) && shown(card) ? card : null;
-}
-
 /**
  * The nearest target that way, preferring ones in line with focus. Into
  * the sidebar from the page, focus lands where you are, not on whatever
@@ -105,24 +97,12 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more"),
   );
   if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
-  const row = from.closest(".poster-row");
-  if (row && from.matches(".entry,.resume-card") && (key === "ArrowLeft" || key === "ArrowRight")) {
-    const next = closest(
-      from,
-      key,
-      all.filter((el) => row.contains(el) && el.matches(".entry,.resume-card")),
-    );
-    if (next || key === "ArrowRight") return next;
-    const rail = all.filter((el) => part(el) === "rail");
-    return rail.find((el) => el.hasAttribute("aria-current")) ?? closest(from, key, rail);
-  }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
     const found = closest(from, key, set);
-    if (vertical && found?.matches(".entry, .resume-card")) {
-      const target = found.closest(".poster-row");
-      const saved = remembered(target);
-      if (target !== row && saved && set.includes(saved)) return saved;
+    if (vertical && found) {
+      const saved = enterShelf(from, found);
+      if (saved && set.includes(saved)) return saved;
     }
     // Enter the guide at its roving tab stop (Now or the selected program).
     if (key === "ArrowDown" && found?.closest(".lv-guide") && !from.closest(".lv-guide")) {
@@ -193,21 +173,9 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
         Math.min(r.right, c.right) - Math.max(r.left, c.left),
       ];
     }
-    // Up reaches the link from directly below, or from the end of a short row.
-    if (el.matches(".shelf .heading a")) {
-      if (key === "ArrowDown") continue;
-      if (key === "ArrowUp" && overlap <= 0) {
-        const row = from.closest(".poster-row");
-        if (
-          row &&
-          r.left >= c.right &&
-          el.closest(".shelf")?.contains(row) &&
-          Array.from(row.querySelectorAll(".entry")).at(-1) === from
-        )
-          return el;
-        continue;
-      }
-    }
+    const heading = shelfHeading(from, el, key, overlap, r.left >= c.right);
+    if (heading === "prefer") return el;
+    if (heading === "skip") continue;
     const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
     if (score < bestScore) {
       bestScore = score;
@@ -232,8 +200,7 @@ function move(el: HTMLElement, key: string) {
     const head = document.querySelector("main .search");
     if (head) lastResult.set(head, { query: location.search, link: previous });
   }
-  const row = previous?.closest(".poster-row");
-  if (row && previous instanceof HTMLElement && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
+  rememberCard(previous);
   el.focus({ preventScroll: true });
   rememberField(previous);
   if (document.activeElement !== el) return;
@@ -530,7 +497,13 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   )
     return;
   if (here && scope() === document) {
-    const result = navigate({ from: here, key: e.key, pad, rail: currentRail });
+    const result = navigate({
+      from: here,
+      key: e.key,
+      pad,
+      nearest: (within) => closest(here, e.key, within),
+      rail: currentRail,
+    });
     if (result === "native") return;
     if (result !== "exit") {
       e.preventDefault();
@@ -578,10 +551,6 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
     if (next) {
       e.preventDefault();
       move(next, e.key);
-      return;
-    }
-    if (e.key === "ArrowRight" && row && here === Array.from(row.querySelectorAll(".entry,.resume-card")).at(-1)) {
-      e.preventDefault();
       return;
     }
   }

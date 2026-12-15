@@ -1389,3 +1389,34 @@ test("a segmented control exits at the first enabled choice without changing sel
   expect(focused()).toBe("0");
   expect(first!.checked).toBe(true);
 });
+
+test("a short shelf reaches All from its last card and stops at the right edge", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <section className="shelf">
+        <div className="heading">
+          <a href="/all" data-n="2">
+            All
+          </a>
+        </div>
+        <div className="poster-row">
+          <a className="entry" href="/a" data-n="3">
+            Film
+          </a>
+          <button className="entry" disabled data-n="4">
+            Missing
+          </button>
+        </div>
+        <button data-n="5">Outside</button>
+      </section>
+    </main>,
+  );
+  const film = screen.getByText("Film");
+  film.focus();
+  expect(fireEvent.keyDown(film, { key: "ArrowRight" })).toBe(false);
+  expect(focused()).toBe("3");
+  fireEvent.keyDown(film, { key: "ArrowUp" });
+  expect(focused()).toBe("2");
+});

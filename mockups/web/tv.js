@@ -203,7 +203,10 @@
     };
     const shelf = from.closest(".movie-shelf");
     if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
-      const cards = all.filter((el) => shelf.contains(el) && el.matches(".entry, .resume-card"));
+      const cards = all.filter(
+        (el) =>
+          shelf.contains(el) && el.matches(".entry, .resume-card") && !el.matches("[aria-disabled=true], .unavailable"),
+      );
       const adjacent = closest(from, key, cards);
       if (adjacent || key === "ArrowRight") return adjacent;
       return (
@@ -301,7 +304,14 @@
             row &&
             r.left >= c.right &&
             el.closest(".movie-shelf")?.contains(row) &&
-            Array.from(row.querySelectorAll(".entry")).at(-1) === from
+            [...row.querySelectorAll(".entry, .resume-card")]
+              .filter(
+                (card) =>
+                  card.matches(focusable) &&
+                  !card.matches(":disabled, [aria-disabled=true], .unavailable") &&
+                  shown(card),
+              )
+              .at(-1) === from
           )
             return el;
           continue;
