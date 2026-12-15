@@ -9,6 +9,7 @@
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -559,6 +560,7 @@ export function NewLibrary(props: {
   const nameError = tried && !name.trim() ? t("libraries.nameEmpty") : fieldError(add.error, "name");
   const [emptyRoot, setEmptyRoot] = useState(false);
   const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
+  const help = useOpened(emptyRoot || !!foldersError);
   if (!choices.length) return <p>{t("libraries.noKinds")}</p>;
   return (
     <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
@@ -629,7 +631,7 @@ export function NewLibrary(props: {
           onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
         />
         {props.folderHelp && (
-          <details open={emptyRoot || !!foldersError}>
+          <details {...help}>
             <summary className="cursor-pointer py-3 font-semibold pointer-coarse:min-h-[44px]">
               {props.folderHelp.label}
             </summary>

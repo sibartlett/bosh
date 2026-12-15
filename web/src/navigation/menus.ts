@@ -80,7 +80,7 @@ function openTvSelect(select: HTMLSelectElement) {
     if (option.selected) button.setAttribute("aria-current", "true");
     button.onclick = () => {
       close();
-      if (option.selected || !select.contains(option) || option.matches(unavailable)) return;
+      if (option.selected || !select.isConnected || !select.contains(option) || option.matches(unavailable)) return;
       select.selectedIndex = option.index;
       commit(select);
     };

@@ -138,7 +138,9 @@ export function SearchPage({ me }: { me: Me }) {
       </div>
     );
   const problem = extras.find((result) => result.error);
-  if (!total && problem?.error) return <Problem error={problem.error} retry={() => void problem.refetch()} />;
+  // One lookup's Try again asks every failed one again.
+  const retryExtras = () => extras.forEach((result) => result.error && void result.refetch());
+  if (!total && problem?.error) return <Problem error={problem.error} retry={retryExtras} />;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = (
     <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />
@@ -328,7 +330,7 @@ export function SearchPage({ me }: { me: Me }) {
           <PlaylistRows items={playlists} searchFrom={searchFrom} onSelect={() => recent.keep(query)} />
         </section>
       )}
-      {problem?.error && <Stale error={problem.error} retry={() => void problem.refetch()} />}
+      {problem?.error && <Stale error={problem.error} retry={retryExtras} />}
     </div>
   );
 }

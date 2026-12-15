@@ -6,6 +6,7 @@
 // holds the same later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { andList, count } from "../format";
@@ -121,6 +122,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
     save.mutate(change);
   };
   const hardware = transcoder ? encoderNames(transcoder.hardware) : [];
+  const limits = useOpened(fewer || aboutFields(save.error));
   return (
     <>
       {!transcoder && (
@@ -156,10 +158,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
       {transcoder?.rockchip_chip_unknown && <ChipUnknown hidden={transcoder.rockchip_chip_hidden} className="mt-6" />}
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
-          <details
-            className="mt-6 rounded-lg bg-sunken p-5"
-            open={!hardware.length || fewer || aboutFields(save.error)}
-          >
+          <details className="mt-6 rounded-lg bg-sunken p-5" {...limits} open={!hardware.length || limits.open}>
             <summary className="cursor-pointer font-semibold">
               {t("playback.limits")} ·{" "}
               <span className="font-normal">

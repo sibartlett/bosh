@@ -423,7 +423,15 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
                     state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
                 )
             );
-            let hints = hints.ok().and_then(Result::ok).unwrap_or_default();
+            let hints = match hints {
+                Ok(Ok(hints)) => hints,
+                Ok(Err(err)) => {
+                    tracing::warn!("the libraries' resume hints can't be read: {err}");
+                    HashMap::new()
+                }
+                // Too slow this time: the client keeps the layout it last saw.
+                Err(_) => HashMap::new(),
+            };
             let mut resume_layout = Some(false);
             let items = seen
                 .into_iter()

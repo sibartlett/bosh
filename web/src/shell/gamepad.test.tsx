@@ -1781,3 +1781,81 @@ test.each(["flat", "card", "resume-item"])(
     expect(document.activeElement).toBe(last);
   },
 );
+
+test("Left from the guide's channel column returns to the sidebar, on any row", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <>
+      <nav data-tv="rail">
+        <a href="/live" aria-current="page" data-n="0">
+          Live TV
+        </a>
+      </nav>
+      <main>
+        <div data-lv-guide="">
+          <div role="row" aria-rowindex={5}>
+            <button data-key="4:c" data-n="4">
+              Channel
+            </button>
+            <button data-key="4:100" data-n="5">
+              Now
+            </button>
+          </div>
+        </div>
+      </main>
+    </>,
+  );
+  screen.getByText("Now").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(focused()).toBe("5");
+  screen.getByText("Channel").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(focused()).toBe("0");
+});
+
+test("Up from a library's first shelf reaches the shelf's own link before the tabs", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <nav className="library-sections">
+        <a href="/a" aria-current="page" data-n="0">
+          A
+        </a>
+      </nav>
+      <section className="shelf">
+        <div className="heading">
+          <a href="/collection" data-n="5">
+            View collection
+          </a>
+        </div>
+        <div className="poster-row">
+          <button className="entry" data-n="6">
+            One
+          </button>
+          <button className="entry" data-n="8">
+            Two
+          </button>
+        </div>
+      </section>
+    </main>,
+  );
+  screen.getByText("Two").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(focused()).toBe("5");
+});
+
+test("a field without a caret keeps Right for its own parts on a TV", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <input type="number" aria-label="Streams" defaultValue="12" data-n="3" />
+      <button data-n="4">Next</button>
+    </main>,
+  );
+  screen.getByLabelText("Streams").focus();
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
+  expect(focused()).toBe("3");
+});

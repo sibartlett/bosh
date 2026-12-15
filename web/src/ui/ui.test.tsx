@@ -1,3 +1,4 @@
+import { useOpened } from "./useOpened";
 import { useModal } from "./Dialog";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -650,4 +651,21 @@ test("a nested modal closes while attached and leaves the outer dialog open", ()
   view.rerender(<Modal />);
   expect(connected).toEqual([true]);
   expect(outer!.open).toBe(true);
+});
+
+test("a section a problem opened stays open once the problem clears", () => {
+  function Section({ problem }: { problem: boolean }) {
+    return (
+      <details {...useOpened(problem)}>
+        <summary>Limits</summary>
+      </details>
+    );
+  }
+  const { rerender } = render(<Section problem={false} />);
+  const details = screen.getByText("Limits").closest("details")!;
+  expect(details.open).toBe(false);
+  rerender(<Section problem />);
+  expect(details.open).toBe(true);
+  rerender(<Section problem={false} />);
+  expect(details.open).toBe(true);
 });

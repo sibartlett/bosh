@@ -61,7 +61,8 @@ export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;
-  if (start === null || end === null) return false;
+  // A field without a caret (a number's, a date's) keeps Right for its own parts.
+  if (start === null || end === null) return !pad && key === "ArrowRight" && el.value.length > 0;
   const forward = toward(el, key);
   const caret = forward ? end : start;
   const next = start !== end ? caret : caret + (forward ? 1 : -1);

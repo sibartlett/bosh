@@ -8,6 +8,7 @@
 // line that the server can't be reached.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation } from "react-router";
 import { api, call, fetchApi, usesServerTransport, workQuery } from "../api";
@@ -855,6 +856,7 @@ function Storage(props: {
   const used = here.used;
   const free = here.free;
   const low = (free !== null && free < 2e9) || here.room.size > 0;
+  const storage = useOpened(low);
   const device = self ? longName(self.id, server.devices) : deviceName();
   // Each part's tone: this profile's 0, the others' the steps after it; the others together, the lightest.
   const mine = here.byProfile.get(props.me.id) ?? 0;
@@ -894,7 +896,7 @@ function Storage(props: {
   const refusedWords =
     refused === "full" ? t("storage.refusedFull") : refused === "unknown" ? t("storage.refusedUnknown") : null;
   return (
-    <details className="dl-storage" open={low}>
+    <details className="dl-storage" {...storage}>
       <summary>
         <span className="sr-only">{t("storage.title")}</span>
         <strong>

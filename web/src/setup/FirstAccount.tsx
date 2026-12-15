@@ -6,6 +6,7 @@
 // using it up. It's sent again with the account; if it's gone wrong since
 // (the server restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -262,6 +263,7 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
   const say = useSay();
   const docker = useQuery(setupQuery).data?.docker === true;
   const [way, setWay] = useState<Way>(() => keptWay(docker));
+  const opened = useOpened(wrong);
   const [copied, setCopied] = useState(false);
   // Only where the browser lets a page copy (a secure address).
   const clipboard = globalThis.navigator?.clipboard;
@@ -281,7 +283,7 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
     }
   };
   return (
-    <details open={wrong} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
+    <details {...opened} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
       <summary className="cursor-pointer font-sans text-md font-semibold tracking-normal pointer-coarse:min-h-[44px] pointer-coarse:py-3">
         {t("account.whereTitle")}
       </summary>
