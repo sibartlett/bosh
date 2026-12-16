@@ -33,6 +33,8 @@ entries:
       client_type: confidential
       client_id: bosh
       client_secret: bosh-test-secret
+      grant_types:
+        - authorization_code
       redirect_uris:
         - matching_mode: strict
           url: https://bosh.example/api/v1/auth/sso/callback
