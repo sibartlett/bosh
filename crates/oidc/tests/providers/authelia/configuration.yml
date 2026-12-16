@@ -1,0 +1,52 @@
+# Authelia for the provider tests: one user (users.yml, made by run.sh),
+# one client, consent given without asking. Test values only.
+server:
+  address: 'tcp://:9091'
+  tls:
+    key: '/config/tls.key'
+    certificate: '/config/tls.pem'
+log:
+  level: 'info'
+identity_validation:
+  reset_password:
+    jwt_secret: 'bosh-test-reset-password-secret-0123456789abcdef'
+authentication_backend:
+  file:
+    path: '/config/users.yml'
+access_control:
+  default_policy: 'one_factor'
+session:
+  secret: 'bosh-test-session-secret-0123456789abcdef'
+  cookies:
+    - domain: 'bosh.test'
+      authelia_url: 'https://auth.bosh.test:9091'
+storage:
+  encryption_key: 'bosh-test-storage-encryption-key-0123456789abcdef'
+  local:
+    path: '/config/db.sqlite3'
+notifier:
+  filesystem:
+    filename: '/config/notification.txt'
+identity_providers:
+  oidc:
+    hmac_secret: 'bosh-test-oidc-hmac-secret-0123456789abcdef'
+    jwks:
+      - key_id: 'bosh-test'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: {{ secret "/config/oidc.key" | mindent 10 "|" | msquote }}
+    clients:
+      - client_id: 'bosh'
+        client_name: 'Bosh'
+        client_secret: '$plaintext$bosh-test-secret'
+        public: false
+        authorization_policy: 'one_factor'
+        consent_mode: 'implicit'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://bosh.example/api/v1/auth/sso/callback'
+        scopes: ['openid', 'profile', 'groups']
+        response_types: ['code']
+        grant_types: ['authorization_code']
+        token_endpoint_auth_method: 'client_secret_basic'

@@ -29,6 +29,9 @@ axum.workspace = true
 base64 = "0.22.1"
 context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
+# The provider tests' browser: JSON, and the test's own certificate
+# authority trusted.
+reqwest = { workspace = true, features = ["json"] }
 ring = "0.17.14"
 serde_json.workspace = true
 sha2.workspace = true
