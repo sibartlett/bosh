@@ -229,8 +229,17 @@ async fn authentik_flow(browser: &mut Browser, base: &Url, page: &str) -> String
     let slug = page.path_segments().unwrap().filter(|s| !s.is_empty()).nth(2).unwrap().to_owned();
     let mut executor = base.join(&format!("/api/v3/flows/executor/{slug}/")).unwrap();
     executor.query_pairs_mut().append_pair("query", page.query().unwrap_or_default());
-    let mut challenge = browser.get(executor.as_str()).await.body;
+    let mut answered = browser.get(executor.as_str()).await;
     for _ in 0..8 {
+        // The executor answers a POST with a redirect to read the next
+        // stage, and a finished flow with a redirect onward.
+        while let Some(next) = answered.location.clone().filter(|_| answered.status.is_redirection()) {
+            if !next.contains("/api/v3/flows/executor/") {
+                return next;
+            }
+            answered = browser.get(&next).await;
+        }
+        let challenge = answered.body;
         let component = challenge["component"].as_str().unwrap_or_default().to_owned();
         let answer = match component.as_str() {
             "xak-flow-redirect" => return base.join(challenge["to"].as_str().unwrap()).unwrap().to_string(),
@@ -244,14 +253,9 @@ async fn authentik_flow(browser: &mut Browser, base: &Url, page: &str) -> String
         if let Some(csrf) = browser.cookies.get("authentik_csrf") {
             request = request.header("x-authentik-csrf", csrf.clone());
         }
-        // The executor answers a POST with a redirect to read the next stage.
-        let answered = browser.send(request).await;
-        challenge = match answered.location {
-            Some(next) if answered.status.is_redirection() => browser.get(&next).await.body,
-            _ => answered.body,
-        };
+        answered = browser.send(request).await;
     }
-    panic!("Authentik's flow didn't end: {challenge}");
+    panic!("Authentik's flow didn't end: {}", answered.body);
 }
 
 /// Signs in at Authentik: through its authentication flow, then its
