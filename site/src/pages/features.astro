@@ -4,12 +4,13 @@ import DemoInvite from "../components/DemoInvite.astro";
 import "../styles/features.css";
 
 const description =
-  "Explore Bosh’s self-hosted media library, offline downloads, Live TV and DVR, profiles with age limits, compatible apps, and Plex migration.";
+  "Explore Bosh’s self-hosted media library, offline downloads, Live TV and DVR, profiles, single sign-on, TV controls, and Plex migration.";
 const sections = [
   ["library", "Library and playback"],
   ["offline", "Offline downloads"],
   ["live-tv", "Live TV and DVR"],
   ["household", "Profiles and age limits"],
+  ["sign-in", "Sign-in options"],
   ["controls", "Navigation and controls"],
   ["devices", "Casting and apps"],
   ["plex", "Moving from Plex"],
@@ -133,10 +134,24 @@ const sections = [
         </dl>
       </section>
 
+      <section id="sign-in" class="feature-section feature-split feature-reverse" aria-labelledby="sign-in-title">
+        <div class="feature-copy">
+          <h2 id="sign-in-title">Sign in your way</h2>
+          <p>Use a local password or link another way to sign in. Your profiles, watch history, and lists stay with your account.</p>
+          <p><strong>Single sign-on.</strong> Sign in through an OpenID Connect provider such as Authentik or Keycloak.</p>
+          <p><strong>Tailscale.</strong> Open Bosh in a browser directly over your tailnet and sign in as the Tailscale user on that device.</p>
+        </div>
+        <figure class="feature-figure feature-sign-in">
+          <img src="/assets/preview-features-sign-in.webp" width="480" height="780" alt="Sign-in screen with options to continue as Alex, use Authentik, or enter a name and password." loading="lazy" decoding="async">
+          <figcaption>Alex’s sign-in options after linking Tailscale.</figcaption>
+        </figure>
+      </section>
+
       <section id="controls" class="feature-section feature-split feature-details" aria-labelledby="controls-title">
         <div class="feature-copy">
           <h2 id="controls-title">Navigation and controls</h2>
-          <p>On a computer connected to your TV, turn on TV mode from your profile menu for larger text and a clear focus ring.</p>
+          <p>Turn on TV mode in your profile menu for larger text and a clearer focus ring.</p>
+          <a class="feature-link" href="/demo/?tv">Try TV mode <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
         <dl class="feature-facts">
           <div>
@@ -145,7 +160,7 @@ const sections = [
           </div>
           <div>
             <dt>TV remote</dt>
-            <dd>Move left and right through titles and press OK to open one. Each row remembers where you left off.</dd>
+            <dd>Use the arrows and OK to browse the TV guide, control playback, or change settings. Return to a row and pick up where you left off.</dd>
           </div>
           <div>
             <dt>Game controller</dt>

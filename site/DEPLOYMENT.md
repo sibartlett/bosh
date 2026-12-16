@@ -83,7 +83,7 @@ running demo, or use `bun run --cwd ../demo build` to prepare the local demo and
 its media. The homepage capture fixture uses the same sample season for both
 Downloads screens. Pass `--features` to refresh only the Features page screenshots
 from the demo. This skips the homepage fixture and the offline client build.
-The full run writes fifteen WebPs and `social.jpg` under `site/public/assets/`.
+The full run writes sixteen WebPs and `social.jpg` under `site/public/assets/`.
 
 Review the screenshots before committing them. The normal site build uses the
 published WebPs. The original install call to action is saved under `site/reference/`.

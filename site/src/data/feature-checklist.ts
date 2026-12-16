@@ -142,12 +142,19 @@ export const topics: readonly Topic[] = [
   },
   {
     id: "profiles",
-    title: "Profiles and age limits",
+    title: "Accounts and profiles",
     features: [
       [
         "Accounts, profiles, and invitations",
         "implemented",
         "Invite people to the server and let an account switch among its profiles.",
+      ],
+      ["OpenID Connect (OIDC)", "implemented", "Use single sign-on with a provider such as Authentik or Keycloak."],
+      ["Tailscale sign-in", "implemented", "Sign in from a browser connected directly to Bosh over your tailnet."],
+      [
+        "Account linking",
+        "implemented",
+        "Link a provider or Tailscale to your existing account and keep your profiles.",
       ],
       ["Profile PINs", "implemented", "Protect access to a profile when someone switches to it."],
       ["Library access", "implemented", "Choose which libraries each profile can see and play."],
@@ -174,7 +181,6 @@ export const topics: readonly Topic[] = [
       ],
       ["Check a title", "implemented", "See whether a profile can watch a particular title under its current limits."],
       ["Two-step sign-in", "planned", "Add a second step when signing in with a password.", "next"],
-      ["OpenID Connect", "planned", "Sign in through a self-hosted identity provider.", "next"],
     ],
   },
   {
@@ -184,7 +190,11 @@ export const topics: readonly Topic[] = [
       ["Web player", "implemented", "Watch in a supported browser on your computer, phone, tablet, or TV."],
       ["TV mode", "implemented", "Switch to larger text and a prominent focus ring from the profile menu."],
       ["Keyboard navigation", "implemented", "Browse titles with the arrow keys and press Enter to open one."],
-      ["TV remote navigation", "implemented", "Move between titles and rows with the directional buttons."],
+      [
+        "TV remote navigation",
+        "implemented",
+        "Browse titles, navigate the TV guide, and change settings with the arrows and OK.",
+      ],
       [
         "Game controller navigation",
         "implemented",
@@ -267,7 +277,11 @@ export const topics: readonly Topic[] = [
         "Read media from local disks and shares mounted by the host system.",
       ],
       ["Backups and restore", "implemented", "Back up and restore Bosh library data and settings."],
-      ["Server activity and logs", "implemented", "See current sessions, tasks, recent activity, and server health."],
+      [
+        "Server activity and logs",
+        "implemented",
+        "Administrators can open Activity from the sidebar to check sessions and tasks. Logs are in Settings.",
+      ],
       [
         "Trusted reverse proxies",
         "implemented",

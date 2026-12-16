@@ -100,6 +100,10 @@
   color: var(--muted);
   font-size: 0.88rem;
 }
+.feature-sign-in {
+  width: min(100%, 390px);
+  justify-self: center;
+}
 .feature-age-figure {
   margin-top: clamp(16px, 2vw, 24px);
 }
@@ -127,6 +131,7 @@
   font-weight: 760;
 }
 .feature-facts dd {
+  text-wrap: pretty;
   margin: 0;
   color: var(--muted);
 }
