@@ -84,6 +84,7 @@ impl Kind for Fake {
 struct Setup {
     _dir: tempfile::TempDir,
     accounts: Accounts,
+    db: db::Db,
     clock: Arc<ManualClock>,
     fake: Arc<Fake>,
     owner: SessionViewer,
@@ -117,7 +118,7 @@ async fn setup() -> Setup {
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
     let fake = Arc::new(Fake::default());
-    let accounts = Accounts::new(context, db).with_secret_key(&[7; 32]).with_sign_in_kind(fake.clone());
+    let accounts = Accounts::new(context, db.clone()).with_secret_key(&[7; 32]).with_sign_in_kind(fake.clone());
     let code = accounts.setup_code().await.unwrap().unwrap();
     let signed_in = accounts.setup(&code, "owner", PASSWORD, None, &device()).await.unwrap();
     let owner = accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
@@ -137,10 +138,18 @@ async fn setup() -> Setup {
         .unwrap();
     assert!(saved.enabled && saved.has_secret, "on once Check and save passes");
     assert_eq!(saved.address, "https://bosh.example");
-    Setup { _dir: dir, accounts, clock, fake, owner, provider: saved.id }
+    Setup { _dir: dir, accounts, db, clock, fake, owner, provider: saved.id }
 }
 
 impl Setup {
+    /// How many sessions keep a sign-out hint.
+    async fn hints_kept(&self) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
     /// Starts `start` and finishes it in the same browser, the provider
     /// answering `answer`; `session` is the browser's session, if any.
     async fn through(
@@ -670,14 +679,31 @@ async fn off_keeps_the_links_and_signs_nobody_in_and_removing_unlinks() {
 }
 
 #[tokio::test]
-async fn signing_out_at_the_provider_is_a_setting() {
+async fn signing_out_at_the_provider_is_a_setting_and_its_hint_is_kept_sealed_only_while_on() {
     let s = setup().await;
     s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
-    let t = token(&s.sign_in(identity("sub-15", "kai", &[])).await);
-    assert_eq!(s.accounts.sso_sign_out_address(&t).await.unwrap(), None, "off by default");
+    let off = token(&s.sign_in(identity("sub-15", "kai", &[])).await);
+    assert_eq!(s.accounts.sso_sign_out_address(&off).await.unwrap(), None, "off by default");
+    assert_eq!(s.hints_kept().await, 0, "no hint kept while it's off");
+
     let change = ProviderChange { sign_out_there: Some(true), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
-    let address = s.accounts.sso_sign_out_address(&t).await.unwrap().unwrap();
+    let address = s.accounts.sso_sign_out_address(&off).await.unwrap().unwrap();
+    assert!(address.contains("hint=&"), "a session from while it was off has no hint: {address}");
+
+    let on = token(&s.sign_in(identity("sub-15", "kai", &[])).await);
+    let address = s.accounts.sso_sign_out_address(&on).await.unwrap().unwrap();
     assert!(address.contains("hint=id.token.hint"), "with the ID token as the hint");
     assert!(address.ends_with("back=https://bosh.example/sign-in"), "{address}");
+    assert_eq!(s.hints_kept().await, 1);
+    let sealed: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT sign_out_hint_sealed FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert!(!sealed[0].windows(b"id.token.hint".len()).any(|w| w == b"id.token.hint"), "never in the clear");
+
+    let change = ProviderChange { sign_out_there: Some(false), ..ProviderChange::default() };
+    s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
+    assert_eq!(s.hints_kept().await, 0, "turned off, the hints go");
 }

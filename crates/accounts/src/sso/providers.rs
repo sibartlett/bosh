@@ -514,6 +514,16 @@ impl Accounts {
             sqlx::query!("UPDATE sign_in_providers SET sign_out_there = ?2 WHERE id = ?1", id, there)
                 .execute(&mut *tx)
                 .await?;
+            // Off, the hints its sessions kept for it go.
+            if !there {
+                sqlx::query!(
+                    "UPDATE sessions SET sign_out_hint_nonce = NULL, sign_out_hint_sealed = NULL
+                     WHERE link_id IN (SELECT id FROM sign_in_links WHERE provider_id = ?1)",
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
         }
         tx.commit().await?;
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider's choices were changed");

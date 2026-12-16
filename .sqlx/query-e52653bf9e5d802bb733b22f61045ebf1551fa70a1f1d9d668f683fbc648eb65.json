@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,\n                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "e52653bf9e5d802bb733b22f61045ebf1551fa70a1f1d9d668f683fbc648eb65"
+}

@@ -666,7 +666,11 @@ Every way in besides a password feeds one layer, written once:
   A provider that sends no `auth_time` can't confirm.
 - **Signing out** ends the server's session; signing out at the provider
   too is a setting (off by default), by its end-session address, with
-  the ID token as the hint.
+  the ID token as the hint. A session keeps that token only while the
+  setting is on, sealed with a key from `secret.key` and bound to the
+  session ([ops.md](ops.md#keys)); turning the setting off drops every
+  session's token, and a session from while it was off signs out there
+  without one.
 - **Changing the issuer** is another provider: it unlinks every account
   linked to the old one. The form says how many, names the accounts with
   no password, and asks first, and the client secret is typed again for

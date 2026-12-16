@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.sign_out_there AS \"there: bool\" FROM sign_in_links l\n               JOIN sign_in_providers p ON p.id = l.provider_id WHERE l.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "there: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "sign_out_there"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd2d01ea30cf2ab325607a833dc98f794419d021d7982925526eb46ecbe10e08"
+}

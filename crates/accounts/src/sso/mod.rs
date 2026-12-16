@@ -291,6 +291,9 @@ impl ProviderState {
 /// for this purpose alone (ops.md#keys).
 const SECRET_PURPOSE: &[u8] = b"bosh accounts: sign-in providers' client secrets, XChaCha20-Poly1305, v1";
 
+/// The key a session's sign-out hint is sealed with, bound to the session.
+const HINT_PURPOSE: &[u8] = b"bosh accounts: sessions' sign-out hints, XChaCha20-Poly1305, v1";
+
 /// The server's saved address as it's kept: an `http` or `https` origin,
 /// with a path if Bosh is served under one, never a query, a fragment or
 /// credentials; without its last slash.
@@ -325,11 +328,12 @@ impl Accounts {
         self
     }
 
-    /// Seals providers' client secrets with a key from the server's
-    /// `secret.key`. Without it, a provider with a secret can't be saved
-    /// or used.
+    /// Seals providers' client secrets, and sessions' sign-out hints, with
+    /// keys from the server's `secret.key`. Without it, a provider with a
+    /// secret can't be saved or used, and no hint is kept.
     pub fn with_secret_key(self, secret_key: &[u8; 32]) -> Self {
         let _ = self.sso().sealer.set(seal::Sealer::derive(secret_key, SECRET_PURPOSE));
+        let _ = self.sso().hint_sealer.set(seal::Sealer::derive(secret_key, HINT_PURPOSE));
         self
     }
 
