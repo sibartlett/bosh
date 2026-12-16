@@ -627,7 +627,7 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
   let previous = 0;
   const go = (n: number) => {
     onPage(n);
-    document.querySelector("main")?.scrollIntoView?.({ block: "start" });
+    window.scrollTo?.({ top: 0 });
   };
   return (
     <nav aria-label={t("channels.pages")} className="flex flex-wrap items-center justify-center gap-1 pt-2">

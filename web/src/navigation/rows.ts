@@ -27,15 +27,23 @@ export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTML
   return [...group.querySelectorAll<HTMLElement>(own)].find(usable) || start;
 }
 
-/** Whether a box holding el, inside the open dialog, can still scroll that way: the arrow scrolls it. */
-export function canScroll(el: Element, key: string) {
+/**
+ * Past an open dialog's first or last control: a box holding el that can
+ * still scroll that way takes a step, so what's below the controls can be
+ * read. Scrolled here, not by the browser, which would change a radio's or
+ * a slider's value with the same key. Whether it scrolled.
+ */
+export function scrollOverlay(el: Element, key: string) {
   if (key !== "ArrowUp" && key !== "ArrowDown") return false;
   const top = el.closest("dialog, [role=dialog], .p-queue");
   for (let box = el.parentElement; box && top?.contains(box); box = box.parentElement) {
     if (box.scrollHeight <= box.clientHeight + 1) continue;
     const { overflowY } = getComputedStyle(box);
     if (overflowY !== "auto" && overflowY !== "scroll") continue;
-    if (key === "ArrowDown" ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0) return true;
+    const down = key === "ArrowDown";
+    if (down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0) continue;
+    box.scrollBy({ top: (down ? 1 : -1) * Math.min(box.clientHeight * 0.4, 120) });
+    return true;
   }
   return false;
 }
@@ -127,7 +135,10 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
       key === "ArrowDown"
         ? others.find((row) => row[0]!.r.top >= top - 1)
         : [...others].reverse().find((row) => row[0]!.r.bottom <= top + 1);
-    return to?.[0]!.el ?? (overlay ? (canScroll(from, key) ? "native" : "handled") : "exit");
+    if (to) return to[0]!.el;
+    if (!overlay) return "exit";
+    scrollOverlay(from, key);
+    return "handled";
   }
   const at = all.findIndex((row) => row.some((box) => box.el === from));
   const row = all[at]!;
@@ -148,7 +159,10 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const back = cameFrom.get(from);
   const to = all[at + (key === "ArrowDown" ? 1 : -1)];
   if (!to) {
-    if (overlay) return canScroll(from, key) ? "native" : "handled";
+    if (overlay) {
+      scrollOverlay(from, key);
+      return "handled";
+    }
     // Below the last row there may be a part that keeps its own columns.
     if (key === "ArrowDown") return "exit";
     const bar = [...document.querySelectorAll<HTMLElement>("[data-tv=bar] :is(a[href], button, input)")].filter(shown);

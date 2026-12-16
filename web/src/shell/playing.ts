@@ -21,5 +21,6 @@ export const playingQuery = {
   },
   staleTime: 30_000,
   refetchInterval: (query: { state: { data: number | null | undefined } }) =>
-    query.state.data === null ? false : 60_000,
+    // Refused: asked again now and then, for when administration is confirmed.
+    query.state.data === null ? 300_000 : 60_000,
 } as const;

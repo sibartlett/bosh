@@ -9,7 +9,7 @@ import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
-import { canScroll, currentList, currentOf, rows, scrolledAway } from "../navigation/rows";
+import { currentList, currentOf, rows, scrolledAway, scrollOverlay } from "../navigation/rows";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -84,7 +84,11 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
   const of = (...parts: Part[]) => all.filter((el) => parts.includes(part(el)));
   if (key === "ArrowLeft" || key === "ArrowRight") {
     // Sideways never climbs into the top bar: Up from the top of the page does.
-    if (here === "bar") return [of("bar"), key === "ArrowLeft" ? of("rail") : []];
+    // Along its own strip: the server's bar under the top bar never climbs into it.
+    if (here === "bar") {
+      const strip = from.closest("[data-tv=bar]");
+      return [all.filter((el) => strip?.contains(el)), key === "ArrowLeft" ? of("rail") : []];
+    }
     if (here === "panel") return [all];
     if (key === "ArrowLeft") return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
     return here === "rail" ? [of("list", "page", "panel")] : [of("page", "panel")];
@@ -360,10 +364,13 @@ function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, ne
   const stop = () => {
     window.removeEventListener("scroll", moved);
     for (const type of acts) window.removeEventListener(type, stop, true);
+    clearTimeout(timer);
     following = undefined;
   };
   window.addEventListener("scroll", moved, { passive: true });
   for (const type of acts) window.addEventListener(type, stop, { capture: true, passive: true });
+  // A slow page's own scroll comes within seconds; a scroll much later isn't one.
+  const timer = setTimeout(stop, 10_000);
   following = stop;
 }
 
@@ -393,7 +400,8 @@ function focusFirst(key?: string) {
   // An area chosen from the list beside it: focus stays on the list.
   const kept =
     // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
-    (inList ? chosen(currentList()) : !inPage && currentList()) ||
+    (inList && chosen(currentList())) ||
+    (!inPage && currentList()) ||
     (inTabs &&
       chosen(
         [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available),
@@ -574,7 +582,11 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const skipped = new Set<HTMLElement>();
   let next = nearest(here, e.key, skipped);
   // Nowhere to go: the page behind a dialog doesn't scroll, and a radio keeps its choice.
-  if (!next && ((overlay && !canScroll(here, e.key)) || here.matches("input[type=radio]"))) e.preventDefault();
+  if (!next && overlay && scrollOverlay(here, e.key)) {
+    e.preventDefault();
+    return;
+  }
+  if (!next && (overlay || here.matches("input[type=radio]"))) e.preventDefault();
   if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
@@ -591,6 +603,8 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
 // Listen on bubble so controls with their own keyboard handling go first.
 let desktopArrows = false;
 let desktopStop: HTMLElement | null = null;
+// A click since the stop was kept: Tab then starts from the click.
+let clicked = false;
 
 /** A directional selection leaves the sidebar ready for another move. */
 export function keepSidebarFocus() {
@@ -618,8 +632,9 @@ function leaveArrows(e?: PointerEvent) {
     pointerX = e.clientX;
     pointerY = e.clientY;
   }
-  // Tab starts from a click, not from where the arrows were.
-  if (e?.type !== "pointermove") desktopStop = null;
+  // Tab starts from a click, as the browser's would; the next arrow still starts from the stop.
+  if (!e) desktopStop = null;
+  else if (e.type === "pointerdown") clicked = true;
   if (e?.type !== "pointermove") {
     forgetField();
     cancelPending();
@@ -642,6 +657,7 @@ function leaveArrows(e?: PointerEvent) {
     scope() === document
   ) {
     desktopStop = here;
+    clicked = false;
     here.blur();
   }
 }
@@ -671,7 +687,7 @@ function desktopKey(e: KeyboardEvent) {
   if (e.key === "Tab") {
     // The pointer hid the arrows' stop by blurring it. WebKit would start
     // Tab over from the top of the page: start it from that stop instead.
-    const stop = desktopStop;
+    const stop = clicked ? null : desktopStop;
     leaveArrows();
     if (
       stop?.isConnected &&
@@ -898,8 +914,8 @@ export function useTvFocus() {
       tracked = here;
       disabled.observe(here, { attributeFilter: ["disabled"] });
       // A form disables its controls through their fieldset while it saves.
-      const set = here.closest("fieldset");
-      if (set) disabled.observe(set, { attributeFilter: ["disabled"] });
+      for (let set = here.closest("fieldset"); set; set = set.parentElement?.closest("fieldset") ?? null)
+        disabled.observe(set, { attributeFilter: ["disabled"] });
       for (let parent = here.parentElement; parent; parent = parent.parentElement) {
         removed.observe(parent, { childList: true });
         if (parent.localName === "main") break;

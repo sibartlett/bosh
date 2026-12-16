@@ -294,6 +294,27 @@ test("desktop arrows forget a hidden stop and leave Tab in control", () => {
   expect(document.activeElement).toBe(first);
 });
 
+test("after a click, Tab starts from the click and the next arrow still from the hidden stop", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <button data-n="0">First</button>
+      <button data-n="1">Second</button>
+      <button data-n="2">Third</button>
+    </main>,
+  );
+  const second = screen.getByText("Second");
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(second);
+  fireEvent.pointerMove(document.body, { clientX: 10 });
+  fireEvent.pointerDown(document.body, { clientX: 10 });
+  expect(document.activeElement).toBe(document.body);
+  // Tab is the browser's, from where the click was.
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  expect(document.activeElement).toBe(document.body);
+});
+
 test("a controller skips pagination and remembers each row across the carousel", () => {
   render(
     <main>
@@ -571,11 +592,12 @@ test("Right from the sidebar returns to the page's current tab, not the tab focu
   expect(focused()).toBe("5");
 });
 
-test("the server's bar under the top bar is reached from the top bar, the list and a form's top row", () => {
+test("the server's bar under the top bar is reached from the top bar and a form's top row, and kept to sideways", () => {
   setTvMode(true);
   render(
     <>
       <header data-tv="bar">
+        <input aria-label="Search" data-n="0" />
         <button data-n="1">Menu</button>
       </header>
       <div role="status" data-tv="bar">
@@ -597,10 +619,11 @@ test("the server's bar under the top bar is reached from the top bar, the list a
   screen.getByText("Menu").focus();
   key("ArrowDown");
   expect(focused()).toBe("4");
+  // Sideways along its own strip, never up into the top bar.
+  key("ArrowLeft");
+  expect(focused()).toBe("4");
   key("ArrowDown");
   expect(focused()).toBe("6");
-  key("ArrowUp");
-  expect(focused()).toBe("4");
   screen.getByText("Rename").focus();
   key("ArrowUp");
   expect(focused()).toBe("4");
