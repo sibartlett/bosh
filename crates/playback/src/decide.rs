@@ -834,7 +834,7 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
         stream_index: Some(a.index),
         mode: AudioMode::Transcode,
         codec,
-        channels: Some(channels.max(1)),
+        channels: Some(channels),
         bitrate_kbps: None,
         sample_rate: None,
     }

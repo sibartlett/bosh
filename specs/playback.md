@@ -774,8 +774,8 @@ them:
     one SDR), every part is made SDR. Parts whose sound would differ
     (copied in other codecs, channels or sample rates, or converted
     unalike) all have it converted: to the codec each would be converted
-    to where they agree, else AAC, in the fewest channels any has, at
-    48 kHz; a part without sound is left out of it. A transcoder that
+    to where they agree, else AAC, in the fewest channels any has (and no
+    more than the device decodes of AAC), at 48 kHz; a part without sound is left out of it. A transcoder that
     doesn't take the rate (no `audio_sample_rate`) isn't asked one, and
     keeps each part's at 44.1 or 48 kHz, so sound that differs only in
     its rate isn't converted there: parts at both still play, the

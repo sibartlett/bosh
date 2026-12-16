@@ -36516,7 +36516,7 @@
           },
           "audio_decode_channels": {
             "type": "object",
-            "description": "The most channels it decodes of a codec, for codecs it decodes with\nfewer than others: `{\"aac\": 2}` for a player that plays AAC in\nstereo only. A track with more is converted, unless the codec is\npassed through; codecs left out decode whatever their channels.",
+            "description": "The most channels it decodes of a codec, for codecs it decodes with\nfewer than others: `{\"aac\": 2}` for a player that plays AAC in\nstereo only. A track with more is converted, unless the codec is\npassed through; codecs left out, or at 0, decode whatever their\nchannels.",
             "default": {},
             "additionalProperties": {
               "type": "integer",
