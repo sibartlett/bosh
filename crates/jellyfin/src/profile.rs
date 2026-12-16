@@ -260,7 +260,13 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
         let segments = if matches!(container.as_str(), "mp4" | "fmp4") { Segments::Fmp4 } else { Segments::Ts };
         // Sound is converted to a codec it names: an app may decode AC-3
         // in a file and take only AAC in its streams.
-        let audio = names(field(p, "AudioCodec")).iter().map(|c| codec(c)).collect();
+        // Names the server doesn't know alone: AAC, not any it plays.
+        let named = names(field(p, "AudioCodec"));
+        let mut audio: Vec<String> =
+            named.iter().map(|c| codec(c)).filter(|c| AUDIO_CODECS.contains(&c.as_str())).collect();
+        if audio.is_empty() && !named.is_empty() {
+            audio.push("aac".into());
+        }
         out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false, audio });
         if let Some(n) = text(field(p, "MaxAudioChannels")).and_then(|n| n.trim().parse::<u32>().ok()) {
             out.audio_channels = out.audio_channels.min(n.max(1));
@@ -499,6 +505,9 @@ mod tests {
         // Its streams taking AAC alone: stereo AAC.
         roku["TranscodingProfiles"][0]["MaxAudioChannels"] = json!("6");
         roku["TranscodingProfiles"][0]["AudioCodec"] = json!("aac");
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+        // Or codecs the server doesn't know: as AAC alone.
+        roku["TranscodingProfiles"][0]["AudioCodec"] = json!("aac_latm");
         assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
     }
 

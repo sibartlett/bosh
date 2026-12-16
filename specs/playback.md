@@ -296,16 +296,21 @@ The method is the first of these that works:
 - Converted video is H.264 or HEVC, whichever the device plays and the
   transcoder encodes in real time (HEVC only with a hardware encoder);
   converted audio is E-AC-3, AC-3 or AAC, whichever carries the most
-  channels, up to 5.1 and no more than the source has; of as many,
-  E-AC-3, then AC-3, then AAC. E-AC-3 and AC-3 count only for more than
-  two channels: where the device passes them through (the receiver mixes
-  them), or decodes them into an output of more than two channels, no
-  more than it decodes of each. AAC goes at the output's channels, no
-  more than it decodes of AAC. A codec its streams don't take
-  (`hls.audio`) doesn't count. So a Roku that plays AAC in stereo only
-  gets AC-3 5.1 for DTS 5.1, an Apple TV or Safari E-AC-3 5.1, and a
-  device with a stereo output stereo AAC, whatever it decodes. Live TV
-  and offline downloads aren't decided this way: a channel's sound is
+  channels, up to 5.1 and no more than the source has; of as many, the
+  first the device's streams name (`hls.audio`), else E-AC-3, then AC-3,
+  then AAC. E-AC-3 and AC-3 count only for more than two channels, and
+  only where its streams take them (`hls.audio` names them, or names
+  none): where the device passes them through (the receiver mixes them),
+  or decodes them into an output of more than two channels, no more than
+  it decodes of each. AAC, the last resort, goes at the output's
+  channels, no more than it decodes of AAC. So a Roku that plays AAC in
+  stereo only gets E-AC-3 or AC-3 5.1 for DTS 5.1 (AC-3 where its
+  streams don't take E-AC-3), an Apple TV or Safari E-AC-3 5.1, and a
+  device with a stereo output stereo AAC, whatever it decodes. Sound the
+  player failed on, or on what it was made into (`NoCopy`, a Jellyfin
+  app's retry), is made AAC, or E-AC-3 or AC-3 for a receiver, never its
+  own codec again. A track is copied into a stream only where its
+  streams take its codec too. Live TV and offline downloads aren't decided this way: a channel's sound is
   its AAC as it comes, else stereo AAC made once for every viewer
   ([live.md](live.md#as-built-tuning)), and a converted download's is
   stereo AAC, made for any device

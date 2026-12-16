@@ -535,11 +535,14 @@ slow on an Apple TV.
   no sound, as a Roku does (one for some files only, a `Container` or
   `ApplyConditions`, is taken for every file and track: a needless
   conversion, or one in fewer channels, beats no sound), and once every
-  codec it decodes has one, the largest is the output's. Sound is
-  converted only to a codec the HLS profile's `AudioCodec` names (any it
-  plays where it names none): an app may decode AC-3 in a file and take
-  only AAC in its streams. So a Roku that takes AC-3 in its streams gets
-  AC-3 5.1 for DTS 5.1, rather than stereo AAC
+  codec it decodes has one, the largest is the output's. The HLS
+  profile's `AudioCodec` is what its streams take: a track is copied into
+  one only in a codec it names, and sound is converted to E-AC-3 or AC-3
+  only where it names them, AAC else (names the server doesn't know
+  alone are taken as AAC); of as many channels, the first it names, as
+  Jellyfin converts to the first. An app may decode AC-3 in a file and
+  take only AAC in its streams. So a Roku that takes AC-3 in its streams
+  gets AC-3 5.1 for DTS 5.1, rather than stereo AAC
   ([playback.md](playback.md#how-a-copy-plays)). An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
@@ -557,8 +560,8 @@ slow on an Apple TV.
   into the `TranscodingUrl`, where jellyfin-web looks for them: the video
   is converted, to H.264 where the app plays it (it may have failed on
   HEVC) unless that would lose HDR the app shows, which stays HEVC Main 10,
-  and the sound is converted, never to its own codec (E-AC-3 becomes
-  AC-3 or AAC). As in Jellyfin, whether the file plays as it is stays up to
+  and the sound is converted to AAC, never its own codec again nor the
+  E-AC-3 or AC-3 it may have failed on. As in Jellyfin, whether the file plays as it is stays up to
   `EnableDirectPlay`, though `AllowVideoStreamCopy=false` rules it out too.
 - What plays as it is gets `SupportsDirectPlay`; the rest gets a
   `TranscodingUrl` to the session's HLS stream from the transcoder,
