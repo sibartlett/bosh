@@ -389,7 +389,7 @@ function Sidebar(props: {
             </span>
             <span className="rail-name">{t("activity")}</span>
             {playing > 0 && (
-              <span className="rail-name ms-auto text-xs font-normal text-muted">
+              <span className="rail-name rail-count text-xs font-normal text-muted">
                 {t("activityPlaying", { count: playing })}
               </span>
             )}

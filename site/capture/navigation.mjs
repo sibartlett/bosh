@@ -386,6 +386,20 @@ for (const engine of [chromium, webkit]) {
       // Right goes into the page on its current tab, and Left comes back.
       await key("ArrowRight", ".act-tabs a[aria-current=page]");
       await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
+      // What's playing sits at the row's end in the open sidebar.
+      const gap = await page.evaluate(() => {
+        const link = document.activeElement;
+        const count = link.querySelector(".rail-count");
+        return count && link.getBoundingClientRect().right - count.getBoundingClientRect().right;
+      });
+      assert.ok(gap !== null && gap >= 0 && gap < 40, "the count is " + gap + "px from the row's end");
+      // Another tab chosen: Right from the sidebar lands on it, not on the tab focus left from.
+      await key("ArrowRight", ".act-tabs a[aria-current=page]");
+      await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"]');
+      await key("Enter", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
+      await key("ArrowLeft", ".act-tabs a:not([aria-current])");
+      await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
+      await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
     });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');

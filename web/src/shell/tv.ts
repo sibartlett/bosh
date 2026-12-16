@@ -117,7 +117,7 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     // Back to the item the sidebar covered. Without one that can still take
     // focus (a card's Remove hides with its card): the list beside the
     // page, else where the page starts, never whatever is level.
-    const back = railReturn && all.includes(railReturn) ? railReturn : (currentList() ?? pageStart());
+    const back = railReturn && all.includes(railReturn) ? currentOf(railReturn) : (currentList() ?? pageStart());
     if (back && all.includes(back)) return back;
   }
   // Down from the top bar, beside a list of areas: the area you're in, not the page's first field.
@@ -153,7 +153,7 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     }
     // Right from the list goes to the page's start, not whatever is level.
     if (key === "ArrowRight" && part(from) === "list" && to === "page") {
-      const start = listReturn?.isConnected && all.includes(listReturn) ? listReturn : pageStart();
+      const start = listReturn?.isConnected && all.includes(listReturn) ? currentOf(listReturn) : pageStart();
       return start && all.includes(start) ? start : found;
     }
     return found;
@@ -322,8 +322,11 @@ function pageControls(main: Element) {
 function pageStart() {
   const main = document.querySelector("main");
   if (!main) return;
-  const start = [...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0];
-  // Into tabs or a set of choices: the one that's current, as a row's move lands.
+  return currentOf([...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0]);
+}
+
+/** Into tabs or a set of choices: the one that's current, as a row's move lands. */
+function currentOf<T extends HTMLElement | undefined>(start: T): T | HTMLElement {
   const group = start?.matches("nav a, input[type=radio]") && start.closest("nav, [role=radiogroup], fieldset");
   const current =
     group && [...group.querySelectorAll<HTMLElement>("a[aria-current], input[type=radio]:checked")].find(available);
@@ -418,8 +421,9 @@ function focusFirst(key?: string) {
     kept.focus({ preventScroll: true });
     // Clear of the window's edge, so the ring shows whole.
     const box = kept.getBoundingClientRect();
-    if (box.top < 12 || box.bottom > window.innerHeight - 12)
-      kept.scrollIntoView?.({ block: "center", behavior: "instant" });
+    const by = Math.max(box.bottom - (window.innerHeight - 24), 0) || Math.min(box.top - 24, 0);
+    if (by && (box.top < 12 || box.bottom > window.innerHeight - 12))
+      window.scrollBy?.({ top: by, behavior: "instant" });
     followScroll(kept, sight, inSight);
     return;
   }
@@ -428,7 +432,7 @@ function focusFirst(key?: string) {
   // Wait for earlier content (profiles above Sign out). A later busy
   // region such as a guide row needn't hold up the page's first control.
   const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
-  const to = first ?? page()[0];
+  const to = first ?? currentOf(page()[0]);
   if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
     const exit = key === "ArrowLeft" && shellStart();
     if (exit) move(exit, "ArrowLeft");

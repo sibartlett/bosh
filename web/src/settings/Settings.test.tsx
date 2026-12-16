@@ -72,6 +72,16 @@ test("a member is told who runs the server by name, where the server says", asyn
   ).toBeTruthy();
 });
 
+test("Activity's old addresses under Settings go to Activity", async () => {
+  signedIn();
+  start("/settings/activity/tasks");
+  await waitFor(() => expect(at.current).toBe("/activity/tasks"));
+  cleanup();
+  signedIn();
+  start("/settings/activity");
+  await waitFor(() => expect(at.current).toBe("/activity"));
+});
+
 test("every built area's entry shows, in four groups", async () => {
   signedIn();
   start("/settings");

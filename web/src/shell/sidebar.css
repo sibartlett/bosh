@@ -19,6 +19,11 @@
 .rail-foot {
   margin-top: auto;
 }
+/* "2 playing", at the row's end; said again for the TV's open sidebar, which resets a name's margins. */
+.rail-count,
+html.tv .rail:focus-within .rail-name.rail-count {
+  margin-inline-start: auto;
+}
 /* Something is playing: a dot on Activity's icon, for a sidebar closed to its icons. */
 .rail-dot {
   position: absolute;

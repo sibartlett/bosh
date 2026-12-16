@@ -94,6 +94,8 @@ export default function SettingsPage({ me }: { me: Me }) {
             </Beside>
           }
         />
+        {/* Activity was an area here once: its old addresses still find it. */}
+        <Route path="activity/*" element={<ActivityMoved />} />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
@@ -118,10 +120,13 @@ function Index() {
   );
 }
 
+function ActivityMoved() {
+  const rest = useParams()["*"];
+  return <Navigate to={rest ? `/activity/${rest}` : "/activity"} replace />;
+}
+
 function AreaById() {
   const { area } = useParams();
-  // Activity was listed here once: an old address still finds it.
-  if (area === "activity") return <Navigate to="/activity" replace />;
   if (!isArea(area)) return <Navigate to="/settings" replace />;
   return <Beside area={area}>{body(area)}</Beside>;
 }

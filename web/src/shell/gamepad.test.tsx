@@ -542,6 +542,35 @@ test("a settings page opens on its area, enters its tabs on the current one, and
   expect(focused()).toBe("2");
 });
 
+test("Right from the sidebar returns to the page's current tab, not the tab focus left from", () => {
+  setTvMode(true);
+  render(
+    <>
+      <nav data-tv="rail">
+        <a href="/activity" aria-current="page" data-n="3">
+          Activity
+        </a>
+      </nav>
+      <main>
+        <nav>
+          <a href="/activity" data-n="4">
+            Now playing
+          </a>
+          <a href="/activity/tasks" aria-current="page" data-n="5">
+            Tasks
+          </a>
+        </nav>
+      </main>
+    </>,
+  );
+  const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+  screen.getByText("Now playing").focus();
+  key("ArrowLeft");
+  expect(focused()).toBe("3");
+  key("ArrowRight");
+  expect(focused()).toBe("5");
+});
+
 test("a control scrolled out of a list isn't a target from outside it", () => {
   setTvMode(true);
   render(
