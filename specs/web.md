@@ -194,7 +194,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   shows three and a fourth button, "More" with the count left over, which
   opens the "Who's watching?" picker; administrators
   also see Settings from the menu on phones. Settings sits at the bottom of the desktop sidebar
-  and opens from the user menu on phones.
+  and opens from the user menu on phones; for administrators Activity sits above it in both.
 - **Library sidebar**: on wide screens, list every library visible to the active
   profile. Playlists is one entry alongside the media libraries. Opening
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
@@ -1629,7 +1629,7 @@ connection's settings from its integration's schema;
 [integrations.md](integrations.md#the-traits)). The areas are listed in
 four groups: Media (Libraries, Moving in, Playback, Live TV), People
 (Users), This server (Server, Network, Connections, Other apps) and Upkeep
-(Activity, Backups, Logs). An area is added to Settings when it's built,
+(Backups, Logs). An area is added to Settings when it's built,
 not shown early: Sharing joins People, Servers This server, and
 Automation and Notifications Upkeep, with their phases.
 
@@ -1689,8 +1689,10 @@ Automation and Notifications Upkeep, with their phases.
 What's playing, what the server is doing, and what was watched, for
 administrators, confirmed as for [Administration](#administration). Its
 own area at `/activity` updates live and gives its cards and charts the
-full page width. Settings → Upkeep has an **Activity** row with what's
-playing ("5 playing").
+full page width. The sidebar has **Activity** above Settings for
+administrators, with what's playing ("5 playing", and a dot on its icon
+that stays when the sidebar is closed to its icons); on phones it's in
+the user menu, under Settings. `/settings/activity` goes to it.
 Settings → Playback links to it for what's converting now. Five tabs, in
 the address: **Now playing** (the first, with its count), **Tasks**,
 **Downloads** (with its count), the **Dashboard** and **History**. A quiet

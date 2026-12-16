@@ -100,6 +100,12 @@ export function UserMenu({ me }: { me: Me }) {
           {t("settings")}
           <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
+        {isAdmin(me) && (
+          <Link className={cx(menuItemClass, "wide:hidden")} to="/activity" onClick={() => setOpen(false)}>
+            {t("activity")}
+            <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
+          </Link>
+        )}
         <button
           type="button"
           className={cx(menuItemClass, !tv && "max-wide:hidden")}

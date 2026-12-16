@@ -365,9 +365,12 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
   sticky, `sunken`. The logo; Home; My List; Downloads and Live TV where
   the profile has them ([Downloads](#downloads)); Libraries, listing the
-  profile's libraries and Playlists; Settings at the foot, marked like the
-  rest when current (`tint`), and under it the control that collapses
-  the sidebar.
+  profile's libraries and Playlists; at the foot Activity, for
+  administrators, then Settings, each marked like the rest when current
+  (`tint`), and under them the control that collapses the sidebar.
+  Activity says what's playing while something is ("2 playing", `xs`,
+  `muted`, at the row's end) and carries a 7px `primary-strong` dot on
+  its icon, which is what shows when the sidebar is closed to its icons.
 - **Collapsing the sidebar** (desk widths only, from 681px): the sidebar
   folds to its icons, 72px wide, and the page takes the room (Live TV's
   guide shows more of the evening; Settings keeps its own side list,
@@ -446,7 +449,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users), This server (Server,
-  Network, Connections, Other apps), Upkeep (Activity, Backups, Logs). An
+  Network, Connections, Other apps), Upkeep (Backups, Logs). An
   area joins the list when it's built, not before: Sharing (People),
   Servers (This server), Automation and Notifications (Upkeep) come with
   their phases. People holds Users alone until Sharing joins it; a group
@@ -1551,7 +1554,8 @@ where it is and the target growing around it.
      with a lock where a PIN is needed. With more than four alternatives,
      **More** takes the fourth row and opens "Who's watching?"
      (`signin.html#profiles`).
-  2. **Account** and **Settings** (on phones). Account → Appearance
+  2. **Account**, and on phones **Settings** and, for administrators,
+     **Activity**. Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
      **TV mode** follows Account from 681px up. In TV mode the same row
      says **Exit TV mode** at every width. Both keep the current page and
@@ -2900,9 +2904,12 @@ Portugal), `/590317/check` (a private network that isn't the home's),
 `index.html#activity` (Now playing), `#activity/tasks`,
 `#activity/downloads`, `#activity/dashboard`, `#activity/history`; for
 administrators, after Confirm it's you, as Settings. It's reached from
-Settings → Upkeep but isn't a Settings area: it's watched rather than
-changed, it moves on its own, and its cards and charts want the width
-Settings' side list takes. The mock's **Activity** group switches a new
+the sidebar, above Settings (on phones from the user menu, under
+Settings), and isn't a Settings area: it's watched rather than changed,
+it moves on its own, and its cards and charts want the width Settings'
+side list takes. It was listed under Settings → Upkeep until #614: a
+link in that list that left the list, with nothing in the sidebar marked
+current. The mock's **Activity** group switches a new
 server (nothing playing or waiting), lost live updates, Jordan (an
 administrator who isn't the owner, who sees fewer sessions), a stop that
 fails, and someone starting to play.
@@ -4724,7 +4731,7 @@ What the mockup uses, and the rules for the client:
   was, and an icon in the sidebar with keyboard focus shows its label. The
   control's label shows the key.
 - **Order through the shell**: the sidebar (logo, Home, libraries,
-  Settings, the collapse control), then the top bar (search, the indicator, casting, the user
+  Activity, Settings, the collapse control), then the top bar (search, the indicator, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a
   route change, focus goes to `main` (or the page's `h1`), without
   scrolling. With directional navigation, selecting a sidebar link keeps
@@ -4928,7 +4935,7 @@ What the mockup uses, and the rules for the client:
 
 ## Settled with the owner
 
-- **Activity** (approved with #238): its own area, reached from Settings → Upkeep. It opens on Now playing. The server's
+- **Activity** (approved with #238): its own area, reached from the sidebar (from Settings → Upkeep until #614). It opens on Now playing. The server's
   totals count every session, as `/metrics` does, even ones the viewer
   can't see. Stop stays quiet, not danger-colored, and the ready-made stop
   messages stay. History is kept a year by default (3 months, 1 year, 2

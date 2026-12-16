@@ -367,6 +367,26 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
       await key("ArrowRight", ".resume-card, .resume-hide");
     });
+    await journey(browser, "activity", "", true, async ({ page, focus, key }) => {
+      // Activity is the sidebar's, above Settings: chosen there, it's marked current and keeps focus.
+      await focus(".resume-card");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      for (
+        let i = 0;
+        i < 12 && !(await page.evaluate(() => document.activeElement.matches('a[href$="/activity"]')));
+        i++
+      )
+        await key("ArrowDown");
+      await focus('[data-tv=rail] a[href$="/activity"]');
+      await key("Enter", '[data-tv=rail] a[href$="/activity"][aria-current=page]');
+      await page.locator(".act-tabs a[aria-current=page]").waitFor();
+      assert.equal(await page.locator('main a[href$="/settings"]').count(), 0, "no link back to Settings");
+      await key("ArrowDown", '[data-tv=rail] a[href$="/settings"]');
+      await key("ArrowUp", '[data-tv=rail] a[href$="/activity"]');
+      // Right goes into the page on its current tab, and Left comes back.
+      await key("ArrowRight", ".act-tabs a[aria-current=page]");
+      await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
+    });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');
       await page.locator("[data-nav-rows] :is(button, input, select)").first().waitFor();

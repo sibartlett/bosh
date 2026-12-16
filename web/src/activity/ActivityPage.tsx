@@ -1,5 +1,5 @@
 // Activity, for administrators (specs/web.md#activity, DESIGN.md#activity):
-// opened from Settings, watched rather than changed. The head
+// opened from the sidebar, watched rather than changed. The head
 // says it's live while the event stream is open; under it the tabs, in
 // the mockup's order: Now playing, Tasks, the Dashboard and History.
 // Loaded on demand, as Settings are.
@@ -10,7 +10,7 @@ import { isAdmin, type Me } from "../api";
 import { useActiveTab } from "../ui/useActiveTab";
 import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
-import { buttonClass, Button, EmptyState, Icon, Notice, usePageTitle } from "../ui";
+import { buttonClass, Button, EmptyState, Notice, usePageTitle } from "../ui";
 import { Dashboard } from "./Dashboard";
 import { DownloadQueue, downloadCountQuery } from "./DownloadQueue";
 import { sessionsQuery } from "./data";
@@ -80,13 +80,6 @@ function Head() {
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>
-      <Link
-        to="/settings"
-        className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft hover:text-ink"
-      >
-        <Icon name="left" className="size-4" />
-        {t("shell:settings")}
-      </Link>
       <div className="act-head">
         <div>
           <h1 tabIndex={-1}>{t("title")}</h1>

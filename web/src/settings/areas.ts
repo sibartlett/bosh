@@ -12,7 +12,6 @@ export type AreaId =
   | "network"
   | "connections"
   | "other-apps"
-  | "activity"
   | "backups"
   | "logs";
 
@@ -27,14 +26,13 @@ const areas = new Set<AreaId>([
   "network",
   "connections",
   "other-apps",
-  "activity",
   "backups",
   "logs",
 ]);
 
 /** An area's name: "Libraries". */
 export function areaName(id: AreaId): string {
-  return id === "activity" ? t("shell:activity") : t(`settings:areas.${id}.name`);
+  return t(`settings:areas.${id}.name`);
 }
 
 /** What an area does, in a line. */
@@ -51,7 +49,7 @@ export const groups: { id: GroupId; areas: AreaId[] }[] = [
   { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv"] },
   { id: "people", areas: ["users"] },
   { id: "server", areas: ["server", "network", "connections", "other-apps"] },
-  { id: "upkeep", areas: ["activity", "backups", "logs"] },
+  { id: "upkeep", areas: ["backups", "logs"] },
 ];
 
 export function groupName(id: GroupId): string {

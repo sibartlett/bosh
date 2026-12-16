@@ -1,6 +1,6 @@
 // Activity, for administrators: Now playing (every session, with the server
 // beside it), Tasks (the job queue), the Dashboard (over time) and History.
-// Its own area, from the user menu: index.html#activity. Loaded after
+// Its own area, from the sidebar (the user menu on phones): index.html#activity. Loaded after
 // users.js; uses window.boshAdmin and window.boshHousehold.
 // specs/web.md → Activity; DESIGN.md → Activity.
 (() => {
@@ -349,7 +349,6 @@
         ? `<span class="live is-stale">Updated at ${nowPlus(-60)}</span>`
         : `<span class="live">Live</span>`;
     return `<div class="act">
-      <a class="area-back" href="#settings">‹ Settings</a>
       <div class="act-head"><div><h1 tabindex="-1">Activity</h1></div>${live}</div>
       <nav class="section-links act-tabs" aria-label="Activity">${tabs.map(([id, label]) => `<a href="#activity${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${id === "" ? ` <span class="count">${playing}</span>` : id === "downloads" ? ` <span class="count">${dlQueue().length}</span>` : ""}</a>`).join("")}</nav>
       ${ACT.state === "stale" ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Live updates stopped.</strong> What’s here was up to date at ${nowPlus(-60)}. Bosh is trying again.</p><button type="button" class="btn secondary small" data-act-retry>Try now</button></div></div>` : ""}

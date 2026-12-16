@@ -57,6 +57,29 @@ test("the shell leads to Home, the libraries and Settings, and the page takes fo
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
 });
 
+test("an administrator's sidebar has Activity above Settings, with what's playing; a member's doesn't", async () => {
+  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [{}, {}] } }) });
+  const user = userEvent.setup();
+  start("/");
+  const activity = await screen.findByRole("link", { name: /^Activity/ });
+  expect(activity.getAttribute("href")).toBe("/activity");
+  expect(await within(activity).findByText("2 playing")).toBeTruthy();
+  expect(activity.compareDocumentPosition(screen.getByRole("link", { name: "Settings" }))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  await user.click(activity);
+  expect(at.current).toBe("/activity");
+  expect(activity.getAttribute("aria-current")).toBe("page");
+  cleanup();
+
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "member" } } }),
+  });
+  start("/");
+  await screen.findByRole("link", { name: "Settings" });
+  expect(screen.queryByRole("link", { name: /^Activity/ })).toBeNull();
+});
+
 test("selecting a sidebar destination with the remote keeps focus on its link", async () => {
   signedIn();
   const user = userEvent.setup();

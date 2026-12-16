@@ -73,19 +73,16 @@ test("a member is told who runs the server by name, where the server says", asyn
 });
 
 test("every built area's entry shows, in four groups", async () => {
-  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [{}] } }) });
+  signedIn();
   start("/settings");
   // A wide screen opens the first area.
   await waitFor(() => expect(at.current).toBe("/settings/libraries"));
   const nav = await screen.findByRole("navigation", { name: "Settings" });
   for (const group of ["Media", "People", "This server", "Upkeep"]) expect(within(nav).getByText(group)).toBeTruthy();
-  expect(within(nav).getAllByRole("link")).toHaveLength(12);
-  for (const later of ["Sharing", "Servers", "Automation", "Notifications"])
+  expect(within(nav).getAllByRole("link")).toHaveLength(11);
+  // Activity is the sidebar's, not an area.
+  for (const later of ["Activity", "Sharing", "Servers", "Automation", "Notifications"])
     expect(within(nav).queryByRole("link", { name: later })).toBeNull();
-  const upkeep = within(nav).getByRole("list", { name: "Upkeep" });
-  const activity = within(upkeep).getByRole("link", { name: /Activity/ });
-  expect(activity.getAttribute("href")).toBe("/activity");
-  expect(await within(activity).findByText("1 playing")).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Libraries" }).getAttribute("aria-current")).toBe("page");
   await userEvent.click(within(nav).getByRole("link", { name: "Logs" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Logs" })).toBeTruthy();

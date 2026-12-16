@@ -20,10 +20,11 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
-import { api, call, Failure, type Library, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Library, type Me } from "../api";
 import { locale } from "../i18n";
 import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, prefersStill, ServerBar } from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
+import { playingQuery } from "./playing";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
@@ -220,6 +221,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           libraries={items}
           live={live}
           downloads={downloads}
+          admin={isAdmin(me)}
           collapsed={collapsed}
           moving={moving}
           onToggle={toggle}
@@ -282,11 +284,14 @@ function Sidebar(props: {
   libraries: Library[];
   live: boolean;
   downloads: boolean;
+  admin: boolean;
   collapsed: boolean;
   moving: boolean;
   onToggle: () => void;
 }) {
-  const { libraries, live, downloads, collapsed, moving, onToggle } = props;
+  const { libraries, live, downloads, admin, collapsed, moving, onToggle } = props;
+  // What the server is doing is an administrator's to watch.
+  const playing = useQuery({ ...playingQuery, enabled: admin }).data ?? 0;
   const { t } = useTranslation("shell");
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
@@ -375,7 +380,21 @@ function Sidebar(props: {
           <LibraryLink key={library.id} library={library} initial={shared(library)} />
         ))}
       </nav>
-      <div className="rail-foot">
+      <div className="rail-foot flex flex-col gap-1">
+        {admin && (
+          <NavLink to="/activity" className={navItem}>
+            <span className="relative flex">
+              <Icon name="activity" className="size-5" />
+              {playing > 0 && <span className="rail-dot" />}
+            </span>
+            <span className="rail-name">{t("activity")}</span>
+            {playing > 0 && (
+              <span className="rail-name ms-auto text-xs font-normal text-muted">
+                {t("activityPlaying", { count: playing })}
+              </span>
+            )}
+          </NavLink>
+        )}
         <NavLink to="/settings" className={navItem}>
           <Icon name="settings" className="size-5" />
           <span className="rail-name">{t("settings")}</span>
