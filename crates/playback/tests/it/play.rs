@@ -136,7 +136,7 @@ fn plays_it_all() -> DeviceProfile {
         video: vec![VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() }],
         audio_decode: vec!["aac".into()],
         audio_channels: 2,
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, audio: Vec::new() }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, ..Hls::default() }),
         ..DeviceProfile::default()
     }
 }
@@ -718,7 +718,7 @@ async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent()
 /// server's own quality for the copy (12 Mbps 1080p, for its 8).
 fn one_size() -> DeviceProfile {
     DeviceProfile {
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, audio: Vec::new() }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, ..Hls::default() }),
         seamless_switch: true,
         ..browser()
     }
@@ -1230,7 +1230,7 @@ async fn a_copy_plays_without_subtitles_drawn_in_when_their_conversion_cant_star
 #[tokio::test]
 async fn text_named_in_a_streams_playlist_makes_a_stream_or_is_left_out() {
     let named = || DeviceProfile {
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, audio: Vec::new() }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, ..Hls::default() }),
         ..plays_it_all()
     };
     let s = setup(Some(Fake { max_jobs: 1, ..Fake::new(TOKEN) })).await;
@@ -1963,7 +1963,7 @@ async fn parts_converted_alike_but_for_their_range_are_all_made_sdr() {
     // A TV that shows HDR10 in HEVC and plays no H.264.
     let tv = DeviceProfile {
         hdr: vec![Hdr::Hdr10],
-        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, audio: Vec::new() }),
+        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, ..Hls::default() }),
         ..plays_it_all()
     };
     let played = s.play(sam_on(TV), tv).await.unwrap();
@@ -2106,7 +2106,7 @@ async fn a_part_converted_in_fmp4_isnt_made_again_its_init_the_encoders_of_the_t
     let fake = Fake::new(TOKEN);
     let s = two_parts(&fake).await;
     let fmp4 = DeviceProfile {
-        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, audio: Vec::new() }),
+        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, ..Hls::default() }),
         ..browser()
     };
     let played = first_part_expired(&fake, &s, fmp4).await;

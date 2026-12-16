@@ -175,8 +175,12 @@ impl DeviceProfile {
     /// [`DeviceProfile::decoded_channels`] says.
     pub fn plays_track(&self, codec: &str, channels: i64) -> bool {
         self.passes_through(codec)
-            || self.audio_decode.iter().any(|c| c == codec)
-                && self.decoded_channels(codec).is_none_or(|most| channels <= i64::from(most))
+            || self.decodes(codec) && self.decoded_channels(codec).is_none_or(|most| channels <= i64::from(most))
+    }
+
+    /// Whether it decodes `codec` itself, whatever its channels.
+    pub fn decodes(&self, codec: &str) -> bool {
+        self.audio_decode.iter().any(|c| c == codec)
     }
 
     /// The most channels it decodes of `codec`, when it says

@@ -826,26 +826,26 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 /// never E-AC-3 or AC-3 again from itself.
 pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
-    let surround = |codec: AudioCodec, name: &str| {
+    let surround = |codec: AudioCodec| {
+        let name = codec.as_str();
         if (not_its_own && a.codec == name) || !profile.streams_audio(name) {
             return None;
         }
         let most = if profile.passes_through(name) {
             6
-        } else if profile.audio_decode.iter().any(|c| c == name) {
+        } else if profile.decodes(name) {
             profile.audio_channels.min(profile.decoded_channels(name).unwrap_or(u32::MAX))
         } else {
             return None;
         };
         Some((codec, source.min(most).min(6))).filter(|(_, channels)| *channels > 2)
     };
+    // The most channels; of as many, E-AC-3, then AC-3, then AAC.
     let aac = (AudioCodec::Aac, aac_channels(profile, source));
-    // The last of the most channels: E-AC-3, then AC-3, then AAC.
-    let (codec, channels) = [Some(aac), surround(AudioCodec::Ac3, "ac3"), surround(AudioCodec::Eac3, "eac3")]
+    let (codec, channels) = [surround(AudioCodec::Ac3), surround(AudioCodec::Eac3)]
         .into_iter()
         .flatten()
-        .max_by_key(|(_, channels)| *channels)
-        .unwrap_or(aac);
+        .fold(aac, |best, next| if next.1 >= best.1 { next } else { best });
     AudioRequest {
         stream_index: Some(a.index),
         mode: AudioMode::Transcode,
@@ -1469,7 +1469,7 @@ mod tests {
             audio_decode_channels: [("aac".to_owned(), 2)].into(),
             audio_passthrough: passthrough,
             audio_channels: channels,
-            hls: Some(Hls { segments: vec![Segments::Ts], variants: true, subtitles: false, audio: Vec::new() }),
+            hls: Some(Hls { segments: vec![Segments::Ts], variants: true, subtitles: false, ..Hls::default() }),
             ..DeviceProfile::default()
         }
         .bounded()
@@ -1867,7 +1867,7 @@ mod tests {
     #[test]
     fn a_device_taking_only_fmp4_gets_no_mpeg_ts() {
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true, subtitles: false, audio: Vec::new() });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true, subtitles: false, ..Hls::default() });
         let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
         let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false, ..Converter::default() };
         let input = Input {
@@ -1894,7 +1894,7 @@ mod tests {
         let mut m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
         m.bitrate = Some(20_000_000);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, audio: Vec::new() });
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, ..Hls::default() });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),
@@ -2084,7 +2084,7 @@ mod tests {
     fn text_a_player_shows_only_in_a_streams_playlist_is_named_there() {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "subrip")]);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, audio: Vec::new() });
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, ..Hls::default() });
         // Chosen, a stream is made for it, copying the file.
         let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
         assert_eq!(
@@ -2136,7 +2136,7 @@ mod tests {
     fn subtitles_arent_drawn_in_for_a_device_that_takes_no_stream_made() {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, audio: Vec::new() });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, ..Hls::default() });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),
