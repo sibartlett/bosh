@@ -312,26 +312,6 @@ impl Conversions {
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
         let media =
             if rockchip { Arc::new(self.prober.with_rockchip_details(&input, &media, false).await) } else { media };
-        // Media info from before probes looked for HDR10's static metadata,
-        // which Quick Sync's tone mapping needs and OpenCL's HDR10 curve and
-        // NVIDIA's tone mapper go by, has the first frames read for it, as
-        // a job's has, and only that taken.
-        let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let caps = &self.ff.caps;
-        let told = caps.qsv_tonemap || caps.qsv_opencl_hdr10 || caps.cuda_tonemap;
-        let media = if told && req.video.is_some() && media.video().is_some_and(unknown) {
-            let mut read = (*media).clone();
-            self.prober.read_first_frames(&input, &mut read).await;
-            let mut known = (*media).clone();
-            if let (Some(video), Some(said)) =
-                (known.streams.iter_mut().find(|s| s.kind == StreamKind::Video), read.video())
-            {
-                video.hdr10_metadata = said.hdr10_metadata;
-            }
-            Arc::new(known)
-        } else {
-            media
-        };
         // Made at full speed, from the start.
         req.options.throttle = false;
         req.start_ms = None;
@@ -346,6 +326,26 @@ impl Conversions {
             }
             plan = Plan::build(&req, &media, &self.ff, Some(&first)).map_err(|err| anyhow!(err))?;
         }
+        // Media info from before probes looked for HDR10's static metadata,
+        // which NVIDIA's tone mapper goes by, has the first frames read for
+        // it, as a job's has, and only that taken.
+        let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
+        let media = if plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
+            && media.video().is_some_and(unknown)
+        {
+            let mut read = (*media).clone();
+            self.prober.read_first_frames(&input, &mut read).await;
+            let mut known = (*media).clone();
+            if let (Some(video), Some(said)) =
+                (known.streams.iter_mut().find(|s| s.kind == StreamKind::Video), read.video())
+            {
+                video.hdr10_metadata = said.hdr10_metadata;
+            }
+            plan = Plan::build(&req, &known, &self.ff, Some(&first)).map_err(|err| anyhow!(err))?;
+            Arc::new(known)
+        } else {
+            media
+        };
         let duration_ms = media.duration_ms.unwrap_or(0).max(1);
         conversion.update(|s| {
             s.state = ConversionState::Running;

@@ -1892,15 +1892,21 @@ impl Plan {
         {
             v.pipeline = Pipeline::Software;
             v.tonemap = Some(Tonemapper::Zscale);
-            // Profile 5's colors are off again: zimg doesn't reshape it.
-            if v.dolby_vision_only
-                && !v.base_layer_only
-                && !plan.warnings.iter().any(|w| w == crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS)
-            {
-                plan.warnings.push(crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS.into());
-            }
         }
+        let mut warnings = std::mem::take(&mut plan.warnings);
+        self.warn_without_gpu_tonemapping(&mut warnings);
+        plan.warnings = warnings;
         plan
+    }
+
+    /// Adds to `warnings` what [`Plan::without_gpu_tonemapping`] warns of:
+    /// profile 5's colors are off again, as zimg doesn't reshape it.
+    pub fn warn_without_gpu_tonemapping(&self, warnings: &mut Vec<String>) {
+        let p5 = self.video.as_ref().is_some_and(|v| v.dolby_vision_only && !v.base_layer_only);
+        let off = crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS;
+        if self.tonemaps_on_own_gpu() && p5 && !warnings.iter().any(|w| w == off) {
+            warnings.push(off.into());
+        }
     }
 
     /// Whether NVIDIA's GPU or the Mac's lays this plan's subtitles on with

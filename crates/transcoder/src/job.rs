@@ -1181,11 +1181,12 @@ impl JobManager {
         };
         // Media info from before probes looked for HDR10's static metadata:
         // Quick Sync's tone mapping does nothing without it (see
-        // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve and
-        // NVIDIA's tone mapper take 1000 cd/m² where it's missing rather
-        // than PQ's 10,000, so the first frames say now.
+        // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve takes
+        // 1000 cd/m² where it's missing rather than PQ's 10,000, so the
+        // first frames say now, before the GPU's share is known. NVIDIA's
+        // tone mapper, which does the same, is in the plan (below).
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10 || self.ff.caps.cuda_tonemap;
+        let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10;
         let mut media = if told && !wants_copy && media.video().is_some_and(unknown) {
             Arc::new(self.with_hdr10_metadata(&input, &media).await)
         } else {
@@ -1207,6 +1208,14 @@ impl JobManager {
             Plan::build(&req, media, &self.ff, keyframes.as_deref().map(Vec::as_slice)).map_err(ApiError::BadRequest)
         };
         let mut plan = build(&media)?;
+        if plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
+            && media.video().is_some_and(unknown)
+        {
+            let probing = Instant::now();
+            media = Arc::new(self.with_hdr10_metadata(&input, &media).await);
+            probed += probing.elapsed();
+            plan = build(&media)?;
+        }
         // Media info from before probes read the pixels' shape, which
         // Rockchip's encoder leaves out of its stream and Bosh writes in:
         // read for a job it encodes, or a lower rendition of one (which
@@ -3857,12 +3866,11 @@ impl Job {
                 }
             }
         }
+        let mut warnings = self.plan.warnings.clone();
         // The CPU tone mapping in the GPU's place warns as its plan does.
-        let mut warnings = if rt.own_gpu_failed || rt.encoder_override.is_some() {
-            self.plan.without_own_gpu_filters().warnings
-        } else {
-            self.plan.warnings.clone()
-        };
+        if rt.own_gpu_failed || rt.encoder_override.is_some() {
+            self.plan.warn_without_gpu_tonemapping(&mut warnings);
+        }
         // The CPU decodes no more once Quick Sync took over.
         warnings.extend(rt.warnings.iter().filter(|w| !(quick_sync_decodes && *w == GPU_DECODING_FAILED)).cloned());
         if rt.qsv_decode_failed {
