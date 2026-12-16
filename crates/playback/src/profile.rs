@@ -114,9 +114,10 @@ pub struct Hls {
     /// only so: text subtitles go beside the stream, named in its
     /// playlist, rather than drawn in.
     pub subtitles: bool,
-    /// The audio codecs its streams take converted, where it says (a
-    /// Jellyfin app's HLS profile): sound is converted to one of them.
-    /// Empty: any it plays.
+    /// The audio codecs its streams take, where it says (a Jellyfin app's
+    /// HLS profile): a track is copied into one, or converted to E-AC-3 or
+    /// AC-3, only in a codec named; AAC, the last resort, always. Empty:
+    /// any it plays.
     pub audio: Vec<String>,
 }
 
@@ -194,10 +195,11 @@ impl DeviceProfile {
         self.audio_passthrough.iter().any(|c| c == codec)
     }
 
-    /// Whether its streams take sound converted to `codec`: its HLS names
+    /// Whether its streams take sound in `codec`: AAC, or its HLS names
     /// it, or names none ([`Hls::audio`]).
     pub fn streams_audio(&self, codec: &str) -> bool {
-        self.hls.as_ref().is_none_or(|hls| hls.audio.is_empty() || hls.audio.iter().any(|c| c == codec))
+        codec == "aac"
+            || self.hls.as_ref().is_none_or(|hls| hls.audio.is_empty() || hls.audio.iter().any(|c| c == codec))
     }
 
     pub fn shows(&self, hdr: Hdr) -> bool {

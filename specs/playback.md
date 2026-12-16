@@ -304,13 +304,14 @@ The method is the first of these that works:
   or decodes them into an output of more than two channels, no more than
   it decodes of each. AAC, the last resort, goes at the output's
   channels, no more than it decodes of AAC. So a Roku that plays AAC in
-  stereo only gets E-AC-3 or AC-3 5.1 for DTS 5.1 (AC-3 where its
-  streams don't take E-AC-3), an Apple TV or Safari E-AC-3 5.1, and a
+  stereo only gets AC-3 or E-AC-3 5.1 for DTS 5.1 (whichever its streams
+  name first, or E-AC-3 where they name neither), an Apple TV or Safari E-AC-3 5.1, and a
   device with a stereo output stereo AAC, whatever it decodes. Sound the
-  player failed on, or on what it was made into (`NoCopy`, a Jellyfin
-  app's retry), is made AAC, or E-AC-3 or AC-3 for a receiver, never its
-  own codec again. A track is copied into a stream only where its
-  streams take its codec too. Live TV and offline downloads aren't decided this way: a channel's sound is
+  player failed on, copied or made (`NoCopy`, a Jellyfin app's retry), is
+  made neither its own codec nor the one it would be made into again, nor
+  an E-AC-3 or AC-3 the device only decodes: a receiver's other one, else
+  AAC. A track is copied into a stream only where its streams take its
+  codec too (AAC always). Live TV and offline downloads aren't decided this way: a channel's sound is
   its AAC as it comes, else stereo AAC made once for every viewer
   ([live.md](live.md#as-built-tuning)), and a converted download's is
   stereo AAC, made for any device

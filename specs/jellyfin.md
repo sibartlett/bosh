@@ -537,9 +537,9 @@ slow on an Apple TV.
   conversion, or one in fewer channels, beats no sound), and once every
   codec it decodes has one, the largest is the output's. The HLS
   profile's `AudioCodec` is what its streams take: a track is copied into
-  one only in a codec it names, and sound is converted to E-AC-3 or AC-3
-  only where it names them, AAC else (names the server doesn't know
-  alone are taken as AAC); of as many channels, the first it names, as
+  one only in a codec it names (AAC always), and sound is converted to
+  E-AC-3 or AC-3 only where it names them, AAC else (names the server
+  doesn't know alone are taken as AAC); of as many channels, the first it names, as
   Jellyfin converts to the first. An app may decode AC-3 in a file and
   take only AAC in its streams. So a Roku that takes AC-3 in its streams
   gets AC-3 5.1 for DTS 5.1, rather than stereo AAC

@@ -2028,11 +2028,12 @@ async fn parts_whose_sound_differs_are_all_converted_to_one_sound() {
 async fn parts_joined_in_aac_keep_to_the_channels_it_decodes_of_aac() {
     let fake = Fake::new(TOKEN);
     fake.audios.lock().unwrap().push(("cd1.mkv".into(), "eac3".into(), 6, None));
-    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "dts".into(), 6, None));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 6, None));
     let s = two_parts(&fake).await;
     // A 5.1 receiver, AAC decoded in stereo only, retried with the sound
     // converted: the first part becomes AC-3 (not E-AC-3 again), the
-    // second E-AC-3, so the two are joined in AAC, in stereo.
+    // second neither AC-3 nor E-AC-3 again, but AAC, so the two are
+    // joined in AAC, in stereo.
     let receiver = DeviceProfile {
         audio_decode: vec!["aac".into()],
         audio_decode_channels: [("aac".to_owned(), 2)].into(),

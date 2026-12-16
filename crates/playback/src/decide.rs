@@ -95,7 +95,8 @@ pub struct NoCopy {
     /// mapped.
     pub video: bool,
     /// The audio is converted, never copied, nor made again in its own
-    /// codec: E-AC-3 becomes AC-3 or AAC.
+    /// codec or the one it would be converted to, nor into an E-AC-3 or
+    /// AC-3 the device only decodes: AAC, or a receiver's other one.
     pub audio: bool,
 }
 
@@ -452,7 +453,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     });
     let method = method.unwrap_or(if audio_copied || audio.is_none() { Method::Remux } else { Method::Audio });
     if method == Method::Audio && audio_plays && !recode_audio {
-        // It plays the codec, but not inside these segments.
+        // It plays the codec, but not inside these segments, or not in its
+        // streams.
         reasons.push(Reason::AudioCodec);
     }
     // A stream carries no subtitles of the file's: they're beside it, or
@@ -826,14 +828,16 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 /// channels (no more than it decodes of it), and only for more than two,
 /// and only where its streams take it ([`DeviceProfile::streams_audio`]);
 /// AAC at the device's output, no more than it decodes of it. With
-/// `not_its_own` (the player failed on the track or what it was made into,
-/// [`NoCopy::audio`]), never E-AC-3 or AC-3 again from itself, nor one
-/// only decoded: a receiver's, else AAC.
+/// `not_its_own` (the player failed on the track, copied or made,
+/// [`NoCopy::audio`]), neither its own codec nor the one it would be made
+/// into again, nor one only decoded: a receiver's other one, else AAC.
 pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
+    // What it would be made into, which may be what failed.
+    let failed = not_its_own.then(|| convert_audio(a, profile, false).codec);
     let surround = |codec: AudioCodec| {
         let name = codec.as_str();
-        if (not_its_own && a.codec == name) || !profile.streams_audio(name) {
+        if (not_its_own && a.codec == name) || failed == Some(codec) || !profile.streams_audio(name) {
             return None;
         }
         let most = if profile.passes_through(name) {
@@ -1591,6 +1595,20 @@ mod tests {
             let again = convert_audio(&track, &tv, true);
             assert_eq!((again.codec, again.channels), (AudioCodec::Aac, Some(2)), "{}", track.codec);
         }
+        // Passed through, the receiver's other one: DTS made E-AC-3
+        // failed, so AC-3.
+        let mut receiver = tv.clone();
+        receiver.audio_passthrough = vec!["eac3".into(), "ac3".into()];
+        let dts = audio(1, "dts", 6, "eng");
+        assert_eq!(convert_audio(&dts, &receiver, false).codec, AudioCodec::Eac3);
+        let again = convert_audio(&dts, &receiver, true);
+        assert_eq!((again.codec, again.channels), (AudioCodec::Ac3, Some(6)));
+        // AAC is copied into its streams whatever they name.
+        let mut mp3 = tv.clone();
+        mp3.hls.as_mut().unwrap().audio = vec!["mp3".into()];
+        let aac = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let d = decided(&aac, "webm", &mp3).unwrap();
+        assert_eq!((d.method, d.stream.unwrap().audio.unwrap().mode), (Method::Remux, AudioMode::Copy));
         // Of as many channels, the first its streams name.
         tv.audio_decode_channels.clear();
         tv.hls.as_mut().unwrap().audio = vec!["aac".into(), "ac3".into(), "eac3".into()];
