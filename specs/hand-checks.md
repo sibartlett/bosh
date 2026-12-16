@@ -5,7 +5,8 @@ locations and the scheduled walks, scanning, search, play sessions and
 resume, subtitles, copies of several parts, movies' NFOs, the Synology
 package, shows, Activity, Live TV and casting a channel, seek previews,
 markers, collections and box sets, places for addresses, Rockchip
-transcoding, moving in from Plex, and the Jellyfin API's slices. None has
+transcoding, HDR on NVIDIA's GPU and the Mac's, moving in from Plex, and
+the Jellyfin API's slices. None has
 been run yet (2026-12-04): [Waiting](#waiting) lists them.
 
 CI builds and tests on Linux, Windows and macOS
@@ -327,6 +328,38 @@ runner with none of a Mac's own folders, disks or sleep.
   point; the accented name and its NFO match.
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes),
   [scanning.md: paths](scanning.md#paths).
+
+**MAC-2 · HDR and subtitles on the Mac's GPU, with Metal**
+- Set up: the archive run from launchd with
+  [deploy/launchd/bosh.plist](../deploy/launchd/bosh.plist)'s
+  `BOSH_FFMPEG` and `BOSH_FFPROBE` set to Pley's FFmpeg for macOS
+  (`ghcr.io/pley-media-server/pley-ffmpeg-macos`, the tag beside the
+  Docker image's in [deploy/docker/Dockerfile](../deploy/docker/Dockerfile),
+  unpacked to the folder the plist names). A library with an HDR10 movie
+  with a PGS track and an SRT one, an HLG clip, and a Dolby Vision profile
+  5 movie.
+- Do: start it with `BOSH_LOG=info,transcoder=debug` and read the
+  transcoder's `detected` line. Play each HDR movie in a browser at a
+  quality that needs converting to H.264, then the HDR10 one again with
+  each subtitle track burned in. Read each job's status in Activity and
+  its FFmpeg command (logged at debug). Then point `BOSH_FFMPEG` and
+  `BOSH_FFPROBE` back at Homebrew's FFmpeg, restart, and play the HDR10
+  movie again.
+- Pass: the `detected` line's tone mappers include
+  `tonemap_videotoolbox`. Each HDR movie's job says `tonemap:
+  tonemap_videotoolbox` and `pipeline: gpu`; its command decodes with
+  `-hwaccel videotoolbox`, tone maps with `tonemap_videotoolbox=w=…:h=…`
+  (`lut=1` but for profile 5) and encodes with `h264_videotoolbox`, with
+  no `hwdownload`. The pictures look as libplacebo's do on the same movies
+  elsewhere: not washed out or too dark, profile 5 not purple and green.
+  The PGS track is laid on with `overlay_videotoolbox`, the SRT one with
+  `subtitles_videotoolbox`, both still `pipeline: gpu`, the subtitles
+  where the processor puts them. Seeks keep playing. With Homebrew's
+  FFmpeg the HDR10 movie plays tone mapped on the processor (`tonemap:
+  zscale`). Note the Mac and the frame rates the log gives.
+- Covers: [playback.md: HDR and Dolby Vision](playback.md#hdr-and-dolby-vision),
+  [TRANSCODER.md: on NVIDIA's GPU and the
+  Mac's](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs).
 
 ## Network shares
 
@@ -990,6 +1023,33 @@ chip** (needs an RK3588 board as RKM-1 does; the bench has none)
 - Covers: [playback.md: the transcoder](playback.md#the-transcoder),
   [TRANSCODER.md: Rockchip](../docs/TRANSCODER.md#rockchip).
 
+**NVD-1 · HDR and subtitles on an NVIDIA GPU** (needs a Linux machine or
+VM with an NVIDIA GPU; the bench has none)
+- Set up: the Docker image with the GPU passed through
+  ([deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding));
+  a library with an HDR10 movie with a PGS track and an SRT one, an HDR10
+  file with no mastering display or content light levels, and a Dolby
+  Vision profile 8.1 movie.
+- Do: start it with `BOSH_LOG=info,transcoder=debug` and read the
+  transcoder's `detected` line. Play each in a browser at a quality that
+  needs converting to H.264, then the first again with each subtitle track
+  burned in. Read each job's status in Activity and its FFmpeg command.
+- Pass: the `detected` line's tone mappers include `tonemap_cuda`. Each
+  job says `tonemap: tonemap_cuda` and `pipeline: gpu`; its command
+  decodes with `-hwaccel cuda`, scales with `scale_cuda=…:format=p010le`,
+  tone maps with `tonemap_cuda=tonemap=bt2390:tonemap_mode=max:desat=0…`
+  (`peak=100` for the file without metadata) and encodes with
+  `h264_nvenc`, with no `hwdownload`. The file without metadata isn't far
+  too dark. The PGS track is laid on with `overlay_cuda`, the SRT one with
+  `subtitles_cuda`, both still `pipeline: gpu`. Seeks keep playing.
+  `nvidia-smi` shows the GPU's decoder and encoder busy and FFmpeg using
+  little processor. Where a start-up test failed instead, the log says
+  which and what FFmpeg said; note the GPU, its driver and how many 4K
+  HDR conversions keep up at once.
+- Covers: [playback.md: HDR and Dolby Vision](playback.md#hdr-and-dolby-vision),
+  [TRANSCODER.md: on NVIDIA's GPU and the
+  Mac's](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs).
+
 ## Waiting
 
 Every check above but FRE-1 (which waits for someone building on
@@ -1011,6 +1071,8 @@ built:
   #236 until they're written here.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait
   for an RK3588 board.
+- **HDR and subtitles on the GPU with Pley's FFmpeg 9.1**: MAC-2, and
+  NVD-1, which also waits for a machine with an NVIDIA GPU.
 - **Moving in from Plex**: PLX-1, and CLI-17 and CLI-26 for its markers.
 - **Built ahead for phase 1c**: CLI-17 (markers), CLI-18 (collections, box sets, playlists and
   favorites), CLI-19 (resized pictures) and SYN-8 (seek previews on
