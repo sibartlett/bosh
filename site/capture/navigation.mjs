@@ -31,6 +31,22 @@ function silence() {
   return sound;
 }
 
+// The film, as silence, answering a seek's byte range as a server would: WebKit
+// on Linux gives up on a stream that answers a range with the whole file.
+const quiet = silence();
+function serveSilence(route) {
+  const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? "");
+  if (!range) return route.fulfill({ contentType: "audio/wav", body: quiet, headers: { "Accept-Ranges": "bytes" } });
+  const start = Math.min(Number(range[1]), quiet.length - 1);
+  const end = Math.min(range[2] ? Number(range[2]) : quiet.length - 1, quiet.length - 1);
+  return route.fulfill({
+    status: 206,
+    contentType: "audio/wav",
+    body: quiet.subarray(start, end + 1),
+    headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${quiet.length}` },
+  });
+}
+
 // Serve the same marked shell that the worker returns when the server is unreachable.
 async function serveOffline(route) {
   const request = route.request();
@@ -330,7 +346,7 @@ for (const engine of [chromium, webkit]) {
       await focus("[role=search] input");
     });
     await journey(browser, "player overlays", "", true, async ({ page, focus, key, pad }) => {
-      await page.route("**/*.mp4*", (route) => route.fulfill({ contentType: "audio/wav", body: silence() }));
+      await page.route("**/*.mp4*", serveSilence);
       await focus(".resume-card");
       await key("Enter", ".p-play");
       const player = page.url();
