@@ -78,8 +78,23 @@
   display: grid;
   gap: 4px;
   max-width: 620px;
-  margin-top: 8px;
-  padding-left: 56px;
+  margin-top: 16px;
+}
+.adm .so-sec > .so-anyone-ask {
+  max-width: 620px;
+  margin-top: 12px;
+}
+.adm .so-anyone-ask .row-actions {
+  margin-top: 12px;
+}
+.adm .so-sec > .so-group {
+  max-width: 388px;
+  margin-top: 4px;
+  padding-left: 28px;
+}
+.adm .so-start {
+  font: 500 var(--text-sm) / 1.5 var(--font-sans);
+  color: var(--color-ink);
 }
 .adm .so-auto > .field {
   max-width: 360px;
@@ -173,7 +188,7 @@
 }
 
 @media (max-width: 680px) {
-  .adm .so-auto {
+  .adm .so-sec > .so-group {
     padding-left: 0;
   }
   .adm .copy-row {

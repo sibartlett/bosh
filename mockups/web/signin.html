@@ -1918,8 +1918,9 @@
           </select>
         </label>
         <h2>Single sign-on (SSO1)</h2>
-        <a href="#signin/sso-unlinked">Authentik: not linked to an account</a>
-        <a href="#signin/sso-group">Authentik: not in the group</a>
+        <a href="#signin/sso-unlinked">Authentik: not linked (accounts by invitation only)</a>
+        <a href="#signin/sso-group">Authentik: not in the group (accounts for a group)</a>
+        <a href="#signin/sso-denied">Authentik: access denied (its rules, or canceled there)</a>
         <a href="#signin/sso-refused">Authentik refused</a>
         <a href="#signin/sso-down">Authentik can't be reached</a>
         <a href="#signin/ts-unlinked">Tailscale: user not linked</a>
@@ -2245,6 +2246,13 @@
           "trouble",
           "info",
           "Authentik signed you in, but you're not in the group this server lets in. Ask an administrator to add you, or to invite you.",
+        ],
+        // Authentik sent the person back with "access denied": its access rules said no, or they
+        // canceled there. Under any choice; with accounts for anyone it's the only refusal.
+        "sso-denied": [
+          "trouble",
+          "info",
+          "Authentik didn't let you into this server. Try again, or ask an administrator to let you in.",
         ],
         "sso-refused": [
           "problem",

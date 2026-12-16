@@ -26,7 +26,8 @@
     client: "bosh",
     address: "https://bosh.example.com",
     checked: "2026-11-24T19:58",
-    auto: true,
+    // Automatic accounts: "off" (the default), "anyone" the provider signs in, or people in a "group".
+    auto: "group",
     group: "bosh-users",
     autoLibs: "all",
     autoAge: "none",
@@ -72,6 +73,11 @@
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
   };
+  // Unlinking offers to sign out the browsers that link signed in (the mock: 2 of them).
+  const endSessions = (whose) =>
+    whose === "your"
+      ? `<label class="check-row"><input type="checkbox" id="unlink-out"><span><strong>Also sign out the 2 other browsers it signed in</strong><small>This one stays signed in.</small></span></label>`
+      : `<label class="check-row"><input type="checkbox" id="unlink-out"><span><strong>Also sign out the 2 browsers it signed in</strong><small>Otherwise they stay signed in to ${whose} account.</small></span></label>`;
   const redirect = (address = SO.address) => `${address.replace(/\/$/, "")}/api/v1/auth/sso/callback`;
   const sw = (id, label, on, hint, disabled) =>
     `<div class="switch-row"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on ? " checked" : ""}${disabled ? " disabled" : ""} aria-describedby="${id}-hint"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label><p class="hint" id="${id}-hint">${hint}</p></div>`;
@@ -109,7 +115,7 @@
         : "",
     }[p];
     return `<section class="pb-section so-sec" aria-labelledby="so-h">
-        <div class="pb-head"><h2 id="so-h">Single sign-on</h2>${pill}<span class="saved-note" id="saved-so" hidden>${svg("check")}Saved</span></div>
+        <div class="pb-head"><h2 id="so-h">Single sign-on</h2>${pill}${SO.auto === "anyone" ? '<span class="pill">Accounts for anyone</span>' : ""}<span class="saved-note" id="saved-so" hidden>${svg("check")}Saved</span></div>
         ${trouble || ""}
         <dl class="facts so-facts">
           <div><dt>Button</dt><dd><span class="so-preview" aria-hidden="true">${svg("enter")}<span>Sign in with ${esc(SO.name)}</span></span><span class="adm-sr">Sign in with ${esc(SO.name)}</span></dd></div>
@@ -130,11 +136,27 @@
       </section>
       <section class="pb-section so-sec" aria-labelledby="so-new-h">
         <div class="pb-head"><h2 id="so-new-h">New accounts</h2><span class="saved-note" id="saved-so-new" hidden>${svg("check")}Saved</span></div>
-        ${sw("so-auto", "Make an account for anyone in a group", SO.auto, SO.auto ? `Anyone in it who signs in with ${esc(SO.name)} gets an account, named as ${esc(SO.name)} names them. Others join by invitation.` : "Off: people join by invitation, and link their account themselves.", !owner)}
+        <fieldset class="choice so-who"><legend>Make an account at a first sign-in for</legend>
+          ${[
+            ["off", "Nobody", "People join by invitation, and link their account themselves."],
+            ["anyone", `Anyone ${esc(SO.name)} signs in`, `${esc(SO.name)}'s access rules decide who reaches Bosh.`],
+            ["group", "People in a group", "Others join by invitation."],
+          ]
+            .map(
+              ([v, t, small]) =>
+                `<label><input type="radio" name="so-auto" value="${v}"${(SO.autoPick || SO.auto) === v ? " checked" : ""}${owner ? "" : " disabled"}><span>${t}<small>${small}</small></span></label>`,
+            )
+            .join("")}</fieldset>
         ${
-          SO.auto
-            ? `<div class="so-auto">
-          <div class="field"><label for="so-group">Group</label><input id="so-group" class="mono" value="${esc(SO.group)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-group-hint"${owner ? "" : " readonly"}><p class="hint" id="so-group-hint">As ${esc(SO.name)} names it in the groups it sends. Try a sign-in to see them.</p></div>
+          SO.autoPick === "anyone"
+            ? `<div class="notice trouble so-anyone-ask" role="group" aria-labelledby="so-anyone-q">${svg("alert")}<div><p id="so-anyone-q">Turn this on only if ${esc(SO.name)}'s access rules already limit who reaches Bosh. With open sign-up there, anyone could make themselves an account here.</p>
+          <div class="row-actions"><button type="button" class="btn primary" data-so-anyone>Make accounts for anyone</button><button type="button" class="btn quiet" data-so-anyone-cancel>Cancel</button></div></div></div>`
+            : ""
+        }
+        ${
+          SO.auto !== "off"
+            ? `${SO.auto === "group" ? `<div class="field so-group"><label for="so-group">Group</label><input id="so-group" class="mono" value="${esc(SO.group)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-group-hint"${owner ? "" : " readonly"}><p class="hint" id="so-group-hint">As ${esc(SO.name)} names it in the groups it sends. Try a sign-in to see them.</p></div>` : ""}
+          <div class="so-auto"><h3 class="so-start">New accounts start as members, with:</h3>
           <fieldset class="choice"><legend>Libraries</legend>
             <label><input type="radio" name="so-libs" value="all"${SO.autoLibs === "all" ? " checked" : ""}${owner ? "" : " disabled"}><span>Every library<small>And new ones as they're added</small></span></label>
             <label><input type="radio" name="so-libs" value="some"${SO.autoLibs === "some" ? " checked" : ""}${owner ? "" : " disabled"}><span>Only these</span></label>
@@ -152,7 +174,7 @@
           ${SO.autoAge === "rating" ? `<div class="field"><label for="so-rating">Rated up to</label><select id="so-rating"${owner ? "" : " disabled"}>${["U", "PG", "12", "15", "18"].map((r) => `<option${r === "12" ? " selected" : ""}>${r}</option>`).join("")}</select></div>` : ""}
           ${SO.autoAge === "age" ? `<div class="field"><label for="so-age-n">Suitable for ages up to</label><input id="so-age-n" type="number" inputmode="numeric" min="1" max="17" value="12"${owner ? "" : " readonly"}></div>` : ""}
           ${sw("so-home", "Lives here", SO.autoHome, "Can cast to the TVs and speakers on the home network.", !owner)}
-          <p class="hint">Labels, a birthday and anything else are set on each account once it's made.</p>
+          <p class="hint">Labels, a birthday and anything else are set on each account once it's made. An account already here is never matched by name or email.</p>
         </div>`
             : ""
         }
@@ -302,15 +324,15 @@
   function noPassword() {
     return `<section class="pb-section so-acc" aria-labelledby="si-pw-h">
         <div class="pb-head"><h2 id="si-pw-h">Password</h2><span class="pill">None</span></div>
-        <p class="area-sub">You sign in with ${esc(SO.name)}. For a Jellyfin app, use <a href="#account/quick-connect">Quick Connect</a> or an <a href="#account/apps">app password</a>.</p>
+        <p class="area-sub">You sign in with ${esc(SO.name)}${SO.provider === "off" ? ", which is turned off for now" : ""}. For a Jellyfin app, use <a href="#account/quick-connect">Quick Connect</a> or an <a href="#account/apps">app password</a>.</p>
         <button type="button" class="btn secondary" data-pw-set>Set a password…</button>
       </section>`;
   }
 
   // Asking the person to sign in again through the provider, before a change to sign-in.
-  function providerAsk(title, line, action, done) {
+  function providerAsk(title, line, action, done, extra = "") {
     A.openDialog(
-      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>
+      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>${extra}
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-so-go>${svg("enter")}${action}</button></div>`,
       false,
     );
@@ -331,7 +353,7 @@
   // "sso" (an account with no password, never the owner's, which keeps one).
   const C = { way: "password", error: "" };
   function confirmExtra() {
-    if (C.way === "password") return "";
+    if (C.way === "password" || (C.way === "both" && (!live() || SO.provider === "off"))) return "";
     const err = {
       other: `${esc(SO.name)} signed in sam, not ${C.way === "sso" ? "jordan" : "simon"}, so nothing was confirmed. Sign in again as ${C.way === "sso" ? "jordan" : "simon"}: ${esc(SO.name)} asks which account.`,
       down: `${esc(SO.name)} can't be reached right now.${C.way === "both" ? " Confirm with your password instead." : " Try again in a moment."}`,
@@ -389,11 +411,19 @@
       savedMark("saved-so");
       return A.say(`Sign in with ${SO.name} ${t.checked ? "on" : "off"}. Saved.`);
     }
-    if (t.id === "so-auto") {
-      SO.auto = t.checked;
-      rerender("#so-auto");
-      savedMark("saved-so-new");
-      return A.say("Saved.");
+    if (t.name === "so-auto") {
+      const v = t.value,
+        save = () => {
+          SO.auto = v;
+          syncMock();
+          rerender(`[name=so-auto][value=${v}]`);
+          savedMark("saved-so-new");
+          A.say("Saved.");
+        };
+      // Anyone waits for the owner to say yes, in place, so arrowing through the choices never stops on a dialog.
+      SO.autoPick = v === "anyone" && SO.auto !== "anyone" ? "anyone" : "";
+      if (SO.autoPick) return rerender("[name=so-auto][value=anyone]");
+      return save();
     }
     if (t.name === "so-libs" || t.name === "so-age") {
       if (t.name === "so-libs") SO.autoLibs = t.value;
@@ -482,6 +512,18 @@
   });
   document.addEventListener("click", (e) => {
     const t = e.target;
+    if (t.closest("[data-so-anyone]")) {
+      SO.auto = "anyone";
+      SO.autoPick = "";
+      syncMock();
+      rerender("[name=so-auto][value=anyone]");
+      savedMark("saved-so-new");
+      return A.say("Saved. Anyone Authentik signs in gets an account.");
+    }
+    if (t.closest("[data-so-anyone-cancel]")) {
+      SO.autoPick = "";
+      return rerender(`[name=so-auto][value=${SO.auto}]`);
+    }
     if (t.closest("[data-so-cancel]")) {
       SO.form = "";
       SO.draft = null;
@@ -533,13 +575,14 @@
       const who = mainOf(accountOf(id)).name,
         l = linksOf(id);
       return A.askFirst({
-        title: `Unlink ${esc(k === "sso" ? SO.name : l.ts)}?`,
-        body: `<p>${esc(who)} can't sign in with it any more, and can link it again from their Account. Browsers signed in now stay signed in.</p>`,
+        title: `Unlink ${esc(k === "sso" ? SO.name : "Tailscale")}?`,
+        body: `<p>${esc(who)} can't sign in with it any more, and can link it again from their Account.</p>${endSessions(id === (H.profiles[mock.profile.id]?.account || "simon") ? "your" : `${esc(who)}'s`)}`,
         confirm: "Unlink",
         danger: false,
         onConfirm: () => {
+          const out = A.dialogEl().querySelector("#unlink-out")?.checked;
           l[k] = "";
-          A.say(`Unlinked from ${who}'s account.`);
+          A.say(`Unlinked from ${who}'s account.${out ? " Those 2 browsers are signed out." : ""}`);
           rerender("h1");
         },
       });
@@ -548,9 +591,9 @@
     const me = accountOf(H.profiles[mock.profile.id]?.account || "simon");
     if (!me) return;
     const l = linksOf(me.id);
-    const ask = (title, line, action, done) =>
+    const ask = (title, line, action, done, extra = "") =>
       l.password
-        ? window.boshAccount.passwordAsk(title, line, action, done)
+        ? window.boshAccount.passwordAsk(title, line, action, done, false, extra)
         : providerAsk(
             title,
             `${line} ${esc(SO.name)} asks you to sign in again first.`,
@@ -559,7 +602,10 @@
               A.closeDialog();
               done();
             },
+            extra,
           );
+    // Whether the dialog's "also sign out" was ticked, read when it's confirmed (a closed dialog keeps its form).
+    const outTicked = () => !!A.dialogEl().querySelector("#unlink-out")?.checked;
     if (t.closest("[data-sso-link]")) {
       if (t.closest("[aria-disabled=true]")) return;
       return ask(
@@ -583,13 +629,16 @@
       if (t.closest("[aria-disabled=true]")) return;
       return ask(
         `Unlink ${esc(SO.name)}?`,
-        `${esc(SO.name)}'s button won't sign you in any more. Browsers signed in now stay signed in.`,
+        `${esc(SO.name)}'s button won't sign you in any more.`,
         "Unlink",
         () => {
           l.sso = "";
-          window.boshAccount.flash("Unlinked. Sign in with your password.");
+          window.boshAccount.flash(
+            `Unlinked.${outTicked() ? " The other browsers it signed in are signed out." : ""} Sign in with your password.`,
+          );
           rerender("h1");
         },
+        endSessions("your"),
       );
     }
     if (t.closest("[data-ts-link]"))
@@ -605,11 +654,17 @@
       );
     if (t.closest("[data-ts-unlink]")) {
       if (t.closest("[aria-disabled=true]")) return;
-      return ask("Unlink Tailscale?", "Devices on the tailnet won't offer to sign you in any more.", "Unlink", () => {
-        l.ts = "";
-        window.boshAccount.flash("Unlinked.");
-        rerender("h1");
-      });
+      return ask(
+        "Unlink Tailscale?",
+        "Devices on the tailnet won't offer to sign you in any more.",
+        "Unlink",
+        () => {
+          l.ts = "";
+          window.boshAccount.flash(`Unlinked.${outTicked() ? " The other browsers it signed in are signed out." : ""}`);
+          rerender("h1");
+        },
+        endSessions("your"),
+      );
     }
     if (t.closest("[data-pw-set]"))
       return providerAsk(
@@ -665,6 +720,7 @@
     <label>Your account <select id="mock-so-me"><option value="both" selected>A password, Authentik linked</option><option value="password">A password, nothing linked</option><option value="sso">No password (never the owner's)</option></select></label>
     <label>This browser <select id="mock-so-tailnet"><option value="on" selected>On the tailnet</option><option value="away">Not on the tailnet</option><option value="tagged">On a tagged device</option></select></label>
     <label>This browser's address <select id="mock-so-away"><option value="">The saved one</option><option value="away">Another (a LAN address)</option></select></label>
+    <label>Accounts at a first sign-in <select id="mock-so-auto"><option value="off">Nobody</option><option value="anyone">Anyone Authentik signs in</option><option value="group" selected>People in a group</option></select></label>
     <label>Linking Authentik <select id="mock-so-link"><option value="ok">Links</option><option value="taken">Its account is someone else's here</option></select></label>
     <label>Confirming <select id="mock-so-confirm"><option value="password">Password only</option><option value="both">Password, or Authentik</option><option value="sso">Authentik only (no password)</option></select></label>
     <label>Authentik's answer <select id="mock-so-confirm-out"><option value="same">The same person</option><option value="other">Someone else</option><option value="down">Can't be reached</option></select></label>
@@ -691,6 +747,14 @@
   };
   group.querySelector("#mock-so-tailnet").onchange = (e) => {
     SO.tailnet = e.target.value;
+    redraw();
+  };
+  function syncMock() {
+    group.querySelector("#mock-so-auto").value = SO.auto;
+  }
+  group.querySelector("#mock-so-auto").onchange = (e) => {
+    SO.auto = e.target.value;
+    SO.autoPick = "";
     redraw();
   };
   group.querySelector("#mock-so-away").onchange = (e) => {

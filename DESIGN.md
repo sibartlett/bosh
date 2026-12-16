@@ -2909,6 +2909,13 @@ provider's and Tailscale's states, the person's links and how they
 confirm; `signin.html` takes `?sso=1` and `?tailnet=known|unknown|tagged|shared`,
 and its own panel lists the sign-in page's states.
 
+Decided by the owner (2026-12-16): Continue as sits above the provider's
+button and takes focus; the Tailscale button says a user isn't linked
+only once pressed; the provider is on once Check and save passes, with a
+try suggested after; Sign-in is its own tab; only the owner sets the
+provider up; two-step is hidden without a password; and setting up is a
+page in the order the work is done.
+
 - **The sign-in page** (`signin.html#signin`): the other ways in sit
   above the name and password, in `.ways` (a 12px grid), then the
   [`or` rule](#the-shell). In order: **Continue as Simon**, where
@@ -2922,14 +2929,19 @@ and its own panel lists the sign-in page's states.
   pressed; each shows its spinner ("Opening Authentik…", "Signing in…").
 - **What the provider or Tailscale answered** is a notice above the ways
   in (a password's stays over the form), naming what happened and the
-  next step, never a code: not linked ("Authentik signed you in, but that
-  account isn't linked to one here…", with the invitation's link and
-  Account → Sign-in as the ways on), not in the group ("Ask an
-  administrator to add you, or to invite you."), refused (`problem`: "Try
+  next step, never a code. Which one a stranger sees follows the
+  automatic-accounts choice: for nobody, not linked ("Authentik signed
+  you in, but that account isn't linked to one here…", with the
+  invitation's link and Account → Sign-in as the ways on); for a group,
+  not in the group ("Ask an administrator to add you, or to invite
+  you."); for anyone, Bosh turns nobody away. Under any choice,
+  Authentik's own access rules saying no, or the person canceling there,
+  comes back as `sso-denied`: "Authentik didn't let you into this
+  server. Try again, or ask an administrator to let you in." Then refused (`problem`: "Try
   again, or sign in with your name and password."), can't be reached; and
   Tailscale's not linked, a tagged device ("it isn't anyone's to sign in
   as. Sign in another way."), a shared-in one. Once Tailscale has said no, its button goes for
-  that page. States: `#signin/sso-unlinked`, `sso-group`, `sso-refused`,
+  that page. States: `#signin/sso-unlinked`, `sso-group`, `sso-denied`, `sso-refused`,
   `sso-down`, `ts-unlinked`, `ts-tagged`, `ts-shared`.
 - **An invitation** (`#invite`) offers **Continue with Authentik** and,
   on a tailnet device whose user isn't linked, **Join as
@@ -2955,7 +2967,8 @@ and its own panel lists the sign-in page's states.
   others read "Only Simon, the owner, sets it up." Set up, a section per
   decision, each [saving on its own](#saving-on-its-own):
   - **Single sign-on**, with a state pill (Working, Can't reach it, Not
-    working, Off): its facts (the button drawn small as `.so-preview`,
+    working, Off), and a plain **Accounts for anyone** pill beside it
+    whenever automatic accounts are for anyone: its facts (the button drawn small as `.so-preview`,
     the issuer, client id, "Kept with the server's keys" for the secret,
     the redirect address, how many are linked and how many have no
     password, when it last answered), **Try a sign-in**, **Change…** and
@@ -2975,12 +2988,26 @@ and its own panel lists the sign-in page's states.
     means here ("In bosh-admins, so an administrator; the owner either
     way."), "A try signs nobody in, and links and makes nothing.", and
     Done. It's how an owner checks a group's name before relying on it.
-  - **New accounts**: the switch **Make an account for anyone in a
-    group**, and under it, indented to the switch's label, the group
-    (mono) and what they start with: Libraries, Age limit and Lives here,
-    as an invitation's (A rating opens "Rated up to", An age a number);
-    labels and a birthday are set on the account once it's made. The group's hint points to Try a sign-in to see the names
-    the provider sends.
+  - **New accounts**: a `.choice` of three, "Make an account at a first
+    sign-in for": **Nobody** (the default; "People join by invitation,
+    and link their account themselves."), **Anyone Authentik signs in**
+    ("Authentik's access rules decide who reaches Bosh.") and **People in
+    a group** ("Others join by invitation."). Choosing Anyone asks first,
+    "Make accounts for anyone?": "Turn this on only if Authentik's
+    access rules already limit who reaches Bosh. With open sign-up there,
+    anyone could make themselves an account here.", asked in place: a
+    `trouble` notice under the choices with **Make accounts for anyone**
+    (primary) and Cancel, which keeps the saved choice. Not a dialog, so
+    arrowing through the radios never stops on one; nothing is saved
+    until it's pressed. For a group, the
+    group's field follows, indented to the radio's label (mono; its hint
+    points to Try a sign-in to see the names the provider sends). Under
+    either, flush, a small heading "New accounts start as members, with:"
+    (never administrators: that's only the Administrators group below),
+    then Libraries, Age limit and Lives here, as an invitation's (A rating opens "Rated up
+    to", An age a number); labels and a birthday are set on the account
+    once it's made, and an account already here is never matched by name
+    or email.
   - **Administrators**: the group's field, its hint saying it's checked
     each time the provider signs them in, that they confirm through the
     provider, and that the owner stays the owner.
@@ -3026,7 +3053,10 @@ and its own panel lists the sign-in page's states.
   (`#settings/users/a/priya`). Each link has a quiet **Unlink…** (a lost
   phone's Tailscale user, a provider account that's gone), asking first
   in a primary confirm; the provider's link of an account with no
-  password has none, while Tailscale's always does.
+  password has none, while Tailscale's always does. Every unlink, here
+  and in Account → Sign-in, offers a `check-row`, unticked: "Also sign
+  out the 2 browsers it signed in" (from the account itself, "the 2
+  other browsers", "This one stays signed in.").
 - **Account → Sign-in** (`index.html#account/sign-in`): after Password
   and Two-step, a section per provider, headed by its name with a
   **Linked** pill. Linked: "Linked as simon Nov 2…" and **Unlink…**;

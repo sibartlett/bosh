@@ -1095,9 +1095,9 @@
   });
 
   // Asking for the password (and code) in a dialog, before a change to sign-in.
-  function passwordAsk(title, line, action, done, danger) {
+  function passwordAsk(title, line, action, done, danger, extra = "") {
     A.openDialog(
-      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>
+      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>${extra}
       <form id="ask-form" class="dialog-form" novalidate><div class="field"><label for="ask-pw">Your password</label><input id="ask-pw" type="password" autocomplete="current-password"></div>
       ${myAccount().twoStep ? '<div class="field"><label for="ask-code">Code from your authenticator app</label><input id="ask-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>' : ""}
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn ${danger ? "danger-fill" : "primary"}">${action}</button></div></form>`,

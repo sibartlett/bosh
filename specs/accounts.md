@@ -514,6 +514,13 @@ SSO2 (OpenID Connect on the server), SSO3 (its web screens) and SSO4
 `index.html#settings/users/sign-in`, `#account/sign-in` and `signin.html`'s
 single sign-on states ([DESIGN.md](../DESIGN.md#single-sign-on)).
 
+Decided by the owner (2026-12-16), and written into the rules below:
+Tailscale is never an account's only way in, and never confirms
+administration; the provider works at one saved address; administration
+by a group lasts 4 hours from when it was given; Tailscale's app
+capabilities aren't read for groups; and unlinking offers to sign out
+the sessions that link signed in (SSO3).
+
 People can sign in through an identity they already have: an OpenID
 Connect provider, as most homelabs run (Authentik, Authelia, Keycloak,
 Pocket ID, Zitadel, Kanidm and the like, and Tailscale's tsidp), and, in a
@@ -539,7 +546,7 @@ Every way in besides a password feeds one layer, written once:
   and an account has at most one link per provider. An identity links to
   an account; it never stands in for one.
 - **Written once, for every kind**: linking (by an invitation, from
-  Account → Sign-in, or automatically by group), groups to roles, the
+  Account → Sign-in, or automatically, for anyone or a group), groups to roles, the
   owner's password, sessions, confirming for administration, and the
   audit trail (each link, unlink, sign-in and refusal written to the log
   with the provider and the account, never the subject's secrets).
@@ -597,24 +604,42 @@ Every way in besides a password feeds one layer, written once:
     them (the password, or the provider again), by signing in through
     the provider once. An identity linked to another account is refused,
     and trying again asks the provider to show its sign-in;
-  - **automatically**, for people in a group the owner names, as members
-    with the starting limits the owner chose (libraries, an age limit,
-    whether they live here); off by default. The sign-in name comes from
-    `preferred_username`, made unique. An existing account is never
-    linked by matching a name or an email. The group gates making the
-    account only: someone who leaves it keeps their account until an
-    administrator disables it, and the provider's own disabling of them
-    stops their sign-ins through it.
+  - **automatically**, at an identity's first sign-in, by the owner's
+    choice of three:
+    - **Nobody** (the default): only invitations and linking from
+      Account → Sign-in.
+    - **Anyone the provider signs in**: who reaches Bosh is then the
+      provider's own access rules, so turning it on asks the owner to
+      confirm that they limit it (a provider with open sign-up would give
+      anyone an account), and while it's on, Settings → Users → Sign-in
+      says so beside the provider.
+    - **People in a group** the owner names.
+
+    For anyone or a group, the account is a member with the starting limits the owner
+    chose (libraries, an age limit, whether they live here), never an
+    administrator (the administrators' group is separate). The sign-in
+    name comes from `preferred_username`, made unique. An existing
+    account is never linked by matching a name or an email. The choice
+    gates making the account only: someone who leaves the group keeps
+    their account until an administrator disables it, and the provider's
+    own disabling of them stops their sign-ins through it.
 - **Unlinking**: the person, from Account → Sign-in, after confirming
   it's them; or an administrator who manages the account, from its page
   (a lost device's Tailscale user, a provider account that's gone). The
   provider's link of an account without a password can't be unlinked
   until it has one; a Tailscale link always can, as Tailscale is never an
-  account's only way in. Sessions already signed in stay; ending them is
-  the account's Sessions.
-- **Refused**: an identity that isn't linked, when automatic accounts
-  are off or it isn't in their group, is told so on the sign-in page,
-  with how to join; nothing is made.
+  account's only way in. Each session records the link it signed in
+  through, from SSO2 and SSO4, which make such sessions; Unlink offers, when there are any, to sign those out too
+  (the person's own browser stays), built in SSO3; left unticked, they stay until they sign
+  out or are ended from the account's Sessions.
+- **Refused**: an identity that isn't linked is told why on the sign-in
+  page, with how to join, and nothing is made: with automatic accounts
+  for nobody, that it isn't linked (open an invitation, or link it from
+  Account → Sign-in); for a group, that it isn't in the group; for
+  anyone, Bosh refuses nobody the provider signs in. Under every choice,
+  a provider whose access rules say no, or a person who cancels there,
+  comes back with `access_denied`: told the provider "didn't let you into
+  this server", to try again or ask an administrator.
 - **Administrators by group**, optionally: people in a group the owner
   names are administrators while they're in it. The group gives a grant
   that lasts 4 hours from the provider's last answer (a sign-in or
@@ -684,7 +709,8 @@ connecting (its LocalAPI `whois`):
 - **Linked by the Tailscale user's stable id**, never the login name,
   only from Account → Sign-in on such a browser after confirming it's
   them, or by accepting an invitation there. No automatic accounts and no
-  groups.
+  groups: Tailscale's app capabilities aren't read for roles, which stay
+  the provider's.
 - **Never an account's only way in**: joining through Tailscale still
   chooses a sign-in name and password, and Tailscale doesn't count when
   deciding whether a link can be unlinked or a password removed. It names
@@ -732,7 +758,10 @@ connecting (its LocalAPI `whois`):
 ### Testing
 
 Tested in CI against Authelia and Authentik run in Docker: linking by
-invitation and from the account, the group rules, signing in again for
+invitation and from the account, automatic accounts for nobody, anyone
+and a group (each refusal, a name already taken made unique, never an
+administrator, never linked by name or email), the group rules,
+unlinking with and without signing out its sessions, signing in again for
 administration, two-step by `amr`, and a Quick Connect approval by an
 account with no password. tsidp is tested for signing in and linking;
 Tailscale marks it experimental, so the docs promise no more than it
