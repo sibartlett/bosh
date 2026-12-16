@@ -4,19 +4,29 @@
 // never saying which; how long to wait after too many tries; a busy or
 // unreachable server said plainly; and why a session that was in use
 // ended. No "remember me" and no reset link: a line says how long the
-// browser stays signed in, and who resets a password.
+// browser stays signed in, and who resets a password. Above them, on a
+// device on the server's tailnet, Tailscale's way in (./tailscale).
 import { landing } from "../account/quickConnectLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
-import { api, call, Failure, tryAgainIn } from "../api";
+import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone, useUntil, WindowTitle } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { dropLook } from "../shell/look";
 import { Door, Panel, Title } from "./Door";
 import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
+import {
+  ContinueAs,
+  isTailscaleRefusal,
+  nextAfter,
+  signInWithTailscale,
+  tailscaleDeviceQuery,
+  TailscaleButton,
+  Ways,
+} from "./tailscale";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
@@ -70,19 +80,33 @@ export function SignInPage() {
   const passwordField = useRef<HTMLDivElement>(null);
   // After too many tries, Sign in waits until the server will listen again.
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  // With more than one profile on the account, "Who's watching?" first.
+  const signedIn = (me: Me) => {
+    forgetRestored();
+    // Whoever was signed in on this browser before leaves nothing behind.
+    nowWatching(client, me);
+    return client
+      .fetchQuery(picksQuery)
+      .catch(() => [])
+      .then((picks) => navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true }));
+  };
   const signIn = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
-    // With more than one profile on the account, "Who's watching?" first.
-    (me) => {
-      forgetRestored();
-      // Whoever was signed in on this browser before leaves nothing behind.
-      nowWatching(client, me);
-      return client
-        .fetchQuery(picksQuery)
-        .catch(() => [])
-        .then((picks) => navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true }));
-    },
+    signedIn,
   );
+  const device = useQuery(tailscaleDeviceQuery).data;
+  const tailscale = useSignIn(signInWithTailscale, signedIn);
+  const tailscaleFailure = tailscale.error instanceof Failure ? tailscale.error : null;
+  // Once Tailscale has said no, it isn't offered again on this page.
+  const tailscaleRefused = isTailscaleRefusal(tailscale.error);
+  const offered = !!device && device.state !== "away";
+  const continueAs = useRef<HTMLButtonElement>(null);
+  const linked = device?.state === "linked" && device.account ? { ...device, account: device.account } : null;
+  // A device Tailscale knows starts on Continue as, unless the person is already in a field.
+  useEffect(() => {
+    if (linked && !nameField.current?.contains(document.activeElement)) continueAs.current?.focus();
+    // Once, as what Tailscale says arrives.
+  }, [Boolean(linked)]);
   const failure = signIn.error instanceof Failure ? signIn.error : null;
   const wrong = failure?.status === 401;
 
@@ -116,12 +140,20 @@ export function SignInPage() {
               return { tone: "trouble" as const, title, more };
             })()
           : null;
+  const tailscaleSaid: Said | null = tailscaleFailure
+    ? tailscaleRefused
+      ? { tone: "trouble", title: tailscaleFailure.message, more: nextAfter(tailscaleFailure) }
+      : saidFor(tailscaleFailure)
+    : tailscale.error
+      ? { tone: "problem", title: tailscale.error.message }
+      : null;
+  const busy = signIn.isPending || tailscale.isPending;
   const locked = lockedUntil !== null;
   const serverName = server.data?.name;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (signIn.isPending || locked) return;
+    if (busy || locked) return;
     const now = {
       name: name.trim() ? undefined : t("enterName"),
       password: password ? undefined : t("enterPassword"),
@@ -138,6 +170,43 @@ export function SignInPage() {
       <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
       <Panel className="justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg">
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
+        {/* Tailscale's answer leads, above the ways in: there from when it's offered, so what fills it is heard. */}
+        {offered && (
+          <div role="alert" className={tailscaleSaid ? "mt-6" : undefined}>
+            {tailscaleSaid && (
+              <Notice tone={tailscaleSaid.tone} title={tailscaleSaid.title} live={false}>
+                {tailscaleSaid.more}
+              </Notice>
+            )}
+          </div>
+        )}
+        <Ways>
+          {[
+            linked && (
+              <ContinueAs
+                key="continue"
+                ref={continueAs}
+                device={linked}
+                busy={tailscale.isPending}
+                onClick={() => {
+                  setTried(true);
+                  tailscale.mutate();
+                }}
+              />
+            ),
+            offered && !linked && !tailscaleRefused && (
+              <TailscaleButton
+                key="tailscale"
+                label={t("tailscale.signIn")}
+                busy={tailscale.isPending && t("signingIn")}
+                onClick={() => {
+                  setTried(true);
+                  tailscale.mutate();
+                }}
+              />
+            ),
+          ]}
+        </Ways>
         {/* Always in the page, so what fills it is heard. */}
         <div role="alert" id={noticeId} className={said ? "mt-6" : undefined}>
           {said && (

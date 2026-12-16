@@ -58,7 +58,9 @@
     "tooMany": "Too many wrong codes.",
     "create": "Create account",
     "creating": "Creating your account…",
-    "backToSignIn": "Back to sign in"
+    "backToSignIn": "Back to sign in",
+    "ledeByOnly": "{{name}} invited you. This invitation works once, until {{date}}.",
+    "ledeOnly": "This invitation works once, until {{date}}."
   },
   "choose": {
     "pageTitle": "Choose your password · Bosh",
@@ -70,5 +72,16 @@
     "notTheGiven": "Choose a different password from the one you were given.",
     "save": "Save and continue",
     "saving": "Saving…"
+  },
+  "or": "or",
+  "tailscale": {
+    "signIn": "Sign in with Tailscale",
+    "continueAs": "Continue as {{name}}",
+    "user": "Tailscale: {{login}}",
+    "linkAfter": "Sign in below, then link it in Account → Sign-in.",
+    "anotherWay": "Sign in another way.",
+    "joinAs": "Join as {{login}} with Tailscale",
+    "joiningLede": "Tailscale says this device is <strong>{{login}}</strong>, and it's linked once you join. Choose a sign-in name and password for anywhere else.",
+    "back": "Back"
   }
 }

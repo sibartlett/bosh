@@ -13,6 +13,7 @@ import { useHeldOpen } from "../account/parts";
 import { Face } from "../signin/Face";
 import { andList, date, when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
+import { TailscaleFact } from "./TailscaleFact";
 import { AreaHead, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
@@ -279,6 +280,7 @@ function SigningIn({
             </Button>
           )}
         </dd>
+        <TailscaleFact account={account} manage={manage} own={own} />
       </dl>
       {setting && <NewPassword account={account} onClose={() => setSetting(false)} />}
     </Section>

@@ -1014,3 +1014,84 @@ test("Quick Connect from a private network that isn't the home's says so, cautio
   expect(screen.getByText("This app asked from outside your home.")).toBeTruthy();
   expect(screen.queryByText(/^Places:/)).toBeNull();
 });
+
+const tailscaleLink = {
+  provider: "t0000000-0000-4000-8000-000000000001",
+  kind: "tailscale",
+  provider_name: "Tailscale",
+  name: "simon@example.com",
+  created: "2026-11-02T20:10:00Z",
+  sessions: 2,
+  can_unlink: true,
+};
+
+test("Account → Sign-in links this device's Tailscale user, after asking", async () => {
+  let linked = false;
+  const sent = signedIn({
+    "GET /api/v1/account/sign-in": () => ({
+      status: 200,
+      body: { password: true, links: linked ? [tailscaleLink] : [] },
+    }),
+    "POST /api/v1/auth/tailscale/device": () => ({
+      status: 200,
+      body: { state: "unlinked", login: "simon@example.com", address: "http://bosh.example.ts.net:2674" },
+    }),
+    "POST /api/v1/account/sign-in/tailscale": () => {
+      linked = true;
+      return { status: 200, body: { login: "simon@example.com" } };
+    },
+  });
+  start("/account/sign-in");
+  expect(await screen.findByRole("heading", { name: "Tailscale" })).toBeTruthy();
+  expect(screen.getByText(/This device is signed in to Tailscale as/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Link simon@example.com…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Link simon@example.com?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Link it" }));
+  expect(await screen.findByText("Linked. This device offers to sign you in from now on.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/sign-in/tailscale")).toHaveLength(1);
+  expect(await screen.findByText(/Linked to/)).toBeTruthy();
+});
+
+test("Account → Sign-in unlinks Tailscale, signing out the browsers it signed in when ticked", async () => {
+  let linked = true;
+  const sent = signedIn({
+    "GET /api/v1/account/sign-in": () => ({
+      status: 200,
+      body: { password: true, links: linked ? [tailscaleLink] : [] },
+    }),
+    "POST /api/v1/auth/tailscale/device": () => ({ status: 200, body: { state: "away" } }),
+    [`DELETE /api/v1/account/sign-in/links/${tailscaleLink.provider}`]: () => {
+      linked = false;
+      return { status: 200, body: { signed_out: 2 } };
+    },
+  });
+  start("/account/sign-in");
+  expect(await screen.findByText(/Any browser on a device signed in to Tailscale as that user/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Unlink…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Unlink Tailscale?" });
+  await userEvent.click(within(dialog).getByRole("checkbox", { name: /Also sign out the 2 other browsers/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Unlink" }));
+  expect(await screen.findByText("Unlinked. The other browsers it signed in are signed out.")).toBeTruthy();
+  expect(
+    sent.find((s) => s.route === `DELETE /api/v1/account/sign-in/links/${tailscaleLink.provider}`)?.url.search,
+  ).toBe("?sign_out=true");
+});
+
+test("Account → Sign-in off the tailnet says where to open Bosh to link Tailscale, and nothing while it's off", async () => {
+  signedIn({
+    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
+    "POST /api/v1/auth/tailscale/device": () => ({
+      status: 200,
+      body: { state: "away", address: "http://bosh.example.ts.net:2674" },
+    }),
+  });
+  start("/account/sign-in");
+  expect(await screen.findByText("http://bosh.example.ts.net:2674")).toBeTruthy();
+  cleanup();
+  signedIn({
+    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
+  });
+  start("/account/sign-in");
+  expect(await screen.findByLabelText("Current password")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Tailscale" })).toBeNull();
+});

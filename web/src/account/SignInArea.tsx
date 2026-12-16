@@ -1,5 +1,6 @@
 // Account → Sign-in, for the account's main profile: changing the
-// password, which asks whether to sign out everywhere else (ticked).
+// password, which asks whether to sign out everywhere else (ticked); and
+// the Tailscale user linked to it (./TailscalePart).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -7,6 +8,7 @@ import { api, call, Failure, type Me } from "../api";
 import { asError, Section } from "../settings/common";
 import { Button, cx, Field, Icon, Notice, Problem } from "../ui";
 import { AccountHead } from "./parts";
+import { TailscalePart } from "./TailscalePart";
 
 export function SignInArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
@@ -24,6 +26,7 @@ export function SignInArea({ me }: { me: Me }) {
         }
       />
       <PasswordPart name={me.account.name} />
+      <TailscalePart />
     </div>
   );
 }
