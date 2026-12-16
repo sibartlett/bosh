@@ -11,6 +11,7 @@ dependencies = [
  "context",
  "db",
  "limits",
+ "seal",
  "serde",
  "serde_json",
  "sha2",
@@ -19,7 +20,9 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -248,6 +251,7 @@ dependencies = [
  "utoipa-axum",
  "uuid",
  "web-push-native",
+ "zeroize",
 ]
 
 [[package]]
@@ -555,6 +559,7 @@ dependencies = [
  "metadata-tmdb",
  "moving-in",
  "notifications",
+ "oidc",
  "places",
  "playback",
  "proxies",
@@ -3687,6 +3692,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12f40cff3dde1b6087cc5d5f5d4d65712f34016a03ed60e9c08dcc392736b5b7"
 dependencies = [
  "asn1-rs",
+]
+
+[[package]]
+name = "oidc"
+version = "0.0.0"
+dependencies = [
+ "accounts",
+ "axum",
+ "base64 0.22.1",
+ "context",
+ "integrations",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]

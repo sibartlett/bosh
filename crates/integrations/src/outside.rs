@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use context::Context;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+pub use reqwest::header::HeaderValue;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
 pub use reqwest::{Method, StatusCode};
 use url::{Host, Url};
@@ -40,6 +41,9 @@ pub enum Reach {
     /// Set up with a local address (a tuner, a NAS): the local network and
     /// this computer too.
     Local,
+    /// The local network and this computer only, never the internet: for
+    /// plain HTTP, which may go no further (a sign-in provider's).
+    Private,
 }
 
 impl Reach {
@@ -50,6 +54,7 @@ impl Reach {
                 IpAddr::V4(v4) => !(v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast()),
                 IpAddr::V6(v6) => !(v6.is_unspecified() || v6.is_multicast()),
             },
+            Self::Private => !is_public(ip) && Self::Local.allows(ip),
         }
     }
 
@@ -293,6 +298,25 @@ impl OutsideClient {
         pins: &[(&str, SocketAddr)],
     ) -> Result<Self, OutsideError> {
         Self::build(context, reach, budget, redactor, |b| pins.iter().fold(b, |b, (name, addr)| b.resolve(name, *addr)))
+    }
+
+    /// A client [`pinned`](Self::pinned) that also trusts the certificates
+    /// in `roots` (PEM): for tests against a real service in a container,
+    /// with a certificate made for the test.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn trusting(
+        context: Context,
+        reach: Reach,
+        budget: Budget,
+        pins: &[(&str, SocketAddr)],
+        roots: &[u8],
+    ) -> Result<Self, OutsideError> {
+        let failed = |err: reqwest::Error| OutsideError::Failed { host: String::new(), message: err.to_string() };
+        let roots = reqwest::Certificate::from_pem_bundle(roots).map_err(failed)?;
+        Self::build(context, reach, budget, Redactor::default(), |b| {
+            let b = pins.iter().fold(b, |b, (name, addr)| b.resolve(name, *addr));
+            roots.into_iter().fold(b, reqwest::ClientBuilder::add_root_certificate)
+        })
     }
 
     fn build(
