@@ -1,7 +1,7 @@
 // Settings → Users (phase 1b): the accounts and their profiles, one
 // profile's role and limits, invitations, disabling and deleting, and the
-// area's own settings (two-step for everyone, single sign-on's shape for
-// phase 1d, home accounts). Loaded after household.js.
+// area's own settings (home accounts, and Sign-in: single sign-on and
+// Tailscale, from sign-on.js). Loaded after household.js.
 (() => {
   const A = window.boshAdmin,
     H = window.boshHousehold;
@@ -82,6 +82,8 @@
     `<span class="hh-avatar tone-${p.tone}${size ? " " + size : ""}" aria-hidden="true">${esc(p.name[0])}</span>`;
   const seen = (s) => (s === "now" ? "Watching now" : A.cap(A.when(s)));
   const inviteLink = "http://192.168.1.20:2674/invite/K7QM-3XRP-9TWD-H4NB";
+  // Single sign-on and Tailscale (sign-on.js, loaded after this file).
+  const SO = () => window.boshSignOn;
 
   /* ---------- Tabs ---------- */
 
@@ -91,6 +93,7 @@
       ["", "Accounts"],
       ["invitations", "Invitations", waiting],
       ["home", "Home network"],
+      ["sign-in", "Sign-in"],
     ];
     return `<nav class="section-links lib-tabs" aria-label="Users sections">${t.map(([id, label, n]) => `<a href="#settings/users${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${n ? `<span class="tab-count calm">${n}</span>` : ""}</a>`).join("")}</nav>`;
   }
@@ -226,7 +229,8 @@
         <dl class="facts">
           <div><dt>Sign-in name</dt><dd class="mono">${esc(a.sign)}</dd></div>
           <div><dt>Two-step sign-in</dt><dd>${a.twoStep ? `${svg("check")}On, with an authenticator app` : `Off${U.twoStepAll ? ": it will be asked for at the next sign-in" : ""}`}</dd></div>
-          <div><dt>Password</dt><dd><button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>Set a new password…</button></dd></div>
+          <div><dt>Password</dt><dd>${SO().hasPassword(a) ? "" : `<span class="acct-nopw">None: signs in with ${esc(SO().SO.name)}</span>`}<button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>${SO().hasPassword(a) ? "Set a new password…" : "Set a password…"}</button></dd></div>
+          ${SO().accountFacts(a)}
         </dl>
       </section>
       <section class="pb-section" aria-labelledby="ah-h">
@@ -473,12 +477,17 @@
     if (!sub) return accountsPage();
     if (sub === "invitations") return x === "new" ? newInvitePage() : invitationsPage();
     if (sub === "home") return homePage();
+    if (sub === "sign-in")
+      return x === "provider"
+        ? `${A.areaHead("users", { title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
+        : `${A.areaHead("users")}${flash()}${tabs("sign-in")}${SO().settingsPage()}`;
     if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }
   function title(parts) {
     const [, , sub, x, y] = parts;
     if (sub === "invitations") return x === "new" ? "Invite someone" : "Invitations";
+    if (sub === "sign-in") return x === "provider" ? "Single sign-on" : "Sign-in";
     if (sub === "a") return y ? profiles[y]?.name : mainOf(accountOf(x) || accounts[0]).name;
     return "Users";
   }
@@ -894,6 +903,7 @@
     <a href="#settings/users/invitations">Invitations</a>
     <a href="#settings/users/invitations/new">Invite someone</a>
     <a href="#settings/users/home">Home network</a>
+    <a href="#settings/users/sign-in">Sign-in: single sign-on and Tailscale</a>
     <label><input type="checkbox" id="mock-not-owner"> Signed in as an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? " checked" : ""}> 30 accounts</label>`,
   );

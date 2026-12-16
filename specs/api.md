@@ -157,7 +157,7 @@ questions](#open-questions)
 
 | Client | How | Token goes |
 |---|---|---|
-| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
+| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
 | Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
 | Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
 
