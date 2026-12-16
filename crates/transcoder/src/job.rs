@@ -359,8 +359,9 @@ pub struct JobManager {
     /// last failed: a driver reset is no reason to give the decoder up for
     /// good.
     decode_failed: Mutex<HashMap<String, Instant>>,
-    /// The jobs whose process tone mapping Dolby Vision on OpenCL failed
-    /// before its first segment ([`Runtime::opencl_failed`]), and when:
+    /// The playbacks ([`playback_id`]) whose process tone mapping HDR on
+    /// OpenCL failed before its first segment ([`Runtime::opencl_failed`]),
+    /// and when:
     /// while [`OPENCL_FAILURES`] of them are within [`LATCH_HOLDS`], no job
     /// goes there. A file that can't be read fails there too.
     opencl_failed: Mutex<HashMap<String, Instant>>,
@@ -843,11 +844,18 @@ struct Runtime {
     stop_cost: Option<Duration>,
 }
 
-/// Jobs whose tone mapping on OpenCL failed before its first segment after
-/// which no job is tone mapped there, while they are within
+/// Playbacks whose tone mapping on OpenCL failed before its first segment
+/// after which no job is tone mapped there, while they are within
 /// [`LATCH_HOLDS`]. One alone goes back to libplacebo: a file that fails
 /// every way isn't OpenCL's doing.
 const OPENCL_FAILURES: usize = 3;
+
+/// The playback `job` is for, which the latch counts failures by: a
+/// variant's ([`Job::variants`], `{id}-v{k}`) is its main job's, so one
+/// playback whose renditions all fail counts once.
+fn playback_id(job: &Job) -> &str {
+    job.id.split_once("-v").map_or(job.id.as_str(), |(main, _)| main)
+}
 
 /// How long a decoder or OpenCL failure keeps other jobs off it
 /// ([`JobManager::own_decoder_failed`], [`JobManager::opencl_fails`]).
@@ -2273,11 +2281,12 @@ impl JobManager {
     /// Whether OpenCL failed to tone map `job`'s HDR, or that of
     /// [`OPENCL_FAILURES`] jobs before it: a driver or an FFmpeg that passed
     /// the start-up test and fails real videos, say. libplacebo tone maps it
-    /// then, as planned. The job counts at once, so that the next jobs don't
-    /// each try OpenCL while this one plays on, and no longer once its next
-    /// process fails before its first segment too
+    /// then, as planned. The playback counts at once, so that the next jobs
+    /// don't each try OpenCL while this one plays on, and no longer once
+    /// its next process fails before its first segment too
     /// ([`JobManager::opencl_taken_back`]): an encoder, a decoder or a file
-    /// that fails every way isn't OpenCL's doing.
+    /// that fails every way isn't OpenCL's doing. Its renditions started
+    /// after that take libplacebo too.
     fn opencl_fails(&self, job: &Job) -> bool {
         let now = Instant::now();
         let mut failed = self.opencl_failed.lock();
@@ -2285,9 +2294,16 @@ impl JobManager {
         let given_up = failed.len() >= OPENCL_FAILURES;
         let mut rt = job.runtime.lock();
         let this = rt.opencl_failed;
-        if this && !rt.opencl_disproved && !given_up {
+        // A rendition the playback starts after OpenCL failed one of its
+        // others takes libplacebo from its start, as that one went on with:
+        // their pictures match, and it doesn't fail the same way first. One
+        // already running keeps its tone mapper, as it would its picture.
+        let playback = rt.share.is_none() && failed.contains_key(playback_id(job));
+        // Counted by the rendition that put the playback there alone, so that
+        // another's failure disproved doesn't take back one of its own.
+        if this && !rt.opencl_disproved && !given_up && (rt.opencl_counted || !failed.contains_key(playback_id(job))) {
             rt.opencl_counted = true;
-            if failed.insert(job.id.clone(), now).is_none() {
+            if failed.insert(playback_id(job).to_owned(), now).is_none() {
                 let from_here_on =
                     if failed.len() >= OPENCL_FAILURES { ", and every job for the next half hour" } else { "" };
                 tracing::warn!(
@@ -2296,11 +2312,11 @@ impl JobManager {
                 );
             }
         }
-        this || given_up
+        this || given_up || playback
     }
 
-    /// Takes `job` out of those OpenCL failed ([`JobManager::opencl_fails`])
-    /// once the process after that failure failed before its first segment
+    /// Takes `job`'s playback out of those OpenCL failed
+    /// ([`JobManager::opencl_fails`]) once the process after that failure failed before its first segment
     /// too ([`Runtime::opencl_disproved`]). Run as each of its processes
     /// exits.
     fn opencl_taken_back(&self, job: &Job) {
@@ -2312,10 +2328,10 @@ impl JobManager {
         let mut rt = job.runtime.lock();
         if rt.opencl_counted && rt.opencl_disproved {
             rt.opencl_counted = false;
-            if failed.remove(&job.id).is_some() {
+            if failed.remove(playback_id(job)).is_some() {
                 tracing::info!(
                     job = %job.id,
-                    "libplacebo failed too where OpenCL seemed to: the job no longer counts against OpenCL"
+                    "libplacebo failed too where OpenCL seemed to: the playback no longer counts against OpenCL"
                 );
             }
         }
@@ -3841,7 +3857,12 @@ impl Job {
                 }
             }
         }
-        let mut warnings = self.plan.warnings.clone();
+        // The CPU tone mapping in the GPU's place warns as its plan does.
+        let mut warnings = if rt.own_gpu_failed || rt.encoder_override.is_some() {
+            self.plan.without_own_gpu_filters().warnings
+        } else {
+            self.plan.warnings.clone()
+        };
         // The CPU decodes no more once Quick Sync took over.
         warnings.extend(rt.warnings.iter().filter(|w| !(quick_sync_decodes && *w == GPU_DECODING_FAILED)).cloned());
         if rt.qsv_decode_failed {
@@ -6621,7 +6642,7 @@ mod tests {
         assert_eq!((share.opencl, share.quick_sync, share.quality), (false, false, TonemapQuality::High));
         // Counted against OpenCL at once, so that the next jobs don't each
         // try it while this one plays on.
-        assert!(jobs.opencl_failed.lock().contains_key(&film.id));
+        assert!(jobs.opencl_failed.lock().contains_key(playback_id(&film)));
         // libplacebo failing before its first segment too shows the fault
         // was elsewhere (the decoder, the encoder, the file): the job no
         // longer counts, nor again as the job goes on.
@@ -6764,7 +6785,7 @@ mod tests {
         // OpenCL at once.
         let share = jobs.gpu_share(&p5, true).unwrap();
         assert!(!share.opencl);
-        assert!(jobs.opencl_failed.lock().contains_key(&p5.id));
+        assert!(jobs.opencl_failed.lock().contains_key(playback_id(&p5)));
         assert!(jobs.gpu_share(&other, true).unwrap().opencl);
         // Failing there too is the encoder's, as before, and so was the
         // first: the job no longer counts against OpenCL.
@@ -6804,6 +6825,33 @@ mod tests {
         let long_ago = Instant::now() - LATCH_HOLDS - Duration::from_secs(1);
         jobs.opencl_failed.lock().values_mut().for_each(|at| *at = long_ago);
         assert!(jobs.gpu_share(&fourth, true).unwrap().opencl);
+    }
+
+    /// One playback's renditions failing on OpenCL count once against it,
+    /// by the rendition that failed first: another's failure disproved
+    /// leaves it counted.
+    #[tokio::test]
+    async fn a_renditions_disproved_failure_leaves_anothers_counted() {
+        let dir = crate::testing::tempdir();
+        let jobs = manager(dir.path());
+        let [first, second] = ["film-v0", "film-v1"].map(|id| Job { id: id.into(), ..job(dir.path(), vec![0, 4_000]) });
+        for job in [&first, &second] {
+            job.runtime.lock().opencl_failed = true;
+            assert!(jobs.opencl_fails(job));
+        }
+        assert!(first.runtime.lock().opencl_counted && !second.runtime.lock().opencl_counted);
+        second.runtime.lock().opencl_disproved = true;
+        jobs.opencl_taken_back(&second);
+        assert!(jobs.opencl_failed.lock().contains_key("film"));
+        first.runtime.lock().opencl_disproved = true;
+        jobs.opencl_taken_back(&first);
+        assert!(jobs.opencl_failed.lock().is_empty());
+        // A rendition started after another failed takes libplacebo.
+        let third = Job { id: "film-v2".into(), ..job(dir.path(), vec![0, 4_000]) };
+        first.runtime.lock().opencl_disproved = false;
+        first.runtime.lock().opencl_counted = false;
+        assert!(jobs.opencl_fails(&first));
+        assert!(jobs.opencl_fails(&third));
     }
 
     /// Quick Sync's tone mapping, which a job takes after OpenCL failed
@@ -7292,6 +7340,21 @@ mod tests {
         // zimg, still into NVENC.
         let shown = film.status().video.unwrap();
         assert_eq!((shown.tonemap, shown.encoder.as_deref()), (Some(Tonemapper::Zscale), Some("h264_nvenc")));
+        // Profile 5, which zimg doesn't reshape, says its colors are off then.
+        let p5 = MediaStream {
+            dynamic_range: Some(DynamicRange::DolbyVision),
+            dv_profile: Some(5),
+            dv_bl_compat: Some(0),
+            ..film.media.streams[0].clone()
+        };
+        let p5 = MediaInfo { streams: vec![p5], ..(*film.media).clone() };
+        let mut dv = job(dir.path(), vec![0, 4_000, 8_000]);
+        dv.plan = Plan::build(&req, &p5, &ff, None).unwrap();
+        dv.media = Arc::new(p5);
+        let off = |j: &Job| j.status().warnings.iter().any(|w| w == crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS);
+        assert!(dv.plan.tonemaps_on_own_gpu() && !off(&dv));
+        dv.runtime.lock().own_gpu_failed = true;
+        assert!(off(&dv));
         // Failing there too: the encoder's.
         fail(&film);
         {

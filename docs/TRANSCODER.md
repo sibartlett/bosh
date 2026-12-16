@@ -1508,7 +1508,9 @@ without a frame leaving the GPU (status `tonemap: tonemap_cuda` or
 `tonemap: tonemap_videotoolbox`, `pipeline: gpu`), in place of OpenCL,
 which gets the frames through memory, and of the CPU. libplacebo, where
 it tone maps, goes on doing so: it reads HDR10+ and profile 7's
-enhancement layer too. Where:
+enhancement layer too: in the Docker image, whose NVIDIA driver brings
+Vulkan, NVIDIA's GPU tone maps with libplacebo, and `tonemap_cuda` where
+Vulkan isn't there. Where:
 
 - the encoder is the GPU's own (NVENC, VideoToolbox), hardware decoding is
   on, and the GPU decodes the codec without leaving it (`gpu_pipelines`);
@@ -1729,12 +1731,15 @@ Several jobs tone mapping with libplacebo share the GPU (`src/share.rs`):
   - Frames come to memory once tone mapped (`hwdownload`, status `pipeline:
     hybrid`) for burned-in subtitles and for x264 standing in.
   - A process that fails there before its first segment hands its job back
-    to libplacebo, and the job counts against OpenCL at once; where
+    to libplacebo, and the playback counts against OpenCL at once; where
     libplacebo's process fails before its first segment too, it no longer
     does: an encoder, a decoder or a file that fails every way isn't
     OpenCL's doing, which matters where every HDR10 job starts there.
-    Each such job counts for half an hour after it failed; while three do,
-    none goes there.
+    Each such playback counts for half an hour after it failed (its
+    renditions count once); while three do, none goes there. The
+    playback's renditions started after that take libplacebo from their
+    start, so their pictures match; one already running on OpenCL keeps
+    it.
   - On an Iris Xe, a 4K60 profile 8.1 clip made 1080p goes at 330 to 350
     frames a second (5.5 to 5.9 times real time), a fifth of a core's work
     at real time, and a profile 5 one the same, where libplacebo makes 70

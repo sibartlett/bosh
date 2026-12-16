@@ -26,8 +26,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use transcoder_api::{
-    AudioPlan, ConversionState, ConversionStatus, EncoderInfo, FileContainer, JobRequest, MediaInfo, VideoMode,
-    VideoPlan,
+    AudioPlan, ConversionState, ConversionStatus, EncoderInfo, FileContainer, JobRequest, MediaInfo, MediaStream,
+    StreamKind, VideoMode, VideoPlan,
 };
 
 use crate::adaptive::AUTO;
@@ -312,6 +312,26 @@ impl Conversions {
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
         let media =
             if rockchip { Arc::new(self.prober.with_rockchip_details(&input, &media, false).await) } else { media };
+        // Media info from before probes looked for HDR10's static metadata,
+        // which Quick Sync's tone mapping needs and OpenCL's HDR10 curve and
+        // NVIDIA's tone mapper go by, has the first frames read for it, as
+        // a job's has, and only that taken.
+        let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
+        let caps = &self.ff.caps;
+        let told = caps.qsv_tonemap || caps.qsv_opencl_hdr10 || caps.cuda_tonemap;
+        let media = if told && req.video.is_some() && media.video().is_some_and(unknown) {
+            let mut read = (*media).clone();
+            self.prober.read_first_frames(&input, &mut read).await;
+            let mut known = (*media).clone();
+            if let (Some(video), Some(said)) =
+                (known.streams.iter_mut().find(|s| s.kind == StreamKind::Video), read.video())
+            {
+                video.hdr10_metadata = said.hdr10_metadata;
+            }
+            Arc::new(known)
+        } else {
+            media
+        };
         // Made at full speed, from the start.
         req.options.throttle = false;
         req.start_ms = None;

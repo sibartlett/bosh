@@ -529,8 +529,9 @@ Without a track asked for, the server chooses, as Pley does:
 - HDR10, HLG and HDR10+ play as they are where the profile's `hdr` lists
   them; elsewhere the video is tone mapped to SDR (libplacebo on the GPU
   where there is one, as Pley's transcoder does). With Pley's FFmpeg,
-  NVIDIA's GPU and a Mac's tone map HDR10 and burn in subtitles without
-  the frames leaving the GPU, and Quick Sync on Windows tone maps HDR10 on
+  NVIDIA's GPU where libplacebo doesn't tone map (it has no Vulkan) and
+  a Mac's tone map HDR10 and burn in subtitles without the frames leaving
+  the GPU, and Quick Sync on Windows tone maps HDR10 on
   OpenCL ([TRANSCODER.md](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs)).
   A Mac running Bosh from launchd gets that only where `BOSH_FFMPEG` and
   `BOSH_FFPROBE` name Pley's FFmpeg for macOS; with Homebrew's, the

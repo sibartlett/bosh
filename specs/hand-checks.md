@@ -1026,7 +1026,9 @@ chip** (needs an RK3588 board as RKM-1 does; the bench has none)
 **NVD-1 · HDR and subtitles on an NVIDIA GPU** (needs a Linux machine or
 VM with an NVIDIA GPU; the bench has none)
 - Set up: the Docker image with the GPU passed through
-  ([deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding));
+  ([deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding)),
+  with `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility` (no `graphics`,
+  so no Vulkan: with it, libplacebo tone maps, as it should);
   a library with an HDR10 movie with a PGS track and an SRT one, an HDR10
   file with no mastering display or content light levels, and a Dolby
   Vision profile 8.1 movie.
@@ -1045,7 +1047,9 @@ VM with an NVIDIA GPU; the bench has none)
   `nvidia-smi` shows the GPU's decoder and encoder busy and FFmpeg using
   little processor. Where a start-up test failed instead, the log says
   which and what FFmpeg said; note the GPU, its driver and how many 4K
-  HDR conversions keep up at once.
+  HDR conversions keep up at once. Started again with the image's own
+  `NVIDIA_DRIVER_CAPABILITIES`, the HDR10 movie says `tonemap:
+  libplacebo`.
 - Covers: [playback.md: HDR and Dolby Vision](playback.md#hdr-and-dolby-vision),
   [TRANSCODER.md: on NVIDIA's GPU and the
   Mac's](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs).
