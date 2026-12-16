@@ -478,15 +478,21 @@ pub(crate) struct JoiningView {
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn joining(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(binding) = flow_binding(&headers) else { return ApiError::not_found().into_response() };
+    let Some(binding) = flow_binding(&headers) else { return start_again() };
     match state.accounts.sso_joining(binding).await {
         Ok(Some(j)) => {
             Json(JoiningView { provider: j.provider, provider_name: j.provider_name, suggested_name: j.suggested_name })
                 .into_response()
         }
-        Ok(None) => ApiError::not_found().into_response(),
+        Ok(None) => start_again(),
         Err(err) => error(err),
     }
+}
+
+/// Nothing waits for this browser: its sign-in took too long, or was
+/// used.
+fn start_again() -> Response {
+    ApiError::new(ErrorCode::NotFound, "signIn.startAgain").into_response()
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -522,9 +528,7 @@ pub(crate) async fn join(
     headers: HeaderMap,
     Json(request): Json<SsoJoinRequest>,
 ) -> Response {
-    let Some(binding) = flow_binding(&headers).map(str::to_owned) else {
-        return ApiError::not_found().into_response();
-    };
+    let Some(binding) = flow_binding(&headers).map(str::to_owned) else { return start_again() };
     let device = device(&headers, address);
     match state.accounts.sso_join(&binding, &request.name, request.profile_name.as_deref(), &device).await {
         Ok(done) => {
