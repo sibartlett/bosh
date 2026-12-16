@@ -4782,9 +4782,7 @@ What the mockup uses, and the rules for the client:
   and Right along the row and no further, so every control can be
   reached. Into tabs or a set of choices, focus lands on the current
   one. OK ticks a checkbox and chooses a radio; radios one above
-  another are left with Left and Right, as any control is. In these
-  forms a controller's Left and Right pass over a dropdown without
-  changing it (most save at once), and A opens its choices.
+  another are left with Left and Right, as any control is.
   A sideways move never lands on a part of the page out of sight.
   A control that disables itself while its change saves takes focus
   back once it can, or its neighbor does. Closing a dialog returns
@@ -4817,9 +4815,9 @@ What the mockup uses, and the rules for the client:
   `?tv=0` turned it off. With no selection, the first direction or A
   highlights the page's first action. The D-pad or left
   stick are the remote's arrows, repeating when held, as a remote's do;
-  A is OK (presses what has focus); B is Back. Left and Right change a
-  select's choice and move a text field's caret; a radio is chosen with
-  A. In the player: A plays and pauses with nothing focused (or on the
+  A is OK (presses what has focus); B is Back. Left and Right move a
+  text field's caret and pass over a dropdown without changing it, as a
+  remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
   while one plays (as S), and Start shows the controls with focus on Play.

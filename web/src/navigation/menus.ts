@@ -39,15 +39,6 @@ export function selectKey(here: Element | null, e: KeyboardEvent) {
   return true;
 }
 
-export function adjustSelect(el: HTMLSelectElement, step: number) {
-  let i = el.selectedIndex + step;
-  while (el.options[i]?.matches(unavailable)) i += step;
-  if (!el.options[i]) return false;
-  el.selectedIndex = i;
-  commit(el);
-  return true;
-}
-
 /** React hears a value set from code only through both events. */
 export function commit(el: Element) {
   el.dispatchEvent(new Event("input", { bubbles: true }));

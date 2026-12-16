@@ -1092,30 +1092,33 @@ test("OK opens a dropdown, Back cancels and OK commits a single choice", () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("Left and Right change a select's choice", () => {
+test("Left and Right pass over a dropdown without changing it", () => {
   const changed = vi.fn();
   render(
     <main>
-      <select data-n={0} defaultValue="b" onChange={(e) => changed(e.target.value)}>
+      <button type="button" data-n={0}>
+        Before
+      </button>
+      <select data-n={1} defaultValue="b" onChange={(e) => changed(e.target.value)}>
         <option value="a">A</option>
         <option value="b">B</option>
+        <option value="c">C</option>
       </select>
-      <button type="button" data-n={1}>
+      <button type="button" data-n={2}>
         Next
       </button>
     </main>,
   );
   const pad = makePad();
   beginNavigation(pad);
-  expect(focused()).toBe("0");
-  press(pad, "left");
-  expect(changed).toHaveBeenCalledWith("a");
-  expect(focused()).toBe("0");
-  // At its end, Left leaves it; Right, past the end, moves on.
-  press(pad, "right");
-  expect(changed).toHaveBeenLastCalledWith("b");
   press(pad, "right");
   expect(focused()).toBe("1");
+  press(pad, "right");
+  expect(focused()).toBe("2");
+  press(pad, "left");
+  press(pad, "left");
+  expect(focused()).toBe("0");
+  expect(changed).not.toHaveBeenCalled();
 });
 
 // The player, as far as its keys go: it listens on the document, as
@@ -1298,30 +1301,6 @@ test("a stick wavering at the deadzone presses once", () => {
   pad.axes = [0.6, 0];
   frame();
   expect(focused()).toBe("2");
-});
-
-test("Left and Right skip a select's choices that can't be chosen", () => {
-  const changed = vi.fn();
-  render(
-    <main>
-      <select data-n={0} defaultValue="a" onChange={(e) => changed(e.target.value)}>
-        <option value="a">A</option>
-        <option value="b" disabled>
-          B
-        </option>
-        <option value="c">C</option>
-        <option value="d" disabled>
-          D
-        </option>
-      </select>
-    </main>,
-  );
-  const pad = makePad();
-  beginNavigation(pad);
-  press(pad, "right");
-  expect(changed).toHaveBeenLastCalledWith("c");
-  press(pad, "right");
-  expect(changed).toHaveBeenCalledOnce();
 });
 
 test("a control of our own takes a controller's Left and Right once", () => {
@@ -1665,27 +1644,6 @@ test("poster grids keep horizontal moves on the row and reach a short last row b
     fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
     expect(focused()).toBe(to);
   }
-});
-
-test("controller selection skips disabled and hidden option groups", () => {
-  render(
-    <main>
-      <select data-n="0" defaultValue="a">
-        <option value="a">A</option>
-        <optgroup label="Unavailable" disabled>
-          <option value="b">B</option>
-        </optgroup>
-        <optgroup label="Hidden" hidden>
-          <option value="c">C</option>
-        </optgroup>
-        <option value="d">D</option>
-      </select>
-    </main>,
-  );
-  const pad = makePad();
-  beginNavigation(pad);
-  press(pad, "right");
-  expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("d");
 });
 
 test("a controller adjusts a native range once then exits at the end", () => {

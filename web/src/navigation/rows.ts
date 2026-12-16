@@ -91,8 +91,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   // Radios side by side keep Left and Right. One above another are left
   // with them, as any other control is: OK chooses.
   const beside = radio(from) && next && radio(next) && next.name === from.name;
-  // A controller's A opens a dropdown, so its Left and Right are free to move on.
-  if (!(radio(from) && !beside) && !(pad && from instanceof HTMLSelectElement && across(key))) {
+  if (!(radio(from) && !beside)) {
     const own = controlDirection(from, key, pad);
     if (own !== "exit") return own;
   }

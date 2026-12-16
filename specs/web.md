@@ -2105,8 +2105,7 @@ confirmed web-client session:
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. With a remote,
-  OK ticks a checkbox and chooses a radio. In these forms a controller's
-  Left and Right pass over a dropdown without changing it; A opens it.
+  OK ticks a checkbox and chooses a radio.
   A page with the list opens on its area's link, not in its first field.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
@@ -2162,7 +2161,8 @@ confirmed web-client session:
   OK on a single-choice dropdown opens a list at the current choice.
   Up and Down skip disabled and hidden choices. OK applies once and
   Back or Escape cancels. Either returns focus to the field. The same
-  applies to a controller's A and B. Desktop selects keep native behavior.
+  applies to a controller's A and B, whose Left and Right pass over a
+  dropdown without changing it. Desktop selects keep native behavior.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.

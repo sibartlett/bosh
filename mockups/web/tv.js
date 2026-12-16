@@ -380,8 +380,8 @@
   }
   // Keys a control keeps for itself. A controller's keys are made up by this
   // script, so a browser does nothing with them by itself: a radio leaves
-  // with them like a button (A chooses it), and a text field's caret, a
-  // select's choice and a range's value are moved here.
+  // with them like a button (A chooses it), and a text field's caret and a
+  // range's value are moved here. A select is passed over: A opens it.
   function owns(el, key, pad) {
     if (!el || el === document.body) return false;
     const across = key === "ArrowLeft" || key === "ArrowRight";
@@ -414,15 +414,6 @@
         new KeyboardEvent("keydown", { key: step > 0 ? "ArrowRight" : "ArrowLeft", bubbles: true, cancelable: true }),
       );
       return document.activeElement?.getAttribute?.("aria-valuenow") !== before;
-    }
-    if (el.matches("select")) {
-      let i = el.selectedIndex + step;
-      while (el.options[i]?.matches(":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *")) i += step;
-      if (i < 0 || i >= el.options.length) return false;
-      el.selectedIndex = i;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      return true;
     }
     if (el.matches("input[type=range]")) {
       const before = el.value;

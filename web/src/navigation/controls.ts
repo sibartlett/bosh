@@ -1,5 +1,5 @@
 import { fieldOwns } from "./fields";
-import { adjustSelect, commit } from "./menus";
+import { commit } from "./menus";
 import { across, forward, type Direction } from "./direction";
 
 // Browser controls need an explicit value change for synthetic keys.
@@ -10,8 +10,6 @@ export function controlDirection(el: Element, key: string, pad: boolean): Direct
   if (!across(key)) return "exit";
   if (el.closest("[role=tablist]")) return "native";
   if (!pad && el.matches("input[type=radio], [role=radiogroup] *")) return "native";
-  if (el instanceof HTMLSelectElement && pad)
-    return adjustSelect(el, key === "ArrowRight" ? 1 : -1) ? "handled" : "exit";
   if (!el.matches("[role=slider],input[type=range]")) return "exit";
   if (!pad) return "native";
   const increase = forward(el, key);
