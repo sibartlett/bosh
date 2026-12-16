@@ -1119,7 +1119,7 @@ test("bringing a Plex server over: Your Plex server takes Libraries' place, and 
     token: "token",
     address: "192.168.1.20:32400",
   });
-  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  await user.click(await screen.findByRole("button", { name: "Finish setup" }));
   expect((await screen.findByRole("link", { name: "Choose what comes over" })).getAttribute("href")).toBe(
     "/settings/moving-in/plan/libraries",
   );
