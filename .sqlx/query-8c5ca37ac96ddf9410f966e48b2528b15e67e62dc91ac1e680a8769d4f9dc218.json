@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", settings FROM sign_in_providers WHERE kind = ?1 ORDER BY created, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "settings",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "settings"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8c5ca37ac96ddf9410f966e48b2528b15e67e62dc91ac1e680a8769d4f9dc218"
+}

@@ -91,6 +91,9 @@ impl LocalApi {
     /// Who the connection from `peer` is: none when `tailscaled` knows no
     /// node at that address.
     pub async fn whois(&self, peer: SocketAddr) -> Result<Option<Peer>, TailscaleError> {
+        // A dual-stack listener gives an IPv4 peer as `::ffff:100.x.y.z`,
+        // which tailscaled knows only as its IPv4 address.
+        let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
         let (code, body) = self.get(&format!("/localapi/v0/whois?addr={peer}")).await?;
         match code {
             200 => Peer::read(&body)
@@ -146,7 +149,17 @@ async fn connect_socket(path: &Path) -> std::io::Result<tokio::net::UnixStream> 
 
 #[cfg(windows)]
 async fn connect_socket(path: &Path) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
-    tokio::net::windows::named_pipe::ClientOptions::new().open(path)
+    // Every instance of the pipe busy: wait a moment and try again, as
+    // Tailscale's own client does, within the answer's time.
+    const ERROR_PIPE_BUSY: i32 = 231;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            other => return other,
+        }
+    }
 }
 
 #[cfg(not(any(unix, windows)))]

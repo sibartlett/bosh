@@ -280,7 +280,7 @@ function SigningIn({
             </Button>
           )}
         </dd>
-        <TailscaleFact account={account} manage={manage} own={own} />
+        <TailscaleFact account={account} manage={manage} own={own} ownMain={ownMain} />
       </dl>
       {setting && <NewPassword account={account} onClose={() => setSetting(false)} />}
     </Section>

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: Uuid\", p.enabled AS \"enabled!: bool\",\n                      (SELECT COUNT(*) FROM sign_in_links l WHERE l.provider_id = p.id) AS \"linked!: i64\"\n               FROM sign_in_providers p WHERE p.kind = ?1 ORDER BY p.created, p.id LIMIT 1",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.enabled AS \"enabled!: bool\", p.settings,\n                      (SELECT COUNT(*) FROM sign_in_links l WHERE l.provider_id = p.id) AS \"linked!: i64\"\n               FROM sign_in_providers p WHERE p.kind = ?1 ORDER BY p.created, p.id LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "linked!: i64",
+        "name": "settings",
         "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "name": "linked!: i64",
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -38,8 +49,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "4068b71ce9f8f766c9696ef94ea141cf8a9b17ab372e065e9d74b4408736666c"
+  "hash": "ec723c26da59bbb733df8fafc76a5d2c3f31971413fd78ffdabcf8ab5c14261f"
 }

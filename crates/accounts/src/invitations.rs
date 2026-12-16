@@ -379,6 +379,12 @@ impl Accounts {
         }
         let mut role = waiting.role;
         let token = match link {
+            // A password chosen as well (a direct kind's link): the session
+            // is the password's, confirmed as any new account's is.
+            Some(link) if hash.is_some() => {
+                self.insert_link(&mut tx, link.provider, account, link.identity).await?;
+                self.insert_session(&mut tx, account, profile, device).await?
+            }
             Some(link) => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
                 role = crate::sso::effective_role(waiting.role, true, made.admin_until);

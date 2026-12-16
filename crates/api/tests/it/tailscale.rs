@@ -409,3 +409,42 @@ async fn joining_with_tailscale_still_chooses_a_password() {
         send(&s, on_tailnet(TAGGED), Method::POST, "/api/v1/auth/invitations/accept", None, Some(tagged)).await;
     assert_eq!(reason(&json(refused).await), "tailscale_tagged");
 }
+
+#[tokio::test]
+async fn an_ipv4_mapped_peer_is_asked_about_as_its_ipv4_address() {
+    let s = setup().await;
+    let owner = s.owner().await;
+    s.turned_on(&owner).await;
+    // A dual-stack listener sees an IPv4 browser as `::ffff:100.100.1.2`.
+    let mapped = From { peer: "::ffff:100.100.1.2", local: "::ffff:100.100.1.1", ..on_tailnet(SAM) };
+    let (status, device) = s.device(mapped, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(device["state"], "unlinked");
+    assert_eq!(device["login"], "sam@example.com");
+}
+
+#[tokio::test]
+async fn on_another_tailnet_nobody_signs_in_until_the_owner_turns_it_on_there() {
+    let s = setup().await;
+    let owner = s.owner().await;
+    s.turned_on(&owner).await;
+    let linked = send(&s, on_tailnet(SAM), Method::POST, "/api/v1/account/sign-in/tailscale", Some(&owner), None);
+    assert_eq!(linked.await.status(), StatusCode::OK);
+    assert_eq!(s.sign_in(on_tailnet(SAM)).await.status(), StatusCode::OK);
+
+    // The server's computer signs in to another tailnet: its user ids are
+    // others', so the link made on the first one signs nobody in.
+    s.stub.moved_to("elsewhere.example");
+    let refused = s.sign_in(on_tailnet(SAM)).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(reason(&json(refused).await), "tailscale_off");
+
+    // Turned on there, it starts again with no link.
+    let now = s.turned_on(&owner).await;
+    assert_eq!(now["tailnet"], "elsewhere.example");
+    assert_eq!(now["linked"], 0);
+    let own = json(send(&s, ON_LAN, Method::GET, "/api/v1/account/sign-in", Some(&owner), None).await).await;
+    assert_eq!(own["links"], json!([]));
+    let refused = s.sign_in(on_tailnet(SAM)).await;
+    assert_eq!(reason(&json(refused).await), "tailscale_not_linked");
+}

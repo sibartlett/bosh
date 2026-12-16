@@ -165,8 +165,9 @@ Two places, each for its own kind of setting:
   and the Synology and QNAP packages' on Linux, the app's or Homebrew's
   on macOS, the service's named pipe on Windows); set in the file,
   `BOSH_TAILSCALE_SOCKET` or `--tailscale-socket` when it's elsewhere.
-  In Docker, mount the host's socket at `/var/run/tailscale/tailscaled.sock`
-  and run on the host's network (or Tailscale's container's), so tailnet
+  In Docker, mount the host's `/var/run/tailscale` folder at the same path
+  (the folder: `tailscaled` makes its socket anew each time it starts) and
+  run on the host's network (or Tailscale's container's), so tailnet
   connections reach Bosh with their own addresses.
 - Default data folders, as Pley's: `~/.local/share/bosh` on Linux
   (`/var/lib/bosh` for the service), `~/Library/Application

@@ -69,6 +69,8 @@ struct Told {
     devices: HashMap<IpAddr, Device>,
     /// `status` answers as stopped (`NeedsLogin`).
     stopped: bool,
+    /// Another tailnet than [`TAILNET`] it's signed in to.
+    tailnet: Option<String>,
     asked: Vec<String>,
 }
 
@@ -123,6 +125,11 @@ impl Stub {
         self.told.lock().unwrap().stopped = stopped;
     }
 
+    /// `status` answers as signed in to another tailnet.
+    pub fn moved_to(&self, tailnet: &str) {
+        self.told.lock().unwrap().tailnet = Some(tailnet.to_owned());
+    }
+
     /// The paths it was asked, in order.
     pub fn asked(&self) -> Vec<String> {
         self.told.lock().unwrap().asked.clone()
@@ -150,14 +157,16 @@ async fn answer(mut stream: tokio::net::TcpStream, told: Arc<Mutex<Told>>, token
             (403, "forbidden".to_owned())
         } else if path.starts_with("/localapi/v0/status") {
             let state = if told.stopped { "NeedsLogin" } else { "Running" };
+            let tailnet = told.tailnet.as_deref().unwrap_or(TAILNET);
             let body = format!(
                 r#"{{"BackendState":"{state}","Self":{{"ID":"{SERVER_NODE}","DNSName":"{SERVER_NAME}.",
-                    "TailscaleIPs":["{SERVER_V4}","{SERVER_V6}"]}},"CurrentTailnet":{{"Name":"{TAILNET}",
+                    "TailscaleIPs":["{SERVER_V4}","{SERVER_V6}"]}},"CurrentTailnet":{{"Name":"{tailnet}",
                     "MagicDNSSuffix":"example.ts.net","MagicDNSEnabled":true}}}}"#
             );
             (200, body)
         } else if let Some(addr) = path.strip_prefix("/localapi/v0/whois?addr=") {
-            let ip = addr.parse::<std::net::SocketAddr>().map(|a| a.ip().to_canonical()).ok();
+            // As tailscaled: an IPv4-mapped address isn't its IPv4 address.
+            let ip = addr.parse::<std::net::SocketAddr>().map(|a| a.ip()).ok();
             match ip.and_then(|ip| told.devices.get(&ip).map(|d| d.whois(ip))) {
                 Some(body) => (200, body),
                 None => (404, format!("no match for IP:port {addr}")),

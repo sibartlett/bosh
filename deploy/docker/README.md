@@ -111,8 +111,9 @@ address. Settings → Other apps turns it off.
 
 Bosh signs people in by asking the host's Tailscale who their device is
 ([specs/accounts.md](../../specs/accounts.md#tailscale)). Mount its
-socket, `/var/run/tailscale/tailscaled.sock`, at the same path in the
-container (`compose.yaml` has the lines), and run on the host's network
+socket's folder, `/var/run/tailscale`, at the same path in the container
+(`compose.yaml` has the lines; the folder, as Tailscale makes its socket
+anew each time it starts), and run on the host's network
 (`--network host`, as for casting): on Docker's own, every tailnet
 connection arrives from Docker's gateway, and Bosh can't tell who it is.
 Tailscale in a container of its own works too, with Bosh on that

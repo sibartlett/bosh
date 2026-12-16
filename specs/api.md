@@ -229,7 +229,7 @@ questions](#open-questions)
   the login and the linked account's profile; `404` with `tailscale_off`
   when it's off); signing in, `POST /api/v1/auth/tailscale/sign-in`;
   linking, `POST /api/v1/account/sign-in/tailscale`; accepting an
-  invitation, `POST /api/v1/invitations/{code}/accept` with
+  invitation, `POST /api/v1/auth/invitations/accept` with
   `tailscale: true` (a password is still chosen); the owner's settings,
   `GET`/`PATCH /api/v1/sign-in/providers/tailscale` (`enabled`). Refusals'
   `details.reason` (409): `tailscale_off`, `tailscale_not_direct`,

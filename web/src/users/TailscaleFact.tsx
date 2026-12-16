@@ -1,18 +1,66 @@
 // An account's Tailscale link, under "Signing in" on its page in Settings →
 // Users (mockups/web/sign-on.js, accountFacts): the Tailscale user it's
 // linked to, which an administrator who manages it can unlink (a lost
-// phone's), with or without signing out the browsers it signed in.
+// phone's), with or without signing out the browsers it signed in. Your
+// own is unlinked in Account → Sign-in, as your own password is changed.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import type { Account } from "../account/data";
+import { ownSignInQuery, type Account } from "../account/data";
 import { UnlinkAsk } from "../account/parts";
 import { useSay } from "../settings/common";
 import { Button, mono } from "../ui";
 import { accountLinksQuery, nameOf, tailscaleSettingsQuery } from "./data";
 
-export function TailscaleFact({ account, manage, own }: { account: Account; manage: boolean; own: boolean }) {
+export function TailscaleFact(props: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
+  return props.own ? <OwnFact ownMain={props.ownMain} /> : <TheirFact {...props} />;
+}
+
+/** Your own account's link, as Account → Sign-in has it: only the main profile reads it there. */
+function OwnFact({ ownMain }: { ownMain: boolean }) {
+  const { t } = useTranslation("users");
+  const settings = useQuery(tailscaleSettingsQuery);
+  const own = useQuery({ ...ownSignInQuery, enabled: ownMain });
+  const link = own.data?.links.find((l) => l.kind === "tailscale");
+  if (!own.data || (!link && !settings.data?.enabled)) return null;
+  return (
+    <Fact
+      linked={link?.name}
+      action={
+        <Link to="/account/sign-in" className="font-semibold text-primary-strong">
+          {t("tailscaleFact.own")}
+        </Link>
+      }
+    />
+  );
+}
+
+/** A fact's term and what it says: linked to whom, or not. */
+function Fact({ linked, action, children }: { linked?: string; action?: ReactNode; children?: ReactNode }) {
+  const { t } = useTranslation("users");
+  return (
+    <div className="contents">
+      <dt className="text-ink-soft">{t("tailscale.title")}</dt>
+      <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {linked ? (
+          <>
+            <span>
+              <Trans t={t} i18nKey="tailscaleFact.linkedTo" values={{ login: linked }} components={{ mono }} />
+            </span>
+            {action}
+          </>
+        ) : (
+          t("tailscaleFact.notLinked")
+        )}
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function TheirFact({ account, manage }: { account: Account; manage: boolean }) {
   const { t } = useTranslation("users");
   const client = useQueryClient();
   const say = useSay();
@@ -40,51 +88,46 @@ export function TailscaleFact({ account, manage, own }: { account: Account; mana
       void client.invalidateQueries({ queryKey: tailscaleSettingsQuery.queryKey });
     },
   });
-  // Shown while signing in with Tailscale is on, or the account is still linked.
-  if (!link && !settings.data?.enabled) return null;
-  const [signOut, signOutHint] = own
-    ? [t("tailscaleFact.signOutOwn", { count: link?.sessions ?? 0 }), t("tailscaleFact.thisOneStays")]
-    : [t("tailscaleFact.signOut", { count: link?.sessions ?? 0 }), t("tailscaleFact.otherwise", { name })];
+  // Shown while signing in with Tailscale is on, or the account is still
+  // linked; never from links that couldn't be read (another administrator's).
+  if (!links.data || (!link && !settings.data?.enabled)) return null;
   return (
-    <div className="contents">
-      <dt className="text-ink-soft">{t("tailscale.title")}</dt>
-      <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {link ? (
-          <>
-            <span>
-              <Trans t={t} i18nKey="tailscaleFact.linkedTo" values={{ login: link.name }} components={{ mono }} />
-            </span>
-            {manage && !account.disabled && (
-              <Button
-                kind="quiet"
-                aria-label={t("tailscaleFact.unlinkFrom", { login: link.name, name })}
-                onClick={() => {
-                  unlink.reset();
-                  setAsking(true);
-                }}
-              >
-                {t("tailscaleFact.unlink")}
-              </Button>
-            )}
-          </>
-        ) : (
-          t("tailscaleFact.notLinked")
-        )}
-        {asking && link && (
-          <UnlinkAsk
-            title={t("tailscaleFact.unlinkTitle")}
-            confirm={t("tailscaleFact.unlinkConfirm")}
-            busy={unlink.isPending && t("tailscaleFact.unlinking")}
-            error={unlink.error}
-            sessions={link.sessions}
-            signOut={{ label: signOut, hint: signOutHint }}
-            onConfirm={(signOut) => unlink.mutate({ provider: link.provider, signOut })}
-            onCancel={() => setAsking(false)}
+    <Fact
+      linked={link?.name}
+      action={
+        link &&
+        manage &&
+        !account.disabled && (
+          <Button
+            kind="quiet"
+            aria-label={t("tailscaleFact.unlinkFrom", { login: link.name, name })}
+            onClick={() => {
+              unlink.reset();
+              setAsking(true);
+            }}
           >
-            <p>{t("tailscaleFact.unlinkBody", { name })}</p>
-          </UnlinkAsk>
-        )}
-      </dd>
-    </div>
+            {t("tailscaleFact.unlink")}
+          </Button>
+        )
+      }
+    >
+      {asking && link && (
+        <UnlinkAsk
+          title={t("tailscaleFact.unlinkTitle")}
+          confirm={t("tailscaleFact.unlinkConfirm")}
+          busy={unlink.isPending && t("tailscaleFact.unlinking")}
+          error={unlink.error}
+          sessions={link.sessions}
+          signOut={{
+            label: t("tailscaleFact.signOut", { count: link.sessions }),
+            hint: t("tailscaleFact.otherwise", { name }),
+          }}
+          onConfirm={(signOut) => unlink.mutate({ provider: link.provider, signOut })}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{t("tailscaleFact.unlinkBody", { name })}</p>
+        </UnlinkAsk>
+      )}
+    </Fact>
   );
 }

@@ -105,9 +105,11 @@ export function SignInPage() {
     setTried(true);
     tailscale.mutate();
   };
-  // A device Tailscale knows starts on Continue as, unless the person is already in a field.
+  // A device Tailscale knows starts on Continue as, unless the person has
+  // already moved somewhere (a field, the link to the other ways in).
   useEffect(() => {
-    if (linked && !nameField.current?.contains(document.activeElement)) continueAs.current?.focus();
+    const unmoved = !document.activeElement || document.activeElement === document.body;
+    if (linked && unmoved) continueAs.current?.focus();
     // Once, as what Tailscale says arrives.
   }, [Boolean(linked)]);
   const failure = signIn.error instanceof Failure ? signIn.error : null;

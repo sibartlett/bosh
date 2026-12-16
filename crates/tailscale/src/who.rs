@@ -13,7 +13,8 @@ pub struct Status {
     pub running: bool,
     /// The tailnet's name (`example.com`, or a person's login), if it says.
     pub tailnet: Option<String>,
-    /// Its MagicDNS name, without the last dot (`bosh.example.ts.net`).
+    /// Its MagicDNS name, without the last dot (`bosh.example.ts.net`):
+    /// none while the tailnet has MagicDNS off, as no device resolves it.
     pub dns_name: Option<String>,
     /// Its Tailscale addresses.
     pub addresses: Vec<IpAddr>,
@@ -48,22 +49,30 @@ impl Status {
         #[serde(rename_all = "PascalCase")]
         struct RawTailnet {
             name: Option<String>,
+            #[serde(rename = "MagicDNSEnabled")]
+            magic_dns_enabled: Option<bool>,
         }
         let raw: Raw = serde_json::from_slice(body).ok()?;
         let me = raw.me?;
         let ips = me.tailscale_ips.or(raw.tailscale_ips).unwrap_or_default();
+        // Older versions don't say: their names are taken as MagicDNS's.
+        let magic_dns = raw.current_tailnet.as_ref().and_then(|t| t.magic_dns_enabled).unwrap_or(true);
         Some(Self {
             running: raw.backend_state.as_deref() == Some("Running"),
             tailnet: raw.current_tailnet.and_then(|t| t.name).filter(|n| !n.is_empty()),
-            dns_name: me.dns_name.map(|n| n.trim_end_matches('.').to_ascii_lowercase()).filter(|n| !n.is_empty()),
+            dns_name: me
+                .dns_name
+                .map(|n| n.trim_end_matches('.').to_ascii_lowercase())
+                .filter(|n| magic_dns && !n.is_empty()),
             addresses: ips.iter().filter_map(|ip| ip.parse::<IpAddr>().ok()).collect(),
             node: me.id.as_ref().map(id_text).unwrap_or_default(),
         })
     }
 
     /// Whether `host` (a request's `Host`, without its port) names this
-    /// node: its MagicDNS name, the name's first label (which MagicDNS's
-    /// search domain resolves), or one of its Tailscale addresses.
+    /// node: its full MagicDNS name, or one of its Tailscale addresses.
+    /// Never the name's first label alone: a device's search domains
+    /// resolve a single label, so any DNS server it uses could rebind it.
     pub fn names(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         if host.is_empty() {
@@ -73,7 +82,7 @@ impl Status {
         if let Ok(ip) = bare.parse::<IpAddr>() {
             return self.is_own(ip);
         }
-        self.dns_name.as_deref().is_some_and(|name| name == host || name.split('.').next() == Some(host.as_str()))
+        self.dns_name.as_deref() == Some(host.as_str())
     }
 
     /// Whether `ip` is one of this node's own addresses.
@@ -234,7 +243,7 @@ mod tests {
         assert_eq!(status.node, "nSelf");
         assert!(status.names("bosh.example.ts.net"));
         assert!(status.names("BOSH.example.ts.net."));
-        assert!(status.names("bosh"), "MagicDNS's short name");
+        assert!(!status.names("bosh"), "a single label any resolver could answer");
         assert!(status.names("100.100.1.1"));
         assert!(status.names("[fd7a:115c:a1e0::1]"));
         assert!(!status.names("bosh.example.com"));

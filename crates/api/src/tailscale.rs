@@ -201,6 +201,12 @@ async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) ->
         }
     };
     let Some(status) = running_status(state).await else { return Ok(Reading::Off) };
+    // On another tailnet than it was turned on for, its users' ids are
+    // others': nobody signs in until the owner turns it on again there.
+    if status.tailnet != provider.tailnet {
+        tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
+        return Ok(Reading::Off);
+    }
     if let Err(why) = at_this_server(connection, &host, &status) {
         tracing::debug!("not asking Tailscale about a request: {}", why.why());
         return Ok(Reading::Away(provider));
@@ -416,6 +422,8 @@ pub(crate) async fn sign_in(
     match state.accounts.direct_sign_in(provider, identity(&user), &device).await {
         Ok(Ok(done)) => crate::auth::signed_in(&state, &headers, device.address, done).await,
         Ok(Err(Refusal::Disabled)) => error(accounts::AccountsError::Conflict(accounts::Clash::Disabled)),
+        // Turned off since it was read.
+        Ok(Err(Refusal::Off)) => off(),
         // Not linked: the layer makes no accounts for a direct kind.
         Ok(Err(_)) => refused(
             ErrorCode::Conflict,
@@ -571,7 +579,7 @@ pub(crate) async fn change(
     let mut tailnet = None;
     if request.enabled {
         // The owner's alone, before Tailscale is asked anything.
-        if let Err(err) = state.accounts.administration(&viewer).await {
+        if let Err(err) = state.accounts.owner_only(&viewer).await {
             return error(err);
         }
         let Some(status) = running_status(&state).await else {
@@ -631,8 +639,6 @@ mod tests {
         assert_eq!(straight_over_the_tailnet(&direct(), &headers(&BROWSER), &s), Ok(direct().peer.unwrap()));
         let by_ip = headers(&[("host", "100.100.1.1:2674"), ("origin", "http://100.100.1.1:2674")]);
         assert!(straight_over_the_tailnet(&direct(), &by_ip, &s).is_ok(), "by its address, no Sec-Fetch-Site");
-        let short = headers(&[("host", "bosh:2674"), ("origin", "http://bosh:2674")]);
-        assert!(straight_over_the_tailnet(&direct(), &short, &s).is_ok(), "MagicDNS's short name");
 
         let from = |peer: &str| Connection { peer: Some(peer.parse().unwrap()), ..direct() };
         let check = |c: &Connection, h: &HeaderMap| straight_over_the_tailnet(c, h, &s).unwrap_err();
@@ -649,6 +655,9 @@ mod tests {
             h.insert(proxy, HeaderValue::from_static("1.2.3.4"));
             assert_eq!(check(&direct(), &h), Indirect::ProxyHeaders, "{proxy}");
         }
+        // MagicDNS's short name: a single label any resolver the device uses could rebind.
+        let short = headers(&[("host", "bosh:2674"), ("origin", "http://bosh:2674")]);
+        assert_eq!(check(&direct(), &short), Indirect::Host);
         let rebound = headers(&[("host", "evil.example:2674"), ("origin", "http://evil.example:2674")]);
         assert_eq!(check(&direct(), &rebound), Indirect::Host, "a page that rebinds its name");
         // A proxy on an untagged tailnet device that sets a tailnet `Host`:

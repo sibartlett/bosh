@@ -692,9 +692,11 @@ tailnet can sign in as that device's Tailscale user, by asking the local
   arriving on the server's Tailscale interface, and nothing in front of
   it: never through Funnel, Serve, a reverse proxy or the PROXY port, and
   never from a forwarded header or a PROXY header. The request's `Host`
-  must be one of the server's own tailnet names or addresses (its
-  MagicDNS name, its Tailscale addresses), so a page that rebinds its own
-  name to the server can't sign in through someone's browser.
+  must be one of the server's own tailnet names or addresses (its full
+  MagicDNS name, its Tailscale addresses; never the name's first label,
+  which a device's search domains resolve, so any DNS server it uses
+  could rebind it), so a page that rebinds its own name to the server
+  can't sign in through someone's browser.
 - **No proxy on a tailnet device either**: a reverse proxy on an
   untagged device in the tailnet (a VPS publishing a domain, say) would
   arrive from a tailnet address with an allowed `Host`, and `whois` would
@@ -704,7 +706,13 @@ tailnet can sign in as that device's Tailscale user, by asking the local
   carrying `Forwarded`, `X-Forwarded-*`, `X-Real-IP` or `Via` is refused,
   as is a peer that is one of the named proxies or the server's own
   node. The same rules guard the read that shows "Continue as", so the
-  name isn't shown through a proxy either.
+  name isn't shown through a proxy either. They hold for browsers, which
+  send `Origin` and `Sec-Fetch-Site` as they are: a program that isn't
+  a browser sends what it likes, so an untagged device that forwards
+  traffic to Bosh without adding a proxy's headers (a TCP forwarder,
+  nginx without `X-Forwarded-*`) signs whoever reaches it in as its
+  user. Such a device must be tagged, as Tailscale advises for servers;
+  Settings → Users → Sign-in's hint says so.
 - **A person's device only**: a tagged device, a device shared in from
   another tailnet, and a device that routes others' traffic (a subnet
   router, an exit node or an app connector) never sign in, since `whois`
@@ -726,8 +734,9 @@ tailnet can sign in as that device's Tailscale user, by asking the local
   person.
 - **Set up** in Settings → Users → Sign-in: the server reaches
   `tailscaled`'s socket (`/var/run/tailscale/tailscaled.sock`; in Docker
-  mounted into the container, with the host's network or Tailscale in
-  the container's network), shows its tailnet and address, and the owner
+  its folder mounted into the container, as `tailscaled` makes the socket
+  anew each time it starts, with the host's network or Tailscale in the
+  container's network), shows its tailnet and address, and the owner
   turns sign-in on (off by default). The socket is found as Tailscale's
   own clients find it, or named by `tailscale_socket`
   ([ops.md](ops.md#configuration)).
@@ -830,12 +839,14 @@ What the rules above leave open, as SSO2 built it:
   Tailscale addresses (so a tailnet address put on the local network
   can't stand in); it came through no named proxy and carries no
   `Forwarded`, `X-Forwarded-*`, `X-Real-IP` or `Via`; its `Host` is the
-  server's MagicDNS name, that name's first label (MagicDNS's search
-  domain), or one of its Tailscale addresses; its `Origin` is
+  server's full MagicDNS name (none while the tailnet has MagicDNS off)
+  or one of its Tailscale addresses; its `Origin` is
   `http://` and that `Host` exactly; and `Sec-Fetch-Site`, when sent, is
   `same-origin`. Every route that reads or acts on the device is a
   `POST` (what Tailscale says of the device too), since browsers send
-  no `Origin` with a page's own `GET`s. `tailscaled` in userspace
+  no `Origin` with a page's own `GET`s. An IPv4 peer on a dual-stack
+  listener (`::ffff:100.x.y.z`) is asked about as its IPv4 address.
+  `tailscaled` in userspace
   networking (Docker's image without a TUN device) hands connections on
   from this computer, so it can't sign anyone in: it needs the kernel's
   networking.

@@ -25,6 +25,9 @@ const TAILSCALE_NAME: &str = "Tailscale";
 pub struct DirectProvider {
     pub id: Uuid,
     pub enabled: bool,
+    /// The tailnet it was turned on for, as Tailscale named it then: its
+    /// users' ids mean nothing in another.
+    pub tailnet: Option<String>,
     /// How many accounts are linked through it.
     pub linked: i64,
 }
@@ -41,20 +44,26 @@ impl Accounts {
     /// Tailscale's provider, if the owner has ever turned it on.
     pub async fn tailscale_provider(&self) -> Result<Option<DirectProvider>, AccountsError> {
         let row = sqlx::query!(
-            r#"SELECT p.id AS "id!: Uuid", p.enabled AS "enabled!: bool",
+            r#"SELECT p.id AS "id!: Uuid", p.enabled AS "enabled!: bool", p.settings,
                       (SELECT COUNT(*) FROM sign_in_links l WHERE l.provider_id = p.id) AS "linked!: i64"
                FROM sign_in_providers p WHERE p.kind = ?1 ORDER BY p.created, p.id LIMIT 1"#,
             TAILSCALE
         )
         .fetch_optional(self.inner.db.read())
         .await?;
-        Ok(row.map(|r| DirectProvider { id: r.id, enabled: r.enabled, linked: r.linked }))
+        Ok(row.map(|r| DirectProvider {
+            id: r.id,
+            enabled: r.enabled,
+            tailnet: tailnet_of(&r.settings),
+            linked: r.linked,
+        }))
     }
 
     /// Turns signing in with Tailscale on or off: the owner's alone, with
     /// administration confirmed. Turned on the first time, its provider is
     /// made, for `tailnet` (what Tailscale names it, which the API read
-    /// just now). Off keeps the links, and signs nobody in.
+    /// just now); turned on for another tailnet, its links go. Off keeps
+    /// the links, and signs nobody in.
     pub async fn set_tailscale(
         &self,
         viewer: &SessionViewer,
@@ -64,16 +73,28 @@ impl Accounts {
         self.owner_only(viewer).await?;
         let settings = serde_json::json!({ "tailnet": tailnet }).to_string();
         let mut tx = self.inner.db.write().await?;
-        let existing = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM sign_in_providers WHERE kind = ?1 ORDER BY created, id LIMIT 1"#,
+        let existing = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", settings FROM sign_in_providers WHERE kind = ?1 ORDER BY created, id LIMIT 1"#,
             TAILSCALE
         )
         .fetch_optional(&mut *tx)
         .await?;
         let id = match existing {
-            Some(id) => {
-                // The tailnet as Tailscale names it now, when it was asked.
-                let settings = tailnet.map(|_| settings.as_str());
+            Some(row) => {
+                let id = row.id;
+                // Turned on for another tailnet: its users' ids are another
+                // tailnet's, so every link goes, as an issuer change's do.
+                if enabled && tailnet_of(&row.settings).as_deref() != tailnet {
+                    let gone = sqlx::query!("DELETE FROM sign_in_links WHERE provider_id = ?1", id)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
+                    if gone > 0 {
+                        audit(id, None, &format!("turned on for another tailnet: {gone} links were removed"));
+                    }
+                }
+                // Turned on, the tailnet as Tailscale names it now; off keeps it.
+                let settings = enabled.then_some(settings.as_str());
                 sqlx::query!(
                     "UPDATE sign_in_providers SET enabled = ?2, settings = COALESCE(?3, settings) WHERE id = ?1",
                     id,
@@ -206,6 +227,12 @@ impl Accounts {
 /// An invitation accepted linking a direct kind's identity, for the log.
 pub(crate) fn joined(provider: Uuid, account: Uuid) {
     audit(provider, Some(account), "an invitation was accepted, linking the device's user");
+}
+
+/// The tailnet a provider's settings name.
+fn tailnet_of(settings: &str) -> Option<String> {
+    let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
+    settings.get("tailnet")?.as_str().map(str::to_owned)
 }
 
 /// The identity as a direct kind's counts: it never confirms (no sign-in

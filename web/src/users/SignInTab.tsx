@@ -33,6 +33,15 @@ function TailscaleSection({ owner }: { owner: boolean }) {
     },
   });
   const now = settings.data;
+  const toggle = now && (
+    <Switch
+      label={t("tailscale.switch")}
+      hint={change.error ? asError(change.error).message : t("tailscale.switchHint")}
+      checked={change.isPending ? Boolean(change.variables) : now.enabled}
+      disabled={!owner || change.isPending}
+      onChange={(enabled) => change.mutate(enabled)}
+    />
+  );
   let body: ReactNode;
   if (!now) {
     body = settings.error ? (
@@ -54,7 +63,7 @@ function TailscaleSection({ owner }: { owner: boolean }) {
               <Trans
                 t={t}
                 i18nKey="tailscale.howBody"
-                values={{ socket: "/var/run/tailscale/tailscaled.sock" }}
+                values={{ socket: "/var/run/tailscale" }}
                 components={{ mono }}
               />
             </p>
@@ -74,6 +83,8 @@ function TailscaleSection({ owner }: { owner: boolean }) {
             )}
           </div>
         </details>
+        {/* Left on while Tailscale can't be reached, it can still be turned off. */}
+        {now.enabled && toggle}
       </>
     );
   } else {
@@ -99,13 +110,7 @@ function TailscaleSection({ owner }: { owner: boolean }) {
             </>
           )}
         </dl>
-        <Switch
-          label={t("tailscale.switch")}
-          hint={change.error ? asError(change.error).message : t("tailscale.switchHint")}
-          checked={change.isPending ? Boolean(change.variables) : now.enabled}
-          disabled={!owner || change.isPending}
-          onChange={(enabled) => change.mutate(enabled)}
-        />
+        {toggle}
       </>
     );
   }

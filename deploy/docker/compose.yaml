@@ -87,8 +87,8 @@ services:
       # Tailscale sign-in (README.md): the host's tailscaled, which Bosh
       # asks who a device on the tailnet is. Needs the host's network too.
       # - type: bind
-      #   source: /var/run/tailscale/tailscaled.sock
-      #   target: /var/run/tailscale/tailscaled.sock
+      #   source: /var/run/tailscale
+      #   target: /var/run/tailscale
 
     logging:
       driver: json-file
