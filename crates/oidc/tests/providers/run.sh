@@ -57,7 +57,7 @@ wait_for() {
   until curl -fsS -o /dev/null --cacert "$work/ca.pem" --resolve auth.bosh.test:9091:127.0.0.1 "$url"; do
     if ((SECONDS - started > seconds)); then
       echo "$url didn't answer in $seconds seconds" >&2
-      "${compose[@]}" logs --tail 200 >&2
+      "${compose[@]}" logs --tail 400 >&2
       return 1
     fi
     $meanwhile
@@ -88,6 +88,6 @@ cd "$root"
 status=0
 cargo nextest run -p oidc --locked ${NEXTEST_PROFILE:+--profile "$NEXTEST_PROFILE"} providers || status=$?
 if [ "$status" != 0 ]; then
-  "${compose[@]}" logs --tail 200 authelia authentik-server >&2 || true
+  "${compose[@]}" logs --tail 400 authelia authentik-server authentik-worker >&2 || true
 fi
 exit "$status"

@@ -27,6 +27,7 @@ services:
     ports: ["127.0.0.1:9000:9000"]
     environment: &authentik
       AUTHENTIK_SECRET_KEY: bosh-test-secret-key-for-authentik-0123456789abcdef
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9000
       AUTHENTIK_POSTGRESQL__HOST: postgresql
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_POSTGRESQL__USER: authentik
