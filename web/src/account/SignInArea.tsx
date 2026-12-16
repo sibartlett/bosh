@@ -1,12 +1,14 @@
 // Account → Sign-in, for the account's main profile: changing the
-// password, which asks whether to sign out everywhere else (ticked).
+// password, which asks whether to sign out everywhere else (ticked); and
+// the Tailscale user linked to it (./TailscalePart).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { asError, Section } from "../settings/common";
-import { Button, cx, Field, Icon, Notice, Problem } from "../ui";
+import { Button, CheckRow, cx, Field, Icon, Notice, Problem } from "../ui";
 import { AccountHead } from "./parts";
+import { TailscalePart } from "./TailscalePart";
 
 export function SignInArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
@@ -24,6 +26,7 @@ export function SignInArea({ me }: { me: Me }) {
         }
       />
       <PasswordPart name={me.account.name} />
+      <TailscalePart />
     </div>
   );
 }
@@ -35,7 +38,6 @@ function PasswordPart({ name }: { name: string }) {
   const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
   const rulesId = useId();
-  const outHint = useId();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [out, setOut] = useState(true);
@@ -119,21 +121,12 @@ function PasswordPart({ name }: { name: string }) {
           />
           <Rules id={rulesId} password={next} name={name} turnedDown={turnedDown} />
         </div>
-        <label className="flex cursor-pointer items-start gap-3 rounded-md bg-sunken px-4 py-3.5">
-          <input
-            type="checkbox"
-            checked={out}
-            onChange={(event) => setOut(event.target.checked)}
-            aria-describedby={outHint}
-            className="mt-0.5 size-5 shrink-0 accent-primary"
-          />
-          <span className="flex flex-col gap-0.5">
-            <strong className="font-medium">{t("signIn.signOutElsewhere")}</strong>
-            <small id={outHint} className="text-sm leading-snug text-ink-soft">
-              {t("signIn.signOutElsewhereHint")}
-            </small>
-          </span>
-        </label>
+        <CheckRow
+          label={t("signIn.signOutElsewhere")}
+          hint={t("signIn.signOutElsewhereHint")}
+          checked={out}
+          onChange={setOut}
+        />
         <div role="status" className="empty:absolute">
           {done && <Notice tone="good" live={false} title={done} />}
         </div>

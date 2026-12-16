@@ -91,6 +91,7 @@ mod setup;
 mod show_marks;
 mod shows;
 mod sso;
+mod tailscale;
 mod task_runs;
 mod tasks;
 mod trusted_proxies;
@@ -361,6 +362,9 @@ pub(crate) struct Inner {
     /// The proxies the owner named, whose forwarded headers say who each
     /// request is from: set by [`Api::with_proxies`], none otherwise.
     pub(crate) proxies: OnceLock<proxies::Proxies>,
+    /// The local `tailscaled`'s LocalAPI, for signing in on the tailnet:
+    /// set by [`Api::with_tailscale`], off otherwise.
+    pub(crate) tailscale: OnceLock<::tailscale::LocalApi>,
     /// Whether discovery answers Jellyfin apps: set by
     /// [`Api::with_discovery`].
     pub(crate) discovery: OnceLock<DiscoveryStateOf>,
@@ -470,6 +474,7 @@ impl Api {
             pictures: OnceLock::new(),
             front: OnceLock::new(),
             proxies: OnceLock::new(),
+            tailscale: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),
             moving_in: OnceLock::new(),
@@ -689,6 +694,14 @@ impl Api {
     /// keeps.
     pub fn with_proxies(self, proxies: proxies::Proxies) -> Self {
         let _ = self.state.proxies.set(proxies);
+        self
+    }
+
+    /// Signs browsers on the tailnet in as their Tailscale user, asking
+    /// `local_api` who they are, once the owner turns it on
+    /// (accounts.md#tailscale).
+    pub fn with_tailscale(self, local_api: ::tailscale::LocalApi) -> Self {
+        let _ = self.state.tailscale.set(local_api);
         self
     }
 
@@ -915,6 +928,8 @@ fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
         .routes(routes!(sso::callback))
         .routes(routes!(sso::joining, sso::join))
         .routes(routes!(sso::tried))
+        .routes(routes!(tailscale::device_view))
+        .routes(routes!(tailscale::sign_in))
         .routes(routes!(quick_connect::look_up))
         .routes(routes!(quick_connect::approve))
         .routes(routes!(quick_connect::undo))
@@ -936,9 +951,11 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(household::change_password))
         .routes(routes!(sso::own_sign_in))
         .routes(routes!(sso::unlink_own))
+        .routes(routes!(tailscale::link))
         .routes(routes!(sso::account_links))
         .routes(routes!(sso::unlink_account))
         .routes(routes!(sso::get_provider, sso::save_provider, sso::change_provider, sso::remove_provider))
+        .routes(routes!(tailscale::settings, tailscale::change))
         .routes(routes!(household::get_profile, household::change_profile, household::delete_profile))
         .routes(routes!(household::set_role))
         .routes(routes!(household::get_libraries, household::set_libraries))

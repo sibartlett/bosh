@@ -305,7 +305,9 @@ impl Accounts {
 
     /// Accepts the invitation with `code`: makes its account, with `name`
     /// and `password`, its role, home and limits, and signs in to its main
-    /// profile on `device`.
+    /// profile on `device`. With `linked`, a direct kind's provider and the
+    /// identity it verified (a device's Tailscale user), the account is
+    /// linked to it in the same step; a password is chosen all the same.
     pub async fn accept_invitation(
         &self,
         code: &str,
@@ -313,13 +315,23 @@ impl Accounts {
         password: &str,
         profile_name: Option<&str>,
         device: &Device,
+        linked: Option<(Uuid, crate::sso::VerifiedIdentity)>,
     ) -> Result<SignedIn, AccountsError> {
         let waiting = self.waiting_invitation(code, device).await?;
+        let linked = match linked {
+            Some((provider, identity)) => Some((provider, self.direct_joining(provider, identity).await?)),
+            None => None,
+        };
         let name = check_name("name", name)?;
         check_name("profile_name", profile_name.unwrap_or(&name))?;
         check_password(password, &name)?;
         let hash = self.inner.passwords.hash(password, self.random()).await?;
-        self.accept_waiting(&waiting, &name, Some(&hash), profile_name, device, None).await
+        let link = linked.as_ref().map(|(provider, identity)| NewLink { provider: *provider, identity });
+        let signed_in = self.accept_waiting(&waiting, &name, Some(&hash), profile_name, device, link).await?;
+        if let Some((provider, _)) = linked {
+            crate::sso::joined(provider, signed_in.me.account);
+        }
+        Ok(signed_in)
     }
 
     /// Accepts `waiting`: makes its account, named `name` (checked), with
@@ -367,6 +379,14 @@ impl Accounts {
         }
         let mut role = waiting.role;
         let token = match link {
+            // A password chosen as well (a direct kind's link): the session
+            // is confirmed as any new account's is, and records the link, so
+            // unlinking it (a lost phone's) can sign it out.
+            Some(link) if hash.is_some() => {
+                let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
+                let start = crate::sso::SessionStart { link: Some(made.id), ..crate::sso::SessionStart::password(now) };
+                self.insert_session_as(&mut tx, account, profile, device, start).await?
+            }
             Some(link) => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
                 role = crate::sso::effective_role(waiting.role, true, made.admin_until);

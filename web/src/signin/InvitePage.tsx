@@ -3,10 +3,12 @@
 // typed at `/invite`; then who invited them and until when, a sign-in name
 // and a password, and in to the new account's main profile. A used or
 // expired invitation says so, and makes nothing; so does a wrong code,
-// which counts against the address's tries like a setup code.
+// which counts against the address's tries like a setup code. On a device
+// whose Tailscale user isn't linked yet, joining with Tailscale links it
+// too; a password is still chosen, as Tailscale is never the only way in.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { date } from "../format";
@@ -14,8 +16,9 @@ import { t } from "../i18n";
 import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
 import { Button, Field, Icon, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
-import { Door, Lede, Panel, Title } from "./Door";
+import { Door, Lede, Panel, Title, Ways } from "./Door";
 import { nowWatching, serverQuery, useSignIn } from "./session";
+import { tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 import "./profiles.css";
 
 /** 16 letters and digits. */
@@ -153,9 +156,12 @@ function Unusable({ error }: { error: Failure }) {
   );
 }
 
-/** Whether the server refused the invitation itself: a wrong code, or one used, withdrawn or expired. */
+/** Whether the server refused the invitation itself: a wrong code, or one used, withdrawn, expired or unreadable. */
 function unusable(error: unknown): error is Failure {
-  return error instanceof Failure && (error.status === 404 || error.status === 409);
+  return (
+    error instanceof Failure &&
+    (error.status === 404 || error.reason === "invitation_gone" || error.reason === "invitation_unreadable")
+  );
 }
 
 function Invitation({ code }: { code: string }) {
@@ -215,8 +221,13 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const form = useRef<HTMLFormElement>(null);
+  // A device whose Tailscale user isn't linked to anyone here can join as them.
+  const device = useQuery(tailscaleDeviceQuery).data;
+  const login = device?.state === "unlinked" ? device.login : undefined;
+  const [withTailscale, setWithTailscale] = useState(false);
+  const joining = withTailscale && !!login;
   const accept = useSignIn(
-    (fields: { name: string; password: string }) =>
+    (fields: { name: string; password: string; tailscale?: boolean }) =>
       call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
     // In to the new account's main profile, its only one; whoever was
     // signed in on this browser before leaves nothing behind.
@@ -270,7 +281,7 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
     };
     setProblems(now);
     if (now.name || now.password) return requestAnimationFrame(() => focusFirst(form.current));
-    accept.mutate({ name: n, password });
+    accept.mutate(joining ? { name: n, password, tailscale: true } : { name: n, password });
   };
   const until = date(new Date(preview.expires), { month: "long", day: "numeric" });
   const other =
@@ -285,16 +296,37 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
       : other
         ? accept.error?.message
         : undefined;
+  const by = preview.made_by;
+  // Joining with Tailscale on offer, the lede leaves choosing a password to the form.
+  const lede = login ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
   return (
-    <Door screen="invite">
+    <Door screen={joining ? "invite-tailscale" : "invite"}>
       <PageTitle />
       <Panel>
         <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
         <Lede>
-          {preview.made_by
-            ? t("invite.ledeBy", { name: preview.made_by, date: until })
-            : t("invite.lede", { date: until })}
+          {joining ? (
+            <Trans
+              t={t}
+              i18nKey="tailscale.joiningLede"
+              values={{ login }}
+              components={{ strong: <strong className="font-semibold [overflow-wrap:anywhere] text-ink" /> }}
+            />
+          ) : (
+            t(lede, { name: by, date: until })
+          )}
         </Lede>
+        {!joining && login && (
+          <Ways>
+            <TailscaleButton
+              label={t("tailscale.joinAs", { login })}
+              onClick={() => {
+                accept.reset();
+                setWithTailscale(true);
+              }}
+            />
+          </Ways>
+        )}
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
@@ -350,6 +382,19 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
             </Button>
           </div>
         </form>
+        {joining && (
+          <button
+            type="button"
+            onClick={() => {
+              accept.reset();
+              setWithTailscale(false);
+            }}
+            className="mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong hover:underline"
+          >
+            <Icon name="left" className="size-5" />
+            {t("tailscale.back")}
+          </button>
+        )}
       </Panel>
     </Door>
   );

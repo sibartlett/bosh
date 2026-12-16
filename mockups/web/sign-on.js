@@ -219,7 +219,7 @@
       return `<section class="pb-section so-sec" aria-labelledby="so-ts-h"><div class="pb-head"><h2 id="so-ts-h">Tailscale</h2></div>
         <p class="area-sub">With Tailscale on the server's computer, browsers on your tailnet can sign in as their Tailscale user. Bosh can't reach it now.</p>
         <details class="so-how"><summary>How to connect Tailscale${svg("down", "chev")}</summary>
-          <p>Run Tailscale on the server's computer. In Docker, mount its socket into the container (<span class="mono">/var/run/tailscale/tailscaled.sock</span>) and use the host's network, or run Tailscale in the container's network.</p>
+          <p>Run Tailscale on the server's computer. In Docker, mount its socket's folder into the container (<span class="mono">/var/run/tailscale</span>) and use the host's network, or run Tailscale in the container's network.</p>
           ${owner ? '<button type="button" class="btn secondary" data-ts-check>Check again</button>' : ""}</details></section>`;
     const on = SO.ts === "on";
     return `<section class="pb-section so-sec" aria-labelledby="so-ts-h">
@@ -229,7 +229,7 @@
           <div><dt>Its tailnet address</dt><dd class="mono so-wrap">${esc(SO.tsAddress)}</dd></div>
           ${on ? `<div><dt>Linked</dt><dd>${count(linkedCount("ts"), "account")}</dd></div>` : ""}
         </dl>
-        ${sw("so-ts-on", "Sign in with Tailscale", on, "For a browser that opens Bosh at its tailnet address, on a device that's a person's. Tagged and shared-in devices, Funnel and proxies never sign in this way.", !owner)}
+        ${sw("so-ts-on", "Sign in with Tailscale", on, "For a browser that opens Bosh at its tailnet address, on a device that's a person's. Tagged and shared-in devices, Funnel and proxies never sign in this way: tag any device that forwards traffic to Bosh.", !owner)}
       </section>`;
   }
 

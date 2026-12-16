@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sign_in_links WHERE provider_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2a390b0cc7a97ad1c014a0ab9c576f70599feab9d50c9810848072b63fdf349d"
+}

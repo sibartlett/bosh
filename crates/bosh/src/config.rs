@@ -59,6 +59,10 @@ pub struct Flags {
     #[arg(long, env = TRUSTED_PROXIES_VAR, value_name = "ADDRESSES", global = true)]
     pub trusted_proxies: Option<String>,
 
+    /// Tailscale's LocalAPI socket, for signing in on the tailnet (a named pipe's name on Windows) [default: where Tailscale's own clients look on this system]
+    #[arg(long, env = "BOSH_TAILSCALE_SOCKET", value_name = "PATH", global = true)]
+    pub tailscale_socket: Option<PathBuf>,
+
     /// Whether clap took `trusted_proxies` from `BOSH_TRUSTED_PROXIES`
     /// rather than the flag ([`Flags::note_sources`]).
     #[arg(skip)]
@@ -98,6 +102,7 @@ struct File {
     ffprobe: Option<PathBuf>,
     places_file: Option<PathBuf>,
     trusted_proxies: Option<Vec<String>>,
+    tailscale_socket: Option<PathBuf>,
 }
 
 /// The configuration the server runs with.
@@ -123,6 +128,9 @@ pub struct Config {
     /// them: when none of the file, the environment or a flag names a
     /// list, Settings → Network keeps it.
     pub trusted_proxies: Option<(proxies::Trusted, proxies::SetBy)>,
+    /// Tailscale's LocalAPI socket (accounts.md#tailscale); found as
+    /// Tailscale's clients find it when not set.
+    pub tailscale_socket: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -173,6 +181,7 @@ impl Config {
             ffmpeg: program(flags.ffmpeg.as_deref(), file.ffmpeg, &data_dir)?,
             ffprobe: program(flags.ffprobe.as_deref(), file.ffprobe, &data_dir)?,
             places_file: file.places_file.map(|p| if p.is_absolute() { p } else { data_dir.join(p) }),
+            tailscale_socket: flags.tailscale_socket.clone().or(file.tailscale_socket),
             data_dir,
         })
     }

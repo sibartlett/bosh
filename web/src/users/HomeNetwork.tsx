@@ -6,21 +6,16 @@ import { useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import type { Account } from "../account/data";
 import { Face } from "../signin/Face";
-import { AreaHead, asError, Section, useSay } from "../settings/common";
+import { asError, Section, useSay } from "../settings/common";
 import { Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, mainOf, mayManage, nameOf, rank } from "./data";
-import { UsersTabs } from "./parts";
+import { UsersTabPage } from "./parts";
 
 export function HomeNetwork({ me }: { me: Me }) {
   return (
-    <div className="flex flex-col gap-section">
-      <AreaHead area="users" />
-      <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
-        {/* The tabs' own rule stands for the first section's. */}
-        <UsersTabs />
-        <HomeAccounts me={me} />
-      </div>
-    </div>
+    <UsersTabPage>
+      <HomeAccounts me={me} />
+    </UsersTabPage>
   );
 }
 

@@ -107,6 +107,21 @@ in the host's firewall for the local network. Don't publish 7359 with
 `-p` on Docker's own network: the answers would name the container's
 address. Settings → Other apps turns it off.
 
+## Signing in with Tailscale
+
+Bosh signs people in by asking the host's Tailscale who their device is
+([specs/accounts.md](../../specs/accounts.md#tailscale)). Mount its
+socket's folder, `/var/run/tailscale`, at the same path in the container
+(`compose.yaml` has the lines; the folder, as Tailscale makes its socket
+anew each time it starts), and run on the host's network
+(`--network host`, as for casting): on Docker's own, every tailnet
+connection arrives from Docker's gateway, and Bosh can't tell who it is.
+Tailscale in a container of its own works too, with Bosh on that
+container's network (`network_mode: service:tailscale`) and its socket
+folder shared. Tailscale's userspace networking can't be used: its
+connections reach Bosh from the computer itself. Then turn it on in
+**Settings → Users → Sign-in**.
+
 ## Who it runs as
 
 - Started as an ordinary user (`--user`, Compose's `user:`), Bosh runs as

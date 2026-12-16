@@ -47,6 +47,7 @@ serde.workspace = true
 serde_json.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
+tailscale.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml.workspace = true

@@ -9,6 +9,7 @@ import { AccountsPage } from "../users/AccountsPage";
 import { InvitationsPage, NewInvitation } from "../users/Invitations";
 import { ProfilePage } from "../users/ProfilePage";
 import { HomeNetwork } from "../users/HomeNetwork";
+import { SignInTab } from "../users/SignInTab";
 
 export function UsersArea({ me }: { me: Me }) {
   return (
@@ -16,6 +17,7 @@ export function UsersArea({ me }: { me: Me }) {
       <Route index element={<AccountsPage me={me} />} />
       <Route path="invitations" element={<InvitationsPage me={me} />} />
       <Route path="invitations/new" element={<NewInvitation me={me} />} />
+      <Route path="sign-in" element={<SignInTab me={me} />} />
       <Route path="home" element={<HomeNetwork me={me} />} />
       <Route path="a/:account" element={<OneAccount me={me} />} />
       {/* Its tab, when not Sees: the same page, so a tab's change is kept. */}

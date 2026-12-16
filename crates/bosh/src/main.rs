@@ -598,6 +598,9 @@ fn run_once(
         .with_recordings(recordings.clone())
         .with_previews(previews.clone())
         .with_proxies(trusted_proxies)
+        // Signing in on the tailnet asks the local tailscaled who a browser
+        // is, once the owner turns it on (accounts.md#tailscale).
+        .with_tailscale(tailscale::LocalApi::new(config.tailscale_socket.clone()))
         .with_downloads(downloads.clone());
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with

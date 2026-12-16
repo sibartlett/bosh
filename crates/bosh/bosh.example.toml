@@ -39,3 +39,7 @@
 # client look local. Settings → Network keeps the list unless it's set here;
 # set here, Settings only shows it.
 # trusted_proxies = ["127.0.0.1", "::1"]
+
+# Where tailscaled's LocalAPI is, for Tailscale sign-in, when it isn't where
+# Tailscale puts it (found by itself on Linux, macOS and Windows).
+# tailscale_socket = "/var/run/tailscale/tailscaled.sock"

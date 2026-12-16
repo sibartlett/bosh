@@ -159,6 +159,16 @@ Two places, each for its own kind of setting:
   (`["127.0.0.1", "::1"]`), `BOSH_TRUSTED_PROXIES` or
   `--trusted-proxies` (separated by commas there) set it instead, and
   then Settings only shows it. An empty one sets nothing.
+- **`tailscale_socket`**: where `tailscaled`'s LocalAPI is, for
+  Tailscale sign-in ([accounts.md](accounts.md#tailscale)).
+  Found by itself on each platform (`/var/run/tailscale/tailscaled.sock`
+  and the Synology and QNAP packages' on Linux, the app's or Homebrew's
+  on macOS, the service's named pipe on Windows); set in the file,
+  `BOSH_TAILSCALE_SOCKET` or `--tailscale-socket` when it's elsewhere.
+  In Docker, mount the host's `/var/run/tailscale` folder at the same path
+  (the folder: `tailscaled` makes its socket anew each time it starts) and
+  run on the host's network (or Tailscale's container's), so tailnet
+  connections reach Bosh with their own addresses.
 - Default data folders, as Pley's: `~/.local/share/bosh` on Linux
   (`/var/lib/bosh` for the service), `~/Library/Application
   Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows

@@ -266,7 +266,7 @@ impl Accounts {
     /// Only the owner sets providers up, with administration confirmed:
     /// the provider decides who signs in as whom, and who is an
     /// administrator.
-    pub(super) async fn owner_only(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
+    pub async fn owner_only(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
         if viewer.role != Role::Owner {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }

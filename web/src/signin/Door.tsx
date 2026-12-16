@@ -4,7 +4,7 @@
 // rest; Light or dark at the sidebar's foot on setup. On phones the sidebar
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
-import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { Children, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { HeaderActions } from "../shell/headerActions";
@@ -187,4 +187,18 @@ export function Title({ children, className }: { children: ReactNode; className?
 /** The line under a title. */
 export function Lede({ children, className }: { children: ReactNode; className?: string }) {
   return <p className={cx("mt-3 text-lg [text-wrap:pretty] text-ink-soft", className)}>{children}</p>;
+}
+
+/** The ways in above a form (Tailscale's), and "or" between them and it; nothing without any. */
+export function Ways({ children }: { children: ReactNode }) {
+  const { t } = useTranslation("signin");
+  if (Children.toArray(children).length === 0) return null;
+  return (
+    <>
+      <div className="mt-5 grid gap-3">{children}</div>
+      <p className="mt-6 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+        {t("or")}
+      </p>
+    </>
+  );
 }

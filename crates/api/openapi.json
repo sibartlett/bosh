@@ -656,6 +656,58 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/sign-in/tailscale": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Links this device's Tailscale user to the signed-in account, from\nAccount → Sign-in: its main profile's, its identity confirmed recently\n(`confirmation_required`). Then any browser on a device signed in to\nTailscale as that user can sign in as the account.",
+        "operationId": "link_tailscale",
+        "responses": {
+          "200": {
+            "description": "Linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailscaleLinkedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`, or not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`linked_elsewhere`, `already_linked`, or the device can't be linked: `tailscale_off`, `tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`, `tailscale_routes`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/sign-out-everywhere": {
       "post": {
         "tags": [
@@ -2367,7 +2419,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Accepts an invitation: makes its account, with the role, home and\nlimits it carries, and signs in to its main profile.",
+        "summary": "Accepts an invitation: makes its account, with the role, home and\nlimits it carries, and signs in to its main profile. With `tailscale`,\nit's linked to this device's Tailscale user in the same step, under\nthe rules signing in with Tailscale has (`tailscale_off`,\n`tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`,\n`tailscale_routes`; `linked_elsewhere` when that user is linked to\nanother account).",
         "operationId": "accept_invitation",
         "requestBody": {
           "content": {
@@ -2401,7 +2453,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version",
+            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version; with `tailscale`, the device can't be linked",
             "content": {
               "application/json": {
                 "schema": {
@@ -3429,6 +3481,70 @@
           }
         },
         "x-access": "session"
+      }
+    },
+    "/api/v1/auth/tailscale/device": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What Tailscale says of this browser's device, for the sign-in page's\n\"Continue as\", an invitation's \"Join with Tailscale\" and Account →\nSign-in. A `POST`, so the browser sends its `Origin`: the same rules\nas signing in guard it, and nothing is said of a request through a\nproxy. `404` when signing in with Tailscale is off, or `tailscaled`\ncan't be asked.",
+        "operationId": "tailscale_device",
+        "responses": {
+          "200": {
+            "description": "What Tailscale says of this device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailscaleDeviceView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`tailscale_off`: off, or Tailscale can't be asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/tailscale/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in as this device's Tailscale user, when it's linked to an\naccount here: one click, never by itself. The session isn't confirmed\nfor administration and isn't two-step; it records the link.",
+        "operationId": "tailscale_sign_in",
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`tailscale_off`, `tailscale_not_direct`, `tailscale_not_linked` (with `details.login`), `tailscale_tagged`, `tailscale_shared_in`, `tailscale_routes`, `disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
       }
     },
     "/api/v1/box-sets/{id}": {
@@ -22173,6 +22289,88 @@
         "x-access": "session"
       }
     },
+    "/api/v1/sign-in/providers/tailscale": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signing in with Tailscale, as Settings → Users → Sign-in shows it to\nadministrators: whether Bosh reaches `tailscaled`, its tailnet and this\nserver's address on it, and the switch. Only the owner changes it.",
+        "operationId": "get_tailscale_sign_in",
+        "responses": {
+          "200": {
+            "description": "Tailscale, as Bosh reaches it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailscaleSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Turns signing in with Tailscale on or off (off by default). On needs\nBosh to reach `tailscaled`, signed in to its tailnet\n(`tailscale_unreachable`). The owner's alone.",
+        "operationId": "change_tailscale_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TailscaleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailscaleSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`tailscale_unreachable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/sign-in/providers/{kind}": {
       "get": {
         "tags": [
@@ -24036,6 +24234,10 @@
               "null"
             ],
             "description": "The main profile's name; the sign-in name if left out."
+          },
+          "tailscale": {
+            "type": "boolean",
+            "description": "Link the new account to this device's Tailscale user too, as the\ninvitation is accepted on a device on the tailnet\n(accounts.md#tailscale): a password is still chosen."
           }
         },
         "additionalProperties": false
@@ -33520,6 +33722,25 @@
             "type": "integer",
             "format": "int64",
             "description": "The browsers it signed in that are still signed in (but this one):\nunlinking can sign them out too."
+          }
+        }
+      },
+      "LinkedAccountView": {
+        "type": "object",
+        "description": "The account a device's user is linked to.",
+        "required": [
+          "profile",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its main profile's name: \"Continue as Simon\"."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its main profile, whose face the button shows."
           }
         }
       },
@@ -43462,6 +43683,123 @@
           "windows",
           "linux"
         ]
+      },
+      "TailscaleChange": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Signing in with Tailscale on or off. Off keeps the links."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TailscaleDeviceView": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkedAccountView",
+                "description": "The account it's linked to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "This server's tailnet address, where to open Bosh to use Tailscale:\nfor a signed-in browser only."
+          },
+          "login": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The device's Tailscale login (`sam@example.com`), for a person's."
+          },
+          "state": {
+            "type": "string",
+            "description": "`linked` (its user is linked to an account here), `unlinked`,\n`tagged`, `shared_in`, `routes` (it routes others' traffic), or\n`away`: not straight over the tailnet, or not a device Tailscale\nknows (the server's own node among them)."
+          }
+        }
+      },
+      "TailscaleLinkedView": {
+        "type": "object",
+        "required": [
+          "login"
+        ],
+        "properties": {
+          "login": {
+            "type": "string",
+            "description": "The Tailscale login linked (`simon@example.com`)."
+          }
+        }
+      },
+      "TailscaleSettingsView": {
+        "type": "object",
+        "required": [
+          "reachable",
+          "socket",
+          "enabled",
+          "moved",
+          "linked"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "This server's tailnet address, as a browser opens it."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Signing in with Tailscale is on."
+          },
+          "linked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many accounts are linked to a Tailscale user."
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "On, but Tailscale is on another tailnet than it was turned on for,\nso nobody signs in until the owner turns it off and on again there\n(which removes every link)."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its provider, once it's been turned on."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Bosh reaches `tailscaled`, and it's signed in to its tailnet."
+          },
+          "socket": {
+            "type": "string",
+            "description": "Where Bosh looks for its LocalAPI, for setting it up."
+          },
+          "tailnet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its tailnet's name, as Tailscale says it."
+          }
+        }
       },
       "TargetChannel": {
         "type": "object",

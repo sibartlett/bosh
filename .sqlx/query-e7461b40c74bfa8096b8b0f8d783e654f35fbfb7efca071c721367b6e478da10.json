@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET enabled = ?2, settings = COALESCE(?3, settings) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e7461b40c74bfa8096b8b0f8d783e654f35fbfb7efca071c721367b6e478da10"
+}

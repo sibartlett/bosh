@@ -824,3 +824,167 @@ test("an administrator's profile is one page, its tabs' addresses leading to it;
   expect(within(tabs).getByRole("link", { name: "Sees" }).getAttribute("aria-current")).toBe("page");
   expect(await screen.findByRole("heading", { name: "Libraries" })).toBeTruthy();
 });
+
+const tailscaleOn = {
+  reachable: true,
+  socket: "/var/run/tailscale/tailscaled.sock",
+  tailnet: "example.com",
+  address: "http://bosh.example.ts.net:2674",
+  enabled: true,
+  moved: false,
+  provider: "t0000000-0000-4000-8000-000000000001",
+  linked: 1,
+};
+
+test("Settings → Users → Sign-in: the owner turns Tailscale sign-in off and on", async () => {
+  let now = { ...tailscaleOn };
+  const sent = signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: now }),
+    "PATCH /api/v1/sign-in/providers/tailscale": (body) => {
+      now = { ...now, enabled: (body as { enabled: boolean }).enabled };
+      return { status: 200, body: now };
+    },
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByRole("heading", { name: "Tailscale" })).toBeTruthy();
+  expect(await screen.findByText("example.com")).toBeTruthy();
+  expect(screen.getByText("http://bosh.example.ts.net:2674")).toBeTruthy();
+  expect(screen.getByText("1 account")).toBeTruthy();
+  const on = screen.getByRole("switch", { name: "Sign in with Tailscale" });
+  expect(on.getAttribute("aria-checked")).toBe("true");
+  await userEvent.click(on);
+  await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("false"));
+  expect(sentTo(sent, "PATCH /api/v1/sign-in/providers/tailscale")[0]?.body).toEqual({ enabled: false });
+});
+
+test("Settings → Users → Sign-in: Tailscale out of reach says how to connect it; only the owner checks again", async () => {
+  const sent = signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({
+      status: 200,
+      body: { reachable: false, socket: "/var/run/tailscale/tailscaled.sock", enabled: false, linked: 0 },
+    }),
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(/Bosh can't reach it now\./)).toBeTruthy();
+  expect(screen.queryByRole("switch")).toBeNull();
+  await userEvent.click(screen.getByText("How to connect Tailscale"));
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/sign-in/providers/tailscale").length).toBeGreaterThan(1));
+  cleanup();
+  signedIn(
+    {
+      "GET /api/v1/sign-in/providers/tailscale": () => ({
+        status: 200,
+        body: { reachable: false, socket: "", enabled: false, linked: 0 },
+      }),
+    },
+    jordanMe,
+  );
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(/Bosh can't reach it now\./)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+});
+
+test("an account's page shows its Tailscale link, which an administrator unlinks", async () => {
+  let links = [
+    {
+      provider: tailscaleOn.provider,
+      kind: "tailscale",
+      provider_name: "Tailscale",
+      name: "jordan@example.com",
+      created: "2026-11-02T20:10:00Z",
+      sessions: 0,
+      can_unlink: true,
+    },
+  ];
+  const sent = signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: tailscaleOn }),
+    [`GET /api/v1/accounts/${JORDAN_A}/links`]: () => ({ status: 200, body: links }),
+    [`DELETE /api/v1/accounts/${JORDAN_A}/links/${tailscaleOn.provider}`]: () => {
+      links = [];
+      return { status: 200, body: { signed_out: 0 } };
+    },
+  });
+  start(`/settings/users/a/${JORDAN_A}`);
+  expect(await screen.findByText("jordan@example.com")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Unlink jordan@example.com from Jordan's account" }));
+  const dialog = await screen.findByRole("dialog", { name: "Unlink Tailscale?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Unlink" }));
+  expect(await screen.findByText("Not linked")).toBeTruthy();
+  expect(sentTo(sent, `DELETE /api/v1/accounts/${JORDAN_A}/links/${tailscaleOn.provider}`)).toHaveLength(1);
+});
+
+test("Settings → Users → Sign-in: left on while Tailscale is out of reach, the owner can still turn it off", async () => {
+  let now = { reachable: false, socket: "/var/run/tailscale/tailscaled.sock", enabled: true, linked: 1 };
+  const sent = signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: now }),
+    "PATCH /api/v1/sign-in/providers/tailscale": () => {
+      now = { ...now, enabled: false };
+      return { status: 200, body: now };
+    },
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(/Bosh can't reach it now\./)).toBeTruthy();
+  const on = screen.getByRole("switch", { name: "Sign in with Tailscale" });
+  await userEvent.click(on);
+  expect(sentTo(sent, "PATCH /api/v1/sign-in/providers/tailscale")[0]?.body).toEqual({ enabled: false });
+  // The switch stays where it was, so focus isn't lost.
+  await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("false"));
+  expect(screen.getByRole("switch", { name: "Sign in with Tailscale" })).toBe(on);
+});
+
+test("an account's Tailscale fact: your own points to Account; another administrator's isn't guessed at", async () => {
+  signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: tailscaleOn }),
+    "GET /api/v1/account/sign-in": () => ({
+      status: 200,
+      body: {
+        password: true,
+        links: [
+          {
+            provider: tailscaleOn.provider,
+            kind: "tailscale",
+            provider_name: "Tailscale",
+            name: "simon@example.com",
+            created: "2026-11-02T20:10:00Z",
+            sessions: 1,
+            can_unlink: true,
+          },
+        ],
+      },
+    }),
+  });
+  start(`/settings/users/a/${SIMON_A}`);
+  expect(await screen.findByText("simon@example.com")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Unlink in Account" }).getAttribute("href")).toBe("/account/sign-in");
+  expect(screen.queryByRole("button", { name: /^Unlink/ })).toBeNull();
+  cleanup();
+  const sent = signedIn(
+    {
+      "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: tailscaleOn }),
+      [`GET /api/v1/accounts/${SIMON_A}/links`]: () => ({
+        status: 403,
+        body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } },
+      }),
+    },
+    jordanMe,
+  );
+  start(`/settings/users/a/${SIMON_A}`);
+  expect(await screen.findByRole("heading", { name: "Simon" })).toBeTruthy();
+  await waitFor(() => expect(sentTo(sent, `GET /api/v1/accounts/${SIMON_A}/links`).length).toBeGreaterThan(0));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByText("Tailscale")).toBeNull();
+  expect(screen.queryByText("Not linked")).toBeNull();
+});
+
+test("Settings → Users → Sign-in: on another tailnet, it says nobody signs in until it's turned on there", async () => {
+  signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({
+      status: 200,
+      body: { ...tailscaleOn, tailnet: "elsewhere.example", moved: true },
+    }),
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("Tailscale is on another tailnet now, so nobody signs in with it.")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
+});

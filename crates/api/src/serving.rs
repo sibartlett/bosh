@@ -19,6 +19,13 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
+/// The address of this server a connection arrived at, beside its
+/// peer's (`ConnectInfo<SocketAddr>`): signing in with Tailscale takes
+/// only a connection that arrived at the server's own tailnet address
+/// (accounts.md#tailscale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalAddress(pub SocketAddr);
+
 /// How long a client has to send a request's head: the first, or the
 /// next on a connection kept open.
 const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -26,7 +33,8 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Serves `router` on `listener` until `until`; then stops taking
 /// connections, lets the requests in progress finish, and returns once
 /// every connection is closed. Each request carries the address it came
-/// from as `ConnectInfo<SocketAddr>`.
+/// from as `ConnectInfo<SocketAddr>`, and the one it arrived at as
+/// [`LocalAddress`].
 pub async fn serve(
     listener: TcpListener,
     router: Router,
@@ -66,9 +74,13 @@ async fn serve_with(
         };
         let router = router.clone();
         let stop = stop.clone();
+        let local = stream.local_addr().ok().map(LocalAddress);
         connections.spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo(peer));
+                if let Some(local) = local {
+                    request.extensions_mut().insert(local);
+                }
                 router.clone().oneshot(request)
             });
             let connection = hyper::server::conn::http1::Builder::new()

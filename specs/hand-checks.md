@@ -5,8 +5,8 @@ locations and the scheduled walks, scanning, search, play sessions and
 resume, subtitles, copies of several parts, movies' NFOs, the Synology
 package, shows, Activity, Live TV and casting a channel, seek previews,
 markers, collections and box sets, places for addresses, Rockchip
-transcoding, HDR on NVIDIA's GPU and the Mac's, moving in from Plex, and
-the Jellyfin API's slices. None has
+transcoding, HDR on NVIDIA's GPU and the Mac's, moving in from Plex,
+signing in with Tailscale, and the Jellyfin API's slices. None has
 been run yet (2026-12-04): [Waiting](#waiting) lists them.
 
 CI builds and tests on Linux, Windows and macOS
@@ -875,6 +875,29 @@ client's downloads are built)
   file is read again.
 - Covers: [ops.md: places for addresses](ops.md#places-for-addresses).
 
+**SVC-3 · Signing in with Tailscale on a real tailnet**
+- Set up: Bosh on the Synology (Tailscale's package) and on the Linux VM
+  in Docker (the host's `tailscaled.sock` mounted, the host's network),
+  each on a tailnet of its own made for the check; on it, a phone and a
+  laptop signed in as one user, a tagged device, a device shared in from
+  another tailnet, an exit node, and Caddy on an untagged device in front
+  of Bosh. Turn Tailscale sign-in on in Settings → Users → Sign-in.
+- Do: on the laptop, open Bosh at its tailnet address, sign in with a
+  password, link the device's user in Account → Sign-in, sign out; then
+  continue as the account; then from the phone. Join with an invitation
+  on another user's device. Then try the tagged, shared-in and exit-node
+  devices, the server's own browser, Bosh through Caddy, through Tailscale
+  Serve, and through Funnel, and at its LAN address.
+- Pass: the linked user's devices offer "Continue as" and sign in with
+  one click, never confirming administration; the joined account has a
+  password and the link; tagged, shared-in and exit-node devices are told
+  why and sign in no other way; Caddy, Serve, Funnel and the LAN address
+  never offer Tailscale, and Bosh's log shows no `whois` for them.
+  Settings shows the tailnet and the server's address on it; with
+  `tailscaled` stopped, it says it can't reach it.
+- Covers: [accounts.md: Tailscale](accounts.md#tailscale),
+  [ops.md: configuration](ops.md#configuration).
+
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
 - Set up: on Plex, a movie and a show library; a Home of three (a managed
@@ -1085,6 +1108,7 @@ built:
 - **Game controllers**: CLI-21.
 - **Arrows on a remote and a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
+- **Signing in with Tailscale**: SVC-3.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 - **Before the web client's downloads are built** (under consideration):
   CLI-22 and CLI-23.

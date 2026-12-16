@@ -1,9 +1,10 @@
 // What Account's pages share: an area's heading with the way back on
-// phones, and a dialog held open while its call is pending.
+// phones, a dialog held open while its call is pending, and unlinking a
+// way in, which can sign out the browsers it signed in.
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { cx, Icon, usePageTitle } from "../ui";
+import { AskFirst, CheckRow, cx, Icon, usePageTitle } from "../ui";
 
 /** An area's heading and its line, with the way back to the list on phones (or to `back`). */
 export function AccountHead(props: { title: string; line?: ReactNode; back?: { to: string; label: string } }) {
@@ -49,4 +50,45 @@ export function useHeldOpen(busy: boolean, close: () => void): { key: number; on
         });
     },
   };
+}
+
+/**
+ * Unlinking a way in (a Tailscale user), asked first: what it means, and,
+ * where it signed in browsers still signed in, whether to sign them out too.
+ */
+export function UnlinkAsk(props: {
+  title: string;
+  confirm: string;
+  busy: string | false;
+  error: unknown;
+  /** The browsers it signed in, still signed in; none, and nothing's asked of them. */
+  sessions: number;
+  signOut: { label: string; hint: string };
+  onConfirm: (signOut: boolean) => void;
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  const [out, setOut] = useState(false);
+  return (
+    <AskFirst
+      title={props.title}
+      confirm={props.confirm}
+      kind="primary"
+      busy={props.busy}
+      error={props.error}
+      onConfirm={() => props.onConfirm(out)}
+      onCancel={props.onCancel}
+    >
+      {props.children}
+      {props.sessions > 0 && (
+        <CheckRow
+          className="mt-4"
+          label={props.signOut.label}
+          hint={props.signOut.hint}
+          checked={out}
+          onChange={setOut}
+        />
+      )}
+    </AskFirst>
+  );
 }

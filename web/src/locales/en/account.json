@@ -342,5 +342,36 @@
     "play": "Play",
     "myList": "My List",
     "previewCaption": "As your film pages look"
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "linkedBadge": "Linked",
+    "linkedTo": "Linked to <mono>{{login}}</mono>. Any browser on a device signed in to Tailscale as that user can sign in as you.",
+    "unlink": "Unlink…",
+    "thisDevice": "This device is signed in to Tailscale as <mono>{{login}}</mono>.",
+    "link": "Link {{login}}…",
+    "linkHint": "Then any browser on a device signed in to Tailscale as that user can sign in as you.",
+    "linkedElsewhere": "This device's Tailscale user, <mono>{{login}}</mono>, is linked to another account here.",
+    "device": {
+      "tagged": "This device is tagged in Tailscale, so it has no user to link. Link from your own phone or computer.",
+      "shared_in": "This device is shared in from another tailnet, so it can't be linked here. Link from your own phone or computer.",
+      "routes": "This device routes others' traffic in Tailscale, so it can't be linked. Link from your own phone or computer."
+    },
+    "openAt": "To link your Tailscale user, open Bosh at <mono>{{address}}</mono> on a device signed in to Tailscale.",
+    "openOnTailnet": "To link your Tailscale user, open Bosh at its tailnet address on a device signed in to Tailscale.",
+    "linkTitle": "Link {{login}}?",
+    "linkBody": "Any browser on a device signed in to Tailscale as {{login}} can then sign in as you, with one click.",
+    "linkConfirm": "Link it",
+    "linking": "Linking…",
+    "linked": "Linked. This device offers to sign you in from now on.",
+    "unlinkTitle": "Unlink Tailscale?",
+    "unlinkBody": "Devices on the tailnet won't offer to sign you in any more.",
+    "unlinkConfirm": "Unlink",
+    "unlinking": "Unlinking…",
+    "signOutToo_one": "Also sign out the other browser it signed in",
+    "signOutToo_other": "Also sign out the {{count}} other browsers it signed in",
+    "thisOneStays": "This one stays signed in.",
+    "unlinked": "Unlinked.",
+    "unlinkedOut": "Unlinked. The other browsers it signed in are signed out."
   }
 }

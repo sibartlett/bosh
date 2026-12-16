@@ -19,7 +19,8 @@
     "accounts": "Accounts",
     "invitations": "Invitations",
     "waiting_one": "{{count}} waiting",
-    "waiting_other": "{{count}} waiting"
+    "waiting_other": "{{count}} waiting",
+    "signIn": "Sign-in"
   },
   "kinds": {
     "account": "An account",
@@ -345,5 +346,44 @@
     "homeLine": "The household living with the server. Their profiles cast to the TVs and speakers on the home network; friends elsewhere don't.",
     "homeNamed": "{{name}} lives here",
     "ownerAlways": "{{name}} (the owner, always)"
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "on": "On",
+    "off": "Off",
+    "unreachable": "With Tailscale on the server's computer, browsers on your tailnet can sign in as their Tailscale user. Bosh can't reach it now.",
+    "how": "How to connect Tailscale",
+    "howBody": "Run Tailscale on the server's computer. In Docker, mount its socket's folder into the container (<mono>{{socket}}</mono>) and use the host's network, or run Tailscale in the container's network.",
+    "looksAt": "Bosh looks for it at <mono>{{socket}}</mono>.",
+    "checkAgain": "Check again",
+    "checking": "Checking…",
+    "tailnet": "Tailnet",
+    "address": "Its tailnet address",
+    "linked": "Linked",
+    "accounts_one": "{{n}} account",
+    "accounts_other": "{{n}} accounts",
+    "switch": "Sign in with Tailscale",
+    "switchHint": "For a browser that opens Bosh at its tailnet address, on a device that's a person's. Tagged and shared-in devices, Funnel and proxies never sign in this way: tag any device that forwards traffic to Bosh.",
+    "onSaid": "Sign in with Tailscale on. Saved.",
+    "offSaid": "Sign in with Tailscale off. Saved.",
+    "moved": "Tailscale is on another tailnet now, so nobody signs in with it.",
+    "movedBody": "Turn it off and on again to use this tailnet. That unlinks every account."
+  },
+  "tailscaleFact": {
+    "linkedTo": "Linked to <mono>{{login}}</mono>",
+    "notLinked": "Not linked",
+    "unlink": "Unlink…",
+    "unlinkFrom": "Unlink {{login}} from {{name}}'s account",
+    "unlinkTitle": "Unlink Tailscale?",
+    "unlinkBody": "{{name}} can't sign in with it any more, and can link it again from their Account.",
+    "unlinkConfirm": "Unlink",
+    "unlinking": "Unlinking…",
+    "signOut_one": "Also sign out the browser it signed in",
+    "signOut_other": "Also sign out the {{count}} browsers it signed in",
+    "otherwise": "Otherwise they stay signed in to {{name}}'s account.",
+    "unlinked": "Unlinked from {{name}}'s account.",
+    "unlinkedOut_one": "Unlinked from {{name}}'s account. That browser is signed out.",
+    "unlinkedOut_other": "Unlinked from {{name}}'s account. Those {{count}} browsers are signed out.",
+    "own": "Unlink in Account"
   }
 }
