@@ -160,7 +160,7 @@
       <section class="pb-section so-sec" aria-labelledby="so-adm-h">
         <div class="pb-head"><h2 id="so-adm-h">Administrators</h2><span class="saved-note" id="saved-so-adm" hidden>${svg("check")}Saved</span></div>
         <div class="field"><label for="so-admins">Administrators' group <span class="optional">(optional)</span></label><input id="so-admins" class="mono" value="${esc(SO.admins)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-admins-hint"${owner ? "" : " readonly"}>
-          <p class="hint" id="so-admins-hint">Anyone in it is an administrator for as long as they're in it, checked each time they sign in or confirm it's them. ${esc(ownerName())} stays the owner either way.</p></div>
+          <p class="hint" id="so-admins-hint">Anyone in it is an administrator while ${esc(SO.name)} says so, checked each time it signs them in, and confirms it's them through ${esc(SO.name)}. ${esc(ownerName())} stays the owner either way.</p></div>
       </section>
       <section class="pb-section so-sec" aria-labelledby="so-out-h">
         <div class="pb-head"><h2 id="so-out-h">Signing out</h2><span class="saved-note" id="saved-so-out" hidden>${svg("check")}Saved</span></div>

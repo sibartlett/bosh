@@ -601,7 +601,10 @@ Every way in besides a password feeds one layer, written once:
     with the starting limits the owner chose (libraries, an age limit,
     whether they live here); off by default. The sign-in name comes from
     `preferred_username`, made unique. An existing account is never
-    linked by matching a name or an email.
+    linked by matching a name or an email. The group gates making the
+    account only: someone who leaves it keeps their account until an
+    administrator disables it, and the provider's own disabling of them
+    stops their sign-ins through it.
 - **Unlinking**: the person, from Account → Sign-in, after confirming
   it's them; or an administrator who manages the account, from its page
   (a lost device's Tailscale user, a provider account that's gone). The
@@ -613,12 +616,18 @@ Every way in besides a password feeds one layer, written once:
   are off or it isn't in their group, is told so on the sign-in page,
   with how to join; nothing is made.
 - **Administrators by group**, optionally: people in a group the owner
-  names are administrators while they're in it, checked at each sign-in
-  and at each confirming for administration, which for such an account is
-  always through the provider and lasts 4 hours from when it was given,
-  not from its last use, so leaving the group ends administration within
-  4 hours however busy the session. The owner is never changed by a
-  group, and a group never makes an owner.
+  names are administrators while they're in it. The group gives a grant
+  that lasts 4 hours from the provider's last answer (a sign-in or
+  confirming through it), not a stored role: when it lapses the account
+  is a member, with the limits the owner chose for automatic accounts,
+  until the provider says it's in the group again. For such an account,
+  confirming is always through the provider and lasts 4 hours from when
+  it was given, not from its last use; signing in with a password or
+  passkey never counts as confirming or renews the grant; and its tool
+  tokens with administration scopes work only while the grant does, and
+  end when the provider says it has left. So leaving the group ends
+  administration within 4 hours however the account signs in. The owner
+  is never changed by a group, and a group never makes an owner.
 - **Two-step**: a sign-in through the provider counts as two-step when
   its `amr` says a second factor was used; otherwise, where two-step is
   required, Bosh asks its own second step after it. Until Bosh's own
@@ -658,6 +667,16 @@ connecting (its LocalAPI `whois`):
   must be one of the server's own tailnet names or addresses (its
   MagicDNS name, its Tailscale addresses), so a page that rebinds its own
   name to the server can't sign in through someone's browser.
+- **No proxy on a tailnet device either**: a reverse proxy on an
+  untagged device in the tailnet (a VPS publishing a domain, say) would
+  arrive from a tailnet address with an allowed `Host`, and `whois` would
+  name the proxy's owner for anyone on the internet. So the request's
+  `Origin` must be the server's tailnet origin exactly, and
+  `Sec-Fetch-Site` `same-origin` where the browser sends it; a request
+  carrying `Forwarded`, `X-Forwarded-*`, `X-Real-IP` or `Via` is refused,
+  as is a peer that is one of the named proxies or the server's own
+  node. The same rules guard the read that shows "Continue as", so the
+  name isn't shown through a proxy either.
 - **A person's device only**: a tagged device, a device shared in from
   another tailnet, and a device that routes others' traffic (a subnet
   router or an app connector) never sign in, since `whois` would name the
@@ -682,8 +701,9 @@ connecting (its LocalAPI `whois`):
   the container's network), shows its tailnet and address, and the owner
   turns sign-in on (off by default).
 - Tested against a stubbed `tailscaled` that answers `whois` as a person,
-  a tagged device, a shared-in one, a subnet router and an unknown
-  address.
+  a tagged device, a shared-in one, a subnet router, the server's own
+  node and an unknown address, and with a proxied request through an
+  untagged device (a tailnet `Host`, another `Origin`).
 
 ### Accounts without a password
 
@@ -875,7 +895,9 @@ the account's identity confirmed recently, not only its profile:
   [OpenID Connect](#openid-connect)), then it asks again: long enough for an evening's setting up without
   being asked twice, short enough that a laptop left signed in doesn't
   stay open to Settings for days. Signing in with the password or a passkey counts as
-  confirming, so an administrator who just signed in isn't asked twice.
+  confirming, so an administrator who just signed in isn't asked twice
+  (not for an administrator by a provider's group, who confirms through
+  the provider).
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.
 - **Only administration the person is doing asks**: a change (Scan, Add

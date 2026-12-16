@@ -2982,7 +2982,8 @@ and its own panel lists the sign-in page's states.
     labels and a birthday are set on the account once it's made. The group's hint points to Try a sign-in to see the names
     the provider sends.
   - **Administrators**: the group's field, its hint saying it's checked
-    at each sign-in and confirming, and that the owner stays the owner.
+    each time the provider signs them in, that they confirm through the
+    provider, and that the owner stays the owner.
   - **Signing out**: **Sign out of Authentik too**, its hint saying what
     each position does.
   - **Tailscale**: Bosh can't reach it (one line saying what it would
