@@ -176,6 +176,18 @@ struct OauthError {
     error: String,
 }
 
+impl Cached {
+    /// `discovery`, read at `now`, its keys not yet.
+    fn new(discovery: Arc<Discovery>, now: i64) -> Self {
+        Self { discovery, read_at: now, keys: Arc::new(Vec::new()), keys_read_at: None }
+    }
+}
+
+/// An address the provider gave, read.
+fn parsed(address: &str) -> Result<Url, KindError> {
+    Url::parse(address).map_err(|_| KindError::Refused("an address can't be read".to_owned()))
+}
+
 fn unreachable(err: &OutsideError) -> KindError {
     KindError::Unreachable(err.to_string())
 }
@@ -201,9 +213,11 @@ impl Oidc {
     }
 
     /// `address`, if the provider may be reached there: HTTPS, or plain
-    /// HTTP to a private address (checked again as each name is looked up).
+    /// HTTP to a private address. Checked as discovery reads the addresses;
+    /// after, the plain HTTP client checks it again as each name is looked
+    /// up ([`Reach::Private`]).
     async fn usable(&self, address: &str) -> Result<Url, KindError> {
-        let url = Url::parse(address).map_err(|_| KindError::Refused("an address can't be read".to_owned()))?;
+        let url = parsed(address)?;
         match url.scheme() {
             "https" => Ok(url),
             "http" => match Reach::of(&url).await {
@@ -225,8 +239,7 @@ impl Oidc {
         }
     }
 
-    async fn get_json<T: serde::de::DeserializeOwned>(&self, address: &str) -> Result<T, KindError> {
-        let url = self.usable(address).await?;
+    async fn get_json<T: serde::de::DeserializeOwned>(&self, url: Url) -> Result<T, KindError> {
         let mut call = Call::get(url);
         call.headers.insert("accept", HeaderValue::from_static("application/json"));
         let answer = self.send(call).await?;
@@ -240,7 +253,7 @@ impl Oidc {
     /// exactly and the flow this kind uses.
     async fn discover(&self, issuer: &str) -> Result<Discovery, KindError> {
         let address = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
-        let discovery: Discovery = self.get_json(&address).await?;
+        let discovery: Discovery = self.get_json(self.usable(&address).await?).await?;
         if discovery.issuer != issuer {
             return Err(KindError::WrongIssuer);
         }
@@ -270,12 +283,7 @@ impl Oidc {
         }
         let discovery = Arc::new(self.discover(issuer).await?);
         let mut cache = self.cache.lock().await;
-        let entry = cache.entry(issuer.to_owned()).or_insert_with(|| Cached {
-            discovery: discovery.clone(),
-            read_at: now,
-            keys: Arc::new(Vec::new()),
-            keys_read_at: None,
-        });
+        let entry = cache.entry(issuer.to_owned()).or_insert_with(|| Cached::new(discovery.clone(), now));
         if entry.discovery.jwks_uri != discovery.jwks_uri {
             entry.keys = Arc::new(Vec::new());
             entry.keys_read_at = None;
@@ -295,7 +303,7 @@ impl Oidc {
                 return Ok(cached.keys.clone());
             }
         }
-        let jwks: Jwks = self.get_json(&discovery.jwks_uri).await?;
+        let jwks: Jwks = self.get_json(parsed(&discovery.jwks_uri)?).await?;
         let keys = Arc::new(jwks.signing());
         if let Some(cached) = self.cache.lock().await.get_mut(issuer) {
             cached.keys = keys.clone();
@@ -329,7 +337,7 @@ impl Oidc {
         flow: &FlowSecrets,
         code: &str,
     ) -> Result<Tokens, KindError> {
-        let url = self.usable(&discovery.token_endpoint).await?;
+        let url = parsed(&discovery.token_endpoint)?;
         let basic = discovery
             .token_endpoint_auth_methods_supported
             .as_ref()
@@ -355,7 +363,7 @@ impl Oidc {
     /// only when its `sub` is the token's.
     async fn userinfo(&self, discovery: &Discovery, access_token: &str, sub: &str) -> Option<Claims> {
         let address = discovery.userinfo_endpoint.as_deref()?;
-        let url = self.usable(address).await.ok()?;
+        let url = parsed(address).ok()?;
         let mut call = Call::get(url);
         let bearer = HeaderValue::from_str(&format!("Bearer {access_token}")).ok()?;
         call.headers.insert("authorization", bearer);
@@ -457,7 +465,7 @@ impl Oidc {
     async fn start_flow(&self, provider: KindProvider<'_>, flow: &FlowSecrets, ask: Ask) -> Result<String, KindError> {
         let settings = Settings::read(provider.settings)?;
         let discovery = self.discovery(&settings.issuer).await?;
-        let mut url = self.usable(&discovery.authorization_endpoint).await?;
+        let mut url = parsed(&discovery.authorization_endpoint)?;
         let supported = |scope: &str| discovery.scopes_supported.as_ref().is_some_and(|s| s.iter().any(|s| s == scope));
         let mut scope = vec!["openid"];
         if discovery.scopes_supported.is_none() || supported("profile") {
@@ -511,17 +519,8 @@ impl Kind for Oidc {
                 }
                 other => other?,
             };
-            let mut cache = self.cache.lock().await;
-            cache.remove(&settings.issuer);
-            cache.insert(
-                settings.issuer.clone(),
-                Cached {
-                    discovery: Arc::new(discovery),
-                    read_at: self.context.now_ms(),
-                    keys: Arc::new(Vec::new()),
-                    keys_read_at: None,
-                },
-            );
+            let cached = Cached::new(Arc::new(discovery), self.context.now_ms());
+            self.cache.lock().await.insert(settings.issuer.clone(), cached);
             Ok(settings.value())
         })
     }
@@ -558,7 +557,7 @@ impl Kind for Oidc {
         Box::pin(async move {
             let settings = Settings::read(provider.settings).ok()?;
             let discovery = self.discovery(&settings.issuer).await.ok()?;
-            let mut url = self.usable(discovery.end_session_endpoint.as_deref()?).await.ok()?;
+            let mut url = parsed(discovery.end_session_endpoint.as_deref()?).ok()?;
             {
                 let mut query = url.query_pairs_mut();
                 if let Some(hint) = hint {

@@ -5,11 +5,11 @@
 //! account's links for administrators; and the owner's provider settings.
 //! The identity layer behind them is the accounts' ([`accounts::sso`]).
 
+use accounts::Clash;
 use accounts::sso::{
-    Finished, KindError, LinkView, NewAccounts, NewAccountsChange, ProviderChange, ProviderForm, ProviderView, Start,
-    StartingLimits, Tried, saved_address,
+    Finished, KindError, LinkView, NewAccounts, NewAccountsChange, ProviderChange, ProviderForm, ProviderView, Refusal,
+    Start, StartingLimits, Tried,
 };
-use accounts::{AgeLimit, Clash};
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -22,7 +22,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::AppState;
-use crate::auth::{COOKIE_MAX_AGE, MeInfo, PeerAddress, device, error, session_cookie_for, session_token};
+use crate::auth::{
+    COOKIE_MAX_AGE, MeInfo, PeerAddress, device, error, page_is_https, session_cookie_for, session_token, set_cookie,
+};
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
 
@@ -39,13 +41,7 @@ const CALLBACK_AT_MOST: usize = 16 * 1024;
 
 /// The browser's flow binding, from its cookie.
 fn flow_binding(headers: &HeaderMap) -> Option<&str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == FLOW_COOKIE_SECURE || name == FLOW_COOKIE).then_some(value))
+    crate::auth::cookie(headers, &[FLOW_COOKIE_SECURE, FLOW_COOKIE])
         .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -55,28 +51,26 @@ fn flow_binding(headers: &HeaderMap) -> Option<&str> {
 /// cookies go with.
 fn flow_cookie(binding: &str, https: bool) -> HeaderValue {
     let max_age = if binding.is_empty() { 0 } else { accounts::sso::FLOW_LASTS.as_secs() };
-    let cookie = if https {
-        format!("{FLOW_COOKIE_SECURE}={binding}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}; Secure")
-    } else {
-        format!("{FLOW_COOKIE}={binding}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}")
-    };
-    // Hex and fixed words only: always a valid header value.
-    HeaderValue::from_str(&cookie).unwrap_or(HeaderValue::from_static(""))
+    set_cookie(if https { FLOW_COOKIE_SECURE } else { FLOW_COOKIE }, binding, max_age, https)
 }
 
 fn is_https(address: &str) -> bool {
     address.starts_with("https://")
 }
 
-/// Whether the request's `Host` is the saved address's: a browser at
+/// Whether the request asked for the saved address's host: a browser at
 /// another address (a LAN one, the tailnet's) can't finish where the
-/// provider sends it back.
-fn at_saved_address(headers: &HeaderMap, address: &str) -> bool {
+/// provider sends it back. Behind a named proxy that rewrites `Host`, the
+/// host it forwards counts too ([`proxies::Client`]).
+fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str) -> bool {
     let Ok(saved) = url::Url::parse(address) else { return false };
-    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else { return false };
-    let Ok(asked) = url::Url::parse(&format!("{}://{host}", saved.scheme())) else { return false };
-    asked.host_str().map(str::to_ascii_lowercase) == saved.host_str().map(str::to_ascii_lowercase)
-        && asked.port_or_known_default() == saved.port_or_known_default()
+    let hosts = [headers.get(header::HOST).and_then(|v| v.to_str().ok()), asked.host.as_deref()];
+    hosts.into_iter().flatten().any(|host| {
+        url::Url::parse(&format!("{}://{host}", saved.scheme())).is_ok_and(|asked| {
+            asked.host_str().map(str::to_ascii_lowercase) == saved.host_str().map(str::to_ascii_lowercase)
+                && asked.port_or_known_default() == saved.port_or_known_default()
+        })
+    })
 }
 
 /// Whether a request that starts a flow came from a page at the saved
@@ -120,6 +114,15 @@ pub(crate) fn provider_error(err: &KindError) -> Response {
     }
 }
 
+/// The provider of `kind`'s id, or the answer that none is set up.
+async fn provider_id(state: &AppState, kind: &str) -> Result<Uuid, Box<Response>> {
+    match state.accounts.sign_in_provider_id(kind).await {
+        Ok(Some(id)) => Ok(id),
+        Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(error(err))),
+    }
+}
+
 /// Only the OpenID Connect kind is set up through these routes, for now.
 fn only_oidc(kind: &str) -> Result<(), Box<Response>> {
     if kind == OIDC { Ok(()) } else { Err(Box::new(ApiError::not_found().into_response())) }
@@ -158,13 +161,13 @@ pub(crate) struct SignInWaysView {
     responses((status = 200, description = "The ways in besides a password", body = SignInWaysView)),
     extensions(("x-access" = json!("public"))),
 )]
-pub(crate) async fn ways(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn ways(State(state): State<AppState>, asked: proxies::Client, headers: HeaderMap) -> Response {
     match state.accounts.sign_in_ways().await {
         Ok(ways) => Json(SignInWaysView {
             ways: ways
                 .into_iter()
                 .map(|w| SignInWayView {
-                    here: at_saved_address(&headers, &w.address),
+                    here: at_saved_address(&headers, &asked, &w.address),
                     provider: w.provider,
                     kind: w.kind,
                     name: w.name,
@@ -226,6 +229,7 @@ fn with_outcome(path: &str, code: &str) -> String {
 )]
 pub(crate) async fn start_sign_in(
     State(state): State<AppState>,
+    asked: proxies::Client,
     headers: HeaderMap,
     Query(query): Query<StartQuery>,
 ) -> Response {
@@ -234,7 +238,7 @@ pub(crate) async fn start_sign_in(
         Err(err) => return error(err),
     };
     let Some(provider) = provider else { return see_other(&with_outcome("/sign-in", "off")) };
-    if !query.moved && !at_saved_address(&headers, &provider.address) {
+    if !query.moved && !at_saved_address(&headers, &asked, &provider.address) {
         let mut to = url::Url::parse(&format!("{}/api/v1/auth/sso/start", provider.address)).ok();
         if let Some(to) = to.as_mut() {
             let mut pairs = to.query_pairs_mut();
@@ -263,11 +267,7 @@ pub(crate) async fn start_sign_in(
         }
         Err(accounts::AccountsError::Provider(err)) => {
             tracing::info!("a sign-in through a provider couldn't start: {err}");
-            let code = match err {
-                KindError::Unreachable(_) | KindError::WrongIssuer | KindError::NotSecure => "unreachable",
-                _ => "refused",
-            };
-            see_other(&with_outcome("/sign-in", code))
+            see_other(&with_outcome("/sign-in", Refusal::of(&err).code()))
         }
         Err(accounts::AccountsError::Conflict(Clash::ProviderOff)) => see_other(&with_outcome("/sign-in", "off")),
         Err(err) => error(err),
@@ -402,6 +402,7 @@ pub(crate) async fn start(
 )]
 pub(crate) async fn callback(
     State(state): State<AppState>,
+    asked: proxies::Client,
     address: PeerAddress,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -426,7 +427,7 @@ pub(crate) async fn callback(
     // The callback is at the saved address: its cookies are as secure as
     // it is. Without a provider to say, by the request.
     let https = match state.accounts.sign_in_ways().await {
-        Ok(ways) => ways.iter().any(|w| is_https(&w.address) && at_saved_address(&headers, &w.address)),
+        Ok(ways) => ways.iter().any(|w| is_https(&w.address) && at_saved_address(&headers, &asked, &w.address)),
         Err(_) => false,
     };
     let mut keep_flow_cookie = false;
@@ -532,7 +533,7 @@ pub(crate) async fn join(
     let device = device(&headers, address);
     match state.accounts.sso_join(&binding, &request.name, request.profile_name.as_deref(), &device).await {
         Ok(done) => {
-            let https = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(is_https);
+            let https = page_is_https(&headers);
             let mut response = crate::auth::signed_in(&state, &headers, device.address, done).await;
             response.headers_mut().append(header::SET_COOKIE, flow_cookie("", https));
             response
@@ -803,22 +804,6 @@ pub(crate) struct StartingView {
     home: bool,
 }
 
-fn age_view(a: AgeLimit) -> AgeLimitView {
-    match a {
-        AgeLimit::Rating { country, rating } => AgeLimitView::Rating { country, rating },
-        AgeLimit::Age { age } => AgeLimitView::Age { age },
-        AgeLimit::Birthday { month, year } => AgeLimitView::Birthday { month, year },
-    }
-}
-
-fn age_limit(a: AgeLimitView) -> AgeLimit {
-    match a {
-        AgeLimitView::Rating { country, rating } => AgeLimit::Rating { country, rating },
-        AgeLimitView::Age { age } => AgeLimit::Age { age },
-        AgeLimitView::Birthday { month, year } => AgeLimit::Birthday { month, year },
-    }
-}
-
 #[derive(Serialize, ToSchema)]
 pub(crate) struct NewAccountsView {
     who: NewAccountsName,
@@ -887,7 +872,7 @@ impl From<ProviderView> for ProviderSettingsView {
                 group: p.new_accounts_group,
                 starting: StartingView {
                     libraries: p.starting.libraries,
-                    age_limit: p.starting.age_limit.map(age_view),
+                    age_limit: p.starting.age_limit.map(Into::into),
                     home: p.starting.home,
                 },
             },
@@ -1054,11 +1039,7 @@ pub(crate) async fn change_provider(
 ) -> Response {
     take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    let id = match state.accounts.sign_in_provider(&viewer, &kind).await {
-        Ok(Some(p)) => p.id,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return error(err),
-    };
+    let id = take!(provider_id(&state, &kind).await);
     let change = ProviderChange {
         enabled: request.enabled,
         new_accounts: request.new_accounts.map(|n| NewAccountsChange {
@@ -1066,7 +1047,7 @@ pub(crate) async fn change_provider(
             group: n.group,
             starting: StartingLimits {
                 libraries: n.starting.libraries,
-                age_limit: n.starting.age_limit.map(age_limit),
+                age_limit: n.starting.age_limit.map(Into::into),
                 home: n.starting.home,
             },
             anyone_confirmed: n.confirm_anyone,
@@ -1102,21 +1083,11 @@ pub(crate) async fn remove_provider(
 ) -> Response {
     take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    let id = match state.accounts.sign_in_provider(&viewer, &kind).await {
-        Ok(Some(p)) => p.id,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return error(err),
-    };
+    let id = take!(provider_id(&state, &kind).await);
     match state.accounts.remove_sign_in_provider(&viewer, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }
-}
-
-/// Saved-address checks, kept here for the routes' tests.
-#[allow(dead_code)]
-fn _address_is_saved(address: &str) -> Option<String> {
-    saved_address(address)
 }
 
 #[cfg(test)]
@@ -1125,14 +1096,18 @@ mod tests {
 
     #[test]
     fn the_host_is_compared_with_the_saved_address() {
+        let direct = proxies::Client::default();
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, HeaderValue::from_static("bosh.example"));
-        assert!(at_saved_address(&headers, "https://bosh.example"));
+        assert!(at_saved_address(&headers, &direct, "https://bosh.example"));
         headers.insert(header::HOST, HeaderValue::from_static("BOSH.example:443"));
-        assert!(at_saved_address(&headers, "https://bosh.example"));
+        assert!(at_saved_address(&headers, &direct, "https://bosh.example"));
         headers.insert(header::HOST, HeaderValue::from_static("192.168.1.5:2674"));
-        assert!(!at_saved_address(&headers, "https://bosh.example"));
-        assert!(at_saved_address(&headers, "http://192.168.1.5:2674"));
+        assert!(!at_saved_address(&headers, &direct, "https://bosh.example"));
+        assert!(at_saved_address(&headers, &direct, "http://192.168.1.5:2674"));
+        // Behind a named proxy that rewrites `Host`: the host it forwards.
+        let proxied = proxies::Client { host: Some("bosh.example".to_owned()), ..proxies::Client::default() };
+        assert!(at_saved_address(&headers, &proxied, "https://bosh.example"));
     }
 
     #[test]

@@ -14,8 +14,7 @@ use super::{
 };
 use crate::invitations::NewLink;
 use crate::{
-    Accounts, AccountsError, CONFIRMED_FOR, Clash, Device, InvitationLimits, Me, NAME_AT_MOST, Role, SESSION_AT_MOST,
-    SESSION_IDLE, SignedIn, check_name,
+    Accounts, AccountsError, CONFIRMED_FOR, Clash, Device, InvitationLimits, NAME_AT_MOST, Role, SignedIn, check_name,
 };
 
 type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
@@ -57,6 +56,15 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// What a kind's error tells the person.
+    pub fn of(err: &KindError) -> Self {
+        match err {
+            KindError::Denied => Self::Denied,
+            KindError::Unreachable(_) | KindError::WrongIssuer | KindError::NotSecure => Self::Unreachable,
+            KindError::Setting(_) | KindError::TurnedDown(_) | KindError::Refused(_) => Self::Refused,
+        }
+    }
+
     /// Its code, as the page's address carries it.
     pub fn code(self) -> &'static str {
         match self {
@@ -121,7 +129,7 @@ pub(crate) struct SessionStart {
     pub(crate) link: Option<Uuid>,
     pub(crate) confirmed_until: i64,
     pub(crate) confirmed_by_link: bool,
-    pub(crate) id_token: Option<String>,
+    pub(crate) sign_out_hint: Option<String>,
 }
 
 impl SessionStart {
@@ -129,7 +137,7 @@ impl SessionStart {
     /// an administrator by a provider's group, whose sessions confirm only
     /// through the provider).
     pub(crate) fn password(now: i64) -> Self {
-        Self { link: None, confirmed_until: now + ms(CONFIRMED_FOR), confirmed_by_link: false, id_token: None }
+        Self { link: None, confirmed_until: now + ms(CONFIRMED_FOR), confirmed_by_link: false, sign_out_hint: None }
     }
 }
 
@@ -169,7 +177,7 @@ pub(crate) fn session_start_through(
         link: Some(made.id),
         confirmed_until,
         confirmed_by_link: fresh,
-        id_token: identity.sign_out_hint.clone(),
+        sign_out_hint: identity.sign_out_hint.clone(),
     }
 }
 
@@ -242,18 +250,13 @@ impl Accounts {
         };
         let identity = match kind.finish(kind_provider, &flow.secrets, callback).await {
             Ok(identity) => {
-                self.provider_answered(provider.id, Some(ProviderState::Working)).await;
+                self.provider_answered(&provider, Some(ProviderState::Working)).await;
                 identity
             }
             Err(err) => {
-                self.provider_answered(provider.id, ProviderState::of(&err)).await;
+                self.provider_answered(&provider, ProviderState::of(&err)).await;
                 audit(provider.id, None, &format!("refused a sign-in: {err}"));
-                let why = match err {
-                    KindError::Denied => Refusal::Denied,
-                    KindError::Unreachable(_) | KindError::WrongIssuer | KindError::NotSecure => Refusal::Unreachable,
-                    KindError::Setting(_) | KindError::TurnedDown(_) | KindError::Refused(_) => Refusal::Refused,
-                };
-                return Ok(refused(why, &fail));
+                return Ok(refused(Refusal::of(&err), &fail));
             }
         };
         match flow.purpose {
@@ -425,37 +428,17 @@ impl Accounts {
                 }
             }
         };
-        let profile = sqlx::query!(
-            r#"SELECT p.id AS "id!: Uuid", p.name, p.role, pp.updated AS "picture?: i64", p.theme, p.fonts, p.text_size,
-                      a.name AS account_name, a.password_change_needed AS "password_change_needed!: bool"
-               FROM profiles p JOIN accounts a ON a.id = p.account_id
-                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
-               WHERE p.account_id = ?1 AND p.main = 1"#,
-            account
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AccountsError::NotFound)?;
+        let profile =
+            sqlx::query!(r#"SELECT id AS "id!: Uuid", role FROM profiles WHERE account_id = ?1 AND main = 1"#, account)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(AccountsError::NotFound)?;
         let role = effective_role(Role::from_number(profile.role), true, made.admin_until);
-        let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
-        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
-            .execute(&mut *tx)
-            .await?;
         let start = session_start_through(&made, role, &identity, now);
         let token = self.insert_session_as(&mut tx, account, profile.id, device, start).await?;
         tx.commit().await?;
         audit(provider.id, Some(account), "signed in");
-        let me = Me {
-            account,
-            account_name: profile.account_name,
-            profile: profile.id,
-            profile_name: profile.name,
-            role,
-            main: true,
-            password_change_needed: profile.password_change_needed,
-            picture: profile.picture,
-            appearance: crate::household::Appearance::kept(&profile.theme, &profile.fonts, &profile.text_size),
-        };
+        let me = self.me(account, profile.id).await?.ok_or(AccountsError::NotFound)?;
         Ok(Finished::SignedIn { signed_in: SignedIn { token, me }, return_to })
     }
 
@@ -623,7 +606,7 @@ impl Accounts {
                 Ok(signed_in)
             }
             Err(err @ AccountsError::Invalid { .. }) => {
-                self.put_join_back(binding, provider, invitation, identity);
+                self.keep_join(binding, provider, invitation, identity);
                 Err(err)
             }
             Err(err) => Err(err),
@@ -637,7 +620,7 @@ impl Accounts {
     pub async fn sso_sign_out_address(&self, token: &str) -> Result<Option<String>, AccountsError> {
         let Some(hash) = crate::session_hash(token) else { return Ok(None) };
         let row = sqlx::query!(
-            r#"SELECT p.id AS "provider!: Uuid", s.id_token FROM sessions s
+            r#"SELECT p.id AS "provider!: Uuid", s.sign_out_hint FROM sessions s
                JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id
                WHERE s.token_hash = ?1 AND p.sign_out_there = 1 AND p.enabled = 1"#,
             hash
@@ -651,7 +634,7 @@ impl Accounts {
         let kind_provider =
             KindProvider { id: provider.id, settings: &provider.settings, secret: None, redirect: &redirect };
         let back_to = format!("{}{SIGN_IN_PAGE}", provider.address);
-        Ok(kind.sign_out_address(kind_provider, row.id_token.as_deref(), &back_to).await)
+        Ok(kind.sign_out_address(kind_provider, row.sign_out_hint.as_deref(), &back_to).await)
     }
 }
 

@@ -31,7 +31,6 @@ pub(crate) struct ProviderRow {
     pub(crate) sign_out_there: bool,
     state: Option<ProviderState>,
     state_at: Option<i64>,
-    created: i64,
 }
 
 /// A provider, as Settings → Users → Sign-in shows it: never its secret.
@@ -63,7 +62,6 @@ pub struct ProviderView {
     /// The accounts linked through it with no password, by name: they sign
     /// in only through it.
     pub without_password: Vec<String>,
-    pub created: i64,
 }
 
 /// A provider set up or changed by the owner: Check and save.
@@ -155,7 +153,7 @@ impl Accounts {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", kind, name, enabled AS "enabled: bool", settings, address,
                       secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,
-                      admin_group, sign_out_there AS "sign_out_there: bool", state, state_at, created
+                      admin_group, sign_out_there AS "sign_out_there: bool", state, state_at
                FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id"#,
             id
         )
@@ -187,7 +185,6 @@ impl Accounts {
                 sign_out_there: r.sign_out_there,
                 state: r.state.as_deref().and_then(ProviderState::from_name),
                 state_at: r.state_at,
-                created: r.created,
             })
             .collect())
     }
@@ -195,6 +192,12 @@ impl Accounts {
     /// The provider of `kind` the settings show: the first set up.
     async fn provider_of_kind(&self, kind: &str) -> Result<Option<ProviderRow>, AccountsError> {
         Ok(self.provider_rows(None).await?.into_iter().find(|p| p.kind == kind))
+    }
+
+    /// The id of the provider of `kind` the settings show, if one is set up:
+    /// for changing it, which says who may.
+    pub async fn sign_in_provider_id(&self, kind: &str) -> Result<Option<Uuid>, AccountsError> {
+        Ok(self.provider_of_kind(kind).await?.map(|p| p.id))
     }
 
     /// The ways in the sign-in page offers: the providers that are on, and
@@ -245,7 +248,6 @@ impl Accounts {
             state: row.state.zip(row.state_at),
             linked,
             without_password,
-            created: row.created,
         })
     }
 
@@ -264,7 +266,7 @@ impl Accounts {
     /// Only the owner sets providers up, with administration confirmed:
     /// the provider decides who signs in as whom, and who is an
     /// administrator.
-    async fn owner_only(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
+    pub(super) async fn owner_only(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
         if viewer.role != Role::Owner {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
@@ -290,10 +292,12 @@ impl Accounts {
         Ok(sealer.seal(self.inner.context.random(), provider.as_bytes(), secret.as_bytes()))
     }
 
-    /// Notes how a provider answered, for its state in the settings: a
-    /// note that can't be written is let go.
-    pub(crate) async fn provider_answered(&self, provider: Uuid, state: Option<ProviderState>) {
-        let Some(state) = state.map(ProviderState::name) else { return };
+    /// Notes how a provider answered, for its state in the settings, when
+    /// that changed (since when it's been so): a note that can't be
+    /// written is let go.
+    pub(crate) async fn provider_answered(&self, row: &ProviderRow, state: Option<ProviderState>) {
+        let Some(state) = state.filter(|s| row.state != Some(*s)).map(ProviderState::name) else { return };
+        let provider = row.id;
         let now = self.now();
         let written = async {
             let mut tx = self.inner.db.write().await?;

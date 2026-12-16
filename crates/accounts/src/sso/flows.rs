@@ -12,7 +12,7 @@ use context::ms;
 use uuid::Uuid;
 
 use super::{Ask, FLOW_LASTS, FlowSecrets, Kind, KindProvider, ProviderState, VerifiedIdentity, redirect_address};
-use crate::{Accounts, AccountsError, Clash, Device, Forbid, Role, SessionViewer, hash_token, same};
+use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_token, same};
 
 /// The most flows waiting at once: past it, the oldest go first, so a
 /// flood of starts holds bounded memory.
@@ -30,6 +30,24 @@ pub(crate) struct Sso {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keeps `value` in `map` under `key`, with what expired dropped first and,
+/// at [`FLOWS_AT_MOST`], the one expiring soonest.
+fn keep<K: Eq + std::hash::Hash + Clone, V>(
+    map: &mut HashMap<K, V>,
+    key: K,
+    value: V,
+    now: i64,
+    expires: impl Fn(&V) -> i64,
+) {
+    map.retain(|_, v| expires(v) > now);
+    if map.len() >= FLOWS_AT_MOST
+        && let Some(oldest) = map.iter().min_by_key(|(_, v)| expires(v)).map(|(k, _)| k.clone())
+    {
+        map.remove(&oldest);
+    }
+    map.insert(key, value);
 }
 
 /// What a flow is for.
@@ -120,7 +138,6 @@ pub struct Joining {
     pub provider_name: String,
     /// The provider's name for them, as a suggestion.
     pub suggested_name: Option<String>,
-    pub invitation: Uuid,
 }
 
 /// What a try read, and what it would mean here.
@@ -189,10 +206,7 @@ impl Accounts {
                 Purpose::Confirm { session: viewer.session, account: viewer.account }
             }
             Start::Try { viewer } => {
-                if viewer.role != Role::Owner {
-                    return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
-                }
-                self.administration(viewer).await?;
+                self.owner_only(viewer).await?;
                 Purpose::Try { session: viewer.session }
             }
         };
@@ -206,7 +220,7 @@ impl Accounts {
         let binding = self.hex::<32>();
         let redirect = redirect_address(&found.address);
         let ask = Ask { fresh: matches!(purpose, Purpose::Confirm { .. }), show_sign_in };
-        let address = kind
+        let started = kind
             .start(
                 KindProvider {
                     id: found.id,
@@ -217,38 +231,29 @@ impl Accounts {
                 &secrets,
                 ask,
             )
-            .await
-            .map_err(AccountsError::Provider);
-        let address = match address {
+            .await;
+        let address = match started {
             Ok(address) => address,
-            Err(AccountsError::Provider(err)) => {
-                self.provider_answered(found.id, ProviderState::of(&err)).await;
+            Err(err) => {
+                self.provider_answered(&found, ProviderState::of(&err)).await;
                 return Err(AccountsError::Provider(err));
             }
-            Err(err) => return Err(err),
         };
         let default = match purpose {
             Purpose::Try { .. } => "/settings/users/sign-in",
             Purpose::Link { .. } => "/account/sign-in",
             _ => "/",
         };
+        let now = self.now();
         let flow = Flow {
             provider: found.id,
             purpose,
             binding: hash_token(&binding),
             return_to: return_path(return_to, default),
-            expires: self.now() + ms(FLOW_LASTS),
+            expires: now + ms(FLOW_LASTS),
             secrets: secrets.clone(),
         };
-        let now = self.now();
-        let mut flows = lock(&self.sso().flows);
-        flows.retain(|_, f| f.expires > now);
-        if flows.len() >= FLOWS_AT_MOST
-            && let Some(oldest) = flows.iter().min_by_key(|(_, f)| f.expires).map(|(k, _)| k.clone())
-        {
-            flows.remove(&oldest);
-        }
-        flows.insert(hash_token(&secrets.state), flow);
+        keep(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now, |f| f.expires);
         Ok(Started { address, binding })
     }
 
@@ -267,15 +272,8 @@ impl Accounts {
 
     pub(super) fn keep_join(&self, binding: &str, provider: Uuid, invitation: Uuid, identity: VerifiedIdentity) {
         let now = self.now();
-        let mut joins = lock(&self.sso().joins);
-        joins.retain(|_, j| j.expires > now);
-        if joins.len() >= FLOWS_AT_MOST
-            && let Some(oldest) = joins.iter().min_by_key(|(_, j)| j.expires).map(|(k, _)| k.clone())
-        {
-            joins.remove(&oldest);
-        }
-        let expires = now + ms(FLOW_LASTS);
-        joins.insert(hash_token(binding), Join { provider, invitation, identity, expires });
+        let join = Join { provider, invitation, identity, expires: now + ms(FLOW_LASTS) };
+        keep(&mut lock(&self.sso().joins), hash_token(binding), join, now, |j| j.expires);
     }
 
     /// The invitation the browser with `binding` accepted through a
@@ -285,10 +283,10 @@ impl Accounts {
         let found = lock(&self.sso().joins)
             .get(&hash_token(binding))
             .filter(|j| j.expires > now)
-            .map(|j| (j.provider, j.invitation, j.identity.name.clone()));
-        let Some((provider, invitation, suggested_name)) = found else { return Ok(None) };
+            .map(|j| (j.provider, j.identity.name.clone()));
+        let Some((provider, suggested_name)) = found else { return Ok(None) };
         let Some(row) = self.provider_row(provider).await? else { return Ok(None) };
-        Ok(Some(Joining { provider, provider_name: row.name, suggested_name, invitation }))
+        Ok(Some(Joining { provider, provider_name: row.name, suggested_name }))
     }
 
     /// Takes what [`Accounts::sso_joining`] shows, once.
@@ -298,19 +296,9 @@ impl Accounts {
         (join.expires > now).then_some((join.provider, join.invitation, join.identity))
     }
 
-    /// Puts a join back, when the name chosen was refused: the person
-    /// chooses another without signing in again.
-    pub(super) fn put_join_back(&self, binding: &str, provider: Uuid, invitation: Uuid, identity: VerifiedIdentity) {
-        self.keep_join(binding, provider, invitation, identity);
-    }
-
     pub(super) fn keep_try(&self, session: Uuid, tried: Tried) {
         let now = self.now();
-        let mut tries = lock(&self.sso().tries);
-        tries.retain(|_, (_, expires)| *expires > now);
-        if tries.len() < FLOWS_AT_MOST {
-            tries.insert(session, (tried, now + ms(FLOW_LASTS)));
-        }
+        keep(&mut lock(&self.sso().tries), session, (tried, now + ms(FLOW_LASTS)), now, |(_, expires)| *expires);
     }
 
     /// What the owner's last try in this session read, once.

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id\n                       WHERE l.account_id = a.id AND sp.enabled = 1 AND l.admin_until > ?3) AS \"admin_until?: i64\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS \"admin_until?: i64\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
   "describe": {
     "columns": [
       {
@@ -125,5 +125,5 @@
       true
     ]
   },
-  "hash": "d893f67f6329c40dd0f0004737cf5a6e4b7380362c461c35d1084ef3fa18ef52"
+  "hash": "8bfd8135c758211f1cfc2bb6a12b5f626308295ed91b3ade1ce0c13dd6167c26"
 }

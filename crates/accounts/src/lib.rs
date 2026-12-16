@@ -789,11 +789,6 @@ impl Accounts {
     pub async fn sign_in(&self, name: &str, password: &str, device: &Device) -> Result<SignedIn, AccountsError> {
         let (account, profile) = self.right_password(name, password, device).await?;
         let mut tx = self.inner.db.write().await?;
-        let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        // Every account's ended sessions go, not only this one's.
-        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
-            .execute(&mut *tx)
-            .await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
         let granted = self.granted_until(account.id).await?;
@@ -944,9 +939,12 @@ impl Accounts {
         let bytes: [u8; TOKEN_LEN] = self.random();
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
-        // Why sessions ended is forgotten once they'd have ended anyway, at
-        // any sign-in.
+        // At any sign-in, every account's sessions that ended go, and why
+        // sessions ended is forgotten once they'd have ended anyway.
         let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
+        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut **tx)
             .await?;
@@ -954,7 +952,7 @@ impl Accounts {
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
         sqlx::query!(
             "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,
-                                   address, link_id, confirmed_by_link, id_token)
+                                   address, link_id, confirmed_by_link, sign_out_hint)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             id,
             hash,
@@ -966,7 +964,7 @@ impl Accounts {
             address,
             start.link,
             start.confirmed_by_link,
-            start.id_token
+            start.sign_out_hint
         )
         .execute(&mut **tx)
         .await?;
@@ -978,9 +976,8 @@ impl Accounts {
     async fn granted_until(&self, account: Uuid) -> Result<Option<i64>, AccountsError> {
         let now = self.now();
         Ok(sqlx::query_scalar!(
-            r#"SELECT MAX(l.admin_until) AS "admin_until?: i64" FROM sign_in_links l
-               JOIN sign_in_providers sp ON sp.id = l.provider_id
-               WHERE l.account_id = ?1 AND sp.enabled = 1 AND l.admin_until > ?2"#,
+            r#"SELECT MAX(admin_until) AS "admin_until?: i64" FROM admin_grants
+               WHERE account_id = ?1 AND admin_until > ?2"#,
             account,
             now
         )
@@ -1011,8 +1008,8 @@ impl Accounts {
                       s.created, s.last_used, s.confirmed_until, s.confirmed_by_link AS "confirmed_by_link: bool",
                       p.role, p.main AS "main: bool",
                       a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool",
-                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id
-                       WHERE l.account_id = s.account_id AND sp.enabled = 1 AND l.admin_until > ?2) AS "admin_until?: i64"
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS "admin_until?: i64"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
             hash,
@@ -1228,8 +1225,8 @@ impl Accounts {
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
                       a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64",
                       p.theme, p.fonts, p.text_size,
-                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id
-                       WHERE l.account_id = a.id AND sp.enabled = 1 AND l.admin_until > ?3) AS "admin_until?: i64"
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
@@ -1292,8 +1289,8 @@ impl Accounts {
             r#"SELECT p.id AS "id!: Uuid", p.account_id AS "account!: Uuid", p.name, p.role, p.main AS "main!: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool",
                       m.id AS "main_id?: Uuid", m.role AS "main_role?: i64", m.name AS "main_name?: String",
-                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id
-                       WHERE l.account_id = p.account_id AND sp.enabled = 1 AND l.admin_until > ?2) AS "admin_until?: i64"
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = p.account_id AND g.admin_until > ?2) AS "admin_until?: i64"
                FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1
                WHERE p.id = ?1"#,
             profile,

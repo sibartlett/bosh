@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\",\n                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id\n                       WHERE l.account_id = p.account_id AND sp.enabled = 1 AND l.admin_until > ?2) AS \"admin_until?: i64\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\",\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = p.account_id AND g.admin_until > ?2) AS \"admin_until?: i64\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
   "describe": {
     "columns": [
       {
@@ -120,5 +120,5 @@
       true
     ]
   },
-  "hash": "f32d5a55f32593d0103cb183d14807419a6af8c15a618ee1bea18f7331782817"
+  "hash": "a065b8c84c4734bd0434923fb9c9491b50a4e51f258e361e2a5b8755371d568f"
 }

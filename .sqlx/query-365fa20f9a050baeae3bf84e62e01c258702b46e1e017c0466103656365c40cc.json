@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", kind, name, enabled AS \"enabled: bool\", settings, address,\n                      secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,\n                      admin_group, sign_out_there AS \"sign_out_there: bool\", state, state_at, created\n               FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id",
+  "query": "SELECT id AS \"id!: Uuid\", kind, name, enabled AS \"enabled: bool\", settings, address,\n                      secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,\n                      admin_group, sign_out_there AS \"sign_out_there: bool\", state, state_at\n               FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id",
   "describe": {
     "columns": [
       {
@@ -167,17 +167,6 @@
             "name": "state_at"
           }
         }
-      },
-      {
-        "name": "created",
-        "ordinal": 15,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "sign_in_providers",
-            "name": "created"
-          }
-        }
       }
     ],
     "parameters": {
@@ -198,9 +187,8 @@
       true,
       false,
       true,
-      true,
-      false
+      true
     ]
   },
-  "hash": "21a7d0f6d45023d81b2e1c142943ae847bc7a9986c33472726a0f3a28f1280ce"
+  "hash": "365fa20f9a050baeae3bf84e62e01c258702b46e1e017c0466103656365c40cc"
 }

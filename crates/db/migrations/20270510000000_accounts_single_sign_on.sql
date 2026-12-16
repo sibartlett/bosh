@@ -59,13 +59,20 @@ CREATE TABLE sign_in_links (
 
 CREATE INDEX sign_in_links_by_account ON sign_in_links (account_id);
 
+-- Administration by a provider's group, while the provider is on: the one
+-- place the rule is written, read wherever a role is.
+CREATE VIEW admin_grants AS
+SELECT l.account_id, l.admin_until
+FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
+WHERE p.enabled = 1 AND l.admin_until IS NOT NULL;
+
 -- Which link signed each session in, if one did, so unlinking can sign
 -- those out; and whether administration was last confirmed through a
 -- provider, which is the only way an administrator by a provider's group
--- confirms. The ID token is the end-session hint for signing out at the
--- provider too.
+-- confirms. The sign-out hint (OpenID Connect's ID token) is for signing
+-- out at the provider too.
 ALTER TABLE sessions ADD COLUMN link_id BLOB REFERENCES sign_in_links (id) ON DELETE SET NULL;
 ALTER TABLE sessions ADD COLUMN confirmed_by_link INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE sessions ADD COLUMN id_token TEXT;
+ALTER TABLE sessions ADD COLUMN sign_out_hint TEXT;
 
 CREATE INDEX sessions_by_link ON sessions (link_id);

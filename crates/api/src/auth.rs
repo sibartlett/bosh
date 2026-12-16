@@ -98,13 +98,18 @@ pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
     if headers.contains_key(header::AUTHORIZATION) {
         return None;
     }
+    cookie(headers, &[SESSION_COOKIE])
+}
+
+/// The value of the first cookie the request carries named one of `names`.
+pub(crate) fn cookie<'h>(headers: &'h HeaderMap, names: &[&str]) -> Option<&'h str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == SESSION_COOKIE).then_some(value))
+        .find_map(|(name, value)| names.contains(&name).then_some(value))
 }
 
 impl Auth for SessionAuth {
@@ -250,19 +255,31 @@ pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
 /// browser drops a `Secure` cookie sent over plain HTTP, which a server on
 /// the local network often is.
 fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue {
-    let https = headers
+    session_cookie_for(token, max_age, page_is_https(headers))
+}
+
+/// Whether the page that sent the request is on HTTPS, by its `Origin` or
+/// `Referer`.
+pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
+    headers
         .get(header::ORIGIN)
         .or_else(|| headers.get(header::REFERER))
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("https://"));
-    session_cookie_for(token, max_age, https)
+        .is_some_and(|v| v.starts_with("https://"))
 }
 
 /// The session's cookie, `Secure` when `https`: for an answer whose request
 /// says nothing of the page (a provider sending the browser back).
 pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> HeaderValue {
+    set_cookie(SESSION_COOKIE, token, max_age, https)
+}
+
+/// A cookie the page's scripts can't read, for the whole site, that goes
+/// with top-level navigations from elsewhere (`SameSite=Lax`), `Secure`
+/// when `https`.
+pub(crate) fn set_cookie(name: &str, value: &str, max_age: u64, https: bool) -> HeaderValue {
     let secure = if https { "; Secure" } else { "" };
-    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
+    let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
     // Hex and fixed words only: always a valid header value.
     HeaderValue::from_str(&cookie).unwrap_or(HeaderValue::from_static(""))
 }
