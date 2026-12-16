@@ -382,6 +382,15 @@ impl Oidc {
             return Err(KindError::Refused("the callback's state isn't the flow's".to_owned()));
         }
         if let Some(error) = callback.get("error") {
+            // What it said, for the log: its own words, cut short.
+            let said: String = match callback.get("error_description") {
+                Some(description) => format!("{error}: {description}"),
+                None => error.to_owned(),
+            }
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect();
             return Err(match error {
                 "access_denied"
                 | "login_required"
@@ -392,8 +401,8 @@ impl Oidc {
                 | "invalid_client"
                 | "invalid_request"
                 | "unsupported_response_type"
-                | "invalid_scope" => KindError::TurnedDown(error.chars().take(64).collect()),
-                _ => KindError::Refused(format!("the provider said {}", error.chars().take(64).collect::<String>())),
+                | "invalid_scope" => KindError::TurnedDown(said),
+                _ => KindError::Refused(format!("the provider said {said}")),
             });
         }
         // RFC 9207: where the provider names itself, it's the issuer.

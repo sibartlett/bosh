@@ -273,7 +273,7 @@ async fn authentik_signs_in() {
     let first = flow(1);
     let authorize = signing.start(&first, Ask::default()).await;
     let back = authentik_sign_in(&mut browser, &authorize).await;
-    let identity = signing.finish(&first, &back, CLIENT_SECRET).await.unwrap();
+    let identity = signing.finish(&first, &back, CLIENT_SECRET).await.unwrap_or_else(|err| panic!("{err:?} at {back}"));
     signed_in_as_ada(&identity);
 
     // Confirming: the provider signs the person in again, and says when.
