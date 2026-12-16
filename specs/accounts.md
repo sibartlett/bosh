@@ -88,7 +88,9 @@ Each profile has one role:
 - The owner can hand ownership to another administrator, from their own
   session, with their password (and code). It goes to the main profile of
   another account, not disabled; the owner's profile becomes an
-  administrator, and the new owner's account is home.
+  administrator, and the new owner's account is home. Only an account
+  with a password can be given it
+  ([Accounts without a password](#accounts-without-a-password)).
 - Only the owner changes the reverse proxies the server trusts, which
   decide whose address is believed ([remote.md](remote.md#named-proxies));
   other administrators read them.
@@ -572,7 +574,10 @@ Every way in besides a password feeds one layer, written once:
   stops one person's callback being finished in another's browser. A
   flow lasts 10 minutes and is used once. Sign-in through the provider
   always starts and ends at this server's saved address, so the cookie
-  and the session land where the provider sends people back.
+  and the session land where the provider sends people back. Linking and
+  confirming, which belong to a session, start only from a browser at
+  that address; at another one (a LAN address, the tailnet's) the page
+  says to open Bosh at the saved address instead of offering the button.
 - **The ID token's checks**: its issuer (and the callback's `iss`, where
   the provider sends it) is the saved issuer exactly, its audience holds
   the client id (with `azp` the client id when there are others), its
@@ -599,18 +604,21 @@ Every way in besides a password feeds one layer, written once:
     linked by matching a name or an email.
 - **Unlinking**: the person, from Account → Sign-in, after confirming
   it's them; or an administrator who manages the account, from its page
-  (a lost device's Tailscale user, a provider account that's gone). Never
-  an account's last way in. Sessions already signed in stay; ending them
-  is the account's Sessions.
+  (a lost device's Tailscale user, a provider account that's gone). The
+  provider's link of an account without a password can't be unlinked
+  until it has one; a Tailscale link always can, as Tailscale is never an
+  account's only way in. Sessions already signed in stay; ending them is
+  the account's Sessions.
 - **Refused**: an identity that isn't linked, when automatic accounts
   are off or it isn't in their group, is told so on the sign-in page,
   with how to join; nothing is made.
 - **Administrators by group**, optionally: people in a group the owner
   names are administrators while they're in it, checked at each sign-in
   and at each confirming for administration, which for such an account is
-  always through the provider, so leaving the group ends it within 4
-  hours of use. The owner is never changed by a group, and a group never
-  makes an owner.
+  always through the provider and lasts 4 hours from when it was given,
+  not from its last use, so leaving the group ends administration within
+  4 hours however busy the session. The owner is never changed by a
+  group, and a group never makes an owner.
 - **Two-step**: a sign-in through the provider counts as two-step when
   its `amr` says a second factor was used; otherwise, where two-step is
   required, Bosh asks its own second step after it. Until Bosh's own
@@ -625,13 +633,14 @@ Every way in besides a password feeds one layer, written once:
   too is a setting (off by default), by its end-session address, with
   the ID token as the hint.
 - **Changing the issuer** is another provider: it unlinks every account
-  linked to the old one, and the form says how many first. A new client
-  id or secret keeps the links.
+  linked to the old one. The form says how many, names the accounts with
+  no password, and asks first. A new client id or secret keeps the links.
 - **Turning it off** keeps the settings and the links: the button goes,
   and nobody signs in through it until it's on again. **Removing** the
   provider unlinks everyone. Either way, accounts with a password sign in
-  with it; those without one get a password from an administrator or
-  `reset-password`, and both pages name them first.
+  with it, and a linked Tailscale user still signs in; the rest get a
+  password from an administrator or `reset-password`, and both pages
+  name them first.
 
 ### Tailscale
 
@@ -657,6 +666,10 @@ connecting (its LocalAPI `whois`):
   only from Account → Sign-in on such a browser after confirming it's
   them, or by accepting an invitation there. No automatic accounts and no
   groups.
+- **Never an account's only way in**: joining through Tailscale still
+  chooses a sign-in name and password, and Tailscale doesn't count when
+  deciding whether a link can be unlinked or a password removed. It names
+  a device, which can be lost, shared or tagged later.
 - **One click, never by itself**: the sign-in page offers "Continue as
   Simon" when the device's user is linked; nothing signs in until it's
   pressed (a `POST` with the web client's header). It doesn't count as
@@ -678,7 +691,9 @@ connecting (its LocalAPI `whois`):
   signs in only through its links, and signs in to Jellyfin's apps with
   Quick Connect or an app password ([Apps and tools](#apps-and-tools)).
   It can set a password in Account → Sign-in after signing in again
-  through the provider. Its last way in can't be unlinked.
+  through the provider, and an administrator who manages it can set one
+  from its page. Its provider link can't be unlinked while it has no
+  password, and it can't be given ownership.
 - **The owner keeps a password** whatever the providers do, and
   `bosh reset-password` stays the way back in, so a provider that's down
   or misconfigured never locks out the server.
@@ -855,8 +870,9 @@ the account's identity confirmed recently, not only its profile:
   only switches profiles, and others in the household may know it. Nor
   does Tailscale: it names the device, not the person at it
   ([Tailscale](#tailscale)).
-- **For 4 hours** from the last use of administration in that session,
-  then it asks again: long enough for an evening's setting up without
+- **For 4 hours** from the last use of administration in that session
+  (from when it was given, for an administrator by a provider's group;
+  [OpenID Connect](#openid-connect)), then it asks again: long enough for an evening's setting up without
   being asked twice, short enough that a laptop left signed in doesn't
   stay open to Settings for days. Signing in with the password or a passkey counts as
   confirming, so an administrator who just signed in isn't asked twice.

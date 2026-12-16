@@ -2945,6 +2945,10 @@ and its own panel lists the sign-in page's states.
   another Authentik account** (which asks the provider to show its
   sign-in again, not reuse the session) and **Choose a password
   instead**, and a back link to sign in to the account it's linked to.
+  Joining with Tailscale (`#invite/ts`) still chooses a name and
+  password, under "Tailscale says this device is sam@example.com, and
+  it's linked once you join.": Tailscale is never an account's only way
+  in.
 - **Settings → Users → Sign-in** (`index.html#settings/users/sign-in`),
   a fourth tab after Home network. Not set up: a line naming providers
   people know, and **Set up single sign-on…** (primary) for the owner;
@@ -2961,8 +2965,10 @@ and its own panel lists the sign-in page's states.
     address opens from the server's computer, in Docker from inside the
     container; it's running; its certificate; the client id and secret;
     the redirect address), and the one action (Check again, Change…).
-    Off is a `trouble` notice naming the accounts with no password, who
-    can't sign in meanwhile.
+    Off is said once, by the pill: the switch's hint stays the same in
+    both positions, and a notice shows only when someone is shut out
+    meanwhile, naming the accounts with no password and no Tailscale
+    link. Counts are singular for one ("1 account").
   - **What a try read** (`.so-tried`): a `raised` card under the
     actions, "Authentik signed in simon", the provider's id for them in
     mono, name, groups as small mono chips, second factor, and what it
@@ -2972,8 +2978,8 @@ and its own panel lists the sign-in page's states.
   - **New accounts**: the switch **Make an account for anyone in a
     group**, and under it, indented to the switch's label, the group
     (mono) and what they start with: Libraries, Age limit and Lives here,
-    as an invitation's; labels and a birthday are set on the account once
-    it's made. The group's hint points to Try a sign-in to see the names
+    as an invitation's (A rating opens "Rated up to", An age a number);
+    labels and a birthday are set on the account once it's made. The group's hint points to Try a sign-in to see the names
     the provider sends.
   - **Administrators**: the group's field, its hint saying it's checked
     at each sign-in and confirming, and that the owner stays the owner.
@@ -3005,7 +3011,10 @@ and its own panel lists the sign-in page's states.
   (primary, "Checking…") saves only when the issuer answers as itself;
   otherwise the error is on the issuer field: it answers as another
   issuer (`…/provider` with an issuer containing "old"), or can't be
-  reached ("unreachable"). Saved, the tab says so and suggests a try.
+  reached ("unreachable"). An error keeps what was typed; Cancel drops
+  it. A new issuer, with accounts linked, asks first ("Change the
+  issuer?"), naming who has no password to get back in with. Saved, the
+  tab says so and suggests a try. Only the owner reaches the page.
 - **Removing it** asks first: "Remove Authentik?", how many are
   unlinked, that setting it up again links nobody back, and, in bold,
   who has no password; **Remove Authentik** in `danger`.
@@ -3015,12 +3024,16 @@ and its own panel lists the sign-in page's states.
   row reads "None: signs in with Authentik" beside **Set a password…**
   (`#settings/users/a/priya`). Each link has a quiet **Unlink…** (a lost
   phone's Tailscale user, a provider account that's gone), asking first
-  in a primary confirm; an account's last way in has none.
+  in a primary confirm; the provider's link of an account with no
+  password has none, while Tailscale's always does.
 - **Account → Sign-in** (`index.html#account/sign-in`): after Password
   and Two-step, a section per provider, headed by its name with a
   **Linked** pill. Linked: "Linked as simon Nov 2…" and **Unlink…**;
-  where it's the account's last way in, Unlink is `aria-disabled` with
+  with no password, the provider's Unlink is `aria-disabled` with
   "It's your only way to sign in. Set a password before unlinking it."
+  (Tailscale doesn't count as a way in.) In a browser at another address
+  than the saved one, the provider's section says where to open Bosh to
+  link it, in place of the button; confirming does the same.
   Not linked: **Link Authentik…**, which confirms it's them (the
   password, or the provider again), then goes to the provider; an
   identity linked to someone else comes back as a `problem` notice in the

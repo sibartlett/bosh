@@ -60,12 +60,19 @@
   const live = () => SO.provider !== "none";
   const linkedCount = (k) => accounts.filter((a) => !a.disabled && linksOf(a.id)[k]).length;
   // Accounts that sign in only through the provider: no password, and no Tailscale link to fall back on.
-  const onlyThrough = () => accounts.filter((a) => !a.disabled && linksOf(a.id).sso && !linksOf(a.id).password);
+  const onlyThrough = () =>
+    accounts.filter((a) => {
+      const l = linksOf(a.id);
+      return !a.disabled && l.sso && !l.password && !(SO.ts === "on" && l.ts);
+    });
+  const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
+  const noPasswordAccounts = () => accounts.filter((a) => !a.disabled && linksOf(a.id).sso && !linksOf(a.id).password);
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
   };
-  const redirect = () => `${SO.address.replace(/\/$/, "")}/api/v1/auth/sso/callback`;
+  const redirect = (address = SO.address) => `${address.replace(/\/$/, "")}/api/v1/auth/sso/callback`;
   const sw = (id, label, on, hint, disabled) =>
     `<div class="switch-row"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on ? " checked" : ""}${disabled ? " disabled" : ""} aria-describedby="${id}-hint"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label><p class="hint" id="${id}-hint">${hint}</p></div>`;
   const flash = () => {
@@ -97,7 +104,9 @@
       refused: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} turned down Bosh's client id or secret</strong> at a sign-in 20 minutes ago, so nobody could sign in with it.</p>
           <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh (Change… to enter them again);</li><li>${esc(SO.name)}'s application for Bosh has the redirect address below.</li></ul>
           ${owner ? '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a>' : ""}</div></div>`,
-      off: `<div class="notice trouble so-trouble">${svg("pause")}<div><p>Off: the sign-in page has no ${esc(SO.name)} button, and links are kept for when it's on again.${stuck.length ? ` <strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on, or until ${stuck.length === 1 ? "they have" : "each has"} one.` : ""}</p></div></div>`,
+      off: stuck.length
+        ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
+        : "",
     }[p];
     return `<section class="pb-section so-sec" aria-labelledby="so-h">
         <div class="pb-head"><h2 id="so-h">Single sign-on</h2>${pill}<span class="saved-note" id="saved-so" hidden>${svg("check")}Saved</span></div>
@@ -108,7 +117,7 @@
           <div><dt>Client id</dt><dd class="mono">${esc(SO.client)}</dd></div>
           <div><dt>Client secret</dt><dd>Kept with the server's keys</dd></div>
           <div><dt>Redirect address</dt><dd class="mono so-wrap">${esc(redirect())}</dd></div>
-          <div><dt>Linked</dt><dd>${linkedCount("sso")} accounts${stuck.length ? `, ${stuck.length} with no password` : ""}</dd></div>
+          <div><dt>Linked</dt><dd>${count(linkedCount("sso"), "account")}${noPasswordAccounts().length ? `, ${noPasswordAccounts().length} with no password` : ""}</dd></div>
           ${p === "working" ? `<div><dt>Last answered</dt><dd>${A.cap(A.when(SO.checked))}</dd></div>` : ""}
         </dl>
         ${
@@ -117,7 +126,7 @@
             : `<p class="hint">Only ${esc(ownerName())}, the owner, changes how people sign in.</p>`
         }
         ${SO.tried ? tried() : ""}
-        ${sw("so-on", `Sign in with ${esc(SO.name)}`, p !== "off", p === "off" ? "Off: nobody signs in with it. Links are kept." : "On the sign-in page, above the name and password.", !owner)}
+        ${sw("so-on", `Sign in with ${esc(SO.name)}`, p !== "off", "Its button is on the sign-in page, above the name and password. Turned off, links are kept.", !owner)}
       </section>
       <section class="pb-section so-sec" aria-labelledby="so-new-h">
         <div class="pb-head"><h2 id="so-new-h">New accounts</h2><span class="saved-note" id="saved-so-new" hidden>${svg("check")}Saved</span></div>
@@ -140,6 +149,8 @@
                 `<label><input type="radio" name="so-age" value="${v}"${SO.autoAge === v ? " checked" : ""}${owner ? "" : " disabled"}><span>${t}</span></label>`,
             )
             .join("")}</div></fieldset>
+          ${SO.autoAge === "rating" ? `<div class="field"><label for="so-rating">Rated up to</label><select id="so-rating"${owner ? "" : " disabled"}>${["U", "PG", "12", "15", "18"].map((r) => `<option${r === "12" ? " selected" : ""}>${r}</option>`).join("")}</select></div>` : ""}
+          ${SO.autoAge === "age" ? `<div class="field"><label for="so-age-n">Suitable for ages up to</label><input id="so-age-n" type="number" inputmode="numeric" min="1" max="17" value="12"${owner ? "" : " readonly"}></div>` : ""}
           ${sw("so-home", "Lives here", SO.autoHome, "Can cast to the TVs and speakers on the home network.", !owner)}
           <p class="hint">Labels, a birthday and anything else are set on each account once it's made.</p>
         </div>`
@@ -186,7 +197,7 @@
         <dl class="facts">
           <div><dt>Tailnet</dt><dd>example.ts.net</dd></div>
           <div><dt>Its tailnet address</dt><dd class="mono so-wrap">${esc(SO.tsAddress)}</dd></div>
-          ${on ? `<div><dt>Linked</dt><dd>${linkedCount("ts")} accounts</dd></div>` : ""}
+          ${on ? `<div><dt>Linked</dt><dd>${count(linkedCount("ts"), "account")}</dd></div>` : ""}
         </dl>
         ${sw("so-ts-on", "Sign in with Tailscale", on, "For a browser that opens Bosh at its tailnet address, on a device that's a person's. Tagged and shared-in devices, Funnel and proxies never sign in this way.", !owner)}
       </section>`;
@@ -200,27 +211,30 @@
 
   function providerForm() {
     const fresh = SO.provider === "none",
-      err = SO.form;
-    const linked = linkedCount("sso");
+      err = SO.form,
+      d = SO.draft || {};
+    const linked = linkedCount("sso"),
+      nopw = noPasswordAccounts();
+    const val = (k, saved) => esc(d[k] ?? (fresh ? "" : saved));
     return `<form class="so-form" id="so-form" novalidate>
         <fieldset class="so-step"><legend>At ${fresh ? "your provider" : esc(SO.name)}</legend>
           <p class="area-sub">Add Bosh as an OpenID Connect application, with the redirect address below. Have it send the person's groups.</p>
-          <div class="field"><label for="so-address">This server's address</label><input id="so-address" class="mono" value="${esc(SO.address)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-address-hint"><p class="hint" id="so-address-hint">The address people sign in through with the provider, whichever one they opened Bosh at.</p></div>
-          <div class="field"><label for="so-redirect">Redirect address</label><div class="copy-row"><input id="so-redirect" class="mono" readonly value="${esc(redirect())}"><button type="button" class="btn secondary" data-copy="so-redirect">${svg("copy")}Copy</button></div>
+          <div class="field"><label for="so-address">This server's address</label><input id="so-address" class="mono" value="${esc(d.address ?? SO.address)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-address-hint"><p class="hint" id="so-address-hint">The address people sign in through with the provider, whichever one they opened Bosh at.</p></div>
+          <div class="field"><label for="so-redirect">Redirect address</label><div class="copy-row"><input id="so-redirect" class="mono" readonly value="${esc(redirect(d.address))}"><button type="button" class="btn secondary" data-copy="so-redirect">${svg("copy")}Copy</button></div>
             <p class="hint copy-said" id="copy-said" role="status"></p></div>
         </fieldset>
         <fieldset class="so-step"><legend>From ${fresh ? "your provider" : esc(SO.name)}</legend>
-          <div class="field"><label for="so-issuer">Issuer address</label><input id="so-issuer" class="mono" value="${fresh ? "" : esc(err === "mismatch" ? "https://auth.example.com/application/o/bosh-old/" : SO.issuer)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="${err === "mismatch" || err === "unreachable" ? "so-issuer-error " : ""}so-issuer-hint"${err ? ' aria-invalid="true"' : ""}>
+          <div class="field"><label for="so-issuer">Issuer address</label><input id="so-issuer" class="mono" value="${val("issuer", SO.issuer)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="${err === "mismatch" || err === "unreachable" ? "so-issuer-error " : ""}so-issuer-hint"${err ? ' aria-invalid="true"' : ""}>
             ${err === "mismatch" ? `<p class="field-error" id="so-issuer-error">${svg("alert")}That address answers as https://auth.example.com/application/o/bosh/. Use the issuer exactly as the provider gives it.</p>` : ""}
             ${err === "unreachable" ? `<p class="field-error" id="so-issuer-error">${svg("alert")}Bosh couldn't reach that address: the connection timed out. Check it opens from the server's computer (in Docker, from inside the container).</p>` : ""}
-            <p class="hint" id="so-issuer-hint">${fresh ? "HTTPS, or HTTP on your own network." : `HTTPS, or HTTP on your own network. Another issuer is another provider: changing it unlinks the ${linked} accounts linked now.`}</p></div>
-          <div class="field"><label for="so-client">Client id</label><input id="so-client" class="mono" value="${fresh ? "" : esc(SO.client)}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
+            <p class="hint" id="so-issuer-hint">${fresh ? "HTTPS, or HTTP on your own network." : `HTTPS, or HTTP on your own network. Another issuer is another provider: changing it unlinks the ${count(linked, "account")} linked now${nopw.length ? `, and ${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password to sign in with` : ""}.`}</p></div>
+          <div class="field"><label for="so-client">Client id</label><input id="so-client" class="mono" value="${val("client", SO.client)}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
           <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none"${fresh ? "" : ' aria-describedby="so-secret-hint"'}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}</div>
         </fieldset>
         <fieldset class="so-step"><legend>On the sign-in page</legend>
-          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${fresh ? "" : esc(SO.name)}" placeholder="Authentik" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc(fresh ? "Authentik" : SO.name)}</span></span></span></p></div>
+          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Authentik" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc(d.name || (fresh ? "Authentik" : SO.name))}</span></span></span></p></div>
         </fieldset>
-        <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in">Cancel</a></div>
+        <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in" data-so-cancel>Cancel</a></div>
       </form>`;
   }
 
@@ -230,8 +244,8 @@
   function accountFacts(a) {
     const l = linksOf(a.id);
     // An administrator unlinks one (a lost phone's Tailscale user, a provider account that's gone), but
-    // never an account's last way in.
-    const last = (k) => !l.password && !(k === "sso" ? SO.ts === "on" && l.ts : live() && l.sso);
+    // never the provider's link of an account with no password. Tailscale never counts as a way in.
+    const last = (k) => k === "sso" && !l.password;
     const unlink = (k, what) =>
       a.disabled || last(k)
         ? ""
@@ -246,7 +260,7 @@
   // The sections for the person's own account, after Password and Two-step.
   function accountSections(a) {
     const l = linksOf(a.id);
-    const only = !l.password && !(SO.ts === "on" && l.ts);
+    const only = !l.password;
     let out = "";
     if (live() && SO.provider !== "off")
       out += `<section class="pb-section so-acc" aria-labelledby="si-sso-h">
@@ -257,7 +271,9 @@
             ? `<p class="area-sub">Linked as <span class="mono">${esc(l.sso)}</span> ${A.when(l.ssoSince)}. Sign in with ${esc(SO.name)}'s button on the sign-in page.</p>
           <button type="button" class="btn secondary" data-sso-unlink${only ? ' aria-disabled="true" aria-describedby="si-sso-only"' : ""}>Unlink…</button>
           ${only ? `<p class="hint" id="si-sso-only">It's your only way to sign in. Set a password before unlinking it.</p>` : ""}`
-            : `<p class="area-sub">Sign in with your ${esc(SO.name)} account, as well as your password.</p>
+            : SO.away
+              ? `<p class="area-sub">To link your ${esc(SO.name)} account, open Bosh at <span class="mono so-wrap">${esc(SO.address)}</span>.</p>`
+              : `<p class="area-sub">Sign in with your ${esc(SO.name)} account, as well as your password.</p>
           <button type="button" class="btn secondary" data-sso-link>${svg("link")}${SO.linkOutcome === "taken" ? `Link another ${esc(SO.name)} account…` : `Link ${esc(SO.name)}…`}</button>`
         }
       </section>`;
@@ -275,7 +291,7 @@
         ${
           l.ts
             ? `<p class="area-sub">Linked to <span class="mono">${esc(l.ts)}</span>. Any browser on a device signed in to Tailscale as that user can sign in as you.</p>
-          <button type="button" class="btn secondary" data-ts-unlink${!l.password && !l.sso ? ' aria-disabled="true"' : ""}>Unlink…</button>`
+          <button type="button" class="btn secondary" data-ts-unlink>Unlink…</button>`
             : here
         }
       </section>`;
@@ -305,7 +321,7 @@
       if (!go || go.getAttribute("aria-disabled") === "true") return;
       go.setAttribute("aria-disabled", "true");
       go.innerHTML = `${svg("busy", "spin")}Opening ${esc(SO.name)}…`;
-      setTimeout(done, 900);
+      setTimeout(() => D.open && done(), 900);
     };
   }
 
@@ -322,7 +338,9 @@
     }[C.error];
     return {
       err,
-      button: `<button type="button" class="btn ${C.way === "sso" ? "primary" : "secondary"}" id="confirm-sso">${svg("enter")}Sign in again with ${esc(SO.name)}</button>`,
+      button: SO.away
+        ? `<p class="hint" id="confirm-away">To confirm with ${esc(SO.name)}, open Bosh at <span class="mono so-wrap">${esc(SO.address)}</span>.</p>`
+        : `<button type="button" class="btn ${C.way === "sso" ? "primary" : "secondary"}" id="confirm-sso">${svg("enter")}Sign in again with ${esc(SO.name)}</button>`,
     };
   }
   function confirmPanel() {
@@ -330,15 +348,16 @@
     return `<div class="confirm-wrap"><div class="confirm-panel" aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg("lock")}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">This changes the whole server, so ${esc(SO.name)} asks you to sign in again. It asks again only after 4 hours without changing the server.</p>
+      <p class="lede">This changes the whole server, so ${esc(SO.name)} asks you to sign in again.</p>
       <p class="as">Signed in as <strong>jordan</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${x.err ? `${svg("alert")}<span>${x.err}</span>` : ""}</div>
-      <div class="actions">${x.button}<a class="btn quiet" href="#home">Cancel</a></div>
+      ${SO.away ? x.button : ""}<div class="actions">${SO.away ? "" : x.button}<a class="btn quiet" href="#home">Cancel</a></div>
     </div></div>`;
   }
 
   window.boshSignOn = {
     SO,
+    isOwner,
     C,
     linksOf,
     hasPassword,
@@ -419,28 +438,55 @@
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "so-form") return;
     e.preventDefault();
+    if (!isOwner()) return;
     const f = e.target,
       btn = f.querySelector(".btn.primary");
-    btn.setAttribute("aria-disabled", "true");
-    btn.innerHTML = `${svg("busy", "spin")}Checking…`;
-    // The mock: an issuer with "old" in it answers as another; with "unreachable", doesn't answer.
-    const issuer = f.querySelector("#so-issuer").value;
-    setTimeout(() => {
+    if (btn.getAttribute("aria-disabled") === "true") return;
+    const v = (id) => f.querySelector(id).value.trim();
+    SO.draft = { address: v("#so-address"), issuer: v("#so-issuer"), client: v("#so-client"), name: v("#so-name") };
+    const fresh = SO.provider === "none",
+      issuer = SO.draft.issuer;
+    const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
+    const check = () => {
+      btn.setAttribute("aria-disabled", "true");
+      btn.innerHTML = `${svg("busy", "spin")}Checking…`;
+      // The mock: an issuer with "old" in it answers as another; with "unreachable", doesn't answer.
+      setTimeout(() => save(), 900);
+    };
+    const save = () => {
       SO.form = /old/.test(issuer) ? "mismatch" : /unreachable/.test(issuer) ? "unreachable" : "";
       if (SO.form) return rerender("#so-issuer");
-      const fresh = SO.provider === "none";
-      SO.name = f.querySelector("#so-name").value.trim() || "Authentik";
-      SO.address = f.querySelector("#so-address").value.trim() || SO.address;
+      if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
+      SO.name = SO.draft.name || "Authentik";
+      SO.address = SO.draft.address || SO.address;
+      SO.issuer = issuer || SO.issuer;
+      SO.client = SO.draft.client || SO.client;
+      SO.draft = null;
       SO.provider = "working";
       SO.checked = "2026-11-24T20:00";
       SO.flash = fresh
         ? `Saved. ${esc(SO.name)} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.`
-        : "Saved.";
+        : changed
+          ? "Saved. Everyone linked before links again from their Account."
+          : "Saved.";
       location.hash = "#settings/users/sign-in";
-    }, 900);
+    };
+    if (!changed || !linkedCount("sso")) return check();
+    const nopw = noPasswordAccounts();
+    A.askFirst({
+      title: "Change the issuer?",
+      body: `<p>Another issuer is another provider, so the ${count(linkedCount("sso"), "account")} linked now ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and each links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
+      confirm: "Change it",
+      onConfirm: check,
+    });
   });
   document.addEventListener("click", (e) => {
     const t = e.target;
+    if (t.closest("[data-so-cancel]")) {
+      SO.form = "";
+      SO.draft = null;
+      return;
+    }
     if (t.closest("[data-so-try]")) {
       const b = t.closest("[data-so-try]");
       b.setAttribute("aria-disabled", "true");
@@ -470,7 +516,7 @@
       const stuck = onlyThrough();
       return A.askFirst({
         title: `Remove ${esc(SO.name)}?`,
-        body: `<p>Its ${linkedCount("sso")} linked accounts are unlinked, and the sign-in page loses its button. Setting it up again links nobody back.</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,
+        body: `<p>Its ${count(linkedCount("sso"), "linked account")} ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and the sign-in page loses its button. Setting it up again links nobody back.</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,
         confirm: `Remove ${esc(SO.name)}`,
         onConfirm: () => {
           SO.provider = "none";
@@ -541,7 +587,7 @@
         "Unlink",
         () => {
           l.sso = "";
-          window.boshAccount.flash(`Unlinked. Sign in with your ${l.password ? "password" : "Tailscale user"}.`);
+          window.boshAccount.flash("Unlinked. Sign in with your password.");
           rerender("h1");
         },
       );
@@ -618,6 +664,7 @@
     <a href="#account/sign-in">Account → Sign-in: links</a>
     <label>Your account <select id="mock-so-me"><option value="both" selected>A password, Authentik linked</option><option value="password">A password, nothing linked</option><option value="sso">No password (never the owner's)</option></select></label>
     <label>This browser <select id="mock-so-tailnet"><option value="on" selected>On the tailnet</option><option value="away">Not on the tailnet</option><option value="tagged">On a tagged device</option></select></label>
+    <label>This browser's address <select id="mock-so-away"><option value="">The saved one</option><option value="away">Another (a LAN address)</option></select></label>
     <label>Linking Authentik <select id="mock-so-link"><option value="ok">Links</option><option value="taken">Its account is someone else's here</option></select></label>
     <label>Confirming <select id="mock-so-confirm"><option value="password">Password only</option><option value="both">Password, or Authentik</option><option value="sso">Authentik only (no password)</option></select></label>
     <label>Authentik's answer <select id="mock-so-confirm-out"><option value="same">The same person</option><option value="other">Someone else</option><option value="down">Can't be reached</option></select></label>
@@ -628,6 +675,7 @@
     SO.provider = e.target.value;
     SO.tried = false;
     SO.form = "";
+    SO.draft = null;
     redraw();
   };
   group.querySelector("#mock-so-ts").onchange = (e) => {
@@ -643,6 +691,10 @@
   };
   group.querySelector("#mock-so-tailnet").onchange = (e) => {
     SO.tailnet = e.target.value;
+    redraw();
+  };
+  group.querySelector("#mock-so-away").onchange = (e) => {
+    SO.away = e.target.value === "away";
     redraw();
   };
   group.querySelector("#mock-so-link").onchange = (e) => {

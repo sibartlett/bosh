@@ -1927,6 +1927,7 @@
         <a href="#signin/ts-shared">Tailscale: a shared-in device</a>
         <a href="#invite/sso">Invitation, after Authentik</a>
         <a href="#invite/sso-taken">Invitation, Authentik account already linked</a>
+        <a href="#invite/ts">Invitation, joining with Tailscale</a>
         <a href="#signin/elsewhere">Signed out: password changed</a>
         <a href="#signin/elsewhere-admin">Signed out by an administrator</a>
         <h2>First start</h2>
@@ -2529,6 +2530,18 @@
     <div class="actions"><button class="button" id="account-button">Create account</button></div>
    </form>
    <a class="back-link" href="#invite">${icon("back")}Use a password instead</a></div>`;
+          // Joining with Tailscale: it says who the device's person is, and a password is still chosen, as
+          // Tailscale is never an account's only way in.
+          if (r.step === "ts")
+            return `<div class="panel">
+   <h1 tabindex="-1">${mock.named ? `You've been invited to ${esc(server.name)}` : "You've been invited"}</h1>
+   <p class="lede">Tailscale says this device is <strong>${esc(tsUser.unknown)}</strong>, and it's linked once you join. Choose a sign-in name and password for anywhere else.</p>
+   <form id="account-form" novalidate>
+    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} value="sam"></div></div>
+    <div class="field"><label for="new-password">Password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="new-password-rules"><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div><ul class="rules" id="new-password-rules" aria-label="Password rules"></ul></div>
+    <div class="actions"><button class="button" id="account-button">Create account</button></div>
+   </form>
+   <a class="back-link" href="#invite">${icon("back")}Back</a></div>`;
           if (r.step === "sso-taken")
             return `<div class="panel">
    <h1 tabindex="-1">That Authentik account is already here</h1>
@@ -3308,7 +3321,7 @@
           tsButton.innerHTML = `${spinner}Signing in…`;
           const to =
             parse().page === "invite"
-              ? "#invite/sso"
+              ? "#invite/ts"
               : {
                   known: "#profiles",
                   unknown: "#signin/ts-unlinked",
