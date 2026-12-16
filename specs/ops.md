@@ -202,7 +202,7 @@ Two places, each for its own kind of setting:
 | File | What | Without it |
 |---|---|---|
 | `identity.key` | The server's private key: its server id, its iroh identity ([pairing.md](pairing.md#server-identity)) | Another server: every pairing must be made again |
-| `secret.key` | 256 bits that encrypt connections' secrets, two-step secrets, AirPlay pairing keys, `.strm` addresses, web push keys and browsers' push subscriptions ([notifications.md](notifications.md#channels)) and notifier targets, and sign media addresses ([integrations.md](integrations.md#settings-and-secrets)) | Connections' secrets and notifier targets must be entered again, two-step sign-in set up again, AirPlay devices paired again, browsers' push turned on again; `.strm` addresses are read again at the next scan |
+| `secret.key` | 256 bits that encrypt connections' secrets, two-step secrets, AirPlay pairing keys, `.strm` addresses, web push keys and browsers' push subscriptions ([notifications.md](notifications.md#channels)), notifier targets and the single sign-on provider's client secret ([accounts.md](accounts.md#openid-connect)), and sign media addresses ([integrations.md](integrations.md#settings-and-secrets)) | Connections' secrets, notifier targets and the single sign-on provider's client secret must be entered again, two-step sign-in set up again, AirPlay devices paired again, browsers' push turned on again; `.strm` addresses are read again at the next scan |
 
 - Made at first start, readable only by the server's account (0600), never
   in an answer, a log, a support bundle or an export.

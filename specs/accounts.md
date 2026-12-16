@@ -508,9 +508,10 @@ once they arrive.
 
 ## Single sign-on
 
-Not built yet: built ahead of phase 1d at the owner's word, in batches
-SSO2 (OpenID Connect on the server), SSO3 (its web screens) and SSO4
-(Tailscale). The design is SSO1's: the mockup's
+Built ahead of phase 1d at the owner's word: the identity layer and
+OpenID Connect on the server, with their API, in SSO2 ([How it's
+built](#how-its-built)). Not built yet: the web screens (SSO3) and
+Tailscale (SSO4). The design is SSO1's: the mockup's
 `index.html#settings/users/sign-in`, `#account/sign-in` and `signin.html`'s
 single sign-on states ([DESIGN.md](../DESIGN.md#single-sign-on)).
 
@@ -629,8 +630,9 @@ Every way in besides a password feeds one layer, written once:
   provider's link of an account without a password can't be unlinked
   until it has one; a Tailscale link always can, as Tailscale is never an
   account's only way in. Each session records the link it signed in
-  through, from SSO2 and SSO4, which make such sessions; Unlink offers, when there are any, to sign those out too
-  (the person's own browser stays), built in SSO3; left unticked, they stay until they sign
+  through; Unlink offers, when there are any, to sign those out too
+  (the person's own browser stays: the API's `sign_out`, built in SSO2,
+  its offer in SSO3); left unticked, they stay until they sign
   out or are ended from the account's Sessions.
 - **Refused**: an identity that isn't linked is told why on the sign-in
   page, with how to join, and nothing is made: with automatic accounts
@@ -755,17 +757,63 @@ connecting (its LocalAPI `whois`):
   check for apps' sign-ins of accounts already linked, never a way to
   make or link accounts.
 
+### How it's built
+
+What the rules above leave open, as SSO2 built it:
+
+- **The flow's secrets** (`state`, `nonce` and PKCE's verifier, 256
+  random bits each) are kept in the server's memory, at most 1,000 at
+  once: a restart mid-sign-in means starting again. The browser's cookie
+  is `__Host-bosh_sso` on HTTPS (`bosh_sso` on HTTP): `HttpOnly`,
+  `SameSite=Lax`, `Path=/`, for 10 minutes, a fresh one at each start. A
+  callback in another browser is refused, and its flow can't be used
+  again.
+- **Starting**: signing in starts from a link the sign-in page follows
+  (`GET /api/v1/auth/sso/start`), which goes to the saved address first
+  when the page is at another; every other purpose starts with a `POST`
+  whose `Origin` must be the saved address's (`sso_wrong_address`, with
+  the address to open). The callback sends the browser on to the page it
+  started from, `sso` in its query saying how it went.
+- **Signing in through the provider counts as confirming** only when its
+  `auth_time` is within 5 minutes, as confirming through it does.
+- **Administration by group** applies to an account's main profile, only
+  while the provider is on: turning it off, or changing the group, ends
+  every grant. A session such an account signed in with a password is
+  never confirmed; the stored role stays a member's.
+- **Automatic accounts' names**: `preferred_username` (or the name),
+  cleaned to what a sign-in name may be, else `member`; taken, it's
+  numbered (`ada2`, `ada3`).
+- **Changing the issuer** keeps the provider's other choices and its
+  client secret; the links go.
+- **Unlinking** a provider's link needs a password or another provider's
+  link (a Tailscale one doesn't count).
+- **Signing out there**: `POST /api/v1/auth/sign-out` answers where to go
+  (`sign_out_at`) when it's on, with the provider sending the browser back
+  to the sign-in page.
+- **The ID token** is checked with ring: RSA (PKCS #1 and PSS), ECDSA
+  P-256 and P-384, and Ed25519. The issuer's keys are read again for a
+  token naming a key they don't hold, at most every 30 seconds. An issuer
+  typed with or without its last slash is saved as the provider's own.
+- **Tool tokens** aren't built yet; a group's grant works by the
+  account's role as each request reads it, which they'll take.
+
 ### Testing
 
-Tested in CI against Authelia and Authentik run in Docker: linking by
-invitation and from the account, automatic accounts for nobody, anyone
-and a group (each refusal, a name already taken made unique, never an
-administrator, never linked by name or email), the group rules,
-unlinking with and without signing out its sessions, signing in again for
-administration, two-step by `amr`, and a Quick Connect approval by an
-account with no password. tsidp is tested for signing in and linking;
-Tailscale marks it experimental, so the docs promise no more than it
-does. Tailscale sign-in is tested against the stubbed `tailscaled` above.
+The identity layer is tested against a kind of the tests' own (the
+accounts crate's tests): each way of linking, automatic accounts for
+nobody, anyone and a group (each refusal, a name already taken made
+unique, never an administrator, never linked by name or email), the
+group's grant, confirming through the provider, unlinking with and
+without signing out its sessions, and accounts without a password.
+OpenID Connect is tested against a provider of the tests' own (every
+check of the ID token, keys read again, userinfo's groups), and in CI
+against Authelia and Authentik run in Docker
+(`crates/oidc/tests/providers/run.sh`, which needs Docker): signing in,
+and signing in again for confirming. A Quick Connect approval by an
+account with no password comes with SSO3. tsidp is tested for signing in
+and linking; Tailscale marks it experimental, so the docs promise no more
+than it does. Tailscale sign-in is tested against the stubbed
+`tailscaled` above.
 
 ## Two-step sign-in
 
