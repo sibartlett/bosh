@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_links SET name = ?2, last_used = ?3, admin_until = ?4, second_factor = ?5 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "446ef463c11a7009f0f5022dbd77a732e533ae6495f5f3254a29f8dad70eecda"
+}

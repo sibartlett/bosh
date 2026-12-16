@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 0 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "847556a3c2e6eb99b191407bf14055561d21348ae843e2a62eef0e29674ff0f4"
+}

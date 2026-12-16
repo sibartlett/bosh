@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
+  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      a.password_hash IS NOT NULL AS \"password!: bool\",\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,14 @@
         }
       },
       {
-        "name": "last_seen!: i64",
+        "name": "password!: bool",
         "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "last_seen!: i64",
+        "ordinal": 8,
         "type_info": "Null",
         "origin": "Expression"
       }
@@ -98,8 +104,9 @@
       true,
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "3ab674ed9324e6a6f1fc61d5719ce4751bc6f8b79cbebb67ed407aba96646d99"
+  "hash": "2e697bb0c2ce61bab529013cc5b0758820c8ea0194e2d7ea354f8d5c2cd08010"
 }

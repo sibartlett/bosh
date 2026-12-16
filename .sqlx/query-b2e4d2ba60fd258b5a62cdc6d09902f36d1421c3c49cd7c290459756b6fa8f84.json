@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.name FROM sign_in_links l JOIN accounts a ON a.id = l.account_id\n             WHERE l.provider_id = ?1 AND a.password_hash IS NULL ORDER BY a.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b2e4d2ba60fd258b5a62cdc6d09902f36d1421c3c49cd7c290459756b6fa8f84"
+}

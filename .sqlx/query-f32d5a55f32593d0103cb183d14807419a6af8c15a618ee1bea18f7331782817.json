@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\",\n                      (SELECT MAX(l.admin_until) FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id\n                       WHERE l.account_id = p.account_id AND sp.enabled = 1 AND l.admin_until > ?2) AS \"admin_until?: i64\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
   "describe": {
     "columns": [
       {
@@ -96,10 +96,16 @@
             "name": "name"
           }
         }
+      },
+      {
+        "name": "admin_until?: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -110,8 +116,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "b6debd9ebe7546bc269ba14c64adbcb54bae5bc5f62b3e878a2f57abe9e92afb"
+  "hash": "f32d5a55f32593d0103cb183d14807419a6af8c15a618ee1bea18f7331782817"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_links SET admin_until = NULL WHERE provider_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0ffc926365e924b90f49124ed990882f5031a85fd98a5f6977bd7e190356f882"
+}

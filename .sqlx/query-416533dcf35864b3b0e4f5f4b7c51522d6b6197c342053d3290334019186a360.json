@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"provider!: Uuid\", s.id_token FROM sessions s\n               JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id\n               WHERE s.token_hash = ?1 AND p.sign_out_there = 1 AND p.enabled = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "id_token",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id_token"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "416533dcf35864b3b0e4f5f4b7c51522d6b6197c342053d3290334019186a360"
+}

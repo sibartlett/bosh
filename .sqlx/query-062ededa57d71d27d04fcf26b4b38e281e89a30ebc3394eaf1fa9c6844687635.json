@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT admin_group FROM sign_in_providers WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "admin_group",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "admin_group"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "062ededa57d71d27d04fcf26b4b38e281e89a30ebc3394eaf1fa9c6844687635"
+}

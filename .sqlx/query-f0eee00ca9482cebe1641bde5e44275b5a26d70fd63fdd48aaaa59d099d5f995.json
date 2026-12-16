@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(l.admin_until) AS \"admin_until?: i64\" FROM sign_in_links l\n               JOIN sign_in_providers sp ON sp.id = l.provider_id\n               WHERE l.account_id = ?1 AND sp.enabled = 1 AND l.admin_until > ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "admin_until?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f0eee00ca9482cebe1641bde5e44275b5a26d70fd63fdd48aaaa59d099d5f995"
+}

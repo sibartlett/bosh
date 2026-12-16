@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", kind, name, enabled AS \"enabled: bool\", settings, address,\n                      secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,\n                      admin_group, sign_out_there AS \"sign_out_there: bool\", state, state_at, created\n               FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "enabled: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "settings",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "name": "secret_nonce",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "secret_nonce"
+          }
+        }
+      },
+      {
+        "name": "secret_sealed",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "secret_sealed"
+          }
+        }
+      },
+      {
+        "name": "new_accounts",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "new_accounts"
+          }
+        }
+      },
+      {
+        "name": "new_accounts_group",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "new_accounts_group"
+          }
+        }
+      },
+      {
+        "name": "new_accounts_limits",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "new_accounts_limits"
+          }
+        }
+      },
+      {
+        "name": "admin_group",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "admin_group"
+          }
+        }
+      },
+      {
+        "name": "sign_out_there: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "sign_out_there"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "state_at",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "state_at"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "created"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "21a7d0f6d45023d81b2e1c142943ae847bc7a9986c33472726a0f3a28f1280ce"
+}

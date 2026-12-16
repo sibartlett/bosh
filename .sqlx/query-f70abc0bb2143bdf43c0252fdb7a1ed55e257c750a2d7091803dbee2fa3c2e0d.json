@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sign_in_links (id, provider_id, subject, account_id, name, created, last_used, admin_until, second_factor)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "f70abc0bb2143bdf43c0252fdb7a1ed55e257c750a2d7091803dbee2fa3c2e0d"
+}

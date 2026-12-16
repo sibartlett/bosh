@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT name, password_hash IS NOT NULL AS \"password!: bool\" FROM accounts WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "password!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "db645d06a1ba982f8dd219008e37210850cf8e1ad6aaa7ef4c7653f4f03c4af1"
+}

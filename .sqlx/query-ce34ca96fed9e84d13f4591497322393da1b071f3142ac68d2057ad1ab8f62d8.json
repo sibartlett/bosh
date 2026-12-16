@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"link!: Uuid\", l.account_id AS \"account!: Uuid\", a.disabled AS \"disabled!: bool\"\n               FROM sign_in_links l JOIN accounts a ON a.id = l.account_id\n               WHERE l.provider_id = ?1 AND l.subject = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "link!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_links",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_links",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "disabled!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "disabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ce34ca96fed9e84d13f4591497322393da1b071f3142ac68d2057ad1ab8f62d8"
+}

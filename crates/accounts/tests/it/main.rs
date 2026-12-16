@@ -5,3 +5,4 @@ mod app_passwords;
 mod household;
 mod quick_connect;
 mod sign_in;
+mod sso;
