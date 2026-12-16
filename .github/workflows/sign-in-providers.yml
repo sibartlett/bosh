@@ -13,7 +13,7 @@ on:
       - Cargo.lock
       - .github/workflows/sign-in-providers.yml
   push:
-    branches: [main, feature/oidc]
+    branches: [main]
     paths:
       - crates/oidc/**
       - crates/accounts/src/sso/**
