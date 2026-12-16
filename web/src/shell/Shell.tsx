@@ -22,7 +22,18 @@ import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, isAdmin, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, prefersStill, ServerBar } from "../ui";
+import {
+  BrandIcon,
+  Icon,
+  kindIcon,
+  Logo,
+  Menu,
+  menuItemClass,
+  PHONE,
+  prefersStill,
+  ServerBar,
+  useMediaQuery,
+} from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { playingQuery } from "./playing";
 import { useScrollPlace } from "./scrollPlace";
@@ -291,7 +302,9 @@ function Sidebar(props: {
 }) {
   const { libraries, live, downloads, admin, collapsed, moving, onToggle } = props;
   // What the server is doing is an administrator's to watch.
-  const playing = useQuery({ ...playingQuery, enabled: admin }).data ?? 0;
+  // Not on phones, where the sidebar isn't drawn.
+  const onPhone = useMediaQuery(PHONE);
+  const playing = useQuery({ ...playingQuery, enabled: admin && !onPhone }).data ?? 0;
   const { t } = useTranslation("shell");
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.

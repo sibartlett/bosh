@@ -70,7 +70,7 @@ export default function ActivityPage({ me }: { me: Me }) {
 /** "Activity", what it holds, Live, and the tabs; a trouble notice while live updates are lost. */
 function Head() {
   const tabs = useActiveTab();
-  const { t } = useTranslation(["activity", "shell"]);
+  const { t } = useTranslation("activity");
   const live = useLive();
   // The count beside Now playing: what the page shows, from the same query.
   const sessions = useQuery(sessionsQuery);

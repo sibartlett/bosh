@@ -147,6 +147,12 @@ async function journey(browser, scenario, path, tv, run) {
     if (selector) await focus(selector);
   };
   const pad = (i) => page.evaluate((i) => window.pressPad(i), i);
+  // Presses a key until focus is on what the selector names, a few times at most.
+  const until = async (key, selector, most = 12) => {
+    const there = () => page.evaluate((selector) => document.activeElement.matches(selector), selector);
+    for (let i = 0; i < most && !(await there()); i++) await page.keyboard.press(key);
+    await focus(selector);
+  };
   try {
     const offline = scenario === "offline";
     await page.route("**/*", offline ? serveOffline : serve);
@@ -154,7 +160,7 @@ async function journey(browser, scenario, path, tv, run) {
     await page.addInitScript(setup, { tv, scenario });
     await page.goto(new URL(path, offline ? new URL("/", base) : base).href);
     if (!offline) await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
-    await run({ page, focus, key, pad });
+    await run({ page, focus, key, pad, until });
     assert.deepEqual(errors, []);
     assert.deepEqual(await accessibility(page), []);
     console.log(browser.browserType().name(), scenario, "passed");
@@ -329,21 +335,20 @@ for (const engine of [chromium, webkit]) {
       await focus(".p-qbtn, .p-play");
       assert.equal(page.url(), player);
     });
-    await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key }) => {
+    await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key, until }) => {
       await page.locator("input[name=look-palette][value=tide]").waitFor({ state: "attached" });
       // The page scrolls itself to Appearance, so it opens on what shows there: not on its
       // area's link, now out of sight, nor in the Name field.
       await focus("[data-nav-rows] :is(a, button, input:not([type=text]))");
       const box = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
       assert.ok(box.top >= 0 && box.bottom <= page.viewportSize().height, "focus opens in sight");
-      for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement.name === "look-palette")); i++)
-        await key("ArrowDown");
+      await until("ArrowDown", "[name=look-palette]");
       // Into a set of choices: on the chosen one, and Left and Right choose along it.
       await focus("input[name=look-palette][value=bosh]:checked");
       await key("ArrowRight", "input[name=look-palette]:checked:not([value=bosh])");
       await key("ArrowLeft", "input[name=look-palette][value=bosh]:checked");
     });
-    await journey(browser, "account administration", "settings/users", true, async ({ page, focus, key }) => {
+    await journey(browser, "account administration", "settings/users", true, async ({ page, focus, key, until }) => {
       const guest = page.locator('a[href$="/settings/users/a/demo-guest"]');
       await guest.waitFor();
       await focus('[data-tv=list] a[href$="/settings/users"]');
@@ -351,9 +356,7 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowRight", "[data-nav-rows] :is(a, button)");
       await key("ArrowLeft", '[data-tv=list] a[href$="/settings/users"]');
       await key("ArrowRight", "[data-nav-rows] :is(a, button)");
-      for (let i = 0; i < 6 && !(await page.evaluate(() => document.activeElement.matches("input[value=all]"))); i++)
-        await key("ArrowDown");
-      await focus("input[value=all]");
+      await until("ArrowDown", "input[value=all]");
       await key("ArrowRight", "input[value=admins]:checked");
       await guest.waitFor({ state: "hidden" });
       await page.locator('a[href$="/settings/users/a/demo-account"]').waitFor();
@@ -367,17 +370,11 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
       await key("ArrowRight", ".resume-card, .resume-hide");
     });
-    await journey(browser, "activity", "", true, async ({ page, focus, key }) => {
+    await journey(browser, "activity", "", true, async ({ page, focus, key, until }) => {
       // Activity is the sidebar's, above Settings: chosen there, it's marked current and keeps focus.
       await focus(".resume-card");
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
-      for (
-        let i = 0;
-        i < 12 && !(await page.evaluate(() => document.activeElement.matches('a[href$="/activity"]')));
-        i++
-      )
-        await key("ArrowDown");
-      await focus('[data-tv=rail] a[href$="/activity"]');
+      await until("ArrowDown", '[data-tv=rail] a[href$="/activity"]');
       await key("Enter", '[data-tv=rail] a[href$="/activity"][aria-current=page]');
       await page.locator(".act-tabs a[aria-current=page]").waitFor();
       assert.equal(await page.locator('main a[href$="/settings"]').count(), 0, "no link back to Settings");
@@ -401,7 +398,7 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
       await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
     });
-    await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key }) => {
+    await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key, until }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');
       await page.locator("[data-nav-rows] :is(button, input, select)").first().waitFor();
       await key("ArrowRight", "[data-nav-rows] :is(a, button, input, select)");
@@ -415,7 +412,7 @@ for (const engine of [chromium, webkit]) {
           return { inside: !!here.closest("[data-nav-rows]"), id: here.outerHTML, top: box.top, bottom: box.bottom };
         });
         assert.ok(at.inside, "Down left the form for " + at.id);
-        assert.ok(at.top >= 0 && at.bottom <= 830, "focus out of sight on " + at.id);
+        assert.ok(at.top >= 0 && at.bottom <= page.viewportSize().height, "focus out of sight on " + at.id);
         if (seen.has(at.id)) break;
         seen.add(at.id);
       }
@@ -423,9 +420,7 @@ for (const engine of [chromium, webkit]) {
       // Right at a row's end stays; Left from its start returns to the area.
       for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
       assert.ok(await page.evaluate(() => !!document.activeElement.closest("[data-nav-rows]")));
-      for (let i = 0; i < 8 && !(await page.evaluate(() => !!document.activeElement.closest("[data-tv=list]"))); i++)
-        await page.keyboard.press("ArrowLeft");
-      await focus('[data-tv=list] a[href$="/settings/playback"]');
+      await until("ArrowLeft", '[data-tv=list] a[href$="/settings/playback"]');
       // Choosing another area keeps focus on it.
       await key("ArrowUp", "[data-tv=list] a");
       const href = await page.evaluate(() => document.activeElement.getAttribute("href"));

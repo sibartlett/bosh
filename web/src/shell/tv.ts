@@ -9,7 +9,7 @@ import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
-import { rows, scrolledAway } from "../navigation/rows";
+import { currentList, currentOf, rows, scrolledAway } from "../navigation/rows";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -153,7 +153,7 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     }
     // Right from the list goes to the page's start, not whatever is level.
     if (key === "ArrowRight" && part(from) === "list" && to === "page") {
-      const start = listReturn?.isConnected && all.includes(listReturn) ? currentOf(listReturn) : pageStart();
+      const start = listReturn && all.includes(listReturn) ? currentOf(listReturn) : pageStart();
       return start && all.includes(start) ? start : found;
     }
     return found;
@@ -325,14 +325,6 @@ function pageStart() {
   return currentOf([...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0]);
 }
 
-/** Into tabs or a set of choices: the one that's current, as a row's move lands. */
-function currentOf<T extends HTMLElement | undefined>(start: T): T | HTMLElement {
-  const group = start?.matches("nav a, input[type=radio]") && start.closest("nav, [role=radiogroup], fieldset");
-  const current =
-    group && [...group.querySelectorAll<HTMLElement>("a[aria-current], input[type=radio]:checked")].find(available);
-  return current || start;
-}
-
 let following: (() => void) | undefined;
 
 /** A page that scrolls itself to a section after opening leaves a focused link behind: follow it. */
@@ -354,11 +346,6 @@ function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, ne
   window.addEventListener("scroll", moved, { passive: true });
   window.addEventListener("keydown", stop, true);
   following = stop;
-}
-
-function currentList() {
-  const link = document.querySelector<HTMLElement>("[data-tv=list] a[aria-current]");
-  return link && available(link) ? link : undefined;
 }
 
 function shellStart() {
@@ -452,7 +439,8 @@ function focusFirst(key?: string) {
     if (fallback && part(fallback) === "bar") {
       pending = new MutationObserver(() => {
         if (document.activeElement !== fallback) return cancelPending();
-        const start = currentList() ?? pageStart();
+        // Cheap first: most changes while a page loads add nothing to land on.
+        const start = currentList() ?? (main.querySelector(focusable) ? pageStart() : undefined);
         if (!start) return;
         cancelPending();
         start.focus({ preventScroll: true });
@@ -533,13 +521,14 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const overlay = scope() !== document;
   if (here) {
     // A dialog's form moves by rows, as a page's does. Nothing else of the page's applies in it.
-    const result = (overlay ? (input: Parameters<typeof navigate>[0]) => rows(input) ?? "exit" : navigate)({
-      from: here,
-      key: e.key,
-      pad,
-      nearest: (within) => closest(here, e.key, within),
-      rail: currentRail,
-    });
+    const result =
+      (overlay ? rows : navigate)({
+        from: here,
+        key: e.key,
+        pad,
+        nearest: (within) => closest(here, e.key, within),
+        rail: currentRail,
+      }) ?? "exit";
     if (result === "native") return;
     if (result !== "exit") {
       e.preventDefault();
@@ -588,12 +577,7 @@ export function keepSidebarFocus() {
   if (!directional() || !(here instanceof HTMLElement)) return false;
   if (here.matches("[data-tv=rail] a[aria-current=page]")) return true;
   // So does a list of areas, a tab or a choice that's still there on the new page.
-  return (
-    !!here.closest("main") &&
-    here.matches("[data-tv=list] a, nav a, input[type=radio]") &&
-    here.isConnected &&
-    available(here)
-  );
+  return !!here.closest("main") && here.matches("nav a, input[type=radio]") && available(here);
 }
 
 function desktopPage() {
@@ -880,13 +864,11 @@ export function useTvFocus() {
       removed.disconnect();
       disabled.disconnect();
       const here = document.activeElement;
-      if (here && !nowhere(here)) {
-        inList = !!here.closest("[data-tv=list]");
-        inPage = !inList && !!here.closest("main");
-        inTabs = !inList && !!here.closest("main nav");
-        inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
-      }
       if (!here || nowhere(here)) return;
+      inList = !!here.closest("[data-tv=list]");
+      inPage = !inList && !!here.closest("main");
+      inTabs = !inList && !!here.closest("main nav");
+      inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
       cancelPending();
       if (!directional() || !here.closest("main") || scope() !== document) return;
       tracked = here;

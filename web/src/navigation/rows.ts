@@ -7,48 +7,64 @@ import { controlDirection } from "./controls";
 import { across, forward, type Handler } from "./direction";
 import { segmentInput } from "./segments";
 
-/** Whether a scrolling box el sits in, and from doesn't, has it out of view. */
-export function scrolledAway(from: Element, el: Element) {
+const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
+
+/** The area you're in, in the list of areas beside a page. */
+export function currentList() {
+  const link = document.querySelector<HTMLElement>("[data-tv=list] a[aria-current]");
+  return link && usable(link) ? link : undefined;
+}
+
+/** Into tabs or a set of choices: the one that's current, not the nearest. */
+export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTMLElement {
+  const group = start?.matches("nav a, input[type=radio]") && start.closest("nav, [role=radiogroup], fieldset");
+  const current =
+    group && [...group.querySelectorAll<HTMLElement>("a[aria-current], input[type=radio]:checked")].find(usable);
+  return current || start;
+}
+
+const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
+
+/**
+ * Whether a scrolling box el sits in, and from doesn't, has it out of view.
+ * `boxes` remembers each box's edges (none for one that doesn't clip) while
+ * many controls are asked about at once.
+ */
+export function scrolledAway(from: Element, el: Element, boxes = new Map<Element, DOMRect | null>()) {
   const r = el.getBoundingClientRect();
   for (let box = el.parentElement; box && !box.matches("main, dialog, body"); box = box.parentElement) {
     if (box.contains(from)) return false;
-    if (!box.matches(".poster-row")) {
-      const style = getComputedStyle(box);
-      const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
-      if (!clips(style.overflowX) && !clips(style.overflowY)) continue;
+    let b = boxes.get(box);
+    if (b === undefined) {
+      const style = box.matches(".poster-row") ? undefined : getComputedStyle(box);
+      b = !style || clips(style.overflowX) || clips(style.overflowY) ? box.getBoundingClientRect() : null;
+      boxes.set(box, b);
     }
-    const b = box.getBoundingClientRect();
-    if (!b.width || !b.height) continue;
+    if (!b || !b.width || !b.height) continue;
     if (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom) return true;
   }
   return false;
 }
 
-type Box = { el: HTMLElement; r: DOMRect };
+type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null };
 
 function rowsOf(area: Element, from: Element): Box[][] {
+  const clipping = new Map<Element, DOMRect | null>();
   const boxes = [...area.querySelectorAll<HTMLElement>(focusable)]
     .filter(
       (el) =>
-        el === from ||
-        (!el.matches(":disabled, [aria-disabled=true]") &&
-          el.closest("[data-nav-rows]") === area &&
-          shown(el) &&
-          !scrolledAway(from, el)),
+        el === from || (el.closest("[data-nav-rows]") === area && usable(el) && !scrolledAway(from, el, clipping)),
     )
     // A scrolling box that can take focus isn't a stop of its own: what's in it is.
     .filter((el, _, all) => el === from || !all.some((other) => other !== el && el.contains(other)))
-    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .map((el) => ({ el, r: el.getBoundingClientRect(), drawn: el.closest("[data-nav-row]") }))
     .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
   const rows: Box[][] = [];
-  const drawn = (box: Box) => box.el.closest("[data-nav-row]");
   for (const box of boxes) {
     // In the row it's marked as part of (a card whose controls sit at
     // different heights), else the one whose first control it mostly sits level with.
-    const mine = drawn(box);
     const row = rows.find(([first]) => {
-      const theirs = drawn(first!);
-      if (mine || theirs) return mine === theirs;
+      if (box.drawn || first!.drawn) return box.drawn === first!.drawn;
       const overlap = Math.min(first!.r.bottom, box.r.bottom) - Math.max(first!.r.top, box.r.top);
       return overlap > Math.min(first!.r.height, box.r.height) / 2;
     });
@@ -91,15 +107,14 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   // Radios side by side keep Left and Right. One above another are left
   // with them, as any other control is: OK chooses.
   const beside = radio(from) && next && radio(next) && next.name === from.name;
-  if (!(radio(from) && !beside)) {
+  if (!radio(from) || beside) {
     const own = controlDirection(from, key, pad);
     if (own !== "exit") return own;
   }
   if (across(key)) {
     if (next) return next;
     if (key !== "ArrowLeft" || overlay) return "handled";
-    const list = document.querySelector<HTMLElement>("[data-tv=list] a[aria-current]");
-    return (list && shown(list) ? list : rail()) ?? "handled";
+    return currentList() ?? rail() ?? "handled";
   }
   const back = cameFrom.get(from);
   const to = all[at + (key === "ArrowDown" ? 1 : -1)];
@@ -118,13 +133,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
     return overlap > 0 ? -overlap / Math.min(r.width, c.width) : Math.abs(r.left - c.left) + 1;
   };
   let target = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
-  if (!returned) {
-    // Into tabs or a set of choices: the one that's current, not the nearest.
-    const group = target.closest("nav, [role=radiogroup], fieldset");
-    const current =
-      group && to.find(({ el }) => group.contains(el) && el.matches("[aria-current], input[type=radio]:checked"));
-    if (current && !group.contains(from) && (radio(target) || target.matches("nav a"))) target = current.el;
-  }
+  if (!returned && !target.closest("nav, [role=radiogroup], fieldset")?.contains(from)) target = currentOf(target);
   cameFrom.set(target, { key, el: from });
   return target;
 };
