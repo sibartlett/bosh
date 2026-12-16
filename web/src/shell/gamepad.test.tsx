@@ -571,6 +571,98 @@ test("Right from the sidebar returns to the page's current tab, not the tab focu
   expect(focused()).toBe("5");
 });
 
+test("the server's bar under the top bar is reached from the top bar, the list and a form's top row", () => {
+  setTvMode(true);
+  render(
+    <>
+      <header data-tv="bar">
+        <button data-n="1">Menu</button>
+      </header>
+      <div role="status" data-tv="bar">
+        <button data-n="4">Reload</button>
+      </div>
+      <main>
+        <nav data-tv="list">
+          <a href="/settings/server" aria-current="page" data-n="6">
+            Server
+          </a>
+        </nav>
+        <div data-nav-rows="">
+          <button data-n="7">Rename</button>
+        </div>
+      </main>
+    </>,
+  );
+  const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+  screen.getByText("Menu").focus();
+  key("ArrowDown");
+  expect(focused()).toBe("4");
+  key("ArrowDown");
+  expect(focused()).toBe("6");
+  key("ArrowUp");
+  expect(focused()).toBe("4");
+  screen.getByText("Rename").focus();
+  key("ArrowUp");
+  expect(focused()).toBe("4");
+});
+
+test("a page's heading in a form finds the page's start sideways, as anywhere", () => {
+  setTvMode(true);
+  render(
+    <main>
+      <div data-nav-rows="">
+        <h1 tabIndex={-1} data-n="0">
+          Sessions
+        </h1>
+        <button data-n="3">Sign out everywhere</button>
+      </div>
+    </main>,
+  );
+  const heading = screen.getByRole("heading");
+  heading.focus();
+  fireEvent.keyDown(heading, { key: "ArrowRight" });
+  expect(focused()).toBe("3");
+});
+
+test("a question over a dialog moves among its own buttons, not the dialog's rows", () => {
+  setTvMode(true);
+  render(
+    <dialog open data-nav-rows="">
+      <button data-n="0">Name</button>
+      <button data-n="4">Cancel</button>
+      <dialog open>
+        <button data-n="3">Keep editing</button>
+        <button data-n="5">Discard</button>
+      </dialog>
+    </dialog>,
+  );
+  const keep = screen.getByText("Keep editing");
+  keep.focus();
+  fireEvent.keyDown(keep, { key: "ArrowRight" });
+  expect(focused()).toBe("5");
+});
+
+test("into one of a fieldset's sets of choices, focus lands on that set's own choice", () => {
+  setTvMode(true);
+  render(
+    <main>
+      <div data-nav-rows="">
+        <fieldset>
+          <input type="radio" name="a" aria-label="A1" defaultChecked data-n="0" />
+          <input type="radio" name="a" aria-label="A2" data-n="1" />
+          <input type="radio" name="b" aria-label="B1" data-n="3" />
+          <input type="radio" name="b" aria-label="B2" defaultChecked data-n="4" />
+        </fieldset>
+        <button data-n="6">Save</button>
+      </div>
+    </main>,
+  );
+  const save = screen.getByText("Save");
+  save.focus();
+  fireEvent.keyDown(save, { key: "ArrowUp" });
+  expect(focused()).toBe("4");
+});
+
 test("a control scrolled out of a list isn't a target from outside it", () => {
   setTvMode(true);
   render(

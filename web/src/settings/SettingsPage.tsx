@@ -4,7 +4,7 @@
 // Only areas that are built are listed: Settings → Logs reads the server's
 // and the transcoder's logs (settings/logs).
 import type { ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
+import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
 import { cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
@@ -122,7 +122,8 @@ function Index() {
 
 function ActivityMoved() {
   const rest = useParams()["*"];
-  return <Navigate to={rest ? `/activity/${rest}` : "/activity"} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={`${rest ? `/activity/${rest}` : "/activity"}${search}${hash}`} replace />;
 }
 
 function AreaById() {

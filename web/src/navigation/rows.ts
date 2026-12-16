@@ -18,9 +18,26 @@ export function currentList() {
 /** Into tabs or a set of choices: the one that's current, not the nearest. */
 export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTMLElement {
   const group = start?.matches("nav a, input[type=radio]") && start.closest("nav, [role=radiogroup], fieldset");
-  const current =
-    group && [...group.querySelectorAll<HTMLElement>("a[aria-current], input[type=radio]:checked")].find(usable);
-  return current || start;
+  if (!group) return start;
+  // A radio's own set, by its name: a fieldset can hold several.
+  const own =
+    start instanceof HTMLInputElement
+      ? `input[type=radio][name="${CSS.escape(start.name)}"]:checked`
+      : "a[aria-current]";
+  return [...group.querySelectorAll<HTMLElement>(own)].find(usable) || start;
+}
+
+/** Whether a box holding el, inside the open dialog, can still scroll that way: the arrow scrolls it. */
+export function canScroll(el: Element, key: string) {
+  if (key !== "ArrowUp" && key !== "ArrowDown") return false;
+  const top = el.closest("dialog, [role=dialog], .p-queue");
+  for (let box = el.parentElement; box && top?.contains(box); box = box.parentElement) {
+    if (box.scrollHeight <= box.clientHeight + 1) continue;
+    const { overflowY } = getComputedStyle(box);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    if (key === "ArrowDown" ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0) return true;
+  }
+  return false;
 }
 
 const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
@@ -88,17 +105,29 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   // A segmented control's own handler takes Left and Right.
   if (across(key) && from.matches(segmentInput)) return;
   const overlay = area.closest("dialog, [role=dialog]");
+  // A question over a dialog (Discard changes?) isn't one of its rows: it moves by distance, among its own.
+  const open = from.closest("dialog, [role=dialog]");
+  if (open && open !== overlay) return;
   const all = rowsOf(area, from);
   // From a heading or a box that holds controls: into what's below it, or above.
   if (!from.matches(focusable) || all.some((row) => row.some((box) => box.el !== from && from.contains(box.el)))) {
-    if (across(key)) return "handled";
+    // A box of its own (Logs' lines) keeps the keys it takes; Left still reaches the list.
+    if (from.matches(focusable)) {
+      const own = controlDirection(from, key, pad);
+      if (own !== "exit") return own;
+    }
+    if (across(key)) {
+      // A page's heading (where focus goes when what it had is gone) finds the page's start, as anywhere.
+      if (from.matches("h1")) return;
+      return key === "ArrowLeft" && !overlay ? (currentList() ?? rail() ?? "handled") : "handled";
+    }
     const top = from.getBoundingClientRect().top;
     const others = all.map((row) => row.filter((box) => box.el !== from)).filter((row) => row.length);
     const to =
       key === "ArrowDown"
         ? others.find((row) => row[0]!.r.top >= top - 1)
         : [...others].reverse().find((row) => row[0]!.r.bottom <= top + 1);
-    return to?.[0]!.el ?? (overlay ? "handled" : "exit");
+    return to?.[0]!.el ?? (overlay ? (canScroll(from, key) ? "native" : "handled") : "exit");
   }
   const at = all.findIndex((row) => row.some((box) => box.el === from));
   const row = all[at]!;
@@ -119,7 +148,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const back = cameFrom.get(from);
   const to = all[at + (key === "ArrowDown" ? 1 : -1)];
   if (!to) {
-    if (overlay) return "handled";
+    if (overlay) return canScroll(from, key) ? "native" : "handled";
     // Below the last row there may be a part that keeps its own columns.
     if (key === "ArrowDown") return "exit";
     const bar = [...document.querySelectorAll<HTMLElement>("[data-tv=bar] :is(a[href], button, input)")].filter(shown);

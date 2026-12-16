@@ -9,7 +9,7 @@ import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
-import { currentList, currentOf, rows, scrolledAway } from "../navigation/rows";
+import { canScroll, currentList, currentOf, rows, scrolledAway } from "../navigation/rows";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -90,7 +90,8 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
     return here === "rail" ? [of("list", "page", "panel")] : [of("page", "panel")];
   }
   if (here === "rail" || here === "panel") return [of(here)];
-  if (here === "bar") return key === "ArrowUp" ? [] : [of("page"), of("list")];
+  // The server's own bar under the top bar (a newer version, out of reach) is the bar's too.
+  if (here === "bar") return key === "ArrowUp" ? [of("bar")] : [of("bar"), of("page"), of("list")];
   return key === "ArrowUp" ? [of(here), of("bar")] : [of(here)];
 }
 
@@ -104,6 +105,22 @@ let inList = false;
 let inPage = false;
 let inTabs = false;
 let inChoice = "";
+// The link focus was on, so only the page it chose keeps focus on it, not one Back returned to.
+let inHref: string | null = null;
+
+/** The current link, if it's the one focus was on when it was chosen. */
+function chosen(link: HTMLElement | undefined) {
+  return link && link.getAttribute("href") === inHref ? link : undefined;
+}
+
+/** Forgets where focus was, as a new session of arrows would. */
+function forgetPlace() {
+  railReturn = listReturn = null;
+  inList = inPage = inTabs = false;
+  inChoice = "";
+  inHref = null;
+  following?.();
+}
 /**
  * The nearest target that way, preferring ones in line with focus. Into
  * the sidebar from the page, focus lands where you are, not on whatever
@@ -123,7 +140,9 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   // Down from the top bar, beside a list of areas: the area you're in, not the page's first field.
   if (key === "ArrowDown" && part(from) === "bar") {
     const list = currentList();
-    if (list && all.includes(list)) return list;
+    const below = from.getBoundingClientRect().bottom;
+    const strip = all.some((el) => part(el) === "bar" && el.getBoundingClientRect().top >= below);
+    if (list && !strip && all.includes(list)) return list;
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
@@ -336,15 +355,15 @@ function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, ne
     stop();
     next()?.focus({ preventScroll: true });
   };
+  // Until the person acts: a page can scroll itself once its data arrives, however long that takes.
+  const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
   const stop = () => {
     window.removeEventListener("scroll", moved);
-    window.removeEventListener("keydown", stop, true);
-    clearTimeout(timer);
+    for (const type of acts) window.removeEventListener(type, stop, true);
     following = undefined;
   };
-  const timer = setTimeout(stop, 1500);
   window.addEventListener("scroll", moved, { passive: true });
-  window.addEventListener("keydown", stop, true);
+  for (const type of acts) window.addEventListener(type, stop, { capture: true, passive: true });
   following = stop;
 }
 
@@ -374,9 +393,11 @@ function focusFirst(key?: string) {
   // An area chosen from the list beside it: focus stays on the list.
   const kept =
     // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
-    ((inList || !inPage) && currentList()) ||
+    (inList ? chosen(currentList()) : !inPage && currentList()) ||
     (inTabs &&
-      [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available)) ||
+      chosen(
+        [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available),
+      )) ||
     (inChoice &&
       [...main.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].find(
         (el) => el.name === inChoice && available(el),
@@ -553,7 +574,7 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const skipped = new Set<HTMLElement>();
   let next = nearest(here, e.key, skipped);
   // Nowhere to go: the page behind a dialog doesn't scroll, and a radio keeps its choice.
-  if (!next && (overlay || here.matches("input[type=radio]"))) e.preventDefault();
+  if (!next && ((overlay && !canScroll(here, e.key)) || here.matches("input[type=radio]"))) e.preventDefault();
   if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
@@ -596,7 +617,9 @@ function leaveArrows(e?: PointerEvent) {
     if (e.type === "pointermove" && e.clientX === pointerX && e.clientY === pointerY) return;
     pointerX = e.clientX;
     pointerY = e.clientY;
-  } else desktopStop = null;
+  }
+  // Tab starts from a click, not from where the arrows were.
+  if (e?.type !== "pointermove") desktopStop = null;
   if (e?.type !== "pointermove") {
     forgetField();
     cancelPending();
@@ -605,7 +628,7 @@ function leaveArrows(e?: PointerEvent) {
   if (!desktopArrows && !pad) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
   desktopArrows = false;
-  railReturn = null;
+  railReturn = listReturn = null;
   if (onTv()) return;
   cancelPending();
   // Tab keeps native focus. A pointer hides the arrow ring without losing
@@ -756,7 +779,7 @@ export function setTvMode(on: boolean) {
     }
   }
   if (on) listen();
-  else railReturn = null;
+  else forgetPlace();
   document.documentElement.classList.toggle("tv", on);
   tvWatchers.forEach((changed) => changed());
 }
@@ -786,7 +809,7 @@ export function turnOnTv() {
 /** Stops TV mode: for tests. */
 export function stopTv() {
   pointerX = pointerY = undefined;
-  railReturn = null;
+  forgetPlace();
   leaveArrows();
   document.removeEventListener("keydown", onKey, true);
   document.removeEventListener("keydown", desktopKey);
@@ -869,10 +892,14 @@ export function useTvFocus() {
       inPage = !inList && !!here.closest("main");
       inTabs = !inList && !!here.closest("main nav");
       inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
+      inHref = here.getAttribute("href");
       cancelPending();
       if (!directional() || !here.closest("main") || scope() !== document) return;
       tracked = here;
       disabled.observe(here, { attributeFilter: ["disabled"] });
+      // A form disables its controls through their fieldset while it saves.
+      const set = here.closest("fieldset");
+      if (set) disabled.observe(set, { attributeFilter: ["disabled"] });
       for (let parent = here.parentElement; parent; parent = parent.parentElement) {
         removed.observe(parent, { childList: true });
         if (parent.localName === "main") break;

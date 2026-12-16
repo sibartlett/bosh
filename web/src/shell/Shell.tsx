@@ -240,7 +240,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <div className="flex min-w-0 flex-col">
           <TopBar me={me} />
           {/* Always in the page, so what fills it is heard. */}
-          <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+          <div role="status" data-tv="bar" className="sticky top-[52px] z-10 wide:top-[60px]">
             {reach.state && (
               <ServerBar
                 state={reach.state}

@@ -2097,7 +2097,8 @@ confirmed web-client session:
   the menu, and Right moves into the page: to the control the sidebar
   was reached from, else the list of areas beside the page, else where
   the page starts. Down from the top bar beside such a list lands on the
-  area you're in.
+  area you're in (on the server's bar under it first, while one shows: a
+  newer version, or the server out of reach).
 - **Settings and Account** (their list of areas beside the page): the
   list is a part of its own, as the sidebar is. Choosing an area keeps
   focus on its link; Up and Down stay in the list; Right goes to the
