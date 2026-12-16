@@ -28,9 +28,9 @@ use uuid::Uuid;
 
 use crate::{Accounts, AgeLimit};
 
-pub use finish::{Finished, Refusal};
+pub use finish::{Answered, Finished, Refusal};
 pub(crate) use finish::{SessionStart, effective_role, session_start_through};
-pub use flows::{Joining, Start, Started, Tried};
+pub use flows::{Binding, Joining, Start, Started, Tried};
 pub use providers::{
     GROUP_AT_MOST, LinkView, NewAccountsChange, OwnSignIn, ProviderChange, ProviderForm, ProviderView, Way,
 };

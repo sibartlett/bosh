@@ -7,8 +7,8 @@
 
 use accounts::Clash;
 use accounts::sso::{
-    Finished, KindError, LinkView, NewAccounts, NewAccountsChange, ProviderChange, ProviderForm, ProviderView, Refusal,
-    Start, StartingLimits, Tried,
+    Binding, Finished, KindError, LinkView, NewAccounts, NewAccountsChange, ProviderChange, ProviderForm, ProviderView,
+    Refusal, Start, StartingLimits, Tried,
 };
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
@@ -22,9 +22,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::AppState;
-use crate::auth::{
-    COOKIE_MAX_AGE, MeInfo, PeerAddress, device, error, page_is_https, session_cookie_for, session_token, set_cookie,
-};
+use crate::auth::{COOKIE_MAX_AGE, MeInfo, PeerAddress, device, error, session_cookie_for, session_token, set_cookie};
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
 
@@ -39,10 +37,24 @@ const OIDC: &str = "oidc";
 const CALLBACK_PARAMS_AT_MOST: usize = 16;
 const CALLBACK_AT_MOST: usize = 16 * 1024;
 
-/// The browser's flow binding, from its cookie.
-fn flow_binding(headers: &HeaderMap) -> Option<&str> {
-    crate::auth::cookie(headers, &[FLOW_COOKIE_SECURE, FLOW_COOKIE])
-        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+/// The browser's flow bindings, from its cookies: each flow takes the one
+/// its saved address calls for.
+fn flow_binding(headers: &HeaderMap) -> Binding<'_> {
+    let read = |name| {
+        crate::auth::cookie(headers, &[name]).filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    Binding { secure: read(FLOW_COOKIE_SECURE), plain: read(FLOW_COOKIE) }
+}
+
+/// The flow cookies the browser sent, set again for another 10 minutes
+/// (a join still waiting), or cleared.
+fn flow_cookies_again(headers: &HeaderMap, renew: bool, cookies: &mut HeaderMap) {
+    let binding = flow_binding(headers);
+    for (value, https) in [(binding.secure, true), (binding.plain, false)] {
+        if let Some(value) = value {
+            cookies.append(header::SET_COOKIE, flow_cookie(if renew { value } else { "" }, https));
+        }
+    }
 }
 
 /// The flow's cookie holding `binding` (empty and expired to clear it),
@@ -224,11 +236,15 @@ fn with_outcome(path: &str, code: &str) -> String {
     operation_id = "sso_start_sign_in",
     tag = "auth",
     params(StartQuery),
-    responses((status = 303, description = "To the provider's sign-in, the saved address, or back to the sign-in page")),
+    responses(
+        (status = 303, description = "To the provider's sign-in, the saved address, or back to the sign-in page"),
+        (status = 429, description = "Too many starts from this address", body = ApiError),
+    ),
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn start_sign_in(
     State(state): State<AppState>,
+    address: PeerAddress,
     asked: proxies::Client,
     headers: HeaderMap,
     Query(query): Query<StartQuery>,
@@ -255,8 +271,11 @@ pub(crate) async fn start_sign_in(
             None => see_other(&with_outcome("/sign-in", "off")),
         };
     }
-    let started =
-        state.accounts.sso_start(provider.provider, Start::SignIn, query.return_to.as_deref(), query.again).await;
+    let device = device(&headers, address);
+    let started = state
+        .accounts
+        .sso_start(provider.provider, Start::SignIn { device: &device }, query.return_to.as_deref(), query.again)
+        .await;
     match started {
         Ok(started) => {
             let mut response = see_other(&started.address);
@@ -333,7 +352,7 @@ pub(crate) struct SsoStartedView {
         (status = 404, description = "No such provider, or invitation", body = ApiError),
         (status = 409, description = "`sso_wrong_address`, `sso_off`, `already_linked`, `not_linked`, `invitation_gone`", body = ApiError),
         (status = 422, description = "The provider can't be reached, or its settings can't be used", body = ApiError),
-        (status = 429, description = "Too many wrong invitation codes", body = ApiError),
+        (status = 429, description = "Too many wrong invitation codes, or starts from this address", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
 )]
@@ -368,7 +387,7 @@ pub(crate) async fn start(
     let viewer = if needs_session { Some(with_session!(state, headers)) } else { None };
     let code = request.invitation.unwrap_or_default();
     let start = match (request.purpose, viewer.as_ref()) {
-        (SsoPurpose::SignIn, _) => Start::SignIn,
+        (SsoPurpose::SignIn, _) => Start::SignIn { device: &device },
         (SsoPurpose::Invitation, _) => Start::Invitation { code: &code, device: &device },
         (SsoPurpose::Link, Some(viewer)) => Start::Link { viewer },
         (SsoPurpose::Confirm, Some(viewer)) => Start::Confirm { viewer },
@@ -417,24 +436,28 @@ pub(crate) async fn callback(
             .collect()
     };
     let callback = accounts::sso::Callback { params };
-    let binding = flow_binding(&headers).map(str::to_owned);
+    let binding = flow_binding(&headers);
     let device = device(&headers, address);
-    let finished = state.accounts.sso_finish(&callback, binding.as_deref(), session_token(&headers), &device).await;
-    let finished = match finished {
-        Ok(finished) => finished,
+    let answered = state.accounts.sso_finish(&callback, binding, session_token(&headers), &device).await;
+    let answered = match answered {
+        Ok(answered) => answered,
         Err(err) => return error(err),
     };
-    // The callback is at the saved address: its cookies are as secure as
-    // it is. Without a provider to say, by the request.
-    let https = match state.accounts.sign_in_ways().await {
-        Ok(ways) => ways.iter().any(|w| is_https(&w.address) && at_saved_address(&headers, &asked, &w.address)),
-        Err(_) => false,
+    // The callback is at the flow's saved address: its cookies are as
+    // secure as that is. With no flow to say, by the providers' addresses.
+    let https = match answered.https {
+        Some(https) => https,
+        None => match state.accounts.sign_in_ways().await {
+            Ok(ways) => ways.iter().any(|w| is_https(&w.address) && at_saved_address(&headers, &asked, &w.address)),
+            Err(_) => false,
+        },
     };
-    let mut keep_flow_cookie = false;
-    let (location, session) = match finished {
+    let mut keep_flow_cookie = None;
+    let (location, session) = match answered.finished {
         Finished::SignedIn { signed_in, return_to } => (return_to, Some(signed_in.token)),
         Finished::Joining { return_to } => {
-            keep_flow_cookie = true;
+            // The join waits 10 minutes from now: so does its cookie.
+            keep_flow_cookie = binding.for_https(https);
             (with_outcome(&return_to, "join"), None)
         }
         Finished::Linked { return_to } => (with_outcome(&return_to, "linked"), None),
@@ -447,9 +470,10 @@ pub(crate) async fn callback(
     if let Some(token) = session {
         cookies.append(header::SET_COOKIE, session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
     }
-    if !keep_flow_cookie {
-        cookies.append(header::SET_COOKIE, flow_cookie("", https));
-    }
+    match keep_flow_cookie {
+        Some(binding) => cookies.append(header::SET_COOKIE, flow_cookie(binding, https)),
+        None => cookies.append(header::SET_COOKIE, flow_cookie("", https)),
+    };
     response
 }
 
@@ -479,8 +503,7 @@ pub(crate) struct JoiningView {
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn joining(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(binding) = flow_binding(&headers) else { return start_again() };
-    match state.accounts.sso_joining(binding).await {
+    match state.accounts.sso_joining(flow_binding(&headers)).await {
         Ok(Some(j)) => {
             Json(JoiningView { provider: j.provider, provider_name: j.provider_name, suggested_name: j.suggested_name })
                 .into_response()
@@ -529,15 +552,21 @@ pub(crate) async fn join(
     headers: HeaderMap,
     Json(request): Json<SsoJoinRequest>,
 ) -> Response {
-    let Some(binding) = flow_binding(&headers).map(str::to_owned) else { return start_again() };
     let device = device(&headers, address);
-    match state.accounts.sso_join(&binding, &request.name, request.profile_name.as_deref(), &device).await {
+    let binding = flow_binding(&headers);
+    match state.accounts.sso_join(binding, &request.name, request.profile_name.as_deref(), &device).await {
         Ok(done) => {
-            let https = page_is_https(&headers);
             let mut response = crate::auth::signed_in(&state, &headers, device.address, done).await;
-            response.headers_mut().append(header::SET_COOKIE, flow_cookie("", https));
+            flow_cookies_again(&headers, false, response.headers_mut());
             response
         }
+        // The join waits for another name, 10 minutes from now.
+        Err(err @ accounts::AccountsError::Invalid { .. }) => {
+            let mut response = error(err);
+            flow_cookies_again(&headers, true, response.headers_mut());
+            response
+        }
+        Err(accounts::AccountsError::NotFound) => start_again(),
         Err(err) => error(err),
     }
 }
@@ -1127,9 +1156,10 @@ mod tests {
         assert!(cookie.starts_with("__Host-bosh_sso=") && cookie.contains("; Path=/;") && cookie.ends_with("; Secure"));
         let mut headers = HeaderMap::new();
         headers.insert(header::COOKIE, HeaderValue::from_str(&format!("bosh_sso={}", "b".repeat(64))).unwrap());
-        assert_eq!(flow_binding(&headers), Some("b".repeat(64).as_str()));
+        let binding = flow_binding(&headers);
+        assert_eq!((binding.secure, binding.plain), (None, Some("b".repeat(64).as_str())));
         headers.insert(header::COOKIE, HeaderValue::from_static("bosh_sso=short"));
-        assert_eq!(flow_binding(&headers), None);
+        assert_eq!(flow_binding(&headers).plain, None);
     }
 
     #[test]

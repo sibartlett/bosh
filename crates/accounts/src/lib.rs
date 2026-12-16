@@ -438,6 +438,8 @@ pub(crate) struct Attempts {
     quick_connect_codes: Lockout<Uuid>,
     /// Quick Connect codes started from each address.
     quick_connect_starts: Window<Option<IpAddr>>,
+    /// Sign-ins through a provider started, by address.
+    sso_starts: Window<Option<IpAddr>>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -551,6 +553,7 @@ impl Accounts {
                 quick_connect::LOCKED_FOR,
             ),
             quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
+            sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
         };
         Self {
             inner: Arc::new(Inner {

@@ -17,6 +17,9 @@ use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_
 /// The most flows waiting at once: past it, the oldest go first, so a
 /// flood of starts holds bounded memory.
 const FLOWS_AT_MOST: usize = 1000;
+/// Sign-ins and invitations an address may start in [`STARTS_WINDOW`].
+pub(crate) const STARTS_FROM_AN_ADDRESS: usize = 30;
+pub(crate) const STARTS_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// The identity layer's own state.
 #[derive(Default)]
@@ -87,13 +90,35 @@ pub(super) struct Flow {
     /// The hash of the browser's binding: its cookie.
     binding: Vec<u8>,
     pub(super) return_to: String,
+    /// The provider's saved address is HTTPS: the binding is then only
+    /// ever the `__Host-` cookie's, which no other site can set.
+    pub(super) https: bool,
     expires: i64,
+}
+
+/// The browser's flow bindings, from its cookies: the `__Host-` one, set
+/// for a saved address on HTTPS, and the plain one. A flow takes the one
+/// its address calls for, so a plain cookie planted by another site on
+/// the same domain (or over plain HTTP) never stands in for the other.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Binding<'a> {
+    pub secure: Option<&'a str>,
+    pub plain: Option<&'a str>,
+}
+
+impl<'a> Binding<'a> {
+    /// The binding for a flow at an address on HTTPS, or not.
+    pub fn for_https(self, https: bool) -> Option<&'a str> {
+        if https { self.secure } else { self.plain }
+    }
 }
 
 /// What a sign-in starts as.
 #[derive(Debug, Clone, Copy)]
 pub enum Start<'a> {
-    SignIn,
+    SignIn {
+        device: &'a Device,
+    },
     /// Accepting an invitation by its code.
     Invitation {
         code: &'a str,
@@ -128,6 +153,8 @@ struct Join {
     provider: Uuid,
     invitation: Uuid,
     identity: VerifiedIdentity,
+    /// As its flow's: which of the browser's bindings it's kept by.
+    https: bool,
     expires: i64,
 }
 
@@ -156,6 +183,16 @@ pub struct Tried {
     pub would_make_account: bool,
 }
 
+/// The join the browser's bindings name: by the `__Host-` cookie when it
+/// was kept for an address on HTTPS, by the plain one when not.
+fn join_of<'m>(joins: &'m HashMap<Vec<u8>, Join>, binding: Binding<'_>) -> Option<&'m Join> {
+    [(binding.secure, true), (binding.plain, false)]
+        .into_iter()
+        .filter_map(|(b, https)| Some((joins.get(&hash_token(b?))?, https)))
+        .find(|(join, https)| join.https == *https)
+        .map(|(join, _)| join)
+}
+
 /// A return address as a flow keeps it: a path on this server, never
 /// another site's.
 fn return_path(asked: Option<&str>, default: &str) -> String {
@@ -163,7 +200,8 @@ fn return_path(asked: Option<&str>, default: &str) -> String {
         Some(path)
             if path.starts_with('/')
                 && !path.starts_with("//")
-                && !path.contains(['\\', '\r', '\n', '#'])
+                && !path.contains(['\\', '#'])
+                && !path.chars().any(char::is_control)
                 && path.len() <= 512 =>
         {
             path.to_owned()
@@ -189,8 +227,19 @@ impl Accounts {
         show_sign_in: bool,
     ) -> Result<Started, AccountsError> {
         let found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
+        // Starts nobody signed in for are limited by address, so a flood
+        // from one can't push everyone's waiting flows out.
+        if let Start::SignIn { device } | Start::Invitation { device, .. } = start {
+            let (from, at) = (device.address, self.elapsed());
+            self.count_attempt(
+                |attempts| attempts.sso_starts.wait(&from, at),
+                |attempts| attempts.sso_starts.count(from, at),
+                |_| {},
+            )?
+            .keep();
+        }
         let purpose = match start {
-            Start::SignIn => Purpose::SignIn,
+            Start::SignIn { .. } => Purpose::SignIn,
             Start::Invitation { code, device } => Purpose::Invitation(self.waiting_invitation(code, device).await?.id),
             Start::Link { viewer } => {
                 own_account(viewer)?;
@@ -250,6 +299,7 @@ impl Accounts {
             purpose,
             binding: hash_token(&binding),
             return_to: return_path(return_to, default),
+            https: found.address.starts_with("https://"),
             expires: now + ms(FLOW_LASTS),
             secrets: secrets.clone(),
         };
@@ -259,41 +309,52 @@ impl Accounts {
 
     /// Takes the flow `state` names, once: none when there's none, it
     /// expired, or `binding` (the browser's) isn't the one that started it.
-    pub(super) fn take_flow(&self, state: &str, binding: Option<&str>) -> Result<Flow, Option<Box<Flow>>> {
+    pub(super) fn take_flow(&self, state: &str, binding: Binding<'_>) -> Result<Flow, Option<Box<Flow>>> {
         let now = self.now();
         let flow = lock(&self.sso().flows).remove(&hash_token(state));
         let Some(flow) = flow.filter(|f| f.expires > now) else { return Err(None) };
-        match binding {
+        match binding.for_https(flow.https) {
             Some(binding) if same(&hash_token(binding), &flow.binding) => Ok(flow),
             // Another browser's: refused, and not usable again.
             _ => Err(Some(Box::new(flow))),
         }
     }
 
-    pub(super) fn keep_join(&self, binding: &str, provider: Uuid, invitation: Uuid, identity: VerifiedIdentity) {
+    pub(super) fn keep_join(
+        &self,
+        binding: &str,
+        https: bool,
+        provider: Uuid,
+        invitation: Uuid,
+        identity: VerifiedIdentity,
+    ) {
         let now = self.now();
-        let join = Join { provider, invitation, identity, expires: now + ms(FLOW_LASTS) };
+        let join = Join { provider, invitation, identity, https, expires: now + ms(FLOW_LASTS) };
         keep(&mut lock(&self.sso().joins), hash_token(binding), join, now, |j| j.expires);
     }
 
     /// The invitation the browser with `binding` accepted through a
     /// provider, waiting for its sign-in name.
-    pub async fn sso_joining(&self, binding: &str) -> Result<Option<Joining>, AccountsError> {
+    pub async fn sso_joining(&self, binding: Binding<'_>) -> Result<Option<Joining>, AccountsError> {
         let now = self.now();
-        let found = lock(&self.sso().joins)
-            .get(&hash_token(binding))
-            .filter(|j| j.expires > now)
-            .map(|j| (j.provider, j.identity.name.clone()));
+        let found = {
+            let joins = lock(&self.sso().joins);
+            join_of(&joins, binding).filter(|j| j.expires > now).map(|j| (j.provider, j.identity.name.clone()))
+        };
         let Some((provider, suggested_name)) = found else { return Ok(None) };
         let Some(row) = self.provider_row(provider).await? else { return Ok(None) };
         Ok(Some(Joining { provider, provider_name: row.name, suggested_name }))
     }
 
-    /// Takes what [`Accounts::sso_joining`] shows, once.
-    pub(super) fn take_join(&self, binding: &str) -> Option<(Uuid, Uuid, VerifiedIdentity)> {
+    /// Takes what [`Accounts::sso_joining`] shows, once: with the binding
+    /// it was kept by, and whether that's the `__Host-` cookie's.
+    pub(super) fn take_join(&self, binding: Binding<'_>) -> Option<(String, bool, Uuid, Uuid, VerifiedIdentity)> {
         let now = self.now();
-        let join = lock(&self.sso().joins).remove(&hash_token(binding))?;
-        (join.expires > now).then_some((join.provider, join.invitation, join.identity))
+        let mut joins = lock(&self.sso().joins);
+        let https = join_of(&joins, binding)?.https;
+        let key = binding.for_https(https)?;
+        let join = joins.remove(&hash_token(key))?;
+        (join.expires > now).then(|| (key.to_owned(), https, join.provider, join.invitation, join.identity))
     }
 
     pub(super) fn keep_try(&self, session: Uuid, tried: Tried) {

@@ -474,6 +474,13 @@ impl Accounts {
             sqlx::query!("UPDATE sign_in_providers SET enabled = ?2 WHERE id = ?1", id, enabled)
                 .execute(&mut *tx)
                 .await?;
+            // Turning it off ends the group's grants; turning it back on
+            // doesn't bring them back before the provider answers again.
+            if !enabled {
+                sqlx::query!("UPDATE sign_in_links SET admin_until = NULL WHERE provider_id = ?1", id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         if let Some((who, group, starting)) = &new_accounts {
             let (who, starting) = (who.name(), serde_json::to_string(starting).unwrap_or_default());

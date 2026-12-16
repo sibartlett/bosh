@@ -814,6 +814,9 @@ pub(crate) struct SignOutRequest {
     playback: Option<LastPosition>,
 }
 
+/// How long signing out waits to learn where to sign out at the provider.
+const SIGN_OUT_THERE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Ends this session, and clears its cookie.
 #[utoipa::path(
     post,
@@ -835,12 +838,21 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
     }
     let mut at_provider = None;
     if let Some(token) = session_token(&headers) {
-        // Asked before the session ends: what signed it in. Signing out
-        // here never waits on it.
-        at_provider = state.accounts.sso_sign_out_address(token).await.unwrap_or_else(|err| {
-            tracing::warn!("can't read where to sign out at the provider: {err}");
-            None
-        });
+        // Asked before the session ends: what signed it in. Reading the
+        // provider's address for it may call the provider: signing out
+        // here waits on that a few seconds at most.
+        let asked = tokio::time::timeout(SIGN_OUT_THERE_WAIT, state.accounts.sso_sign_out_address(token)).await;
+        at_provider = match asked {
+            Ok(Ok(address)) => address,
+            Ok(Err(err)) => {
+                tracing::warn!("can't read where to sign out at the provider: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::info!("the provider took too long to say where to sign out there");
+                None
+            }
+        };
         if let Err(err) = state.accounts.sign_out(token).await {
             return error(err);
         }

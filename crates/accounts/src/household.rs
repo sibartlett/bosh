@@ -221,6 +221,9 @@ pub struct Account {
     /// it's watching now. The owner's and administrators' accounts' are
     /// the owner's alone to see, and each account's own.
     pub sessions_seen: bool,
+    /// A provider's group makes its main profile an administrator now,
+    /// though its stored role may be less (accounts.md#single-sign-on).
+    pub granted_admin: bool,
     /// Its profiles, the main profile first, then by when they were added.
     pub profiles: Vec<Profile>,
 }
@@ -235,7 +238,7 @@ impl Account {
     }
 
     fn has_administrator(&self) -> bool {
-        self.profiles.iter().any(|p| p.role.is_admin())
+        self.granted_admin || self.profiles.iter().any(|p| p.role.is_admin())
     }
 }
 
@@ -442,15 +445,19 @@ impl Accounts {
     }
 
     async fn accounts_where(&self, id: Option<Uuid>) -> Result<Vec<Account>, AccountsError> {
+        let now = self.now();
         let rows = sqlx::query!(
             r#"SELECT a.id AS "id: Uuid", a.name, a.home AS "home: bool", a.disabled AS "disabled: bool",
                       a.disabled_at, a.password_change_needed AS "password_change_needed: bool", a.created,
                       a.password_hash IS NOT NULL AS "password!: bool",
                       MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),
                           COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))
-                          AS "last_seen!: i64"
+                          AS "last_seen!: i64",
+                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)
+                          AS "granted_admin!: bool"
                FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id"#,
-            id
+            id,
+            now
         )
         .fetch_all(self.inner.db.read())
         .await?;
@@ -470,6 +477,7 @@ impl Accounts {
                     created: row.created,
                     last_seen: (row.last_seen > 0).then_some(row.last_seen),
                     sessions_seen: true,
+                    granted_admin: row.granted_admin,
                     profiles: theirs,
                 }
             })

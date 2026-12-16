@@ -765,9 +765,15 @@ What the rules above leave open, as SSO2 built it:
   random bits each) are kept in the server's memory, at most 1,000 at
   once: a restart mid-sign-in means starting again. The browser's cookie
   is `__Host-bosh_sso` on HTTPS (`bosh_sso` on HTTP): `HttpOnly`,
-  `SameSite=Lax`, `Path=/`, for 10 minutes, a fresh one at each start. A
+  `SameSite=Lax`, `Path=/`, for 10 minutes, a fresh one at each start;
+  a flow at an HTTPS address reads only the `__Host-` cookie, which no
+  other site on the domain can set. While an invitation waits for its
+  sign-in name the cookie is set again, so it lasts as long as the wait
+  (10 minutes from the callback, and from each name refused). A
   callback in another browser is refused, and its flow can't be used
-  again.
+  again. Sign-ins and invitations an address starts are limited to 30
+  in 10 minutes (`429`), so a flood from one can't push everyone's
+  waiting flows out.
 - **Starting**: signing in starts from a link the sign-in page follows
   (`GET /api/v1/auth/sso/start`), which goes to the saved address first
   when the page is at another; every other purpose starts with a `POST`
@@ -778,8 +784,11 @@ What the rules above leave open, as SSO2 built it:
   `auth_time` is within 5 minutes, as confirming through it does.
 - **Administration by group** applies to an account's main profile, only
   while the provider is on: turning it off, or changing the group, ends
-  every grant. A session such an account signed in with a password is
-  never confirmed; the stored role stays a member's.
+  every grant, and turning it back on doesn't bring them back before the
+  provider answers again. A session such an account signed in with a
+  password is never confirmed; the stored role stays a member's. While a
+  grant lasts, the account is managed as an administrator's: by the owner
+  alone, its sessions seen by the owner alone.
 - **Automatic accounts' names**: `preferred_username` (or the name),
   cleaned to what a sign-in name may be, else `member`; taken, it's
   numbered (`ada2`, `ada3`).
@@ -791,8 +800,12 @@ What the rules above leave open, as SSO2 built it:
   (`sign_out_at`) when it's on, with the provider sending the browser back
   to the sign-in page.
 - **The ID token** is checked with ring: RSA (PKCS #1 and PSS), ECDSA
-  P-256 and P-384, and Ed25519. The issuer's keys are read again for a
-  token naming a key they don't hold, at most every 30 seconds. An issuer
+  P-256 and P-384, and Ed25519; optional claims of an unexpected type
+  (`amr: null`, `groups` as an object) read as absent. The issuer's
+  keys are kept an hour, and read again, at most every 30 seconds, for
+  a token none of them fits or checks (a key rotated, under the same
+  `kid` or none). Signing out waits 3 seconds at most to learn where
+  to sign out at the provider; past that it signs out here only. An issuer
   typed with or without its last slash is saved as the provider's own.
 - **Tool tokens** aren't built yet; a group's grant works by the
   account's role as each request reads it, which they'll take.

@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use accounts::invitations::NewInvitation;
 use accounts::sso::{
-    Ask, Callback, Finished, FlowSecrets, Kind, KindError, KindFuture, KindProvider, NewAccounts, NewAccountsChange,
-    ProviderChange, ProviderForm, Refusal, Start, StartingLimits, VerifiedIdentity,
+    Ask, Binding, Callback, Finished, FlowSecrets, Kind, KindError, KindFuture, KindProvider, NewAccounts,
+    NewAccountsChange, ProviderChange, ProviderForm, Refusal, Start, StartingLimits, VerifiedIdentity,
 };
 use accounts::{Accounts, AccountsError, Clash, Device, Forbid, InvitationLimits, Role, SessionViewer};
 use context::{Context, ManualClock, SeededRandom};
@@ -90,6 +90,11 @@ struct Setup {
     provider: Uuid,
 }
 
+/// The browser's flow cookie, as an HTTPS address sets it.
+fn secure(binding: &str) -> Binding<'_> {
+    Binding { secure: Some(binding), plain: None }
+}
+
 fn device() -> Device {
     Device { user_agent: "Firefox".into(), address: Some("192.168.1.2".parse::<IpAddr>().unwrap()) }
 }
@@ -148,12 +153,13 @@ impl Setup {
         *self.fake.next.lock().unwrap() = Some(answer);
         let state = started.address.split("state=").nth(1).unwrap().to_owned();
         let callback = Callback { params: vec![("state".into(), state), ("code".into(), "c".into())] };
-        let finished = self.accounts.sso_finish(&callback, Some(&started.binding), session, &device()).await.unwrap();
-        (finished, started.binding)
+        let answered = self.accounts.sso_finish(&callback, secure(&started.binding), session, &device()).await.unwrap();
+        assert_eq!(answered.https, Some(true), "the saved address is on HTTPS");
+        (answered.finished, started.binding)
     }
 
     async fn sign_in(&self, who: VerifiedIdentity) -> Finished {
-        self.through(Start::SignIn, Ok(who), None).await.0
+        self.through(Start::SignIn { device: &device() }, Ok(who), None).await.0
     }
 
     async fn new_accounts(
@@ -257,15 +263,15 @@ async fn an_invitation_is_accepted_through_the_provider_with_a_name_only() {
     let start = Start::Invitation { code: &code, device: &device() };
     let (finished, binding) = s.through(start, Ok(identity("sub-2", "priya", &[])), None).await;
     assert!(matches!(finished, Finished::Joining { .. }), "{finished:?}");
-    let joining = s.accounts.sso_joining(&binding).await.unwrap().unwrap();
+    let joining = s.accounts.sso_joining(secure(&binding)).await.unwrap().unwrap();
     assert_eq!(joining.suggested_name.as_deref(), Some("priya"));
     assert_eq!(joining.provider_name, "Authentik");
 
     // A name that's taken is refused, and another can be chosen.
-    let err = s.accounts.sso_join(&binding, "owner", None, &device()).await.unwrap_err();
+    let err = s.accounts.sso_join(secure(&binding), "owner", None, &device()).await.unwrap_err();
     assert!(matches!(err, AccountsError::Invalid { field: "name", .. }));
-    let signed_in = s.accounts.sso_join(&binding, "priya", None, &device()).await.unwrap();
-    assert!(s.accounts.sso_join(&binding, "priya", None, &device()).await.is_err(), "used once");
+    let signed_in = s.accounts.sso_join(secure(&binding), "priya", None, &device()).await.unwrap();
+    assert!(s.accounts.sso_join(secure(&binding), "priya", None, &device()).await.is_err(), "used once");
 
     // She signs in through the link from now on.
     let viewer = s.viewer(&s.sign_in(identity("sub-2", "priya", &[])).await).await;
@@ -324,30 +330,40 @@ async fn linking_from_the_account_needs_it_confirmed_and_refuses_anothers_identi
 async fn a_flow_finishes_once_in_the_browser_that_started_it() {
     let s = setup().await;
     s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
-    let started = s.accounts.sso_start(s.provider, Start::SignIn, None, false).await.unwrap();
+    let started = s.accounts.sso_start(s.provider, Start::SignIn { device: &device() }, None, false).await.unwrap();
     let state = started.address.split("state=").nth(1).unwrap().to_owned();
     let callback = Callback { params: vec![("state".into(), state)] };
     *s.fake.next.lock().unwrap() = Some(Ok(identity("sub-5", "ash", &[])));
-    let other = s.accounts.sso_finish(&callback, Some(&"ab".repeat(32)), None, &device()).await.unwrap();
+    let other = s.accounts.sso_finish(&callback, secure(&"ab".repeat(32)), None, &device()).await.unwrap().finished;
     assert_eq!(refused(&other), Refusal::Refused, "another browser");
-    let again = s.accounts.sso_finish(&callback, Some(&started.binding), None, &device()).await.unwrap();
+    let again = s.accounts.sso_finish(&callback, secure(&started.binding), None, &device()).await.unwrap().finished;
     assert_eq!(refused(&again), Refusal::Expired, "refused once, it's gone");
 
+    // On HTTPS, the binding is the `__Host-` cookie's alone: a plain one,
+    // which another site on the domain could set, doesn't stand in.
+    let started = s.accounts.sso_start(s.provider, Start::SignIn { device: &device() }, None, false).await.unwrap();
+    let state = started.address.split("state=").nth(1).unwrap().to_owned();
+    let callback = Callback { params: vec![("state".into(), state)] };
+    let planted = Binding { secure: None, plain: Some(&started.binding) };
+    let answered = s.accounts.sso_finish(&callback, planted, None, &device()).await.unwrap();
+    assert_eq!(refused(&answered.finished), Refusal::Refused, "a plain cookie");
+
     // A flow lasts 10 minutes.
-    let started = s.accounts.sso_start(s.provider, Start::SignIn, None, false).await.unwrap();
+    let started = s.accounts.sso_start(s.provider, Start::SignIn { device: &device() }, None, false).await.unwrap();
     let state = started.address.split("state=").nth(1).unwrap().to_owned();
     s.clock.advance(Duration::from_secs(11 * 60));
     let callback = Callback { params: vec![("state".into(), state)] };
-    let late = s.accounts.sso_finish(&callback, Some(&started.binding), None, &device()).await.unwrap();
+    let late = s.accounts.sso_finish(&callback, secure(&started.binding), None, &device()).await.unwrap().finished;
     assert_eq!(refused(&late), Refusal::Expired);
 }
 
 #[tokio::test]
 async fn the_providers_own_no_comes_back_as_denied() {
     let s = setup().await;
-    let (finished, _) = s.through(Start::SignIn, Err(KindError::Denied), None).await;
+    let (finished, _) = s.through(Start::SignIn { device: &device() }, Err(KindError::Denied), None).await;
     assert_eq!(refused(&finished), Refusal::Denied);
-    let (finished, _) = s.through(Start::SignIn, Err(KindError::Refused("bad nonce".into())), None).await;
+    let (finished, _) =
+        s.through(Start::SignIn { device: &device() }, Err(KindError::Refused("bad nonce".into())), None).await;
     assert_eq!(refused(&finished), Refusal::Refused);
 }
 
@@ -402,6 +418,50 @@ async fn a_group_grants_administration_for_four_hours_confirmed_only_through_the
     assert!(viewer.granted && !viewer.confirmed);
     let err = s.accounts.confirm(&viewer, PASSWORD, &device()).await.unwrap_err();
     assert!(matches!(err, AccountsError::Forbidden(Forbid::ConfirmThroughProvider)));
+}
+
+#[tokio::test]
+async fn a_grant_is_the_owners_to_manage_and_turning_the_provider_off_ends_it() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    s.admin_group("bosh-admins").await;
+    let mut fresh = identity("sub-20", "ada", &["bosh-admins"]);
+    fresh.auth_time = Some(1_795_000_000_000);
+    let signed_in = s.sign_in(fresh).await;
+    let ada = s.viewer(&signed_in).await;
+    let mut other = identity("sub-21", "bea", &["bosh-admins"]);
+    other.auth_time = Some(1_795_000_000_000);
+    let bea = s.viewer(&s.sign_in(other).await).await;
+    assert!(ada.confirmed && bea.granted);
+
+    // Another administrator doesn't manage an account the group makes one.
+    let err = s.accounts.set_password(&ada, bea.account, PASSWORD).await.unwrap_err();
+    assert!(matches!(err, AccountsError::Forbidden(Forbid::OwnerOnly)), "{err:?}");
+    let account = s.accounts.account(&s.owner, bea.account).await.unwrap();
+    assert!(account.granted_admin && account.sessions_seen);
+
+    // Off, then on again: the grants don't come back before the provider answers.
+    for enabled in [false, true] {
+        let change = ProviderChange { enabled: Some(enabled), ..ProviderChange::default() };
+        s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
+    }
+    let after = s.accounts.session(&token(&signed_in)).await.unwrap().unwrap();
+    assert_eq!(after.role, Role::Member);
+}
+
+#[tokio::test]
+async fn sign_ins_started_from_one_address_are_limited() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    let here = device();
+    let start = || s.accounts.sso_start(s.provider, Start::SignIn { device: &here }, None, false);
+    for _ in 0..30 {
+        start().await.unwrap();
+    }
+    assert!(matches!(start().await.unwrap_err(), AccountsError::TooManyAttempts { .. }));
+    // Another address isn't held up.
+    let elsewhere = Device { user_agent: "Firefox".into(), address: Some("192.168.1.3".parse().unwrap()) };
+    s.accounts.sso_start(s.provider, Start::SignIn { device: &elsewhere }, None, false).await.unwrap();
 }
 
 #[tokio::test]
@@ -561,7 +621,7 @@ async fn off_keeps_the_links_and_signs_nobody_in_and_removing_unlinks() {
     s.sign_in(identity("sub-14", "jay", &[])).await;
     let change = ProviderChange { enabled: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
-    let err = s.accounts.sso_start(s.provider, Start::SignIn, None, false).await.unwrap_err();
+    let err = s.accounts.sso_start(s.provider, Start::SignIn { device: &device() }, None, false).await.unwrap_err();
     assert!(matches!(err, AccountsError::Conflict(Clash::ProviderOff)));
     assert!(s.accounts.sign_in_ways().await.unwrap().is_empty());
     let view = s.accounts.sign_in_provider(&s.owner, "oidc").await.unwrap().unwrap();

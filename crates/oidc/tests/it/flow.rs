@@ -170,6 +170,42 @@ async fn a_rotated_key_is_read_again_but_not_for_every_token() {
 }
 
 #[tokio::test]
+async fn a_key_rotated_under_the_same_id_is_read_again() {
+    let s = setup().await;
+    s.finish(&s.callback(&[])).await.unwrap();
+    let same_kid = Arc::new(Key::es256("k1"));
+    s.clock.advance(std::time::Duration::from_secs(31));
+    {
+        let mut p = s.provider.lock().unwrap();
+        p.keys = vec![same_kid.clone()];
+        p.signer = same_kid;
+    }
+    s.finish(&s.callback(&[])).await.unwrap();
+    assert_eq!(s.provider.lock().unwrap().jwks_reads, 2, "the old key didn't check it: read again");
+}
+
+#[tokio::test]
+async fn keys_are_read_again_after_an_hour() {
+    let s = setup().await;
+    s.finish(&s.callback(&[])).await.unwrap();
+    s.clock.advance(std::time::Duration::from_secs(60 * 60 + 1));
+    s.set("iat", json!(NOW + 60 * 60 + 1));
+    s.set("exp", json!(NOW + 2 * 60 * 60));
+    s.finish(&s.callback(&[])).await.unwrap();
+    assert_eq!(s.provider.lock().unwrap().jwks_reads, 2);
+}
+
+#[tokio::test]
+async fn an_odd_optional_claim_reads_as_none() {
+    let s = setup().await;
+    s.set("amr", Value::Null);
+    s.set("groups", json!({ "admins": true }));
+    s.set("name", json!(5));
+    let identity = s.finish(&s.callback(&[])).await.unwrap();
+    assert!(identity.groups.is_empty() && !identity.second_factor);
+}
+
+#[tokio::test]
 async fn the_claims_must_be_the_flows() {
     let cases: [(&str, Value); 6] = [
         ("iss", json!("http://another.example")),

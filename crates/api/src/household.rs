@@ -1520,6 +1520,7 @@ mod tests {
             created: 0,
             last_seen: None,
             sessions_seen: true,
+            granted_admin: false,
             profiles: vec![profile(2), profile(3), profile(4)],
         };
         let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();

@@ -7,7 +7,7 @@
 use context::ms;
 use uuid::Uuid;
 
-use super::flows::Purpose;
+use super::flows::{Binding, Flow, Purpose};
 use super::{
     Callback, FRESH_WITHIN, GRANT_LASTS, KindError, KindProvider, NewAccounts, ProviderState, Tried, VerifiedIdentity,
     audit, redirect_address,
@@ -114,6 +114,15 @@ pub enum Finished {
     },
 }
 
+/// How the callback answered, and whether the flow's saved address is
+/// HTTPS (its cookies go `Secure`, by their `__Host-` names): none when
+/// the answer named no flow that's still waiting.
+#[derive(Debug)]
+pub struct Answered {
+    pub finished: Finished,
+    pub https: Option<bool>,
+}
+
 /// Where the sign-in page is, for refusals of sign-ins.
 const SIGN_IN_PAGE: &str = "/sign-in";
 
@@ -197,22 +206,40 @@ impl Accounts {
     pub async fn sso_finish(
         &self,
         callback: &Callback,
+        binding: Binding<'_>,
+        session_token: Option<&str>,
+        device: &Device,
+    ) -> Result<Answered, AccountsError> {
+        let refused = |why: Refusal, return_to: &str| Finished::Refused { why, return_to: return_to.to_owned() };
+        let unknown = |finished| Ok(Answered { finished, https: None });
+        let Some(state) = callback.get("state") else { return unknown(refused(Refusal::Expired, SIGN_IN_PAGE)) };
+        let flow = match self.take_flow(state, binding) {
+            Ok(flow) => flow,
+            Err(None) => return unknown(refused(Refusal::Expired, SIGN_IN_PAGE)),
+            Err(Some(flow)) => {
+                // Started in another browser: one person's answer is never
+                // finished in another's.
+                audit(flow.provider, None, "refused an answer that came back to another browser");
+                let finished = refused(Refusal::Refused, back(&flow.purpose, &flow.return_to));
+                return Ok(Answered { finished, https: Some(flow.https) });
+            }
+        };
+        let https = flow.https;
+        let finished = self.finish_flow(flow, callback, binding.for_https(https), session_token, device).await?;
+        Ok(Answered { finished, https: Some(https) })
+    }
+
+    /// [`Self::sso_finish`], for the flow the answer's `state` named and
+    /// the browser's `binding` matched.
+    async fn finish_flow(
+        &self,
+        flow: Flow,
+        callback: &Callback,
         binding: Option<&str>,
         session_token: Option<&str>,
         device: &Device,
     ) -> Result<Finished, AccountsError> {
         let refused = |why: Refusal, return_to: &str| Finished::Refused { why, return_to: return_to.to_owned() };
-        let Some(state) = callback.get("state") else { return Ok(refused(Refusal::Expired, SIGN_IN_PAGE)) };
-        let flow = match self.take_flow(state, binding) {
-            Ok(flow) => flow,
-            Err(None) => return Ok(refused(Refusal::Expired, SIGN_IN_PAGE)),
-            Err(Some(flow)) => {
-                // Started in another browser: one person's answer is never
-                // finished in another's.
-                audit(flow.provider, None, "refused an answer that came back to another browser");
-                return Ok(refused(Refusal::Refused, back(&flow.purpose, &flow.return_to)));
-            }
-        };
         let return_to = flow.return_to.clone();
         let fail = back(&flow.purpose, &return_to).to_owned();
         let Some(provider) = self.provider_row(flow.provider).await? else {
@@ -275,7 +302,7 @@ impl Accounts {
                 }
                 // The binding was checked with the flow: it's there.
                 if let Some(binding) = binding {
-                    self.keep_join(binding, provider.id, invitation, identity);
+                    self.keep_join(binding, flow.https, provider.id, invitation, identity);
                 }
                 Ok(Finished::Joining { return_to })
             }
@@ -582,12 +609,13 @@ impl Accounts {
     /// leaves the invitation waiting for another, without signing in again.
     pub async fn sso_join(
         &self,
-        binding: &str,
+        binding: Binding<'_>,
         name: &str,
         profile_name: Option<&str>,
         device: &Device,
     ) -> Result<SignedIn, AccountsError> {
-        let (provider, invitation, identity) = self.take_join(binding).ok_or(AccountsError::NotFound)?;
+        let (binding, https, provider, invitation, identity) =
+            self.take_join(binding).ok_or(AccountsError::NotFound)?;
         let result = async {
             let name = check_name("name", name)?;
             check_name("profile_name", profile_name.unwrap_or(&name))?;
@@ -606,7 +634,7 @@ impl Accounts {
                 Ok(signed_in)
             }
             Err(err @ AccountsError::Invalid { .. }) => {
-                self.keep_join(binding, provider, invitation, identity);
+                self.keep_join(&binding, https, provider, invitation, identity);
                 Err(err)
             }
             Err(err) => Err(err),

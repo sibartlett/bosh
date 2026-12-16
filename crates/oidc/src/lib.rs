@@ -183,6 +183,15 @@ impl Cached {
     }
 }
 
+/// The ID token's claims, if one of `keys` fits it and checks its signature.
+fn check_by(unverified: &Unverified, keys: &[Jwk]) -> Result<Claims, KindError> {
+    let candidates = unverified.candidates(keys);
+    if candidates.is_empty() {
+        return Err(KindError::Refused("no key of the issuer's fits the ID token".to_owned()));
+    }
+    unverified.verify(&candidates).map_err(KindError::Refused)
+}
+
 /// An address the provider gave, read.
 fn parsed(address: &str) -> Result<Url, KindError> {
     Url::parse(address).map_err(|_| KindError::Refused("an address can't be read".to_owned()))
@@ -293,13 +302,17 @@ impl Oidc {
         Ok(discovery)
     }
 
-    /// The issuer's keys: as last read, or read again when `again` and
-    /// they weren't just read.
+    /// The issuer's keys: as last read within the hour, or read again
+    /// when `again` and they weren't just read. Keys the provider has
+    /// withdrawn are trusted an hour at most.
     async fn keys(&self, issuer: &str, discovery: &Discovery, again: bool) -> Result<Arc<Vec<Jwk>>, KindError> {
         let now = self.context.now_ms();
-        if let Some(cached) = self.cache.lock().await.get(issuer) {
-            let recently = cached.keys_read_at.is_some_and(|at| now - at < context::ms(KEYS_AGAIN_AFTER));
-            if cached.keys_read_at.is_some() && (!again || recently) {
+        if let Some(cached) = self.cache.lock().await.get(issuer)
+            && let Some(read_at) = cached.keys_read_at
+        {
+            let fresh = now - read_at < context::ms(DISCOVERY_LASTS);
+            let recently = now - read_at < context::ms(KEYS_AGAIN_AFTER);
+            if fresh && (!again || recently) {
                 return Ok(cached.keys.clone());
             }
         }
@@ -312,20 +325,21 @@ impl Oidc {
         Ok(keys)
     }
 
-    /// The ID token's claims, its signature checked by the issuer's keys
-    /// (read again once for a key they don't hold: the provider rotated).
+    /// The ID token's claims, its signature checked by the issuer's keys:
+    /// read again once when none of them fits it or checks it (the
+    /// provider rotated them, perhaps keeping a key's id, or naming none).
     async fn verified(&self, issuer: &str, discovery: &Discovery, token: &str) -> Result<Claims, KindError> {
-        let refused = KindError::Refused;
-        let unverified = Unverified::parse(token).map_err(refused)?;
-        let mut keys = self.keys(issuer, discovery, false).await?;
-        if unverified.candidates(&keys).is_empty() {
-            keys = self.keys(issuer, discovery, true).await?;
+        let unverified = Unverified::parse(token).map_err(KindError::Refused)?;
+        let keys = self.keys(issuer, discovery, false).await?;
+        let first = check_by(&unverified, &keys);
+        if first.is_ok() {
+            return first;
         }
-        let candidates = unverified.candidates(&keys);
-        if candidates.is_empty() {
-            return Err(KindError::Refused("no key of the issuer's fits the ID token".to_owned()));
+        let again = self.keys(issuer, discovery, true).await?;
+        if Arc::ptr_eq(&again, &keys) {
+            return first;
         }
-        unverified.verify(&candidates).map_err(KindError::Refused)
+        check_by(&unverified, &again)
     }
 
     /// Exchanges the callback's code for tokens.
@@ -444,7 +458,7 @@ impl Oidc {
             .map(jwt::OneOrMany::strings)
             .unwrap_or_default()
             .into_iter()
-            .filter(|g| !g.is_empty() && g.len() <= 256)
+            .filter(|g| !g.is_empty() && g.chars().count() <= accounts::sso::GROUP_AT_MOST)
             .take(GROUPS_AT_MOST)
             .collect();
         let name = claims

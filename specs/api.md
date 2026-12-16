@@ -198,7 +198,9 @@ questions](#open-questions)
   the saved address); signing in, `GET /api/v1/auth/sso/start`; linking,
   confirming, accepting an invitation and the owner's try,
   `POST /api/v1/auth/sso/start` (`purpose`), answered with the provider's
-  address to go to; the callback, `/api/v1/auth/sso/callback`, which
+  address to go to (signing in and accepting an invitation answer `429`,
+  with `Retry-After`, past 30 starts from an address in 10 minutes);
+  the callback, `/api/v1/auth/sso/callback`, which
   sends the browser on with `sso` in its query (`linked`, `confirmed`,
   `tried`, `join`, or why it was refused: `expired`, `refused`, `denied`,
   `unreachable`, `off`, `not_linked`, `not_in_group`, `taken`,

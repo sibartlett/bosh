@@ -176,7 +176,7 @@ impl<'a> Unverified<'a> {
     }
 
     /// Its claims, once its signature is checked by one of `keys`.
-    pub(crate) fn verify(self, keys: &[&Jwk]) -> Result<Claims, Why> {
+    pub(crate) fn verify(&self, keys: &[&Jwk]) -> Result<Claims, Why> {
         if !keys.iter().any(|k| verify(self.alg, k, self.signed, &self.signature)) {
             return Err("the ID token's signature isn't by any of the issuer's keys".to_owned());
         }
@@ -192,7 +192,10 @@ fn verified(alg: Alg, key: &Jwk, message: &[u8], sig: &[u8]) -> Option<()> {
     let part = |p: &Option<String>| p.as_deref().and_then(|p| decode(p).ok());
     let ok = match alg {
         Alg::Rs256 | Alg::Rs384 | Alg::Rs512 | Alg::Ps256 | Alg::Ps384 | Alg::Ps512 => {
-            let (n, e) = (part(&key.n)?, part(&key.e)?);
+            // Some providers' numbers carry a leading zero byte (a sign
+            // byte), which ring doesn't take.
+            let unsigned = |b: Vec<u8>| b.iter().position(|&x| x != 0).map(|at| b[at..].to_vec());
+            let (n, e) = (unsigned(part(&key.n)?)?, unsigned(part(&key.e)?)?);
             let params = match alg {
                 Alg::Rs256 => &signature::RSA_PKCS1_2048_8192_SHA256,
                 Alg::Rs384 => &signature::RSA_PKCS1_2048_8192_SHA384,
@@ -223,15 +226,33 @@ fn verified(alg: Alg, key: &Jwk, message: &[u8], sig: &[u8]) -> Option<()> {
     ok.then_some(())
 }
 
-/// A string, or a list of them, as `aud` and `groups` may be.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(untagged)]
+/// A string, or a list of them, as `aud`, `amr` and `groups` may be.
+/// Anything else (`null`, an object, a number) reads as none, so one odd
+/// claim doesn't refuse the whole token.
+#[derive(Debug, Clone, Default)]
 pub(crate) enum OneOrMany {
     One(String),
     Many(Vec<Value>),
     #[default]
-    #[serde(skip)]
     None,
+}
+
+impl<'de> Deserialize<'de> for OneOrMany {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match Value::deserialize(deserializer)? {
+            Value::String(s) => Self::One(s),
+            Value::Array(v) => Self::Many(v),
+            _ => Self::None,
+        })
+    }
+}
+
+/// A string claim; anything else reads as none.
+fn lenient_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(deserializer)? {
+        Value::String(s) => Some(s),
+        _ => None,
+    })
 }
 
 impl OneOrMany {
@@ -265,9 +286,9 @@ pub(crate) struct Claims {
     pub(crate) auth_time: Option<f64>,
     #[serde(default)]
     pub(crate) amr: OneOrMany,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_string")]
     pub(crate) preferred_username: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_string")]
     pub(crate) name: Option<String>,
     #[serde(default)]
     pub(crate) groups: Option<OneOrMany>,
