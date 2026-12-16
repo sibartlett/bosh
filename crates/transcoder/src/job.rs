@@ -1187,11 +1187,8 @@ impl JobManager {
         // tone mapper, which does the same, is in the plan (below).
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
         let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10;
-        let mut media = if told && !wants_copy && media.video().is_some_and(unknown) {
-            Arc::new(self.with_hdr10_metadata(&input, &media).await)
-        } else {
-            media
-        };
+        let read_early = told && !wants_copy && media.video().is_some_and(unknown);
+        let mut media = if read_early { Arc::new(self.with_hdr10_metadata(&input, &media).await) } else { media };
         let mut probed = probing.elapsed();
         let indexing = Instant::now();
         let keyframes = if wants_copy {
@@ -1208,7 +1205,9 @@ impl JobManager {
             Plan::build(&req, media, &self.ff, keyframes.as_deref().map(Vec::as_slice)).map_err(ApiError::BadRequest)
         };
         let mut plan = build(&media)?;
-        if plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
+        // Once a job: a read that found no frames isn't tried again.
+        if !read_early
+            && plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
             && media.video().is_some_and(unknown)
         {
             let probing = Instant::now();

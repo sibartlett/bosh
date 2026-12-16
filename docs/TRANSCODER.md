@@ -2050,7 +2050,10 @@ decodes its first frames' side data and records:
 These are absent when the frames can't be read, and for other streams. The
 job's video plan repeats `dv_el` and `hdr10plus`. A job whose caller sent
 media info from before `hdr10_metadata` was read has its first frames read
-when it is made, where Quick Sync's tone mapping passed its start-up test.
+when it is made, where Quick Sync's tone mapping or OpenCL's HDR10 route
+passed its start-up test, or where its plan tone maps on NVIDIA's GPU
+(which takes 1000 cd/m² for HDR10 that says nothing of its brightness);
+a conversion that tone maps there has them read too.
 
 The probe of every video reads the same first frames' side data for closed
 captions (CEA-608/708, "ATSC A53 Part 4 Closed Captions") and records

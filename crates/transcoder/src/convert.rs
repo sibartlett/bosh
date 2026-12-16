@@ -328,7 +328,8 @@ impl Conversions {
         }
         // Media info from before probes looked for HDR10's static metadata,
         // which NVIDIA's tone mapper goes by, has the first frames read for
-        // it, as a job's has, and only that taken.
+        // it, as a job's has, and only that taken (not kept for the file's
+        // next conversion, as a job's is: conversions are few).
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
         let media = if plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
             && media.video().is_some_and(unknown)
