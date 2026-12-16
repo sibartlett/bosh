@@ -244,7 +244,12 @@ async fn authentik_flow(browser: &mut Browser, base: &Url, page: &str) -> String
         if let Some(csrf) = browser.cookies.get("authentik_csrf") {
             request = request.header("x-authentik-csrf", csrf.clone());
         }
-        challenge = browser.send(request).await.body;
+        // The executor answers a POST with a redirect to read the next stage.
+        let answered = browser.send(request).await;
+        challenge = match answered.location {
+            Some(next) if answered.status.is_redirection() => browser.get(&next).await.body,
+            _ => answered.body,
+        };
     }
     panic!("Authentik's flow didn't end: {challenge}");
 }
