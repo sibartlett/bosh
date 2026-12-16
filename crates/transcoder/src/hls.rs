@@ -597,6 +597,9 @@ mod tests {
         assert_eq!(v.codecs, ["avc1.640028", "ec-3"]);
         assert_eq!((v.supplemental_codecs, v.video_range, v.resolution), (None, Some("SDR"), Some((1920, 1080))));
         assert_eq!(v.average_bandwidth, ((8_000_000.0 + 640_000.0) * TS_OVERHEAD).round() as u64);
+        // AC-3, as for a device that decodes it rather than E-AC-3.
+        let ac3 = plan(Some(video_out(false, None)), Some(audio_out(false, AudioCodec::Ac3)));
+        assert_eq!(Variant::of(&ac3, &m).codecs, ["avc1.640028", "ac-3"]);
         // Audio alone.
         let p = plan(None, Some(audio_out(false, AudioCodec::Aac)));
         let text = master_playlist(&p, &m);

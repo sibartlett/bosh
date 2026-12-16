@@ -170,6 +170,10 @@ them by model, as Pley does. Each model is a device profile for playback:
 | Every DLNA TV | H.264 up to 1080p | Stereo AAC | One MPEG-TS stream over HTTP |
 | DLNA TVs from Samsung, LG, Sony and Panasonic, by model where it's known | HEVC up to 4K where the model takes it; HDR10 only where a row says so | AAC, AC-3 | MP4 or MKV as it is, by range; else one MPEG-TS stream |
 
+- Surround sound converted for a device goes as E-AC-3 5.1 where the row
+  decodes or passes it through with more than two channels (Apple TVs, a
+  Chromecast 4K), else as stereo AAC
+  ([playback.md](playback.md#how-a-copy-plays)).
 - A DLNA TV's list of formats only narrows its row: a format the row
   allows but the TV doesn't list isn't sent. The list alone never widens
   the basic row, since TVs list formats they can't play well.

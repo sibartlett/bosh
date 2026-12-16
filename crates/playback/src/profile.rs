@@ -114,6 +114,11 @@ pub struct Hls {
     /// only so: text subtitles go beside the stream, named in its
     /// playlist, rather than drawn in.
     pub subtitles: bool,
+    /// The audio codecs its streams take, where it says (a Jellyfin app's
+    /// HLS profile): a track is copied into one, or converted to E-AC-3 or
+    /// AC-3, only in a codec named; AAC, the last resort, always. Empty:
+    /// any it plays.
+    pub audio: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +165,7 @@ impl DeviceProfile {
             if hls.segments.is_empty() {
                 hls.segments.push(Segments::Ts);
             }
+            hls.audio = known(std::mem::take(&mut hls.audio), AUDIO_CODECS);
         }
         self.screen = self.screen.filter(|s| s.width > 0 && s.height > 0);
         self
@@ -170,8 +176,12 @@ impl DeviceProfile {
     /// [`DeviceProfile::decoded_channels`] says.
     pub fn plays_track(&self, codec: &str, channels: i64) -> bool {
         self.passes_through(codec)
-            || self.audio_decode.iter().any(|c| c == codec)
-                && self.decoded_channels(codec).is_none_or(|most| channels <= i64::from(most))
+            || self.decodes(codec) && self.decoded_channels(codec).is_none_or(|most| channels <= i64::from(most))
+    }
+
+    /// Whether it decodes `codec` itself, whatever its channels.
+    pub fn decodes(&self, codec: &str) -> bool {
+        self.audio_decode.iter().any(|c| c == codec)
     }
 
     /// The most channels it decodes of `codec`, when it says
@@ -183,6 +193,13 @@ impl DeviceProfile {
     /// Whether it passes `codec` through to a receiver.
     pub fn passes_through(&self, codec: &str) -> bool {
         self.audio_passthrough.iter().any(|c| c == codec)
+    }
+
+    /// Whether its streams take sound in `codec`: AAC, or its HLS names
+    /// it, or names none ([`Hls::audio`]).
+    pub fn streams_audio(&self, codec: &str) -> bool {
+        codec == "aac"
+            || self.hls.as_ref().is_none_or(|hls| hls.audio.is_empty() || hls.audio.iter().any(|c| c == codec))
     }
 
     pub fn shows(&self, hdr: Hdr) -> bool {
@@ -242,7 +259,12 @@ mod tests {
                 VideoDecoder { codec: "H264".into(), max_width: Some(0), ..VideoDecoder::default() },
                 VideoDecoder { codec: "smell-o-vision".into(), ..VideoDecoder::default() },
             ],
-            hls: Some(Hls { segments: vec![], variants: false, subtitles: false }),
+            hls: Some(Hls {
+                segments: vec![],
+                variants: false,
+                subtitles: false,
+                audio: vec!["AC3".into(), "betamax".into()],
+            }),
             audio_channels: 0,
             ..DeviceProfile::default()
         }
@@ -252,7 +274,9 @@ mod tests {
         assert_eq!(profile.video.len(), 1);
         assert_eq!(profile.video[0].codec, "h264");
         assert_eq!(profile.video[0].max_width, None, "a width of 0 is no limit");
-        assert_eq!(profile.hls.unwrap().segments, [Segments::Ts], "HLS without a format is MPEG-TS");
+        let hls = profile.hls.unwrap();
+        assert_eq!(hls.segments, [Segments::Ts], "HLS without a format is MPEG-TS");
+        assert_eq!(hls.audio, ["ac3"]);
         assert_eq!(profile.audio_channels, 1);
     }
 

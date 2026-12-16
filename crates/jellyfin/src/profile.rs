@@ -258,7 +258,16 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
     if let Some(p) = hls_profile(profile) {
         let container = text(field(p, "Container")).unwrap_or_default().to_ascii_lowercase();
         let segments = if matches!(container.as_str(), "mp4" | "fmp4") { Segments::Fmp4 } else { Segments::Ts };
-        out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false });
+        // Sound is converted to a codec it names: an app may decode AC-3
+        // in a file and take only AAC in its streams.
+        // Names the server doesn't know alone: AAC, not any it plays.
+        let named = names(field(p, "AudioCodec"));
+        let mut audio: Vec<String> =
+            named.iter().map(|c| codec(c)).filter(|c| AUDIO_CODECS.contains(&c.as_str())).collect();
+        if audio.is_empty() && !named.is_empty() {
+            audio.push("aac".into());
+        }
+        out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false, audio });
         if let Some(n) = text(field(p, "MaxAudioChannels")).and_then(|n| n.trim().parse::<u32>().ok()) {
             out.audio_channels = out.audio_channels.min(n.max(1));
         }
@@ -313,7 +322,11 @@ fn hls_profile(profile: &Value) -> Option<&Value> {
 
 #[cfg(test)]
 mod tests {
+    use playback::decide::{Converter, Input, decide};
+    use playback::subtitles::Wanted;
+    use playback::{Method, NoCopy};
     use serde_json::json;
+    use transcoder_api::{AudioCodec, AudioMode, MediaInfo, MediaStream, StreamKind};
 
     use super::*;
 
@@ -426,6 +439,76 @@ mod tests {
         let streamed = device_profile(Some(&streamed), Asked::default()).unwrap();
         assert!(streamed.subtitles.is_empty() && streamed.hls.unwrap().subtitles, "WebVTT named in the playlist");
         assert!(!out.hls.as_ref().unwrap().subtitles);
+    }
+
+    #[test]
+    fn a_roku_gets_ac_3_5_1_for_dts_5_1_rather_than_stereo_aac() {
+        // As the Jellyfin app on a Roku says: AAC in stereo only, AC-3 and
+        // E-AC-3 decoded, a 5.1 output, AC-3 but not E-AC-3 in its streams.
+        let mut roku = json!({
+            "DirectPlayProfiles": [
+                { "Type": "Video", "Container": "mp4,m4v,mov,mkv", "VideoCodec": "h264", "AudioCodec": "aac,mp3,ac3,eac3" }
+            ],
+            "TranscodingProfiles": [
+                { "Type": "Video", "Protocol": "hls", "Container": "ts", "VideoCodec": "h264", "AudioCodec": "ac3,aac,mp3", "MaxAudioChannels": "6" }
+            ],
+            "CodecProfiles": [{
+                "Type": "VideoAudio", "Codec": "aac",
+                "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }]
+            }]
+        });
+        let made = |profile: &Value| {
+            let profile = device_profile(Some(profile), Asked::default()).unwrap();
+            let streams = vec![
+                MediaStream {
+                    index: 0,
+                    kind: StreamKind::Video,
+                    codec: "h264".into(),
+                    width: Some(1920),
+                    height: Some(1080),
+                    ..MediaStream::default()
+                },
+                MediaStream {
+                    index: 1,
+                    kind: StreamKind::Audio,
+                    codec: "dts".into(),
+                    channels: Some(6),
+                    ..MediaStream::default()
+                },
+            ];
+            let media =
+                MediaInfo { container: Some("mkv".into()), duration_ms: Some(60_000), streams, ..MediaInfo::default() };
+            let decision = decide(&Input {
+                media: Some(&media),
+                container: Some("mkv"),
+                profile: &profile,
+                audio: None,
+                audio_languages: &[],
+                asked: None,
+                no_copy: NoCopy::default(),
+                converter: Converter { fmp4_segments: true, ..Converter::default() },
+                quality: None,
+                subtitles: &Wanted::Unchosen,
+            })
+            .unwrap();
+            assert_eq!(decision.method, Method::Audio, "the video copied");
+            let audio = decision.stream.unwrap().audio.unwrap();
+            (audio.mode, audio.codec, audio.channels)
+        };
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Ac3, Some(6)));
+        // Its streams naming E-AC-3 too: E-AC-3.
+        roku["TranscodingProfiles"][0]["AudioCodec"] = json!("eac3,ac3,aac,mp3");
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Eac3, Some(6)));
+        // A stereo output: stereo AAC, as before.
+        roku["TranscodingProfiles"][0]["MaxAudioChannels"] = json!("2");
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+        // Its streams taking AAC alone: stereo AAC.
+        roku["TranscodingProfiles"][0]["MaxAudioChannels"] = json!("6");
+        roku["TranscodingProfiles"][0]["AudioCodec"] = json!("aac");
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+        // Or codecs the server doesn't know: as AAC alone.
+        roku["TranscodingProfiles"][0]["AudioCodec"] = json!("aac_latm");
+        assert_eq!(made(&roku), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
     }
 
     #[test]
