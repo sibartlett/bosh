@@ -158,7 +158,7 @@
       "Your account",
       [
         ["profiles", "Profiles", "Everyone watching on this account.", "main"],
-        ["sign-in", "Sign-in", "Password and two-step sign-in.", "main"],
+        ["sign-in", "Sign-in", "Password, two-step and single sign-on.", "main"],
         ["sessions", "Sessions", "Browsers signed in.", "main"],
         [...appsItem, "main"],
       ],
@@ -415,8 +415,13 @@
     const a = myAccount(),
       required = window.boshUsers?.U.twoStepAll;
     const tools = isAdmin() ? S.apps.filter((x) => x.kind === "tool") : [];
-    return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. Each change here asks for your password.`)}
-      <section class="pb-section" aria-labelledby="si-pw-h">
+    // Single sign-on and Tailscale (sign-on.js): the links, and an account with no password.
+    const SO = window.boshSignOn,
+      hasPw = SO.hasPassword(a);
+    return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. Each change here asks for your ${hasPw ? "password" : `${esc(SO.SO.name)} sign-in again`}.`)}
+      ${
+        hasPw
+          ? `<section class="pb-section" aria-labelledby="si-pw-h">
         <div class="pb-head"><h2 id="si-pw-h">Password</h2></div>
         <form class="pw-form" id="pw-form" novalidate>
           <div class="field"><label for="pw-now">Current password</label><div class="control"><input id="pw-now" type="password" class="has-toggle" autocomplete="current-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-now">Show</button></div></div>
@@ -428,8 +433,13 @@
           <div class="pw-said" id="pw-said" role="status"></div>
           <div class="form-actions"><button class="btn primary">Change password</button></div>
         </form>
-      </section>
-      <section class="pb-section" aria-labelledby="si-2-h">
+      </section>`
+          : SO.accountSections(a)
+      }
+      ${
+        // Two-step follows a password; without one, the provider's own second step counts.
+        hasPw
+          ? `<section class="pb-section" aria-labelledby="si-2-h">
         <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2>${a.twoStep ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>
         ${
           a.twoStep
@@ -439,7 +449,10 @@
             : `<p class="area-sub">A code from an authenticator app after your password, so a password alone can't get in.${required ? " <strong>This server requires it</strong>: you set it up when you signed in." : ""}</p><button type="button" class="btn primary" data-2s-on>Turn on…</button>`
         }
         <p class="hint si-apps">Jellyfin's apps can't ask for a code, so with two-step on, sign them in with Quick Connect or an app password.</p>
-      </section>`;
+      </section>`
+          : SO.noPassword()
+      }
+      ${hasPw ? SO.accountSections(a) : ""}`;
   }
 
   /* ---------- Sessions ---------- */
@@ -1082,9 +1095,9 @@
   });
 
   // Asking for the password (and code) in a dialog, before a change to sign-in.
-  function passwordAsk(title, line, action, done, danger) {
+  function passwordAsk(title, line, action, done, danger, extra = "") {
     A.openDialog(
-      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>
+      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>${extra}
       <form id="ask-form" class="dialog-form" novalidate><div class="field"><label for="ask-pw">Your password</label><input id="ask-pw" type="password" autocomplete="current-password"></div>
       ${myAccount().twoStep ? '<div class="field"><label for="ask-code">Code from your authenticator app</label><input id="ask-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>' : ""}
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn ${danger ? "danger-fill" : "primary"}">${action}</button></div></form>`,
@@ -1190,6 +1203,39 @@
         show,
       );
   }
+
+  // For sign-on.js: asking for the password before a change, a note at the top, and setting a first password.
+  window.boshAccount = {
+    passwordAsk,
+    flash: (text) => {
+      S.flash = text;
+    },
+    newPassword() {
+      A.redrawDialog(
+        `<h2 id="adm-dialog-title">Set a password</h2>
+        <form id="np-form" class="dialog-form" novalidate><div class="field"><label for="np-pw">New password</label><div class="control"><input id="np-pw" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="np-rules"><button type="button" class="reveal" aria-pressed="false" aria-controls="np-pw">Show</button></div>
+          <ul class="rules" id="np-rules" aria-label="Password rules"><li>${svg("minus")}At least 8 characters</li><li>${svg("minus")}Not your sign-in name</li><li>${svg("minus")}Not a common password</li></ul></div>
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Save the password</button></div></form>`,
+      );
+      const D = A.dialogEl();
+      D.onclick = null;
+      D.querySelector("#np-pw").focus();
+      D.querySelector("#np-form").onsubmit = (ev) => {
+        ev.preventDefault();
+        const pw = D.querySelector("#np-pw");
+        if (pw.value.length < 8) {
+          pw.setAttribute("aria-invalid", "true");
+          pw.focus();
+          A.say("Use at least 8 characters.");
+          return;
+        }
+        window.boshSignOn.linksOf(myAccount().id).password = true;
+        A.closeDialog();
+        S.flash = "Password set. It works here and in Jellyfin apps.";
+        rerender("h1");
+      };
+    },
+  };
 
   addMock(
     "Account (phase 1b)",

@@ -88,7 +88,9 @@ Each profile has one role:
 - The owner can hand ownership to another administrator, from their own
   session, with their password (and code). It goes to the main profile of
   another account, not disabled; the owner's profile becomes an
-  administrator, and the new owner's account is home.
+  administrator, and the new owner's account is home. Only an account
+  with a password can be given it
+  ([Accounts without a password](#accounts-without-a-password)).
 - Only the owner changes the reverse proxies the server trusts, which
   decide whose address is believed ([remote.md](remote.md#named-proxies));
   other administrators read them.
@@ -506,68 +508,264 @@ once they arrive.
 
 ## Single sign-on
 
-Not built yet (phase 1d).
+Not built yet: built ahead of phase 1d at the owner's word, in batches
+SSO2 (OpenID Connect on the server), SSO3 (its web screens) and SSO4
+(Tailscale). The design is SSO1's: the mockup's
+`index.html#settings/users/sign-in`, `#account/sign-in` and `signin.html`'s
+single sign-on states ([DESIGN.md](../DESIGN.md#single-sign-on)).
 
-The web client can sign in through an OpenID Connect provider, as most
-homelabs run: Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm
-and the like, and Tailscale's tsidp, which signs people in as their
-Tailscale identity. From phase 1d.
+Decided by the owner (2026-12-16), and written into the rules below:
+Tailscale is never an account's only way in, and never confirms
+administration; the provider works at one saved address; administration
+by a group lasts 4 hours from when it was given; Tailscale's app
+capabilities aren't read for groups; and unlinking offers to sign out
+the sessions that link signed in (SSO3).
 
-- **One provider**, set up by an administrator in Settings → Users: its
-  issuer address, a client id and secret (a secret of the server, kept
-  with `secret.key`'s; [ops.md](ops.md#keys)), and the button's name
-  ("Sign in with Authentik"). The server finds the rest from the issuer's
-  discovery document, uses the authorization code flow with PKCE, and
-  checks the ID token's issuer, audience, signature, expiry and nonce. The
-  provider must be reached over HTTPS, or HTTP on a private address.
-- **An identity links to an account**; it never stands in for one. An
-  identity is the provider's `sub` for that issuer, never an email address
-  or a name, so an identity can't be taken over by changing them at the
-  provider. An account links in one of three ways:
-  - **an invitation** accepted by signing in through the provider, in
-    place of choosing a password;
-  - **from Account → Sign-in**, signed in already, by signing in through
-    the provider once;
-  - **automatically**, for people in a group the administrator names
-    (from the `groups` claim), as members with the limits the
-    administrator chose for them; off by default. The new account's
-    sign-in name comes from `preferred_username`, made unique.
-- **Administrators by group**, optionally: people in a group the
-  administrator names are administrators, checked at each sign-in, so
-  leaving the group at the provider ends it. The owner is never changed
-  by a group.
-- **A password is optional** for a linked account; one without a password
-  signs in only through the provider, and signs in to Jellyfin's apps with
-  Quick Connect or an app password ([Apps and tools](#apps-and-tools)).
-  **The owner keeps a password** whatever the provider does, and
-  `bosh reset-password` stays the way back in, so a provider that's
-  down or misconfigured never locks out the server.
-- **Two-step**: a sign-in through the provider counts as two-step when the
-  provider says it used a second factor (`amr`), or when the administrator
-  says the provider always asks one; otherwise, where two-step is required,
-  the server asks its own second step after it.
+People can sign in through an identity they already have: an OpenID
+Connect provider, as most homelabs run (Authentik, Authelia, Keycloak,
+Pocket ID, Zitadel, Kanidm and the like, and Tailscale's tsidp), and, in a
+browser on the server's tailnet, their Tailscale user.
+
+### The identity layer
+
+Every way in besides a password feeds one layer, written once:
+
+- **A provider** is a row with its kind and its settings. The kinds are
+  `oidc` and `tailscale`; others may come, each as code in Bosh. There
+  are no plugins.
+- **A kind does two things only**: it starts a sign-in, and it returns a
+  verified identity: the subject, a suggested name, the groups it's in,
+  and whether a second factor was used. Anything it can't verify it
+  doesn't return: an `oidc` provider's answer counts only once its ID
+  token has passed every check below, and a `tailscale` one only once
+  `whois` has named a person ([Tailscale](#tailscale)).
+- **A link is (provider, subject)**, to one account. The subject is the
+  provider's stable id for the person (OpenID Connect's `sub`, Tailscale's
+  user id), never an email address or a name, so changing those at the
+  provider takes nothing over. A subject links to one account at most,
+  and an account has at most one link per provider. An identity links to
+  an account; it never stands in for one.
+- **Written once, for every kind**: linking (by an invitation, from
+  Account → Sign-in, or automatically, for anyone or a group), groups to roles, the
+  owner's password, sessions, confirming for administration, and the
+  audit trail (each link, unlink, sign-in and refusal written to the log
+  with the provider and the account, never the subject's secrets).
+- **One provider of each kind in the settings**; the schema and the layer
+  allow several, so a second needs no change to links or sessions.
+
+### OpenID Connect
+
+- **Set up by the owner**, in Settings → Users → Sign-in: the issuer
+  address, a client id and secret (a secret of the server, kept with
+  `secret.key`'s and never shown again; [ops.md](ops.md#keys)), the
+  provider's name for its button ("Sign in with Authentik"), and this
+  server's address, from which the redirect address
+  (`…/api/v1/auth/sso/callback`) is made for the administrator to copy to
+  the provider. Other administrators see it and can't change it: the
+  provider decides who signs in as whom, and who is an administrator.
+- **Check and save** fetches the issuer's discovery document first and
+  saves only when it answers, over HTTPS (or HTTP on a private address),
+  with the same issuer exactly. The page then shows whether it's working,
+  can't be reached, or turned down the client (from the last sign-in's
+  answer), each with what to check.
+- **Try a sign-in** goes through the provider as the administrator and
+  shows what came back (the subject, name, groups, whether a second
+  factor was used, and what that would mean here), so group names can be
+  checked; it links, makes and signs in nothing.
+- **The flow**: the authorization code flow with PKCE (`S256`), a `state`
+  and a `nonce` of 128 random bits or more each, kept server-side with
+  what the flow is for (signing in, linking, accepting an invitation,
+  confirming) and bound to the browser that started it by a short-lived
+  `HttpOnly` cookie; for linking and confirming also to the session and
+  its account. The callback is refused unless all of them match, which
+  stops one person's callback being finished in another's browser. A
+  flow lasts 10 minutes and is used once. Sign-in through the provider
+  always starts and ends at this server's saved address, so the cookie
+  and the session land where the provider sends people back. Linking and
+  confirming, which belong to a session, start only from a browser at
+  that address; at another one (a LAN address, the tailnet's) the page
+  says to open Bosh at the saved address instead of offering the button.
+- **The ID token's checks**: its issuer (and the callback's `iss`, where
+  the provider sends it) is the saved issuer exactly, its audience holds
+  the client id (with `azp` the client id when there are others), its
+  signature is by a key from the issuer's JWKS with an asymmetric
+  algorithm (never `none`, nor a shared-secret one), it hasn't expired
+  and wasn't issued in the future (a minute's leeway), and its nonce is
+  the flow's. Groups come from the ID token, or from userinfo with the
+  same `sub`.
+- **Linking** in one of three ways:
+  - **an invitation** accepted through the provider, in place of
+    choosing a password: the person signs in there and comes back to
+    choose a sign-in name (`preferred_username` suggested). An identity
+    already linked to another account is refused, and the invitation
+    stays usable; trying again asks the provider to show its sign-in
+    (`prompt=login`), so another account can be chosen;
+  - **from Account → Sign-in**, signed in already, after confirming it's
+    them (the password, or the provider again), by signing in through
+    the provider once. An identity linked to another account is refused,
+    and trying again asks the provider to show its sign-in;
+  - **automatically**, at an identity's first sign-in, by the owner's
+    choice of three:
+    - **Nobody** (the default): only invitations and linking from
+      Account → Sign-in.
+    - **Anyone the provider signs in**: who reaches Bosh is then the
+      provider's own access rules, so turning it on asks the owner to
+      confirm that they limit it (a provider with open sign-up would give
+      anyone an account), and while it's on, Settings → Users → Sign-in
+      says so beside the provider.
+    - **People in a group** the owner names.
+
+    For anyone or a group, the account is a member with the starting limits the owner
+    chose (libraries, an age limit, whether they live here), never an
+    administrator (the administrators' group is separate). The sign-in
+    name comes from `preferred_username`, made unique. An existing
+    account is never linked by matching a name or an email. The choice
+    gates making the account only: someone who leaves the group keeps
+    their account until an administrator disables it, and the provider's
+    own disabling of them stops their sign-ins through it.
+- **Unlinking**: the person, from Account → Sign-in, after confirming
+  it's them; or an administrator who manages the account, from its page
+  (a lost device's Tailscale user, a provider account that's gone). The
+  provider's link of an account without a password can't be unlinked
+  until it has one; a Tailscale link always can, as Tailscale is never an
+  account's only way in. Each session records the link it signed in
+  through, from SSO2 and SSO4, which make such sessions; Unlink offers, when there are any, to sign those out too
+  (the person's own browser stays), built in SSO3; left unticked, they stay until they sign
+  out or are ended from the account's Sessions.
+- **Refused**: an identity that isn't linked is told why on the sign-in
+  page, with how to join, and nothing is made: with automatic accounts
+  for nobody, that it isn't linked (open an invitation, or link it from
+  Account → Sign-in); for a group, that it isn't in the group; for
+  anyone, Bosh refuses nobody the provider signs in. Under every choice,
+  a provider whose access rules say no, or a person who cancels there,
+  comes back with `access_denied`: told the provider "didn't let you into
+  this server", to try again or ask an administrator.
+- **Administrators by group**, optionally: people in a group the owner
+  names are administrators while they're in it. The group gives a grant
+  that lasts 4 hours from the provider's last answer (a sign-in or
+  confirming through it), not a stored role: when it lapses the account
+  is a member, with the limits the owner chose for automatic accounts,
+  until the provider says it's in the group again. For such an account,
+  confirming is always through the provider and lasts 4 hours from when
+  it was given, not from its last use; signing in with a password or
+  passkey never counts as confirming or renews the grant; and its tool
+  tokens with administration scopes work only while the grant does, and
+  end when the provider says it has left. So leaving the group ends
+  administration within 4 hours however the account signs in. The owner
+  is never changed by a group, and a group never makes an owner.
+- **Two-step**: a sign-in through the provider counts as two-step when
+  its `amr` says a second factor was used; otherwise, where two-step is
+  required, Bosh asks its own second step after it. Until Bosh's own
+  two-step is built, `amr` is read and kept but asks nothing (SSO2).
 - **Confirming for administration** through the provider asks it to sign
-  the person in again (`max_age=0`), and counts as confirming
+  the person in again (`prompt=login`, `max_age=0`), and counts only when
+  the ID token's `auth_time` is within the last 5 minutes and its subject
+  is the one linked to the session's account
   ([Confirming for administration](#confirming-for-administration)).
+  A provider that sends no `auth_time` can't confirm.
 - **Signing out** ends the server's session; signing out at the provider
-  too is a setting (off by default), by the provider's end-session
-  address.
-- **Turning it off** or removing the provider leaves accounts as they are:
-  those with a password sign in with it; those without one get a password
-  from an administrator or `reset-password`.
-- **Not offered**: signing in by a header a proxy adds (`Remote-User` and
-  the like), since it protects only a browser and can be forged by anyone
-  reaching the server around the proxy (Tailscale Serve's identity
-  headers included); and LDAP, since Quick Connect and app passwords
-  already cover apps that ask for a password. Asking the local Tailscale
-  daemon who owns a connecting device (its LocalAPI) is left for later,
-  if people ask: tsidp covers signing in with Tailscale.
-- Tested in CI against Authelia and Authentik run in Docker: linking by
-  invitation and from the account, the group rules, signing in again for
-  administration, two-step by `amr`, and a Quick Connect approval by an
-  account with no password. tsidp is tested for signing in and linking;
-  Tailscale marks it experimental, so the docs promise no more than it
-  does.
+  too is a setting (off by default), by its end-session address, with
+  the ID token as the hint.
+- **Changing the issuer** is another provider: it unlinks every account
+  linked to the old one. The form says how many, names the accounts with
+  no password, and asks first. A new client id or secret keeps the links.
+- **Turning it off** keeps the settings and the links: the button goes,
+  and nobody signs in through it until it's on again. **Removing** the
+  provider unlinks everyone. Either way, accounts with a password sign in
+  with it, and a linked Tailscale user still signs in; the rest get a
+  password from an administrator or `reset-password`, and both pages
+  name them first.
+
+### Tailscale
+
+Built in SSO4. A browser on a device in the server's tailnet can sign in
+as that device's Tailscale user, by asking the local `tailscaled` who is
+connecting (its LocalAPI `whois`):
+
+- **Browsers only**: the web client's sign-in, linking and accepting an
+  invitation. Never Jellyfin's or Plex's APIs, app grants or tokens.
+- **Straight over the tailnet only**: the TCP connection's own peer
+  address is a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48)
+  arriving on the server's Tailscale interface, and nothing in front of
+  it: never through Funnel, Serve, a reverse proxy or the PROXY port, and
+  never from a forwarded header or a PROXY header. The request's `Host`
+  must be one of the server's own tailnet names or addresses (its
+  MagicDNS name, its Tailscale addresses), so a page that rebinds its own
+  name to the server can't sign in through someone's browser.
+- **No proxy on a tailnet device either**: a reverse proxy on an
+  untagged device in the tailnet (a VPS publishing a domain, say) would
+  arrive from a tailnet address with an allowed `Host`, and `whois` would
+  name the proxy's owner for anyone on the internet. So the request's
+  `Origin` must be the server's tailnet origin exactly, and
+  `Sec-Fetch-Site` `same-origin` where the browser sends it; a request
+  carrying `Forwarded`, `X-Forwarded-*`, `X-Real-IP` or `Via` is refused,
+  as is a peer that is one of the named proxies or the server's own
+  node. The same rules guard the read that shows "Continue as", so the
+  name isn't shown through a proxy either.
+- **A person's device only**: a tagged device, a device shared in from
+  another tailnet, and a device that routes others' traffic (a subnet
+  router or an app connector) never sign in, since `whois` would name the
+  wrong person or none.
+- **Linked by the Tailscale user's stable id**, never the login name,
+  only from Account → Sign-in on such a browser after confirming it's
+  them, or by accepting an invitation there. No automatic accounts and no
+  groups: Tailscale's app capabilities aren't read for roles, which stay
+  the provider's.
+- **Never an account's only way in**: joining through Tailscale still
+  chooses a sign-in name and password, and Tailscale doesn't count when
+  deciding whether a link can be unlinked or a password removed. It names
+  a device, which can be lost, shared or tagged later.
+- **One click, never by itself**: the sign-in page offers "Continue as
+  Simon" when the device's user is linked; nothing signs in until it's
+  pressed (a `POST` with the web client's header). It doesn't count as
+  two-step and never confirms administration: whoever is at a device
+  signed in to Tailscale is who it names, so it proves the device, not the
+  person.
+- **Set up** in Settings → Users → Sign-in: the server reaches
+  `tailscaled`'s socket (`/var/run/tailscale/tailscaled.sock`; in Docker
+  mounted into the container, with the host's network or Tailscale in
+  the container's network), shows its tailnet and address, and the owner
+  turns sign-in on (off by default).
+- Tested against a stubbed `tailscaled` that answers `whois` as a person,
+  a tagged device, a shared-in one, a subnet router, the server's own
+  node and an unknown address, and with a proxied request through an
+  untagged device (a tailnet `Host`, another `Origin`).
+
+### Accounts without a password
+
+- **A password is optional** for a linked account. One without a password
+  signs in only through its links, and signs in to Jellyfin's apps with
+  Quick Connect or an app password ([Apps and tools](#apps-and-tools)).
+  It can set a password in Account → Sign-in after signing in again
+  through the provider, and an administrator who manages it can set one
+  from its page. Its provider link can't be unlinked while it has no
+  password, and it can't be given ownership.
+- **The owner keeps a password** whatever the providers do, and
+  `bosh reset-password` stays the way back in, so a provider that's down
+  or misconfigured never locks out the server.
+
+### Not offered
+
+- **Signing in by a header a proxy adds** (`Remote-User`, forward auth
+  and the like), since it protects only a browser and can be forged by
+  anyone reaching the server around the proxy (Tailscale Serve's identity
+  headers included).
+- **LDAP**, not now: Quick Connect and app passwords cover apps that ask
+  for a password. If it's ever asked for, it would be only a password
+  check for apps' sign-ins of accounts already linked, never a way to
+  make or link accounts.
+
+### Testing
+
+Tested in CI against Authelia and Authentik run in Docker: linking by
+invitation and from the account, automatic accounts for nobody, anyone
+and a group (each refusal, a name already taken made unique, never an
+administrator, never linked by name or email), the group rules,
+unlinking with and without signing out its sessions, signing in again for
+administration, two-step by `amr`, and a Quick Connect approval by an
+account with no password. tsidp is tested for signing in and linking;
+Tailscale marks it experimental, so the docs promise no more than it
+does. Tailscale sign-in is tested against the stubbed `tailscaled` above.
 
 ## Two-step sign-in
 
@@ -717,13 +915,18 @@ the account's identity confirmed recently, not only its profile:
 
 - **Confirming**: the account's password, and a code where two-step sign-in
   is on, one of its passkeys, or signing in again through the single sign-on
-  provider ([Single sign-on](#single-sign-on)). A PIN never confirms: it
-  only switches profiles, and others in the household may know it.
-- **For 4 hours** from the last use of administration in that session,
-  then it asks again: long enough for an evening's setting up without
+  provider ([Single sign-on](#openid-connect)). A PIN never confirms: it
+  only switches profiles, and others in the household may know it. Nor
+  does Tailscale: it names the device, not the person at it
+  ([Tailscale](#tailscale)).
+- **For 4 hours** from the last use of administration in that session
+  (from when it was given, for an administrator by a provider's group;
+  [OpenID Connect](#openid-connect)), then it asks again: long enough for an evening's setting up without
   being asked twice, short enough that a laptop left signed in doesn't
   stay open to Settings for days. Signing in with the password or a passkey counts as
-  confirming, so an administrator who just signed in isn't asked twice.
+  confirming, so an administrator who just signed in isn't asked twice
+  (not for an administrator by a provider's group, who confirms through
+  the provider).
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.
 - **Only administration the person is doing asks**: a change (Scan, Add

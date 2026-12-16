@@ -324,8 +324,7 @@
       .panel form {
         margin-top: 32px;
       }
-      .signin form,
-      .signin .sso {
+      .signin form {
         margin-top: 20px;
       }
       .enter {
@@ -732,8 +731,44 @@
         height: 1px;
         background: var(--color-line);
       }
-      .sso {
+      /* The ways in besides a password: a device Tailscale knows, the provider, Tailscale. */
+      .ways {
+        display: grid;
+        gap: 12px;
         margin-top: 32px;
+      }
+      .signin .ways {
+        margin-top: 20px;
+      }
+      .ways .sso {
+        margin: 0;
+      }
+      .button.ts-known {
+        justify-content: flex-start;
+        gap: 14px;
+        width: 100%;
+        min-height: 64px;
+        padding: 10px 20px 10px 10px;
+        border-radius: var(--radius-lg);
+        text-align: left;
+      }
+      .ts-known .avatar {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        font-size: 20px;
+      }
+      .ts-known-text {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+      }
+      .ts-known-text small {
+        overflow: hidden;
+        font: 400 var(--text-sm) / 1.3 var(--font-sans);
+        color: color-mix(in srgb, var(--color-on-night) 82%, transparent);
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .notice {
@@ -1872,6 +1907,28 @@
         </label>
         <label><input type="checkbox" id="mock-named" checked /> Server has a name</label>
         <label><input type="checkbox" id="mock-sso" /> Single sign-on is set up</label>
+        <label
+          >This device on the tailnet
+          <select id="mock-tailnet">
+            <option value="">Not on it, or Tailscale sign-in off</option>
+            <option value="known">Its user linked to Simon</option>
+            <option value="unknown">Its user not linked</option>
+            <option value="tagged">Tagged</option>
+            <option value="shared">Shared in</option>
+          </select>
+        </label>
+        <h2>Single sign-on (SSO1)</h2>
+        <a href="#signin/sso-unlinked">Authentik: not linked (accounts by invitation only)</a>
+        <a href="#signin/sso-group">Authentik: not in the group (accounts for a group)</a>
+        <a href="#signin/sso-denied">Authentik: access denied (its rules, or canceled there)</a>
+        <a href="#signin/sso-refused">Authentik refused</a>
+        <a href="#signin/sso-down">Authentik can't be reached</a>
+        <a href="#signin/ts-unlinked">Tailscale: user not linked</a>
+        <a href="#signin/ts-tagged">Tailscale: a tagged device</a>
+        <a href="#signin/ts-shared">Tailscale: a shared-in device</a>
+        <a href="#invite/sso">Invitation, after Authentik</a>
+        <a href="#invite/sso-taken">Invitation, Authentik account already linked</a>
+        <a href="#invite/ts">Invitation, joining with Tailscale</a>
         <a href="#signin/elsewhere">Signed out: password changed</a>
         <a href="#signin/elsewhere-admin">Signed out by an administrator</a>
         <h2>First start</h2>
@@ -1949,6 +2006,9 @@
         chip: "M7 7h10v10H7zM10 10h4v4h-4zM9.5 3v4M14.5 3v4M9.5 17v4M14.5 17v4M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4",
         cpu: "M5 5h14v14H5zM9 9h6v6H9z",
         server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+        tailnet:
+          "M12 3.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM5.5 16.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM18.5 16.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM12 7.5v4.5M12 12l-5 4.8M12 12l5 4.8",
+        link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
       };
       const icon = (name) =>
         `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name]}"/></svg>`;
@@ -1960,8 +2020,17 @@
           (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
         );
 
-      const mock = { named: true, sso: false, outcome: "profiles", tmdb: true, hardware: true };
+      const mock = { named: true, sso: false, tailnet: "", outcome: "profiles", tmdb: true, hardware: true };
+      // Single sign-on and Tailscale (accounts.md#single-sign-on). `tailnet` is what Tailscale says of
+      // this browser's device: "" (not on the tailnet, or Tailscale sign-in off), "known" (its user is
+      // linked to Simon's account), "unknown" (a user not linked here), "tagged" or "shared" (no person).
+      {
+        const q = new URLSearchParams(location.search);
+        mock.sso = q.get("sso") === "1";
+        mock.tailnet = q.get("tailnet") || "";
+      }
       const server = { name: "Simon's server", provider: "Authentik" };
+      const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
       const profiles = [
         { id: "simon", name: "Simon", tone: 1, last: true },
         { id: "alex", name: "Alex", tone: 2, pin: true },
@@ -2168,6 +2237,48 @@
           "info",
           "An administrator signed you out of this browser. Sign in again to keep watching.",
         ],
+        "sso-unlinked": [
+          "trouble",
+          "info",
+          "Authentik signed you in, but that account isn't linked to one here. To join, open your invitation's link. If you have an account, sign in below and link Authentik in Account → Sign-in.",
+        ],
+        "sso-group": [
+          "trouble",
+          "info",
+          "Authentik signed you in, but you're not in the group this server lets in. Ask an administrator to add you, or to invite you.",
+        ],
+        // Authentik sent the person back with "access denied": its access rules said no, or they
+        // canceled there. Under any choice; with accounts for anyone it's the only refusal.
+        "sso-denied": [
+          "trouble",
+          "info",
+          "Authentik didn't let you into this server. Try again, or ask an administrator to let you in.",
+        ],
+        "sso-refused": [
+          "problem",
+          "alert",
+          "Authentik didn't sign you in. Try again, or sign in with your name and password.",
+        ],
+        "sso-down": [
+          "trouble",
+          "info",
+          "Authentik can't be reached right now. Try again in a moment, or sign in with your name and password.",
+        ],
+        "ts-unlinked": [
+          "trouble",
+          "info",
+          "This device is signed in to Tailscale as sam@example.com, which isn't linked to an account here. Sign in below, then link it in Account → Sign-in.",
+        ],
+        "ts-tagged": [
+          "trouble",
+          "info",
+          "This device is tagged in Tailscale, so it isn't anyone's to sign in as. Sign in another way.",
+        ],
+        "ts-shared": [
+          "trouble",
+          "info",
+          "This device is shared in from another tailnet, so it can't sign in with Tailscale here. Sign in another way.",
+        ],
         restored: [
           "good",
           "check",
@@ -2179,22 +2290,45 @@
         return `${icon(ic)}<p>${text}</p>`;
       };
 
-      const ssoBlock = () =>
-        mock.sso
-          ? `<button type="button" class="button secondary sso" data-sso>${icon("enter")}Sign in with ${esc(server.provider)}</button><p class="or">or</p>`
+      // Above the name and password: a device Tailscale says is a linked person's offers that
+      // account first; then the provider's button; then Tailscale's for any other device on the
+      // tailnet, whose answer (not linked, tagged, shared in) only comes once it's pressed.
+      // An invitation offers the provider, and Tailscale where the device has an unlinked user.
+      const ssoBlock = (invite) => {
+        const route = parse(),
+          state = route.step || "";
+        const sso = mock.sso || state.startsWith("sso") || route.extra === "sso" || route.step === "sso";
+        const ts =
+          mock.tailnet || (state.startsWith("ts") ? (state === "ts-unlinked" ? "unknown" : state.slice(3)) : "");
+        const known =
+          !invite && ts === "known"
+            ? `<button type="button" class="button ts-known" data-ts="known"><span class="avatar tone-1" aria-hidden="true">S</span><span class="ts-known-text"><span>Continue as Simon</span><small>Tailscale: ${esc(tsUser.known)}</small></span></button>`
+            : "";
+        const provider = sso
+          ? `<button type="button" class="button secondary sso" data-sso>${icon("enter")}${invite ? "Continue" : "Sign in"} with ${esc(server.provider)}</button>`
           : "";
+        // Once Tailscale has said no, it isn't offered again on this page.
+        const tailscale =
+          (!invite && ts && ts !== "known" && !state.startsWith("ts-")) || (invite && ts === "unknown")
+            ? `<button type="button" class="button secondary sso" data-ts="${ts}">${icon("tailnet")}${invite ? `Join as ${esc(tsUser.unknown)} with Tailscale` : "Sign in with Tailscale"}</button>`
+            : "";
+        return known || provider || tailscale
+          ? `<div class="ways">${known}${provider}${tailscale}</div><p class="or">or</p>`
+          : "";
+      };
 
       const screens = {
         signin(route) {
           const state = route.step;
+          // A provider's or Tailscale's answer leads, above the ways in; a password's sits over the form.
+          const notice = `<div class="notice ${state && notices[state] ? notices[state][0] : ""}" id="signin-notice" role="alert" data-say="${state && notices[state] ? esc(noticeHTML(state)) : ""}"></div>`;
           // The server's own art behind the form: a backdrop from a library every
           // profile sees. The owner can turn it off (Settings → Server).
           return `<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div><div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ""}</h1>
-   ${ssoBlock()}
-   <div class="notice ${state && notices[state] ? notices[state][0] : ""}" id="signin-notice" role="alert" data-say="${state && notices[state] ? esc(noticeHTML(state)) : ""}"></div>
+   ${/^(sso|ts)-/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}
    <form id="signin-form" novalidate>
-    ${field({ id: "name", label: "Sign-in name", auto: "username", extra: plain + (state === "wrong" ? ' aria-invalid="true" aria-describedby="signin-notice"' : ""), value: state && state !== "elsewhere-admin" ? "simon" : "" })}
+    ${field({ id: "name", label: "Sign-in name", auto: "username", extra: plain + (state === "wrong" ? ' aria-invalid="true" aria-describedby="signin-notice"' : ""), value: state && state !== "elsewhere-admin" && !/^(sso|ts)-/.test(state) ? "simon" : "" })}
     ${field({ id: "password", label: "Password", type: "password", auto: "current-password", toggle: true, extra: state === "wrong" ? 'aria-invalid="true" aria-describedby="signin-notice"' : "", value: ["signing", "locked", "busy", "offline"].includes(state) ? "••••••••••" : "" })}
     <div class="actions"><button class="button" id="signin-button"${state === "locked" ? ' aria-disabled="true"' : ""}>Sign in</button></div>
    </form>
@@ -2394,9 +2528,37 @@
    <h1 tabindex="-1">${r.step === "used" ? "This invitation has been used" : "This invitation has expired"}</h1>
    <p class="lede">${r.step === "used" ? "Each invitation makes one account. If that was you, sign in with the name and password you chose." : "Invitations work for a while, then stop."} Ask whoever sent it for a new one.</p>
    <div class="actions"><a class="button ghost" href="#signin">Go to sign in</a></div></div>`;
+          if (r.step === "sso")
+            return `<div class="panel">
+   <h1 tabindex="-1">${mock.named ? `You've been invited to ${esc(server.name)}` : "You've been invited"}</h1>
+   <p class="lede">Authentik signed you in as <strong>sam</strong>. Choose your sign-in name to finish.</p>
+   <form id="account-form" novalidate>
+    <input type="hidden" id="new-password" value="">
+    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="sam"></div><p class="hint" id="new-name-hint">You sign in with Authentik. This name is for apps, with an app password.</p></div>
+    <div class="actions"><button class="button" id="account-button">Create account</button></div>
+   </form>
+   <a class="back-link" href="#invite">${icon("back")}Use a password instead</a></div>`;
+          // Joining with Tailscale: it says who the device's person is, and a password is still chosen, as
+          // Tailscale is never an account's only way in.
+          if (r.step === "ts")
+            return `<div class="panel">
+   <h1 tabindex="-1">${mock.named ? `You've been invited to ${esc(server.name)}` : "You've been invited"}</h1>
+   <p class="lede">Tailscale says this device is <strong>${esc(tsUser.unknown)}</strong>, and it's linked once you join. Choose a sign-in name and password for anywhere else.</p>
+   <form id="account-form" novalidate>
+    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} value="sam"></div></div>
+    <div class="field"><label for="new-password">Password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="new-password-rules"><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div><ul class="rules" id="new-password-rules" aria-label="Password rules"></ul></div>
+    <div class="actions"><button class="button" id="account-button">Create account</button></div>
+   </form>
+   <a class="back-link" href="#invite">${icon("back")}Back</a></div>`;
+          if (r.step === "sso-taken")
+            return `<div class="panel">
+   <h1 tabindex="-1">That Authentik account is already here</h1>
+   <p class="lede">It's linked to another account here, and the invitation still works.</p>
+   <div class="ways"><button type="button" class="button secondary sso" data-sso data-sso-to="#invite/sso">${icon("enter")}Use another ${esc(server.provider)} account</button><a class="button secondary sso" href="#invite">Choose a password instead</a></div>
+   <a class="back-link" href="#signin">${icon("back")}Sign in to the account it's linked to</a></div>`;
           return accountScreen({
             title: mock.named ? `You've been invited to ${server.name}` : "You've been invited",
-            lede: "Simon invited you. Choose a sign-in name and password. This invitation works once, until December 1.",
+            lede: `Simon invited you. ${mock.sso || mock.tailnet === "unknown" ? "" : "Choose a sign-in name and password. "}This invitation works once, until December 1.`,
             button: "Create account",
             invite: true,
           });
@@ -2556,7 +2718,7 @@
         return `<div class="panel">
   <h1 tabindex="-1">${esc(title)}</h1>
   <p class="lede">${lede}</p>
-  ${invite ? ssoBlock().replace("Sign in with", "Continue with") : ""}
+  ${invite ? ssoBlock(true) : ""}
   <form id="account-form" novalidate>
    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="${errors ? "simon" : ""}"></div><p class="hint" id="new-name-hint">You'll type it to sign in. Capitals don't matter.</p></div>
    <div class="field"><label for="new-password">Password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="${errors ? "new-password-error " : ""}new-password-rules" ${errors ? 'aria-invalid="true" value="password1"' : ""}><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div>
@@ -2679,6 +2841,10 @@
           pw.value = "";
           pw.focus();
         } else if (invalid) invalid.focus();
+        // A device Tailscale knows starts on Continue as; a TV on the first way in, so the remote goes down through them.
+        else if (firstRender && screen.querySelector(".ts-known")) screen.querySelector(".ts-known").focus();
+        else if (firstRender && window.boshTV?.on && screen.querySelector(".ways .button"))
+          screen.querySelector(".ways .button").focus();
         else if (firstRender && first && !route.step) first.focus();
         else if (!firstRender) screen.querySelector("h1").focus();
         firstRender = false;
@@ -2986,9 +3152,13 @@
           const n = name.value.trim(),
             p = pw.value;
           const problems = [];
+          // Joining through the provider has no password to choose.
+          const viaProvider = parse().step === "sso";
           if (!n) problems.push([name, "Choose a sign-in name."]);
-          if (!p) problems.push([pw, "Choose a password."]);
-          else if (p.length < 8) problems.push([pw, "Use at least 8 characters."]);
+          if (!viaProvider && !p) problems.push([pw, "Choose a password."]);
+          else if (viaProvider) {
+            // Nothing more: the provider vouched for who it is.
+          } else if (p.length < 8) problems.push([pw, "Use at least 8 characters."]);
           else if (p.length > 256) problems.push([pw, "Use at most 256 characters."]);
           else if (n && p.toLowerCase() === n.toLowerCase())
             problems.push([pw, "Your password can't be your sign-in name."]);
@@ -3141,10 +3311,32 @@
           }, 2000);
           return;
         }
-        if (e.target.closest("[data-sso]")) {
+        const ssoButton = e.target.closest("[data-sso]");
+        if (ssoButton) {
           announce(`Opening ${server.provider}`);
-          e.target.closest("[data-sso]").innerHTML = `${spinner}Opening ${esc(server.provider)}…`;
-          later(() => go("#profiles"), 900);
+          ssoButton.setAttribute("aria-disabled", "true");
+          ssoButton.innerHTML = `${spinner}Opening ${esc(server.provider)}…`;
+          // The trip to the provider and back; an invitation comes back to choose a name.
+          const to = ssoButton.dataset.ssoTo || (parse().page === "invite" ? "#invite/sso" : "#profiles");
+          later(() => go(to), 900);
+          return;
+        }
+        const tsButton = e.target.closest("[data-ts]");
+        if (tsButton) {
+          const ts = tsButton.dataset.ts;
+          announce("Signing in with Tailscale");
+          tsButton.setAttribute("aria-disabled", "true");
+          tsButton.innerHTML = `${spinner}Signing in…`;
+          const to =
+            parse().page === "invite"
+              ? "#invite/ts"
+              : {
+                  known: "#profiles",
+                  unknown: "#signin/ts-unlinked",
+                  tagged: "#signin/ts-tagged",
+                  shared: "#signin/ts-shared",
+                }[ts];
+          later(() => go(to), 700);
         }
       });
 
@@ -3155,8 +3347,16 @@
         mock.named = e.target.checked;
         render();
       };
-      document.getElementById("mock-sso").onchange = (e) => {
+      const ssoSwitch = document.getElementById("mock-sso"),
+        tailnetChoice = document.getElementById("mock-tailnet");
+      ssoSwitch.checked = mock.sso;
+      tailnetChoice.value = mock.tailnet;
+      ssoSwitch.onchange = (e) => {
         mock.sso = e.target.checked;
+        render();
+      };
+      tailnetChoice.onchange = (e) => {
+        mock.tailnet = e.target.value;
         render();
       };
       const tvSwitch = document.getElementById("mock-tv");

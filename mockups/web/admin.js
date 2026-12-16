@@ -476,10 +476,15 @@
   // Confirming for administration: the password again, unless given in the last 4 hours.
   function confirmPanel(state = {}) {
     const err = state.error;
+    // The single sign-on provider as another way to confirm, or the only way for an account with
+    // no password (sign-on.js).
+    const SO = window.boshSignOn;
+    if (SO?.C.way === "sso") return SO.confirmPanel();
+    const sso = SO?.confirmExtra();
     return `<div class="confirm-wrap"><form class="confirm-panel" id="adm-confirm-form" novalidate aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg("lock")}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">This changes the whole server, so Bosh asks for your password again. It asks again only after 4 hours without changing the server.</p>
+      <p class="lede">This changes the whole server, so Bosh asks ${sso ? "you to confirm it's you" : "for your password"} again. It asks again only after 4 hours without changing the server.</p>
       <p class="as">Signed in as <strong>simon</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${state.locked ? `${svg("alert")}<span>Too many tries. Try again in 14 minutes.</span>` : ""}</div>
       <div class="field"><label for="confirm-password">Password</label>
@@ -496,7 +501,7 @@
           : ""
       }
       <div class="actions"><button class="btn primary" id="confirm-button"${state.locked ? ' aria-disabled="true"' : ""}>Confirm</button><a class="btn quiet" href="#home">Cancel</a></div>
-      ${S.sso ? `<div class="confirm-or"><span>or</span><button type="button" class="btn secondary" id="confirm-sso">Sign in again through single sign-on</button></div>` : ""}
+      ${sso ? `<div class="confirm-or"><span>or</span>${sso.err ? `<p class="notice problem" role="alert">${svg("alert")}<span>${sso.err}</span></p>` : ""}${sso.button}</div>` : ""}
     </form></div>`;
   }
 
@@ -510,7 +515,7 @@
     if (!mock.confirmed) {
       view.innerHTML = confirmPanel();
       // The provider signs the person in again (max_age=0) and sends them back; the mockup skips the trip.
-      // #confirm-sso is handled by the document's click listener, for every page that asks.
+      // #confirm-sso is handled by sign-on.js's click listener, for every page that asks.
       if (!firstPaint) view.querySelector("#confirm-password")?.focus();
       return;
     }
@@ -2607,16 +2612,6 @@
     }
   });
   document.addEventListener("click", (e) => {
-    const sso = e.target.closest("#confirm-sso");
-    if (sso && sso.getAttribute("aria-disabled") !== "true") {
-      sso.setAttribute("aria-disabled", "true");
-      sso.textContent = "Going to single sign-on…";
-      setTimeout(() => {
-        mock.confirmed = true;
-        route();
-      }, 900);
-      return;
-    }
     const r = e.target.closest("[data-retry-lookup]");
     if (r) {
       const form = (r.dataset.retryLookup === "fix" ? dialog : document).querySelector(
@@ -2775,7 +2770,6 @@
     <a href="#settings/libraries/library">Movies' background work (Edit)</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>
     <label><input type="checkbox" id="mock-two-step"> Two-step sign-in is on</label>
-    <label><input type="checkbox" id="mock-sso"> Single sign-on is set up (phase 1d)</label>
     <label>Password check <select id="mock-confirm-outcome"><option value="right">Accepts it</option><option value="wrong">Says it's wrong</option></select></label>
     <label><input type="checkbox" id="mock-admin" checked> Signed in as an administrator</label>`,
   );
@@ -2788,10 +2782,6 @@
   };
   group.querySelector("#mock-two-step").onchange = (e) => {
     S.twoStep = e.target.checked;
-    if (location.hash.startsWith("#settings") && !mock.confirmed) route();
-  };
-  group.querySelector("#mock-sso").onchange = (e) => {
-    S.sso = e.target.checked;
     if (location.hash.startsWith("#settings") && !mock.confirmed) route();
   };
   group.querySelector("#mock-confirm-outcome").onchange = (e) => {

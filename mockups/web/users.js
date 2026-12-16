@@ -1,7 +1,7 @@
 // Settings → Users (phase 1b): the accounts and their profiles, one
 // profile's role and limits, invitations, disabling and deleting, and the
-// area's own settings (two-step for everyone, single sign-on's shape for
-// phase 1d, home accounts). Loaded after household.js.
+// area's own settings (home accounts, and Sign-in: single sign-on and
+// Tailscale, from sign-on.js). Loaded after household.js.
 (() => {
   const A = window.boshAdmin,
     H = window.boshHousehold;
@@ -82,6 +82,8 @@
     `<span class="hh-avatar tone-${p.tone}${size ? " " + size : ""}" aria-hidden="true">${esc(p.name[0])}</span>`;
   const seen = (s) => (s === "now" ? "Watching now" : A.cap(A.when(s)));
   const inviteLink = "http://192.168.1.20:2674/invite/K7QM-3XRP-9TWD-H4NB";
+  // Single sign-on and Tailscale (sign-on.js, loaded after this file).
+  const SO = () => window.boshSignOn;
 
   /* ---------- Tabs ---------- */
 
@@ -91,6 +93,7 @@
       ["", "Accounts"],
       ["invitations", "Invitations", waiting],
       ["home", "Home network"],
+      ["sign-in", "Sign-in"],
     ];
     return `<nav class="section-links lib-tabs" aria-label="Users sections">${t.map(([id, label, n]) => `<a href="#settings/users${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${n ? `<span class="tab-count calm">${n}</span>` : ""}</a>`).join("")}</nav>`;
   }
@@ -226,7 +229,8 @@
         <dl class="facts">
           <div><dt>Sign-in name</dt><dd class="mono">${esc(a.sign)}</dd></div>
           <div><dt>Two-step sign-in</dt><dd>${a.twoStep ? `${svg("check")}On, with an authenticator app` : `Off${U.twoStepAll ? ": it will be asked for at the next sign-in" : ""}`}</dd></div>
-          <div><dt>Password</dt><dd><button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>Set a new password…</button></dd></div>
+          <div><dt>Password</dt><dd>${SO().hasPassword(a) ? "" : `<span class="acct-nopw">None: signs in with ${esc(SO().SO.name)}</span>`}<button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>${SO().hasPassword(a) ? "Set a new password…" : "Set a password…"}</button></dd></div>
+          ${SO().accountFacts(a)}
         </dl>
       </section>
       <section class="pb-section" aria-labelledby="ah-h">
@@ -473,12 +477,18 @@
     if (!sub) return accountsPage();
     if (sub === "invitations") return x === "new" ? newInvitePage() : invitationsPage();
     if (sub === "home") return homePage();
+    if (sub === "sign-in")
+      // Only the owner sets the provider up or changes it; others see the tab.
+      return x === "provider" && SO().isOwner()
+        ? `${A.areaHead("users", { title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
+        : `${A.areaHead("users")}${flash()}${tabs("sign-in")}${SO().settingsPage()}`;
     if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }
   function title(parts) {
     const [, , sub, x, y] = parts;
     if (sub === "invitations") return x === "new" ? "Invite someone" : "Invitations";
+    if (sub === "sign-in") return x === "provider" ? "Single sign-on" : "Sign-in";
     if (sub === "a") return y ? profiles[y]?.name : mainOf(accountOf(x) || accounts[0]).name;
     return "Users";
   }
@@ -721,9 +731,15 @@
     const reset = t.closest("[data-reset-pw]");
     if (reset && reset.getAttribute("aria-disabled") !== "true") {
       const a = accountOf(reset.dataset.resetPw),
-        m = mainOf(a);
+        m = mainOf(a),
+        first = !SO().hasPassword(a);
+      // An account with none gets its first: nothing was lost, so nobody is signed out.
       A.openDialog(
-        `<h2 id="adm-dialog-title">A new password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} is signed out everywhere, since they may have lost control of the old one, and chooses their own when they next sign in. Tool tokens are kept.</p></div>
+        first
+          ? `<h2 id="adm-dialog-title">A password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} signs in with it as well as ${esc(SO().SO.name)}, and chooses their own when they first use it.</p></div>
+        <form id="reset-form" class="dialog-form" novalidate><div class="field"><label for="reset-pw">Password to give them</label><div class="control"><input id="reset-pw" type="text" class="mono" value="otter-maple-41-lantern" autocomplete="off" aria-describedby="reset-hint"></div><p class="hint" id="reset-hint">Pass it on however you like. It works once.</p></div>
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Set it</button></div></form>`
+          : `<h2 id="adm-dialog-title">A new password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} is signed out everywhere, since they may have lost control of the old one, and chooses their own when they next sign in. Tool tokens are kept.</p></div>
         <form id="reset-form" class="dialog-form" novalidate><div class="field"><label for="reset-pw">Password to give them</label><div class="control"><input id="reset-pw" type="text" class="mono" value="otter-maple-41-lantern" autocomplete="off" aria-describedby="reset-hint"></div><p class="hint" id="reset-hint">Pass it on however you like. It works once.</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Set it, and sign them out</button></div></form>`,
         false,
@@ -732,7 +748,10 @@
       A.dialogEl().querySelector("#reset-form").onsubmit = (ev) => {
         ev.preventDefault();
         A.closeDialog();
-        U.flash = `${esc(m.name)} has a new password, and is signed out everywhere.`;
+        SO().linksOf(a.id).password = true;
+        U.flash = first
+          ? `${esc(m.name)} has a password, and chooses their own when they first use it.`
+          : `${esc(m.name)} has a new password, and is signed out everywhere.`;
         rerender("h1");
       };
       return;
@@ -894,6 +913,7 @@
     <a href="#settings/users/invitations">Invitations</a>
     <a href="#settings/users/invitations/new">Invite someone</a>
     <a href="#settings/users/home">Home network</a>
+    <a href="#settings/users/sign-in">Sign-in: single sign-on and Tailscale</a>
     <label><input type="checkbox" id="mock-not-owner"> Signed in as an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? " checked" : ""}> 30 accounts</label>`,
   );
