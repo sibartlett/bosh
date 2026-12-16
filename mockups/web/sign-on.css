@@ -80,17 +80,16 @@
   max-width: 620px;
   margin-top: 16px;
 }
-.adm .so-sec > .so-anyone-ask {
+/* An option's own content, under its radio and indented to its label. */
+.adm .so-who > .so-more {
   max-width: 620px;
-  margin-top: 12px;
+  margin: 4px 0 8px 28px;
 }
 .adm .so-anyone-ask .row-actions {
   margin-top: 12px;
 }
-.adm .so-sec > .so-group {
+.adm .so-who > .so-group {
   max-width: 388px;
-  margin-top: 4px;
-  padding-left: 28px;
 }
 .adm .so-start {
   font: 500 var(--text-sm) / 1.5 var(--font-sans);
@@ -188,8 +187,8 @@
 }
 
 @media (max-width: 680px) {
-  .adm .so-sec > .so-group {
-    padding-left: 0;
+  .adm .so-who > .so-more {
+    margin-left: 0;
   }
   .adm .copy-row {
     flex-wrap: wrap;

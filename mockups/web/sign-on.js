@@ -28,6 +28,8 @@
     checked: "2026-11-24T19:58",
     // Automatic accounts: "off" (the default), "anyone" the provider signs in, or people in a "group".
     auto: "group",
+    autoRating: "12",
+    autoAgeN: "12",
     group: "bosh-users",
     autoLibs: "all",
     autoAge: "none",
@@ -89,6 +91,18 @@
 
   /* ---------- Settings → Users → Sign-in ---------- */
 
+  // What a New accounts option adds, under its own radio, while it's the one chosen: Anyone's
+  // confirming until it's saved, and a group's name. A group typed before is kept for coming back to.
+  function optionMore(v, chosen, owner) {
+    if (v !== chosen) return "";
+    if (v === "anyone" && SO.autoPick === "anyone")
+      return `<div class="notice trouble so-more so-anyone-ask" role="group" aria-labelledby="so-anyone-q">${svg("alert")}<div><p id="so-anyone-q">Turn this on only if ${esc(SO.name)}'s access rules already limit who reaches Bosh. With open sign-up there, anyone could make themselves an account here.</p>
+          <div class="row-actions"><button type="button" class="btn primary" data-so-anyone>Make accounts for anyone</button><button type="button" class="btn quiet" data-so-anyone-cancel>Cancel</button></div></div></div>`;
+    if (v === "group")
+      return `<div class="field so-more so-group"><label for="so-group">Group</label><input id="so-group" class="mono" value="${esc(SO.group)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-group-hint"${owner ? "" : " readonly"}><p class="hint" id="so-group-hint">As ${esc(SO.name)} names it in the groups it sends. Try a sign-in to see them.</p></div>`;
+    return "";
+  }
+
   function providerSection() {
     const owner = isOwner(),
       p = SO.provider;
@@ -114,6 +128,7 @@
         ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
         : "",
     }[p];
+    const chosen = SO.autoPick || SO.auto;
     return `<section class="pb-section so-sec" aria-labelledby="so-h">
         <div class="pb-head"><h2 id="so-h">Single sign-on</h2>${pill}${SO.auto === "anyone" ? '<span class="pill">Accounts for anyone</span>' : ""}<span class="saved-note" id="saved-so" hidden>${svg("check")}Saved</span></div>
         ${trouble || ""}
@@ -144,19 +159,12 @@
           ]
             .map(
               ([v, t, small]) =>
-                `<label><input type="radio" name="so-auto" value="${v}"${(SO.autoPick || SO.auto) === v ? " checked" : ""}${owner ? "" : " disabled"}><span>${t}<small>${small}</small></span></label>`,
+                `<label><input type="radio" name="so-auto" value="${v}"${chosen === v ? " checked" : ""}${owner ? "" : " disabled"}><span>${t}<small>${small}</small></span></label>${optionMore(v, chosen, owner)}`,
             )
             .join("")}</fieldset>
         ${
-          SO.autoPick === "anyone"
-            ? `<div class="notice trouble so-anyone-ask" role="group" aria-labelledby="so-anyone-q">${svg("alert")}<div><p id="so-anyone-q">Turn this on only if ${esc(SO.name)}'s access rules already limit who reaches Bosh. With open sign-up there, anyone could make themselves an account here.</p>
-          <div class="row-actions"><button type="button" class="btn primary" data-so-anyone>Make accounts for anyone</button><button type="button" class="btn quiet" data-so-anyone-cancel>Cancel</button></div></div></div>`
-            : ""
-        }
-        ${
-          SO.auto !== "off"
-            ? `${SO.auto === "group" ? `<div class="field so-group"><label for="so-group">Group</label><input id="so-group" class="mono" value="${esc(SO.group)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-group-hint"${owner ? "" : " readonly"}><p class="hint" id="so-group-hint">As ${esc(SO.name)} names it in the groups it sends. Try a sign-in to see them.</p></div>` : ""}
-          <div class="so-auto"><h3 class="so-start">New accounts start as members, with:</h3>
+          chosen !== "off"
+            ? `<div class="so-auto" role="group" aria-labelledby="so-start-h"><h3 class="so-start" id="so-start-h">${chosen === "anyone" ? `Accounts made for anyone ${esc(SO.name)} signs in` : `Accounts made for people in <span class="mono">${esc(SO.group || "the group")}</span>`} start as members, with:</h3>
           <fieldset class="choice"><legend>Libraries</legend>
             <label><input type="radio" name="so-libs" value="all"${SO.autoLibs === "all" ? " checked" : ""}${owner ? "" : " disabled"}><span>Every library<small>And new ones as they're added</small></span></label>
             <label><input type="radio" name="so-libs" value="some"${SO.autoLibs === "some" ? " checked" : ""}${owner ? "" : " disabled"}><span>Only these</span></label>
@@ -171,8 +179,8 @@
                 `<label><input type="radio" name="so-age" value="${v}"${SO.autoAge === v ? " checked" : ""}${owner ? "" : " disabled"}><span>${t}</span></label>`,
             )
             .join("")}</div></fieldset>
-          ${SO.autoAge === "rating" ? `<div class="field"><label for="so-rating">Rated up to</label><select id="so-rating"${owner ? "" : " disabled"}>${["U", "PG", "12", "15", "18"].map((r) => `<option${r === "12" ? " selected" : ""}>${r}</option>`).join("")}</select></div>` : ""}
-          ${SO.autoAge === "age" ? `<div class="field"><label for="so-age-n">Suitable for ages up to</label><input id="so-age-n" type="number" inputmode="numeric" min="1" max="17" value="12"${owner ? "" : " readonly"}></div>` : ""}
+          ${SO.autoAge === "rating" ? `<div class="field"><label for="so-rating">Rated up to</label><select id="so-rating"${owner ? "" : " disabled"}>${["U", "PG", "12", "15", "18"].map((r) => `<option${r === SO.autoRating ? " selected" : ""}>${r}</option>`).join("")}</select></div>` : ""}
+          ${SO.autoAge === "age" ? `<div class="field"><label for="so-age-n">Suitable for ages up to</label><input id="so-age-n" type="number" inputmode="numeric" min="1" max="17" value="${esc(SO.autoAgeN)}"${owner ? "" : " readonly"}></div>` : ""}
           ${sw("so-home", "Lives here", SO.autoHome, "Can cast to the TVs and speakers on the home network.", !owner)}
           <p class="hint">Labels, a birthday and anything else are set on each account once it's made. An account already here is never matched by name or email.</p>
         </div>`
@@ -434,6 +442,11 @@
     }
     if (t.id === "so-home") {
       SO.autoHome = t.checked;
+      savedMark("saved-so-new");
+      return A.say("Saved.");
+    }
+    if (t.id === "so-rating" || t.id === "so-age-n") {
+      SO[t.id === "so-rating" ? "autoRating" : "autoAgeN"] = t.value;
       savedMark("saved-so-new");
       return A.say("Saved.");
     }

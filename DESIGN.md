@@ -2992,22 +2992,28 @@ page in the order the work is done.
     sign-in for": **Nobody** (the default; "People join by invitation,
     and link their account themselves."), **Anyone Authentik signs in**
     ("Authentik's access rules decide who reaches Bosh.") and **People in
-    a group** ("Others join by invitation."). Choosing Anyone asks first,
-    "Make accounts for anyone?": "Turn this on only if Authentik's
-    access rules already limit who reaches Bosh. With open sign-up there,
-    anyone could make themselves an account here.", asked in place: a
-    `trouble` notice under the choices with **Make accounts for anyone**
-    (primary) and Cancel, which keeps the saved choice. Not a dialog, so
-    arrowing through the radios never stops on one; nothing is saved
-    until it's pressed. For a group, the
-    group's field follows, indented to the radio's label (mono; its hint
-    points to Try a sign-in to see the names the provider sends). Under
-    either, flush, a small heading "New accounts start as members, with:"
+    a group** ("Others join by invitation."). Each option's own content
+    sits directly under its radio, indented to its label, and shows only
+    while it's the one chosen. Under Anyone, until it's saved, the
+    confirming, in place: a `trouble` notice, "Turn this on only if
+    Authentik's access rules already limit who reaches Bosh. With open
+    sign-up there, anyone could make themselves an account here.", with
+    **Make accounts for anyone** (primary) and Cancel, which goes back to
+    the saved choice. Under People in a group, the group's field (mono;
+    its hint points to Try a sign-in to see the names the provider
+    sends). A group typed before is kept when another option is chosen
+    and back, but isn't used meanwhile. Choosing re-draws around the
+    radio, which keeps focus, so arrowing through them neither moves focus
+    nor loses anything typed; nothing opens a dialog, and Anyone is never
+    saved until its button is pressed. For Anyone or a group (not
+    Nobody), after the three, flush: a small heading naming which,
+    "Accounts made for anyone Authentik signs in start as members, with:"
+    or "Accounts made for people in bosh-users start as members, with:"
     (never administrators: that's only the Administrators group below),
-    then Libraries, Age limit and Lives here, as an invitation's (A rating opens "Rated up
-    to", An age a number); labels and a birthday are set on the account
-    once it's made, and an account already here is never matched by name
-    or email.
+    then Libraries, Age limit and Lives here, as an invitation's (A
+    rating opens "Rated up to", An age a number), kept as set across
+    choices; labels and a birthday are set on the account once it's made,
+    and an account already here is never matched by name or email.
   - **Administrators**: the group's field, its hint saying it's checked
     each time the provider signs them in, that they confirm through the
     provider, and that the owner stays the owner.
