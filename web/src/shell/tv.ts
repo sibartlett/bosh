@@ -96,7 +96,10 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
   if (here === "rail" || here === "panel") return [of(here)];
   // The server's own bar under the top bar (a newer version, out of reach) is the bar's too.
   if (here === "bar") return key === "ArrowUp" ? [of("bar")] : [of("bar"), of("page"), of("list")];
-  return key === "ArrowUp" ? [of(here), of("bar")] : [of(here)];
+  if (key !== "ArrowUp") return [of(here)];
+  // Up meets the server's bar under the top bar first, while one shows.
+  const top = document.querySelector("[data-tv=bar]");
+  return [of(here), of("bar").filter((el) => !top?.contains(el)), of("bar")];
 }
 
 // Right from the expanded rail returns to the item it covered.
@@ -109,7 +112,7 @@ let inList = false;
 let inPage = false;
 let inTabs = false;
 let inChoice = "";
-// The link focus was on, so only the page it chose keeps focus on it, not one Back returned to.
+// The link focus was on: only the page a tab chose keeps focus on its tab, not one Back returned to.
 let inHref: string | null = null;
 
 /** The current link, if it's the one focus was on when it was chosen. */
@@ -359,7 +362,7 @@ function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, ne
     stop();
     next()?.focus({ preventScroll: true });
   };
-  // Until the person acts: a page can scroll itself once its data arrives, however long that takes.
+  // Until the person acts (a key, a click, a wheel or a touch), or for 10 s: a page can scroll itself once its data arrives.
   const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
   const stop = () => {
     window.removeEventListener("scroll", moved);
@@ -400,7 +403,6 @@ function focusFirst(key?: string) {
   // An area chosen from the list beside it: focus stays on the list.
   const kept =
     // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
-    (inList && chosen(currentList())) ||
     (!inPage && currentList()) ||
     (inTabs &&
       chosen(
@@ -657,7 +659,8 @@ function leaveArrows(e?: PointerEvent) {
     scope() === document
   ) {
     desktopStop = here;
-    clicked = false;
+    // A click that hid it starts Tab from the click.
+    clicked = e.type === "pointerdown";
     here.blur();
   }
 }

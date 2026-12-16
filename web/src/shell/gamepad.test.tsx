@@ -307,10 +307,14 @@ test("after a click, Tab starts from the click and the next arrow still from the
   fireEvent.keyDown(document.body, { key: "ArrowRight" });
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
   expect(document.activeElement).toBe(second);
-  fireEvent.pointerMove(document.body, { clientX: 10 });
-  fireEvent.pointerDown(document.body, { clientX: 10 });
+  // A click where the pointer already was hides the stop, as a move would.
+  fireEvent.pointerDown(document.body);
   expect(document.activeElement).toBe(document.body);
-  // Tab is the browser's, from where the click was.
+  // The next arrow still starts from the stop.
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(second);
+  // Tab is the browser's, from where the click was: not the stop.
+  fireEvent.pointerDown(document.body);
   fireEvent.keyDown(document.body, { key: "Tab" });
   expect(document.activeElement).toBe(document.body);
 });
@@ -592,7 +596,7 @@ test("Right from the sidebar returns to the page's current tab, not the tab focu
   expect(focused()).toBe("5");
 });
 
-test("the server's bar under the top bar is reached from the top bar and a form's top row, and kept to sideways", () => {
+test("the server's bar under the top bar is reached from the top bar, the list and a form's top row, and kept to sideways", () => {
   setTvMode(true);
   render(
     <>
@@ -624,6 +628,8 @@ test("the server's bar under the top bar is reached from the top bar and a form'
   expect(focused()).toBe("4");
   key("ArrowDown");
   expect(focused()).toBe("6");
+  key("ArrowUp");
+  expect(focused()).toBe("4");
   screen.getByText("Rename").focus();
   key("ArrowUp");
   expect(focused()).toBe("4");

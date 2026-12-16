@@ -2118,7 +2118,8 @@ confirmed web-client session:
   remote, OK ticks a checkbox and chooses a radio.
   A page with the list opens on its area's link, not in its first field;
   one that scrolls itself to a section (Appearance) opens on what shows
-  there, following the page's scroll until the first key, click or touch.
+  there, following the page's scroll until the first key, click, wheel
+  or touch, for 10 s at most.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).
