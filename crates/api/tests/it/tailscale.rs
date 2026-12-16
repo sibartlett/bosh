@@ -444,15 +444,17 @@ async fn on_another_tailnet_nobody_signs_in_until_the_owner_turns_it_on_there() 
     let refused = s.sign_in(on_tailnet(SAM)).await;
     assert_eq!(refused.status(), StatusCode::CONFLICT);
     assert_eq!(reason(&json(refused).await), "tailscale_off");
-    // Settings shows it off, so the owner turns it on again there.
+    // Settings says so: still on, for the other tailnet.
     let shown =
         json(send(&s, ON_LAN, Method::GET, "/api/v1/sign-in/providers/tailscale", Some(&owner), None).await).await;
-    assert_eq!(shown["enabled"], false);
+    assert_eq!(shown["enabled"], true);
+    assert_eq!(shown["moved"], true);
     assert_eq!(shown["tailnet"], "elsewhere.example");
 
     // Turned on there, it starts again with no link.
     let now = s.turned_on(&owner).await;
     assert_eq!(now["tailnet"], "elsewhere.example");
+    assert_eq!(now["moved"], false);
     assert_eq!(now["linked"], 0);
     let own = json(send(&s, ON_LAN, Method::GET, "/api/v1/account/sign-in", Some(&owner), None).await).await;
     assert_eq!(own["links"], json!([]));

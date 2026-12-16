@@ -497,6 +497,10 @@ pub(crate) struct TailscaleSettingsView {
     address: Option<String>,
     /// Signing in with Tailscale is on.
     enabled: bool,
+    /// On, but Tailscale is on another tailnet than it was turned on for,
+    /// so nobody signs in until the owner turns it off and on again there
+    /// (which removes every link).
+    moved: bool,
     /// Its provider, once it's been turned on.
     #[serde(skip_serializing_if = "Option::is_none")]
     provider: Option<Uuid>,
@@ -510,18 +514,17 @@ async fn settings_view(
     provider: Option<DirectProvider>,
 ) -> TailscaleSettingsView {
     let status = running_status(state).await;
-    // Moved to another tailnet, it signs nobody in: shown off, so the owner
-    // turns it on again there.
-    let moved = provider
-        .as_ref()
-        .zip(status.as_ref())
-        .is_some_and(|(provider, status)| another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()));
+    // Moved to another tailnet, it signs nobody in until it's turned on there.
+    let moved = provider.as_ref().zip(status.as_ref()).is_some_and(|(provider, status)| {
+        provider.enabled && another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref())
+    });
     TailscaleSettingsView {
         reachable: status.is_some(),
         socket: state.tailscale.get().map(tailscale::LocalApi::describe).unwrap_or_default(),
         tailnet: status.as_ref().and_then(|s| s.tailnet.clone()),
         address: status.as_ref().and_then(|s| tailnet_address(s, connection)),
-        enabled: provider.as_ref().is_some_and(|p| p.enabled) && !moved,
+        enabled: provider.as_ref().is_some_and(|p| p.enabled),
+        moved,
         linked: provider.as_ref().map_or(0, |p| p.linked),
         provider: provider.map(|p| p.id),
     }

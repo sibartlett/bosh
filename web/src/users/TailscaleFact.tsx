@@ -90,9 +90,10 @@ function TheirFact({ account, manage }: { account: Account; manage: boolean }) {
       void client.invalidateQueries({ queryKey: tailscaleSettingsQuery.queryKey });
     },
   });
-  // Another administrator's links are the owner's to read: nothing is said.
-  if (links.error instanceof Failure && links.error.status === 403) return null;
-  if (links.error) {
+  // Another administrator's links are the owner's to read: nothing is said;
+  // nor while Tailscale sign-in has never been turned on.
+  if (links.error instanceof Failure && links.error.reason === "owner_only") return null;
+  if (links.error && settings.data?.provider) {
     return <Fact problem={<Problem error={asError(links.error)} retry={() => void links.refetch()} />} />;
   }
   // Shown while signing in with Tailscale is on, or the account is still linked.

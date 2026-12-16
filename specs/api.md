@@ -231,7 +231,8 @@ questions](#open-questions)
   linking, `POST /api/v1/account/sign-in/tailscale`; accepting an
   invitation, `POST /api/v1/auth/invitations/accept` with
   `tailscale: true` (a password is still chosen); the owner's settings,
-  `GET`/`PATCH /api/v1/sign-in/providers/tailscale` (`enabled`). Refusals'
+  `GET`/`PATCH /api/v1/sign-in/providers/tailscale` (`enabled`; `moved`
+  when Tailscale is on another tailnet than it was turned on for). Refusals'
   `details.reason` (409): `tailscale_off`, `tailscale_not_direct`,
   `tailscale_not_linked` (with `login`), `tailscale_tagged`,
   `tailscale_shared_in`, `tailscale_routes`, `tailscale_unreachable`,

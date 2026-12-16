@@ -43752,6 +43752,7 @@
           "reachable",
           "socket",
           "enabled",
+          "moved",
           "linked"
         ],
         "properties": {
@@ -43770,6 +43771,10 @@
             "type": "integer",
             "format": "int64",
             "description": "How many accounts are linked to a Tailscale user."
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "On, but Tailscale is on another tailnet than it was turned on for,\nso nobody signs in until the owner turns it off and on again there\n(which removes every link)."
           },
           "provider": {
             "type": [

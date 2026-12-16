@@ -365,7 +365,9 @@
     "switch": "Sign in with Tailscale",
     "switchHint": "For a browser that opens Bosh at its tailnet address, on a device that's a person's. Tagged and shared-in devices, Funnel and proxies never sign in this way: tag any device that forwards traffic to Bosh.",
     "onSaid": "Sign in with Tailscale on. Saved.",
-    "offSaid": "Sign in with Tailscale off. Saved."
+    "offSaid": "Sign in with Tailscale off. Saved.",
+    "moved": "Tailscale is on another tailnet now, so nobody signs in with it.",
+    "movedBody": "Turn it off and on again to use this tailnet. That unlinks every account."
   },
   "tailscaleFact": {
     "linkedTo": "Linked to <mono>{{login}}</mono>",

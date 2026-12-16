@@ -742,9 +742,10 @@ tailnet can sign in as that device's Tailscale user, by asking the local
   ([ops.md](ops.md#configuration)).
 - **Turned on for one tailnet**, the one Tailscale names when the owner
   turns it on. If the server's computer moves to another, the ids are
-  another tailnet's users': nobody signs in and Settings shows it off
-  until the owner turns it on there, which removes every link. A tailnet
-  Tailscale doesn't name (an older `tailscaled`) is never another.
+  another tailnet's users': nobody signs in, and Settings says so, until
+  the owner turns it off and on again there, which removes every link. A
+  name that appears or goes (an older `tailscaled` gives none) counts as a
+  move.
 - **A session it started records its link** (signing in, or joining with
   an invitation), so unlinking can sign it out, as for a lost phone.
 - Tested against a stubbed `tailscaled` that answers `whois` as a person,

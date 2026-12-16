@@ -9,7 +9,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { count } from "../format";
 import { asError, Section, useSaving } from "../settings/common";
-import { Badge, Button, Icon, mono, Problem, Skeleton, Switch } from "../ui";
+import { Badge, Button, Icon, mono, Notice, Problem, Skeleton, Switch } from "../ui";
 import { isOwner, tailscaleSettingsQuery } from "./data";
 import { UsersTabPage } from "./parts";
 
@@ -85,7 +85,7 @@ function TailscaleSection({ owner }: { owner: boolean }) {
         </details>
         {/* Left on while Tailscale can't be reached, it can still be turned
             off, and the switch stays where it was once it is. */}
-        {(now.enabled || change.isSuccess) && toggle}
+        {(now.enabled || change.status !== "idle") && toggle}
       </>
     );
   } else {
@@ -111,13 +111,18 @@ function TailscaleSection({ owner }: { owner: boolean }) {
             </>
           )}
         </dl>
+        {now.moved && (
+          <Notice tone="caution" title={t("tailscale.moved")}>
+            {t("tailscale.movedBody")}
+          </Notice>
+        )}
         {toggle}
       </>
     );
   }
   const badge =
     now?.reachable &&
-    (now.enabled ? <Badge tone="ok">{t("tailscale.on")}</Badge> : <Badge>{t("tailscale.off")}</Badge>);
+    (now.enabled && !now.moved ? <Badge tone="ok">{t("tailscale.on")}</Badge> : <Badge>{t("tailscale.off")}</Badge>);
   return (
     <Section id="users-tailscale" title={t("tailscale.title")} saved={change.saved} badge={badge || undefined}>
       {body}

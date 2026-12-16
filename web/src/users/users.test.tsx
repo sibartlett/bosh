@@ -831,6 +831,7 @@ const tailscaleOn = {
   tailnet: "example.com",
   address: "http://bosh.example.ts.net:2674",
   enabled: true,
+  moved: false,
   provider: "t0000000-0000-4000-8000-000000000001",
   linked: 1,
 };
@@ -963,7 +964,7 @@ test("an account's Tailscale fact: your own points to Account; another administr
       "GET /api/v1/sign-in/providers/tailscale": () => ({ status: 200, body: tailscaleOn }),
       [`GET /api/v1/accounts/${SIMON_A}/links`]: () => ({
         status: 403,
-        body: { error: { code: "forbidden", message: "Only the owner can do that." } },
+        body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } },
       }),
     },
     jordanMe,
@@ -974,4 +975,16 @@ test("an account's Tailscale fact: your own points to Account; another administr
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.queryByText("Tailscale")).toBeNull();
   expect(screen.queryByText("Not linked")).toBeNull();
+});
+
+test("Settings → Users → Sign-in: on another tailnet, it says nobody signs in until it's turned on there", async () => {
+  signedIn({
+    "GET /api/v1/sign-in/providers/tailscale": () => ({
+      status: 200,
+      body: { ...tailscaleOn, tailnet: "elsewhere.example", moved: true },
+    }),
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("Tailscale is on another tailnet now, so nobody signs in with it.")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
 });
