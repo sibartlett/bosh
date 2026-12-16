@@ -301,6 +301,8 @@ impl ProfileBody {
                     .collect(),
                 variants: h.variants,
                 subtitles: false,
+                // The web client streams the audio it plays.
+                audio: Vec::new(),
             }),
             screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
             part_lists: self.part_lists,

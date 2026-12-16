@@ -535,7 +535,12 @@ slow on an Apple TV.
   no sound, as a Roku does (one for some files only, a `Container` or
   `ApplyConditions`, is taken for every file and track: a needless
   conversion, or one in fewer channels, beats no sound), and once every
-  codec it decodes has one, the largest is the output's. An app that sends
+  codec it decodes has one, the largest is the output's. Sound is
+  converted only to a codec the HLS profile's `AudioCodec` names (any it
+  plays where it names none): an app may decode AC-3 in a file and take
+  only AAC in its streams. So a Roku that takes AC-3 in its streams gets
+  AC-3 5.1 for DTS 5.1, rather than stereo AAC
+  ([playback.md](playback.md#how-a-copy-plays)). An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,

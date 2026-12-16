@@ -187,7 +187,7 @@ impl Model {
             subtitles: vec!["webvtt".into()],
             audio_track_switching: false,
             seamless_switch: false,
-            hls: Some(Hls { segments: row.segments.to_vec(), variants: true, subtitles: false }),
+            hls: Some(Hls { segments: row.segments.to_vec(), variants: true, subtitles: false, audio: Vec::new() }),
             screen: Some(Screen { width, height: row.lines }),
             part_lists: false,
         }
@@ -248,6 +248,11 @@ pub fn pin_digits(model: Option<&str>) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
+    use playback::NoCopy;
+    use playback::decide::{Converter, Input, decide};
+    use playback::subtitles::Wanted;
+    use transcoder_api::{AudioCodec, AudioMode, MediaInfo, MediaStream, StreamKind};
+
     use super::*;
 
     const EVERY: [Model; 7] = [
@@ -359,6 +364,59 @@ mod tests {
         );
         assert_eq!(Model::basic(Protocol::AirPlay), Model::AirPlayOther);
         assert_eq!(Model::basic(Protocol::Cast), Model::CastBasic);
+    }
+
+    /// What 5.1 DTS in Matroska is sent to `model` as: its codec and
+    /// channels.
+    fn surround_made(model: Model) -> (AudioCodec, Option<u32>) {
+        let streams = vec![
+            MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(1920),
+                height: Some(1080),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "dts".into(),
+                channels: Some(6),
+                ..MediaStream::default()
+            },
+        ];
+        let media =
+            MediaInfo { container: Some("mkv".into()), duration_ms: Some(60_000), streams, ..MediaInfo::default() };
+        let profile = model.profile();
+        let decision = decide(&Input {
+            media: Some(&media),
+            container: Some("mkv"),
+            profile: &profile,
+            audio: None,
+            audio_languages: &[],
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter { fmp4_segments: true, ..Converter::default() },
+            quality: None,
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        let audio = decision.stream.unwrap().audio.unwrap();
+        assert_eq!(audio.mode, AudioMode::Transcode);
+        (audio.codec, audio.channels)
+    }
+
+    #[test]
+    fn surround_is_sent_as_e_ac_3_where_the_device_takes_it_else_stereo_aac() {
+        // Apple TVs decode E-AC-3 into their 5.1; a Chromecast 4K passes it
+        // through to the TV.
+        for model in [Model::AppleTv4k, Model::AppleTvHd, Model::Cast4k] {
+            assert_eq!(surround_made(model), (AudioCodec::Eac3, Some(6)), "{model:?}");
+        }
+        for model in [Model::CastBasic, Model::CastHd, Model::CastAndroidTv, Model::AirPlayOther] {
+            assert_eq!(surround_made(model), (AudioCodec::Aac, Some(2)), "{model:?}");
+        }
     }
 
     #[test]

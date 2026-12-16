@@ -815,21 +815,37 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
     if v.shown_sideways() { (v.height, v.width) } else { (v.width, v.height) }
 }
 
-/// Converted audio: AAC at the device's channels up to 5.1, and no more
-/// than it decodes of AAC; AC-3 or E-AC-3 where it passes them through and
-/// the source has more than two. With
-/// `not_its_own` (the player failed on the track, [`NoCopy::audio`]), never
-/// E-AC-3 or AC-3 again from itself.
+/// Converted audio (playback.md#how-a-copy-plays): of E-AC-3, AC-3 and
+/// AAC, the one with the most channels, up to 5.1 and no more than the
+/// source has, then in that order. E-AC-3 or AC-3 where the device passes
+/// it through (the receiver's channels), or decodes it into an output of
+/// more than two channels (no more than it decodes of it), and only for
+/// more than two; AAC at the device's output, no more than it decodes of
+/// it. Only codecs its streams take ([`DeviceProfile::streams_audio`]).
+/// With `not_its_own` (the player failed on the track, [`NoCopy::audio`]),
+/// never E-AC-3 or AC-3 again from itself.
 pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
-    let takes = |codec: &str| profile.passes_through(codec) && !(not_its_own && a.codec == codec);
-    let (codec, channels) = if source > 2 && takes("eac3") {
-        (AudioCodec::Eac3, source.min(6))
-    } else if source > 2 && takes("ac3") {
-        (AudioCodec::Ac3, source.min(6))
-    } else {
-        (AudioCodec::Aac, aac_channels(profile, source))
+    let surround = |codec: AudioCodec, name: &str| {
+        if (not_its_own && a.codec == name) || !profile.streams_audio(name) {
+            return None;
+        }
+        let most = if profile.passes_through(name) {
+            6
+        } else if profile.audio_decode.iter().any(|c| c == name) {
+            profile.audio_channels.min(profile.decoded_channels(name).unwrap_or(u32::MAX))
+        } else {
+            return None;
+        };
+        Some((codec, source.min(most).min(6))).filter(|(_, channels)| *channels > 2)
     };
+    let aac = (AudioCodec::Aac, aac_channels(profile, source));
+    // The last of the most channels: E-AC-3, then AC-3, then AAC.
+    let (codec, channels) = [Some(aac), surround(AudioCodec::Ac3, "ac3"), surround(AudioCodec::Eac3, "eac3")]
+        .into_iter()
+        .flatten()
+        .max_by_key(|(_, channels)| *channels)
+        .unwrap_or(aac);
     AudioRequest {
         stream_index: Some(a.index),
         mode: AudioMode::Transcode,
@@ -1002,7 +1018,12 @@ mod tests {
             ],
             audio_decode: vec!["aac".into(), "opus".into(), "mp3".into()],
             audio_channels: 2,
-            hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true, subtitles: false }),
+            hls: Some(Hls {
+                segments: vec![Segments::Ts, Segments::Fmp4],
+                variants: true,
+                subtitles: false,
+                audio: Vec::new(),
+            }),
             ..DeviceProfile::default()
         }
     }
@@ -1448,7 +1469,7 @@ mod tests {
             audio_decode_channels: [("aac".to_owned(), 2)].into(),
             audio_passthrough: passthrough,
             audio_channels: channels,
-            hls: Some(Hls { segments: vec![Segments::Ts], variants: true, subtitles: false }),
+            hls: Some(Hls { segments: vec![Segments::Ts], variants: true, subtitles: false, audio: Vec::new() }),
             ..DeviceProfile::default()
         }
         .bounded()
@@ -1506,6 +1527,82 @@ mod tests {
         more.audio_decode_channels = [("aac".to_owned(), 6)].into();
         assert_eq!(decided(&aac(6), "mkv", &more).unwrap().method, Method::Direct);
         assert_eq!(decided(&aac(8), "mkv", &more).unwrap().reasons, [Reason::AudioCodec]);
+    }
+
+    /// What 5.1 DTS in Matroska is converted to on `profile`, the video
+    /// copied.
+    fn surround_made(profile: &DeviceProfile, channels: i64) -> (AudioCodec, Option<u32>) {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "dts", channels, "eng")]);
+        let d = decided(&m, "mkv", profile).unwrap();
+        assert_eq!(d.method, Method::Audio);
+        assert!(d.reasons.contains(&Reason::AudioCodec), "{:?}", d.reasons);
+        let a = d.stream.unwrap().audio.unwrap();
+        assert_eq!(a.mode, AudioMode::Transcode);
+        (a.codec, a.channels)
+    }
+
+    #[test]
+    fn surround_is_converted_to_the_ac_3_or_e_ac_3_a_device_decodes() {
+        // A Roku with no receiver: AAC in stereo only, AC-3 and E-AC-3
+        // decoded at its 5.1 output.
+        let mut tv = roku(false);
+        tv.audio_channels = 6;
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Eac3, Some(6)));
+        assert_eq!(surround_made(&tv, 8), (AudioCodec::Eac3, Some(6)), "5.1 at most");
+        // Its streams take AC-3 but not E-AC-3 (a Jellyfin app's HLS
+        // profile), or AAC alone.
+        tv.hls.as_mut().unwrap().audio = vec!["aac".into(), "ac3".into()];
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Ac3, Some(6)));
+        tv.hls.as_mut().unwrap().audio = vec!["aac".into()];
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Aac, Some(2)));
+        tv.hls.as_mut().unwrap().audio.clear();
+        // E-AC-3 decoded in stereo only: AC-3 5.1; both, stereo AAC.
+        tv.audio_decode_channels.insert("eac3".into(), 2);
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Ac3, Some(6)));
+        tv.audio_decode_channels.insert("ac3".into(), 2);
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Aac, Some(2)));
+        // A codec decoded in fewer channels than AAC: AAC's.
+        tv.audio_decode_channels = [("aac".to_owned(), 6), ("eac3".to_owned(), 4), ("ac3".to_owned(), 4)].into();
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Aac, Some(6)));
+        // As many: E-AC-3.
+        tv.audio_decode_channels = [("aac".to_owned(), 6)].into();
+        assert_eq!(surround_made(&tv, 6), (AudioCodec::Eac3, Some(6)));
+        // A stereo source stays stereo AAC.
+        assert_eq!(surround_made(&tv, 2), (AudioCodec::Aac, Some(2)));
+        // A stereo output, though it decodes AC-3 and E-AC-3: unchanged,
+        // stereo AAC.
+        assert_eq!(surround_made(&roku(false), 6), (AudioCodec::Aac, Some(2)));
+        // The player failed on its E-AC-3: AC-3, never E-AC-3 again.
+        let mut tv = roku(false);
+        tv.audio_channels = 6;
+        let eac3 = audio(1, "eac3", 6, "eng");
+        let again = convert_audio(&eac3, &tv, true);
+        assert_eq!((again.codec, again.channels), (AudioCodec::Ac3, Some(6)));
+    }
+
+    #[test]
+    fn safari_gets_e_ac_3_for_surround_and_other_browsers_stereo_aac() {
+        // As web/src/profile.ts says of Safari: E-AC-3 and AC-3 decoded,
+        // 5.1 out (it mixes down to the speakers it has).
+        let safari = DeviceProfile {
+            containers: ["mp4", "m4v", "mov"].map(str::to_owned).to_vec(),
+            video: vec![VideoDecoder { codec: "h264".into(), ..VideoDecoder::default() }],
+            audio_decode: ["aac", "mp3", "flac", "ac3", "eac3"].map(str::to_owned).to_vec(),
+            audio_channels: 6,
+            hls: Some(Hls {
+                segments: vec![Segments::Ts, Segments::Fmp4],
+                variants: true,
+                subtitles: false,
+                audio: Vec::new(),
+            }),
+            ..DeviceProfile::default()
+        };
+        assert_eq!(surround_made(&safari, 6), (AudioCodec::Eac3, Some(6)));
+        // Chrome or Edge, AC-3 decoded or not: two channels out.
+        let mut edge = browser();
+        edge.audio_decode.push("ac3".into());
+        assert_eq!(surround_made(&edge, 6), (AudioCodec::Aac, Some(2)));
+        assert_eq!(surround_made(&browser(), 6), (AudioCodec::Aac, Some(2)));
     }
 
     #[test]
@@ -1770,7 +1867,7 @@ mod tests {
     #[test]
     fn a_device_taking_only_fmp4_gets_no_mpeg_ts() {
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true, subtitles: false });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true, subtitles: false, audio: Vec::new() });
         let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
         let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false, ..Converter::default() };
         let input = Input {
@@ -1797,7 +1894,7 @@ mod tests {
         let mut m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
         m.bitrate = Some(20_000_000);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false });
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false, audio: Vec::new() });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),
@@ -1987,7 +2084,7 @@ mod tests {
     fn text_a_player_shows_only_in_a_streams_playlist_is_named_there() {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "subrip")]);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true });
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, audio: Vec::new() });
         // Chosen, a stream is made for it, copying the file.
         let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
         assert_eq!(
@@ -2039,7 +2136,7 @@ mod tests {
     fn subtitles_arent_drawn_in_for_a_device_that_takes_no_stream_made() {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false, audio: Vec::new() });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),
