@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/memory.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; Rockchip from commit f1abe05b7, #361; CUDA and Metal from commit 280997b26, #468), Copyright
+// (c) 2026 the Pley authors.
 //! Segments kept in memory ([`TranscodeOptions::in_memory`]).
 //!
 //! FFmpeg writes a job's segments as files, so memory is a folder in RAM:
@@ -521,8 +522,11 @@ mod tests {
             libplacebo_asked: false,
             qsv_base_layer: false,
             opencl_dovi: false,
+            opencl_hdr10: false,
             base_layer_only: false,
+            dolby_vision_only: false,
             opencl_bt2390: false,
+            opencl_first: false,
             unknown_peak: false,
             placebo_fallback_peak: false,
             amf_upload: false,

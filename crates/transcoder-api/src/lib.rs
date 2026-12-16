@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's packages/transcoder-api (https://github.com/pley-media-server/pley,
-// commit 3eb451cce; Rockchip from commit f1abe05b7, #361, and commit 20334b9a7, #498),
-// Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
+// commit 3eb451cce; Rockchip from commit f1abe05b7, #361, and commit 20334b9a7, #498; CUDA and Metal from commit
+// 280997b26, #468), Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
 
 //! Wire protocol between the Bosh media server and a Bosh transcoder node.
 //!
@@ -497,6 +497,17 @@ pub enum Tonemapper {
     /// one to ask for; a job's [`VideoPlan::tonemap`] says it.
     #[serde(rename = "vpp_qsv")]
     QuickSync,
+    /// NVIDIA's GPU via CUDA (`tonemap_cuda`, Pley's FFmpeg), between its
+    /// decoder and NVENC without the frames leaving it, in place of OpenCL
+    /// and the CPU: the transcoder's choice, never one to ask for; a job's
+    /// [`VideoPlan::tonemap`] says it.
+    #[serde(rename = "tonemap_cuda")]
+    Cuda,
+    /// The Mac's GPU via Metal (`tonemap_videotoolbox`, Pley's FFmpeg),
+    /// between VideoToolbox's decoder and its encoder, as [`Tonemapper::Cuda`]
+    /// is on NVIDIA's.
+    #[serde(rename = "tonemap_videotoolbox")]
+    Videotoolbox,
 }
 
 impl Tonemapper {
@@ -506,6 +517,8 @@ impl Tonemapper {
             Tonemapper::Opencl => "opencl",
             Tonemapper::Zscale => "zscale",
             Tonemapper::QuickSync => "vpp_qsv",
+            Tonemapper::Cuda => "tonemap_cuda",
+            Tonemapper::Videotoolbox => "tonemap_videotoolbox",
         }
     }
 }
@@ -709,12 +722,36 @@ pub struct Capabilities {
     /// Quick Sync lays picture subtitles on frames its decoder decoded, on
     /// Windows. A start-up test.
     pub qsv_overlay: bool,
+    /// CUDA tone maps HDR to SDR between NVIDIA's decoder and NVENC
+    /// ([`Tonemapper::Cuda`]). A start-up test.
+    pub cuda_tonemap: bool,
+    /// CUDA lays picture subtitles on NVIDIA's frames (`overlay_cuda`). A
+    /// start-up test.
+    pub cuda_overlay: bool,
+    /// CUDA draws text subtitles on NVIDIA's frames itself
+    /// (`subtitles_cuda`, Pley's FFmpeg). A start-up test.
+    pub cuda_subtitles: bool,
+    /// Metal tone maps HDR to SDR between VideoToolbox's decoder and its
+    /// encoder ([`Tonemapper::Videotoolbox`]). A start-up test.
+    pub vt_tonemap: bool,
+    /// Metal lays picture subtitles on VideoToolbox's frames
+    /// (`overlay_videotoolbox`). A start-up test.
+    pub vt_overlay: bool,
+    /// libass draws text subtitles on VideoToolbox's frames in their own
+    /// memory, which the CPU shares with the GPU (`subtitles_videotoolbox`,
+    /// Pley's FFmpeg). A start-up test.
+    pub vt_subtitles: bool,
     /// OpenCL tone maps Dolby Vision by its own metadata between FFmpeg's
     /// decoder on Direct3D 11 and Quick Sync's encoder, the frames never
     /// copied (Windows, with Pley's FFmpeg or jellyfin-ffmpeg): where Dolby
     /// Vision goes when libplacebo can't keep up. A start-up test, on a clip
     /// that carries the metadata.
     pub qsv_opencl_dovi: bool,
+    /// The same for HDR10 and HDR10+, by HDR10's static metadata, with
+    /// HDR10's own curve (BT.2390 on ICtCp's intensity): where HDR10 goes
+    /// from the start, and HDR10+ when libplacebo can't keep up. A start-up
+    /// test of its own, so that one failing leaves the other.
+    pub qsv_opencl_hdr10: bool,
     /// Rockchip's decoder reads Dolby Vision's metadata in 10-bit HEVC, as
     /// FFmpeg's own decoder does, and RGA brings it to memory with every
     /// frame: for OpenCL's tone mapper, which reads it. A start-up test, on

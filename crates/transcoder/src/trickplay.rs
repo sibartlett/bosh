@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/trickplay.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
 //! Seek-bar preview thumbnails ("trickplay"): one small frame every few
 //! seconds, tiled into JPEG sprite sheets. Only keyframes are decoded, but
 //! the whole file is read, so a set takes as long as its disk or share takes
@@ -375,7 +375,7 @@ impl Trickplay {
         let duration =
             media.duration_ms.filter(|d| *d > 0).ok_or_else(|| ApiError::BadRequest("unknown duration".into()))?;
         let interval = req.interval_ms.unwrap_or_else(|| default_interval_ms(duration)).clamp(1_000, 60_000);
-        let width = req.width.unwrap_or(320).clamp(96, 640);
+        let width = req.width.unwrap_or(320).clamp(96, 640) & !1;
         let (src_w, src_h) = (video.width.unwrap_or(1920).max(2), video.height.unwrap_or(1080).max(2));
         let height = ((width as f64 * src_h as f64 / src_w as f64 / 2.0).round() as u32 * 2).max(2);
 

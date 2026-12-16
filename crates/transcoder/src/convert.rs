@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/convert.rs (https://github.com/pley-media-server/pley, commit
-// 58a033afd; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 58a033afd; Rockchip from commit f1abe05b7, #361; CUDA and Metal from commit 280997b26, #468), Copyright
+// (c) 2026 the Pley authors.
 //! Conversions: a [`JobRequest`] made into one Matroska file, in one FFmpeg
 //! run at full speed (a converted download, for a device that doesn't play
 //! the original as it is). One runs at a time, in a transcode slot like a
@@ -406,6 +407,27 @@ impl Conversions {
             }
             let _ = tokio::fs::remove_file(&part).await;
             let lines: Vec<String> = tail.lock().iter().cloned().collect();
+            // NVIDIA's or the Mac's own tone mapper failing before the first
+            // frame, or its own subtitle filter at any point (the first
+            // subtitle may come late): the CPU does them in its place, the
+            // frames through memory, made again from the start, as a job's
+            // next process does. Once: a second failure is the file's or the
+            // encoder's.
+            let own_tonemap_failed = plan.tonemaps_on_own_gpu() && conversion.status.lock().progress <= 0.0;
+            if (own_tonemap_failed || plan.burns_on_own_gpu()) && fallback.is_none() {
+                tracing::warn!(
+                    conversion = %id,
+                    "the GPU's own tone mapping or subtitles failed ({}): on the CPU instead",
+                    lines.join(" / ")
+                );
+                plan = plan.without_own_gpu_filters();
+                conversion.update(|s| {
+                    s.video = plan.video_plan(&media, None);
+                    s.progress = 0.0;
+                });
+                began = Instant::now();
+                continue;
+            }
             // Rockchip's decoder has no software fallback: where it failed
             // before the first frame, once, the CPU decodes in its place, as
             // a job's next process does. A failure later on is the file's,
