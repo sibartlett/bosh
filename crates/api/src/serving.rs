@@ -13,11 +13,15 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::ConnectInfo;
 use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
+
+/// How long a client has to send a request's head: the first, or the
+/// next on a connection kept open.
+const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Serves `router` on `listener` until `until`; then stops taking
 /// connections, lets the requests in progress finish, and returns once
@@ -27,6 +31,15 @@ pub async fn serve(
     listener: TcpListener,
     router: Router,
     until: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    serve_with(listener, router, until, HEADER_TIMEOUT).await
+}
+
+async fn serve_with(
+    listener: TcpListener,
+    router: Router,
+    until: impl Future<Output = ()> + Send + 'static,
+    header_timeout: Duration,
 ) -> io::Result<()> {
     // Canceled on the stop: each connection then finishes what it has.
     let stop = CancellationToken::new();
@@ -41,7 +54,10 @@ pub async fn serve(
                         // Out of file descriptors, most likely: wait
                         // for some to close, as `axum::serve` does.
                         tracing::warn!("can't take a connection: {err}");
-                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        tokio::select! {
+                            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                            () = &mut until => break,
+                        }
                     }
                     continue;
                 }
@@ -56,6 +72,10 @@ pub async fn serve(
                 router.clone().oneshot(request)
             });
             let connection = hyper::server::conn::http1::Builder::new()
+                // A request's head comes within its time, or the
+                // connection's let go, as Pley's are.
+                .timer(TokioTimer::new())
+                .header_read_timeout(header_timeout)
                 .title_case_headers(true)
                 .serve_connection(TokioIo::new(stream), service)
                 .with_upgrades();
@@ -101,12 +121,24 @@ mod tests {
     async fn start(
         router: Router,
     ) -> (SocketAddr, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<io::Result<()>>) {
+        start_with(router, HEADER_TIMEOUT).await
+    }
+
+    async fn start_with(
+        router: Router,
+        header_timeout: Duration,
+    ) -> (SocketAddr, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<io::Result<()>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let serving = tokio::spawn(serve(listener, router, async move {
-            let _ = stopped.await;
-        }));
+        let serving = tokio::spawn(serve_with(
+            listener,
+            router,
+            async move {
+                let _ = stopped.await;
+            },
+            header_timeout,
+        ));
         (addr, stop, serving)
     }
 
@@ -145,6 +177,21 @@ mod tests {
         );
         let answer = answer(router, "GET /peer HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n").await;
         assert!(answer.ends_with("\r\n\r\n127.0.0.1"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_never_finishes_its_request_is_let_go() {
+        let timeout = Duration::from_millis(300);
+        let router = Router::new().route("/who", axum::routing::get(|| async { "you" }));
+        let (addr, stop, serving) = start_with(router, timeout).await;
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream.write_all(b"GET /who HTTP/1.1\r\n").await.unwrap();
+        let mut answer = Vec::new();
+        let read = tokio::time::timeout(timeout * 10, stream.read_to_end(&mut answer)).await;
+        assert!(read.is_ok(), "still open after {:?}", timeout * 10);
+        assert!(!String::from_utf8_lossy(&answer).contains("200 OK"));
+        let _ = stop.send(());
+        serving.await.unwrap().unwrap();
     }
 
     #[tokio::test]

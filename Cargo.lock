@@ -533,7 +533,6 @@ version = "0.0.0"
 dependencies = [
  "accounts",
  "api",
- "axum",
  "backups",
  "cast",
  "catalog",

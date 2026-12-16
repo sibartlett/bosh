@@ -572,7 +572,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         max_bitrate_kbps: at.map(|a| a.2),
         ..VideoRequest::default()
     };
-    let audio = AudioRequest { channels: Some(input.profile.audio_channels.min(2)), ..AudioRequest::default() };
+    let audio = AudioRequest { channels: Some(aac_channels(input.profile, 2)), ..AudioRequest::default() };
     let mut reasons = vec![Reason::NotProbed];
     if input.quality.is_some() {
         reasons.push(Reason::Quality);
@@ -828,8 +828,7 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
     } else if source > 2 && takes("ac3") {
         (AudioCodec::Ac3, source.min(6))
     } else {
-        let aac = profile.decoded_channels("aac").unwrap_or(u32::MAX);
-        (AudioCodec::Aac, source.min(profile.audio_channels).min(aac).min(6))
+        (AudioCodec::Aac, aac_channels(profile, source))
     };
     AudioRequest {
         stream_index: Some(a.index),
@@ -839,6 +838,13 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
         bitrate_kbps: None,
         sample_rate: None,
     }
+}
+
+/// The channels of AAC made from `wanted`: no more than the device's
+/// output takes or it decodes of AAC, up to 5.1, at least one.
+pub(crate) fn aac_channels(profile: &DeviceProfile, wanted: u32) -> u32 {
+    let decoded = profile.decoded_channels("aac").unwrap_or(u32::MAX);
+    wanted.min(profile.audio_channels).min(decoded).clamp(1, 6)
 }
 
 /// The audio track played (playback.md#audio): the one asked for; else of
@@ -1500,6 +1506,26 @@ mod tests {
         more.audio_decode_channels = [("aac".to_owned(), 6)].into();
         assert_eq!(decided(&aac(6), "mkv", &more).unwrap().method, Method::Direct);
         assert_eq!(decided(&aac(8), "mkv", &more).unwrap().reasons, [Reason::AudioCodec]);
+    }
+
+    #[test]
+    fn a_file_not_probed_is_converted_to_the_aac_it_decodes() {
+        let mut mono = roku(false);
+        mono.audio_decode_channels = [("aac".to_owned(), 1)].into();
+        let d = decide(&Input {
+            media: None,
+            container: None,
+            profile: &mono,
+            audio: None,
+            audio_languages: &[],
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter::default(),
+            quality: None,
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        assert_eq!(d.stream.unwrap().audio.unwrap().channels, Some(1));
     }
 
     #[test]

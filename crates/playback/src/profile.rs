@@ -133,8 +133,9 @@ impl DeviceProfile {
         // Names in lower case, the lowest where two name one codec.
         let mut limits = BTreeMap::new();
         for (codec, most) in std::mem::take(&mut self.audio_decode_channels) {
-            let Some(codec) = known_name(&codec, AUDIO_CODECS) else { continue };
-            let most = most.clamp(1, CHANNELS_AT_MOST);
+            // None is no limit, as for video's.
+            let Some(codec) = known_name(&codec, AUDIO_CODECS).filter(|_| most > 0) else { continue };
+            let most = most.min(CHANNELS_AT_MOST);
             limits.entry(codec).and_modify(|was: &mut u32| *was = (*was).min(most)).or_insert(most);
         }
         self.audio_decode_channels = limits;
@@ -268,8 +269,8 @@ mod tests {
         }
         .bounded();
         let limits: Vec<(&str, u32)> = profile.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
-        assert_eq!(limits, [("aac", 2), ("ac3", 1), ("eac3", 2)], "the lowest of a codec's, at least 1");
-        assert!(profile.plays_track("aac", 2) && !profile.plays_track("aac", 6));
+        assert_eq!(limits, [("aac", 2), ("eac3", 2)], "the lowest of a codec's; none is no limit");
+        assert!(profile.plays_track("aac", 2) && !profile.plays_track("aac", 6) && profile.plays_track("ac3", 8));
         assert!(profile.plays_track("eac3", 8), "passed through, its decoded channels don't count");
         assert!(!profile.plays_track("mp3", 2), "not decoded");
     }
