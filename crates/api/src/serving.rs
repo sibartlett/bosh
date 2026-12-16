@@ -2,7 +2,7 @@
 //! names written title-cased (`Content-Length`, not `content-length`):
 //! older Samsung TVs read a file's size only from `Content-Length` or
 //! `Content-Range` written with capitals, and refuse every seek in a file
-//! whose size they don't know (ops.md, "HTTP").
+//! whose size they don't know (specs/ops.md#ports).
 //! `axum::serve` doesn't let its connections be set up that way.
 
 use std::future::Future;
@@ -15,7 +15,8 @@ use axum::extract::ConnectInfo;
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// Serves `router` on `listener` until `until`; then stops taking
@@ -27,10 +28,9 @@ pub async fn serve(
     router: Router,
     until: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    // Dropped on the stop: each connection then finishes what it has.
-    let (stop_tx, stop_rx) = watch::channel(());
-    // Each connection holds one; the last dropped ends the wait.
-    let (open_tx, open_rx) = watch::channel(());
+    // Canceled on the stop: each connection then finishes what it has.
+    let stop = CancellationToken::new();
+    let connections = TaskTracker::new();
     tokio::pin!(until);
     loop {
         let (stream, peer) = tokio::select! {
@@ -49,10 +49,8 @@ pub async fn serve(
             () = &mut until => break,
         };
         let router = router.clone();
-        let mut stopping = stop_rx.clone();
-        let open = open_rx.clone();
-        tokio::spawn(async move {
-            let _open = open;
+        let stop = stop.clone();
+        connections.spawn(async move {
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo(peer));
                 router.clone().oneshot(request)
@@ -64,7 +62,7 @@ pub async fn serve(
             tokio::pin!(connection);
             tokio::select! {
                 result = connection.as_mut() => log_end(result, peer),
-                _ = stopping.changed() => {
+                () = stop.cancelled() => {
                     connection.as_mut().graceful_shutdown();
                     log_end(connection.await, peer);
                 }
@@ -72,8 +70,9 @@ pub async fn serve(
         });
     }
     drop(listener);
-    drop((stop_tx, stop_rx, open_rx));
-    open_tx.closed().await;
+    stop.cancel();
+    connections.close();
+    connections.wait().await;
     Ok(())
 }
 
@@ -98,13 +97,21 @@ mod tests {
     use axum::http::StatusCode;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    async fn answer(router: Router, request: &str) -> String {
+    /// Serves `router` until the sender's sent to.
+    async fn start(
+        router: Router,
+    ) -> (SocketAddr, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<io::Result<()>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let serving = tokio::spawn(serve(listener, router, async move {
             let _ = stopped.await;
         }));
+        (addr, stop, serving)
+    }
+
+    async fn answer(router: Router, request: &str) -> String {
+        let (addr, stop, serving) = start(router).await;
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut answer = String::new();
@@ -142,8 +149,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_stop_lets_the_request_in_progress_finish() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
         let started = std::sync::Arc::new(tokio::sync::Notify::new());
         let (finish, finishing) = tokio::sync::watch::channel(false);
         let told = started.clone();
@@ -158,10 +163,7 @@ mod tests {
                 }
             }),
         );
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let serving = tokio::spawn(serve(listener, router, async move {
-            let _ = stopped.await;
-        }));
+        let (addr, stop, serving) = start(router).await;
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         stream.write_all(b"GET /slow HTTP/1.1\r\nhost: x\r\n\r\n").await.unwrap();
         started.notified().await;

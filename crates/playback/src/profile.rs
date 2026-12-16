@@ -20,6 +20,8 @@ const AUDIO_CODECS: &[&str] =
 /// Subtitle formats, as FFprobe names them.
 const SUBTITLES: &[&str] =
     &["webvtt", "subrip", "ass", "ssa", "mov_text", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"];
+/// The most audio channels a limit says.
+const CHANNELS_AT_MOST: u32 = 16;
 /// Video profiles' names are free text, but short.
 const NAME_AT_MOST: usize = 32;
 
@@ -131,11 +133,8 @@ impl DeviceProfile {
         // Names in lower case, the lowest where two name one codec.
         let mut limits = BTreeMap::new();
         for (codec, most) in std::mem::take(&mut self.audio_decode_channels) {
-            let codec = codec.to_ascii_lowercase();
-            if !AUDIO_CODECS.contains(&codec.as_str()) {
-                continue;
-            }
-            let most = most.clamp(1, 16);
+            let Some(codec) = known_name(&codec, AUDIO_CODECS) else { continue };
+            let most = most.clamp(1, CHANNELS_AT_MOST);
             limits.entry(codec).and_modify(|was: &mut u32| *was = (*was).min(most)).or_insert(most);
         }
         self.audio_decode_channels = limits;
@@ -154,7 +153,7 @@ impl DeviceProfile {
             video.max_bitrate = video.max_bitrate.filter(|n| *n > 0);
         }
         self.hdr = dedup(self.hdr);
-        self.audio_channels = self.audio_channels.clamp(1, 16);
+        self.audio_channels = self.audio_channels.clamp(1, CHANNELS_AT_MOST);
         if let Some(hls) = &mut self.hls {
             hls.segments = dedup(std::mem::take(&mut hls.segments));
             if hls.segments.is_empty() {
@@ -163,11 +162,6 @@ impl DeviceProfile {
         }
         self.screen = self.screen.filter(|s| s.width > 0 && s.height > 0);
         self
-    }
-
-    /// Whether it decodes or passes through `codec`, whatever its channels.
-    pub fn plays_audio(&self, codec: &str) -> bool {
-        self.audio_decode.iter().chain(&self.audio_passthrough).any(|c| c == codec)
     }
 
     /// Whether it plays a track of `codec` with `channels` as it is: passes
@@ -207,8 +201,8 @@ impl DeviceProfile {
 fn known(names: Vec<String>, among: &[&str]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     for name in names {
-        let name = name.to_ascii_lowercase();
-        if among.contains(&name.as_str()) && !kept.contains(&name) {
+        let Some(name) = known_name(&name, among) else { continue };
+        if !kept.contains(&name) {
             kept.push(name);
             if kept.len() == LIST_AT_MOST {
                 break;
@@ -216,6 +210,12 @@ fn known(names: Vec<String>, among: &[&str]) -> Vec<String> {
         }
     }
     kept
+}
+
+/// `name` in lower case, if it's `among` them.
+fn known_name(name: &str, among: &[&str]) -> Option<String> {
+    let name = name.to_ascii_lowercase();
+    among.contains(&name.as_str()).then_some(name)
 }
 
 fn dedup<T: PartialEq>(items: Vec<T>) -> Vec<T> {
@@ -272,7 +272,6 @@ mod tests {
         assert!(profile.plays_track("aac", 2) && !profile.plays_track("aac", 6));
         assert!(profile.plays_track("eac3", 8), "passed through, its decoded channels don't count");
         assert!(!profile.plays_track("mp3", 2), "not decoded");
-        assert!(profile.plays_audio("aac"), "the codec plays, with fewer channels");
     }
 
     #[test]

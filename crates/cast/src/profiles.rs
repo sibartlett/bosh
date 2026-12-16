@@ -276,7 +276,7 @@ mod tests {
             assert_eq!(ROWS.iter().filter(|r| r.model == model).count(), 1, "{model:?}");
             let p = model.profile();
             assert_eq!(p.subtitles, ["webvtt"], "{model:?}: text beside, pictures burned in");
-            assert!(p.plays_audio("aac"), "{model:?}");
+            assert!(p.plays_track("aac", 2), "{model:?}");
         }
     }
 
@@ -284,7 +284,7 @@ mod tests {
     fn every_cast_device_plays_h264_at_1080p_with_stereo_aac_in_mp4_or_hls_of_mpeg_ts() {
         let p = Model::CastBasic.profile();
         assert_eq!(video(Model::CastBasic), (vec!["h264".into()], Some(1080), vec![]));
-        assert_eq!((p.audio_channels, p.plays_audio("ac3")), (2, false));
+        assert_eq!((p.audio_channels, p.plays_track("ac3", 2)), (2, false));
         assert!(p.plays_container("mp4"));
         assert_eq!(p.hls.unwrap().segments, [Segments::Ts]);
         assert!(!Model::CastBasic.fmp4());
@@ -337,14 +337,14 @@ mod tests {
         assert_eq!((codecs, lines), (vec!["h264".into(), "hevc".into()], Some(2160)));
         assert!(hdr.contains(&Hdr::Hdr10) && hdr.contains(&Hdr::Hlg) && hdr.contains(&Hdr::DolbyVision));
         let p = Model::AppleTv4k.profile();
-        assert!(p.plays_audio("eac3") && p.audio_channels == 6);
+        assert!(p.plays_track("eac3", 2) && p.audio_channels == 6);
     }
 
     #[test]
     fn an_apple_tv_hd_plays_h264_with_dolby_digital() {
         assert_eq!(airplay_model(Some("AppleTV5,3")), Model::AppleTvHd);
         assert_eq!(video(Model::AppleTvHd), (vec!["h264".into()], Some(1080), vec![]));
-        assert!(Model::AppleTvHd.profile().plays_audio("ac3"));
+        assert!(Model::AppleTvHd.profile().plays_track("ac3", 2));
         assert_eq!(Model::AppleTvHd.profile().hls.unwrap().segments, [Segments::Ts]);
     }
 
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(airplay_model(None), Model::AirPlayOther);
         let p = Model::AirPlayOther.profile();
         assert_eq!(
-            (video(Model::AirPlayOther).0, p.audio_channels, p.plays_audio("ac3")),
+            (video(Model::AirPlayOther).0, p.audio_channels, p.plays_track("ac3", 2)),
             (vec!["h264".into()], 2, false)
         );
         assert_eq!(Model::basic(Protocol::AirPlay), Model::AirPlayOther);
