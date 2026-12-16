@@ -1,12 +1,9 @@
 -- A session's sign-out hint (OpenID Connect's ID token) is sealed with a
 -- key from secret.key (ops.md#keys), bound to the session, and kept only
--- while its provider signs out there too. Hints kept in the clear are
--- dropped, overwritten as they go: those sessions sign out at the
--- provider without one.
-PRAGMA secure_delete = ON;
-UPDATE sessions SET sign_out_hint = NULL WHERE sign_out_hint IS NOT NULL;
+-- while its provider signs out there too. Hints kept in the clear (by
+-- servers built from main before this; none was released) are dropped:
+-- those sessions sign out at the provider without one.
 ALTER TABLE sessions DROP COLUMN sign_out_hint;
-PRAGMA secure_delete = OFF;
 ALTER TABLE sessions ADD COLUMN sign_out_hint_nonce BLOB;
 ALTER TABLE sessions ADD COLUMN sign_out_hint_sealed BLOB;
 

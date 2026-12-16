@@ -742,6 +742,20 @@ async fn a_sign_out_hint_is_bound_to_its_session_renewed_by_confirming_and_goes_
     let address = s.accounts.sso_sign_out_address(&after).await.unwrap().unwrap();
     assert!(address.contains("hint=id.token.hint"), "the other session's own: {address}");
 
+    // A session it didn't sign in keeps no hint from confirming through it.
+    s.accounts.set_password(&s.owner, viewer.account, PASSWORD).await.unwrap();
+    let password = s.accounts.sign_in("lee", PASSWORD, &device()).await.unwrap().token.expose().to_owned();
+    let viewer = s.accounts.session(&password).await.unwrap().unwrap();
+    let mut fresh = identity("sub-16", "lee", &[]);
+    fresh.auth_time = Some(1_795_000_000_000);
+    let (finished, _) = s.through(Start::Confirm { viewer: &viewer }, Ok(fresh), Some(&password)).await;
+    assert!(matches!(finished, Finished::Confirmed { .. }), "{finished:?}");
+    assert!(s.hints_kept().await.is_empty(), "the password's session keeps none");
+    let after = token(&s.sign_in(identity("sub-16", "lee", &[])).await);
+    assert_eq!(s.hints_kept().await.len(), 1);
+    let address = s.accounts.sso_sign_out_address(&after).await.unwrap().unwrap();
+    assert!(address.contains("hint=id.token.hint"), "{address}");
+
     // The link gone (unlinked, the provider removed, a new issuer), the
     // session can't sign out there: its hint goes too.
     s.tamper("DELETE FROM sign_in_links").await;

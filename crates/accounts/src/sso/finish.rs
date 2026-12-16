@@ -340,17 +340,19 @@ impl Accounts {
                 )
                 .execute(&mut *tx)
                 .await?;
-                // The provider's newer ID token is the hint from now on.
+                // The provider's newer ID token is the hint from now on, for
+                // a session it signed in.
                 if let Some(hint) = start.sign_out_hint.as_deref()
                     && let Some(sealed) = self.seal_sign_out_hint(&mut tx, link, session, hint).await?
                 {
                     sqlx::query!(
                         "UPDATE sessions SET sign_out_hint_nonce = ?2, sign_out_hint_sealed = ?3
-                         WHERE id = ?1 AND account_id = ?4",
+                         WHERE id = ?1 AND account_id = ?4 AND link_id = ?5",
                         session,
                         sealed.nonce,
                         sealed.sealed,
-                        account
+                        account,
+                        link
                     )
                     .execute(&mut *tx)
                     .await?;

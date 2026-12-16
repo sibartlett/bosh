@@ -669,7 +669,7 @@ Every way in besides a password feeds one layer, written once:
   the ID token as the hint. A session keeps that token only while the
   setting is on, sealed with a key from `secret.key` and bound to the
   session ([ops.md](ops.md#keys)); confirming through the provider
-  keeps its newer one. Turning the setting off, or the session's link
+  that signed the session in keeps its newer one. Turning the setting off, or the session's link
   going, drops it; a session without one (from while the setting was
   off, or whose token doesn't open) signs out there without a hint.
 - **Changing the issuer** is another provider: it unlinks every account
