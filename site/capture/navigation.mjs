@@ -331,11 +331,11 @@ for (const engine of [chromium, webkit]) {
     });
     await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key }) => {
       await page.locator("input[name=look-palette][value=tide]").waitFor({ state: "attached" });
-      // The page opens on its area in the list, not in the Name field.
-      await focus("[data-tv=list] a[aria-current=page]");
-      await key("ArrowDown", "[data-tv=list] a:not([aria-current])");
-      await key("ArrowUp", "[data-tv=list] a[aria-current=page]");
-      await key("ArrowRight", "[data-nav-rows] :is(a, button, input)");
+      // The page scrolls itself to Appearance, so it opens on what shows there: not on its
+      // area's link, now out of sight, nor in the Name field.
+      await focus("[data-nav-rows] :is(a, button, input:not([type=text]))");
+      const box = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
+      assert.ok(box.top >= 0 && box.bottom <= page.viewportSize().height, "focus opens in sight");
       for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement.name === "look-palette")); i++)
         await key("ArrowDown");
       // Into a set of choices: on the chosen one, and Left and Right choose along it.

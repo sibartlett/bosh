@@ -2099,14 +2099,17 @@ confirmed web-client session:
 - **Settings and Account** (their list of areas beside the page): the
   list is a part of its own, as the sidebar is. Choosing an area keeps
   focus on its link; Up and Down stay in the list; Right goes to the
-  control Left came from, else the page's first; Left from the page
+  control Left came from, else the page's first (the current tab, where
+  tabs come first); Left from the page
   lands on the current area, and Left from the list on the sidebar.
   The areas' forms and every dialog move by rows: Up and Down to the
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. With a remote,
   OK ticks a checkbox and chooses a radio.
-  A page with the list opens on its area's link, not in its first field.
+  A page with the list opens on its area's link, not in its first field;
+  one that scrolls itself to a section (Appearance) opens on what shows
+  there.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).

@@ -504,6 +504,44 @@ test("a settings page moves by rows, beside a list of areas that keeps Up and Do
   expect(focused()).toBe("6");
 });
 
+test("a settings page opens on its area, enters its tabs on the current one, and follows a page that scrolls itself", () => {
+  setTvMode(true);
+  render(
+    <main>
+      <nav data-tv="list">
+        <a href="/settings/live" aria-current="page" data-n="6">
+          Live TV
+        </a>
+      </nav>
+      <div data-nav-rows="">
+        <nav>
+          <a href="/settings/live" data-n="1">
+            Providers
+          </a>
+          <a href="/settings/live/channels" aria-current="page" data-n="2">
+            Channels
+          </a>
+        </nav>
+      </div>
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  expect(focused()).toBe("6");
+  // The page scrolls to a section of its own accord: the link is out of sight, so focus goes to what shows.
+  const height = window.innerHeight;
+  try {
+    window.innerHeight = 150;
+    fireEvent.scroll(window);
+    expect(focused()).toBe("1");
+  } finally {
+    window.innerHeight = height;
+  }
+  act(() => screen.getByText("Live TV").focus());
+  press(pad, "right");
+  expect(focused()).toBe("2");
+});
+
 test("a control scrolled out of a list isn't a target from outside it", () => {
   setTvMode(true);
   render(

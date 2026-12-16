@@ -322,7 +322,35 @@ function pageControls(main: Element) {
 function pageStart() {
   const main = document.querySelector("main");
   if (!main) return;
-  return [...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0];
+  const start = [...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0];
+  // Into tabs or a set of choices: the one that's current, as a row's move lands.
+  const group = start?.matches("nav a, input[type=radio]") && start.closest("nav, [role=radiogroup], fieldset");
+  const current =
+    group && [...group.querySelectorAll<HTMLElement>("a[aria-current], input[type=radio]:checked")].find(available);
+  return current || start;
+}
+
+let following: (() => void) | undefined;
+
+/** A page that scrolls itself to a section after opening leaves a focused link behind: follow it. */
+function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, next: () => HTMLElement | undefined) {
+  following?.();
+  const moved = () => {
+    if (document.activeElement !== kept) return stop();
+    if (sight(kept)) return;
+    stop();
+    next()?.focus({ preventScroll: true });
+  };
+  const stop = () => {
+    window.removeEventListener("scroll", moved);
+    window.removeEventListener("keydown", stop, true);
+    clearTimeout(timer);
+    following = undefined;
+  };
+  const timer = setTimeout(stop, 1500);
+  window.addEventListener("scroll", moved, { passive: true });
+  window.addEventListener("keydown", stop, true);
+  following = stop;
 }
 
 function currentList() {
@@ -342,6 +370,7 @@ function shellStart() {
 /** Resolve entry, recovery and first input without taking focus from a user or an overlay. */
 function focusFirst(key?: string) {
   cancelPending();
+  following?.();
   if (!nowhere(document.activeElement) || isRestoring()) return;
   if (scope() !== document) {
     candidates(null).find(available)?.focus({ preventScroll: true });
@@ -366,25 +395,7 @@ function focusFirst(key?: string) {
     const box = el.getBoundingClientRect();
     return box.top >= 0 && box.bottom <= window.innerHeight;
   };
-  // A page opened part-way down (Appearance) starts on what's in sight instead.
-  if (kept && (sight(kept) || window.scrollY === 0)) {
-    kept.focus({ preventScroll: true });
-    if (!sight(kept)) kept.scrollIntoView?.({ block: "nearest", behavior: "instant" });
-    return;
-  }
-  // A title's sheet starts on Play (or Resume), not the link back above it.
-  const first = [...main.querySelectorAll<HTMLElement>(starts)].find(available);
-  // Wait for earlier content (profiles above Sign out). A later busy
-  // region such as a guide row needn't hold up the page's first control.
-  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
   const page = () => pageControls(main);
-  const to = first ?? page()[0];
-  if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-    const exit = key === "ArrowLeft" && shellStart();
-    if (exit) move(exit, "ArrowLeft");
-    else waitForContent(main);
-    return;
-  }
   // A page scrolled down (come back to its place): the first thing in
   // sight, below the top bar.
   const inSight = () => {
@@ -402,6 +413,28 @@ function focusFirst(key?: string) {
       visible.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
     );
   };
+  // A page opened part-way down (Appearance) starts on what's in sight instead.
+  if (kept && (sight(kept) || window.scrollY === 0)) {
+    kept.focus({ preventScroll: true });
+    // Clear of the window's edge, so the ring shows whole.
+    const box = kept.getBoundingClientRect();
+    if (box.top < 12 || box.bottom > window.innerHeight - 12)
+      kept.scrollIntoView?.({ block: "center", behavior: "instant" });
+    followScroll(kept, sight, inSight);
+    return;
+  }
+  // A title's sheet starts on Play (or Resume), not the link back above it.
+  const first = [...main.querySelectorAll<HTMLElement>(starts)].find(available);
+  // Wait for earlier content (profiles above Sign out). A later busy
+  // region such as a guide row needn't hold up the page's first control.
+  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
+  const to = first ?? page()[0];
+  if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+    const exit = key === "ArrowLeft" && shellStart();
+    if (exit) move(exit, "ArrowLeft");
+    else waitForContent(main);
+    return;
+  }
   // A shelf can still be settling when Enter opens a title. A few pixels
   // of scroll there must not put focus on Back instead of Play.
   const play =

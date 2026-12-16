@@ -4772,9 +4772,12 @@ What the mockup uses, and the rules for the client:
   Skip to content stays in Tab order only.
   Settings and Account keep their list of areas as a part of its own,
   as the sidebar is: Left from the page lands on the area you're in,
-  Right returns to the control Left came from (else the page's first),
+  Right returns to the control Left came from (else the page's first, or
+  its current tab),
   Up and Down stay in the list, and choosing an area keeps focus on it.
-  Such a page opens on its area in the list, never in its first field;
+  Such a page opens on its area in the list, never in its first field
+  (one that scrolls itself to a section, as Appearance does, opens on
+  what shows there);
   a tab or a choice that changes the page keeps focus on itself.
   Their forms, and every dialog's, move by the rows they're drawn in
   instead of by distance: Up and Down go to the row above or below (the
