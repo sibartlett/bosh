@@ -24,9 +24,19 @@ export interface MediaState {
   loadedTo: number | null;
   /** How long the video says it is, in ms, for a copy whose length the server doesn't know. */
   length: number | null;
+  /** Read from a video: until then, `time` is 0 rather than where it is. */
+  known: boolean;
 }
 
-const still: MediaState = { time: 0, paused: true, waiting: false, loaded: false, loadedTo: null, length: null };
+const still: MediaState = {
+  time: 0,
+  paused: true,
+  waiting: false,
+  loaded: false,
+  loadedTo: null,
+  length: null,
+  known: false,
+};
 
 const EVENTS = [
   "timeupdate",
@@ -60,6 +70,7 @@ function stateOf(handle: Handle, waiting: boolean, loaded: boolean): MediaState 
     loaded: loaded || video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
     loadedTo,
     length: Number.isFinite(video.duration) && video.duration > 0 ? video.duration * 1000 : null,
+    known: true,
   };
 }
 
