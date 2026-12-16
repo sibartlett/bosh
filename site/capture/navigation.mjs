@@ -139,7 +139,12 @@ async function journey(browser, scenario, path, tv, run) {
     reducedMotion: tv ? "reduce" : "no-preference",
   });
   const errors = [];
+  const said = [];
   page.on("pageerror", (err) => errors.push(err.message));
+  // Kept for a failure's message: a media error says itself only here.
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") said.push(message.type() + ": " + message.text());
+  });
   page.setDefaultTimeout(8000);
   const focus = (selector) => page.locator(selector).and(page.locator(":focus")).waitFor({ state: "attached" });
   const key = async (key, selector) => {
@@ -166,7 +171,12 @@ async function journey(browser, scenario, path, tv, run) {
     console.log(browser.browserType().name(), scenario, "passed");
   } catch (error) {
     const stop = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
-    throw new Error(scenario + " failed with focus on " + stop, { cause: error });
+    // What the page said went wrong (the player's error card), and what the console did.
+    const alert = await page.evaluate(() =>
+      [...document.querySelectorAll("[role=alert]")].map((el) => el.textContent?.trim()).join(" | "),
+    );
+    const told = [alert && "alert: " + alert, ...errors, ...said.slice(-8)].filter(Boolean).join("\n  ");
+    throw new Error(scenario + " failed with focus on " + stop + (told ? "\n  " + told : ""), { cause: error });
   } finally {
     await page.close();
   }
