@@ -12,10 +12,13 @@
 # deploy/docker/README.md runs it with Docker Compose, locked down.
 
 # FFmpeg and libplacebo: Pley's recipe (deploy/ffmpeg there), as Pley
-# publishes it, pinned by digest. Bosh builds its own from the same recipe
-# once the repository has its own organization (phase 1d). Its arm64 build
-# has Rockchip's MPP and RGA (Pley #361), which make that FFmpeg GPLv3.
-ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.0.2-7522111270f3@sha256:2b10514e588aecbad17c3fd626afae0c9f940a0db5e7aa34bf3999dec72cc414
+# publishes it, pinned by digest: 9.1, the image Pley's own Dockerfile
+# names from commit 280997b26 (#468), with jellyfin-ffmpeg's CUDA and
+# VideoToolbox patches and Pley's (NVIDIA's own tone mapping and subtitles).
+# Bosh builds its own from the same recipe once the repository has its own
+# organization (phase 1d). Its arm64 build has Rockchip's MPP and RGA (Pley
+# #361), which make that FFmpeg GPLv3.
+ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.1-d96710a240aa@sha256:5e5e7c7fe45d0d992251108390e6ac663d9466963da77c28dfe701c78ead1498
 FROM ${FFMPEG_IMAGE} AS ffmpeg
 
 # ---- web client -------------------------------------------------------------

@@ -12,6 +12,11 @@
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/bosh.server.plist
   Stop with: launchctl bootout gui/$(id -u)/bosh.server
   Data and logs live in ~/Library/Application Support/bosh.
+
+  Homebrew's FFmpeg decodes, scales and encodes on the Mac's GPU, but tone
+  maps HDR and burns in subtitles on the CPU. Pley's FFmpeg for Apple silicon
+  (pley-ffmpeg's macOS build, with its Metal filters) does both on the GPU:
+  point Bosh at it with BOSH_FFMPEG and BOSH_FFPROBE below.
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -28,6 +33,12 @@
              finds Homebrew's ffmpeg-full by itself. -->
         <key>PATH</key>
         <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <!-- Another FFmpeg, such as Pley's for HDR on the Mac's GPU:
+        <key>BOSH_FFMPEG</key>
+        <string>/usr/local/pley-ffmpeg/bin/ffmpeg</string>
+        <key>BOSH_FFPROBE</key>
+        <string>/usr/local/pley-ffmpeg/bin/ffprobe</string>
+        -->
     </dict>
     <key>RunAtLoad</key>
     <true/>
