@@ -6,6 +6,7 @@
 //! start again.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use context::ms;
@@ -183,6 +184,19 @@ pub struct Tried {
     pub would_make_account: bool,
 }
 
+/// What starts from `address` are limited by: an IPv4 address, an IPv6
+/// address's /64 (one home's, which it may rotate through). None when it
+/// isn't the client's own: unknown, or this computer (a proxy or tunnel
+/// the server isn't told of, which everyone would share); then only the
+/// bound on flows waiting holds.
+fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
+    match address?.to_canonical() {
+        a if a.is_loopback() => None,
+        IpAddr::V6(v6) => Some(IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)))),
+        v4 => Some(v4),
+    }
+}
+
 /// The join the browser's bindings name: by the `__Host-` cookie when it
 /// was kept for an address on HTTPS, by the plain one when not.
 fn join_of<'m>(joins: &'m HashMap<Vec<u8>, Join>, binding: Binding<'_>) -> Option<&'m Join> {
@@ -228,16 +242,22 @@ impl Accounts {
     ) -> Result<Started, AccountsError> {
         let found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
         // Starts nobody signed in for are limited by address, so a flood
-        // from one can't push everyone's waiting flows out.
-        if let Start::SignIn { device } | Start::Invitation { device, .. } = start {
-            let (from, at) = (device.address, self.elapsed());
-            self.count_attempt(
-                |attempts| attempts.sso_starts.wait(&from, at),
-                |attempts| attempts.sso_starts.count(from, at),
-                |_| {},
-            )?
-            .keep();
-        }
+        // from one can't push everyone's waiting flows out. Only a start
+        // that goes on to the provider stays counted.
+        let from = match start {
+            Start::SignIn { device } | Start::Invitation { device, .. } => starts_key(device.address),
+            _ => None,
+        };
+        let at = self.elapsed();
+        let counted = from
+            .map(|key| {
+                self.count_attempt(
+                    |attempts| attempts.sso_starts.wait(&key, at),
+                    |attempts| attempts.sso_starts.count(key, at),
+                    move |attempts| attempts.sso_starts.uncount(&key, at),
+                )
+            })
+            .transpose()?;
         let purpose = match start {
             Start::SignIn { .. } => Purpose::SignIn,
             Start::Invitation { code, device } => Purpose::Invitation(self.waiting_invitation(code, device).await?.id),
@@ -304,6 +324,9 @@ impl Accounts {
             secrets: secrets.clone(),
         };
         keep(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now, |f| f.expires);
+        if let Some(counted) = counted {
+            counted.keep();
+        }
         Ok(Started { address, binding })
     }
 

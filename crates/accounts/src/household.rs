@@ -604,13 +604,16 @@ impl Accounts {
     pub async fn activity_audience(&self, profile: Uuid) -> Result<ActivityAudience, AccountsError> {
         // One small read: it's asked for at each session's and download's
         // change.
+        let now = self.now();
         let row = sqlx::query!(
             r#"SELECT p.account_id AS "account!: Uuid",
-                      EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))
+                      (EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))
+                       OR EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = p.account_id AND g.admin_until > ?2))
                           AS "guarded!: bool",
                       (SELECT o.id FROM profiles o WHERE o.role = 1 LIMIT 1) AS "owner?: Uuid"
                FROM profiles p WHERE p.id = ?1"#,
-            profile
+            profile,
+            now
         )
         .fetch_optional(self.inner.db.read())
         .await?

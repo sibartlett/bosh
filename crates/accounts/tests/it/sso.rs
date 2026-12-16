@@ -439,6 +439,8 @@ async fn a_grant_is_the_owners_to_manage_and_turning_the_provider_off_ends_it() 
     assert!(matches!(err, AccountsError::Forbidden(Forbid::OwnerOnly)), "{err:?}");
     let account = s.accounts.account(&s.owner, bea.account).await.unwrap();
     assert!(account.granted_admin && account.sessions_seen);
+    let audience = s.accounts.activity_audience(bea.profile).await.unwrap();
+    assert!(audience.guarded.is_some(), "her sessions in Activity are the owner's to see");
 
     // Off, then on again: the grants don't come back before the provider answers.
     for enabled in [false, true] {
@@ -459,9 +461,20 @@ async fn sign_ins_started_from_one_address_are_limited() {
         start().await.unwrap();
     }
     assert!(matches!(start().await.unwrap_err(), AccountsError::TooManyAttempts { .. }));
-    // Another address isn't held up.
-    let elsewhere = Device { user_agent: "Firefox".into(), address: Some("192.168.1.3".parse().unwrap()) };
-    s.accounts.sso_start(s.provider, Start::SignIn { device: &elsewhere }, None, false).await.unwrap();
+    // Another address isn't held up, nor this computer's (a proxy everyone
+    // would share).
+    for address in ["192.168.1.3", "127.0.0.1"] {
+        let elsewhere = Device { user_agent: "Firefox".into(), address: Some(address.parse().unwrap()) };
+        s.accounts.sso_start(s.provider, Start::SignIn { device: &elsewhere }, None, false).await.unwrap();
+    }
+    // A start that doesn't reach the provider isn't counted.
+    let unlucky = Device { user_agent: "Firefox".into(), address: Some("192.168.1.4".parse().unwrap()) };
+    let off = ProviderChange { enabled: Some(false), ..ProviderChange::default() };
+    s.accounts.change_sign_in_provider(&s.owner, s.provider, off).await.unwrap();
+    for _ in 0..31 {
+        let err = s.accounts.sso_start(s.provider, Start::SignIn { device: &unlucky }, None, false).await.unwrap_err();
+        assert!(matches!(err, AccountsError::Conflict(Clash::ProviderOff)), "{err:?}");
+    }
 }
 
 #[tokio::test]

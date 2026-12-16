@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH me AS (\n                   -- A provider's group makes a main profile an administrator\n                   -- while its grant lasts (accounts.md#single-sign-on).\n                   SELECT account_id,\n                          CASE WHEN role != 1 AND main = 1 AND EXISTS (SELECT 1 FROM admin_grants g\n                               WHERE g.account_id = profiles.account_id AND g.admin_until > ?2)\n                          THEN 2 ELSE role END AS role\n                   FROM profiles WHERE id = ?1),\n               seen AS (\n                   SELECT h.profile_id, h.library_id, h.device FROM history h JOIN profiles p ON p.id = h.profile_id\n                   WHERE (SELECT role FROM me) IN (1, 2)\n                     AND ((SELECT role FROM me) = 1 OR p.account_id = (SELECT account_id FROM me)\n                          OR NOT (EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2))\n                              OR EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = p.account_id\n                                         AND g.admin_until > ?2))))\n               SELECT 'profile' AS \"what!: String\", p.id AS \"id?: Uuid\", p.name AS \"name!: String\"\n                 FROM profiles p WHERE p.id IN (SELECT profile_id FROM seen)\n               UNION ALL\n               SELECT 'library', b.id, b.name FROM libraries b WHERE b.id IN (SELECT library_id FROM seen)\n               UNION ALL\n               SELECT DISTINCT 'device', NULL, device FROM seen WHERE device IS NOT NULL AND device != ''",
+  "describe": {
+    "columns": [
+      {
+        "name": "what!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "id?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "11dc7b7b4300fc0759bdaf4de74adbdc024ce94bb3c847bf400680bd9512238a"
+}

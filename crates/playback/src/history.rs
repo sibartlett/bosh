@@ -407,8 +407,16 @@ impl Playback {
         let (before_at, before_id) = filter.before.map_or((None, None), |(at, id)| (Some(at), Some(id)));
         let page = filter.limit.unwrap_or(PAGE);
         let limit = i64::from(page) + 1;
+        let now = self.wall_ms();
         let rows = sqlx::query!(
-            r#"WITH me AS (SELECT account_id, role FROM profiles WHERE id = ?1)
+            r#"WITH me AS (
+                   -- A provider's group makes a main profile an administrator
+                   -- while its grant lasts (accounts.md#single-sign-on).
+                   SELECT account_id,
+                          CASE WHEN role != 1 AND main = 1 AND EXISTS (SELECT 1 FROM admin_grants g
+                               WHERE g.account_id = profiles.account_id AND g.admin_until > ?8)
+                          THEN 2 ELSE role END AS role
+                   FROM profiles WHERE id = ?1)
                SELECT h.id AS "id!: Uuid", h.profile_id AS "profile!: Uuid", p.name AS profile_name,
                       (SELECT pp.updated FROM profile_pictures pp WHERE pp.profile_id = p.id) AS "profile_picture?: i64",
                       w.id AS "work!: Uuid", w.kind, w.title, w.year,
@@ -424,7 +432,9 @@ impl Playback {
                LEFT JOIN works s ON w.kind = 'episode' AND s.id = w.root_id AND s.id != w.id
                LEFT JOIN libraries b ON b.id = h.library_id
                WHERE ((SELECT role FROM me) = 1 OR p.account_id = (SELECT account_id FROM me)
-                      OR NOT EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2)))
+                      OR NOT (EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2))
+                              OR EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = p.account_id
+                                         AND g.admin_until > ?8)))
                  AND (SELECT role FROM me) IN (1, 2)
                  AND (?2 IS NULL OR h.profile_id = ?2)
                  AND (?3 IS NULL OR h.library_id = ?3)
@@ -438,7 +448,8 @@ impl Playback {
             filter.device,
             before_at,
             before_id,
-            limit
+            limit,
+            now
         )
         .fetch_all(self.db().read())
         .await?;
@@ -482,20 +493,31 @@ impl Playback {
     /// What History's filters offer `viewer`: the profiles, libraries and
     /// devices in the plays it sees.
     pub async fn history_choices(&self, viewer: Uuid) -> Result<HistoryChoices, db::DbError> {
+        let now = self.wall_ms();
         let rows = sqlx::query!(
-            r#"WITH me AS (SELECT account_id, role FROM profiles WHERE id = ?1),
+            r#"WITH me AS (
+                   -- A provider's group makes a main profile an administrator
+                   -- while its grant lasts (accounts.md#single-sign-on).
+                   SELECT account_id,
+                          CASE WHEN role != 1 AND main = 1 AND EXISTS (SELECT 1 FROM admin_grants g
+                               WHERE g.account_id = profiles.account_id AND g.admin_until > ?2)
+                          THEN 2 ELSE role END AS role
+                   FROM profiles WHERE id = ?1),
                seen AS (
                    SELECT h.profile_id, h.library_id, h.device FROM history h JOIN profiles p ON p.id = h.profile_id
                    WHERE (SELECT role FROM me) IN (1, 2)
                      AND ((SELECT role FROM me) = 1 OR p.account_id = (SELECT account_id FROM me)
-                          OR NOT EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2))))
+                          OR NOT (EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2))
+                              OR EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = p.account_id
+                                         AND g.admin_until > ?2))))
                SELECT 'profile' AS "what!: String", p.id AS "id?: Uuid", p.name AS "name!: String"
                  FROM profiles p WHERE p.id IN (SELECT profile_id FROM seen)
                UNION ALL
                SELECT 'library', b.id, b.name FROM libraries b WHERE b.id IN (SELECT library_id FROM seen)
                UNION ALL
                SELECT DISTINCT 'device', NULL, device FROM seen WHERE device IS NOT NULL AND device != ''"#,
-            viewer
+            viewer,
+            now
         )
         .fetch_all(self.db().read())
         .await?;

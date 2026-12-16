@@ -236,10 +236,7 @@ fn with_outcome(path: &str, code: &str) -> String {
     operation_id = "sso_start_sign_in",
     tag = "auth",
     params(StartQuery),
-    responses(
-        (status = 303, description = "To the provider's sign-in, the saved address, or back to the sign-in page"),
-        (status = 429, description = "Too many starts from this address", body = ApiError),
-    ),
+    responses((status = 303, description = "To the provider's sign-in, the saved address, or back to the sign-in page")),
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn start_sign_in(
@@ -289,6 +286,8 @@ pub(crate) async fn start_sign_in(
             see_other(&with_outcome("/sign-in", Refusal::of(&err).code()))
         }
         Err(accounts::AccountsError::Conflict(Clash::ProviderOff)) => see_other(&with_outcome("/sign-in", "off")),
+        // A link the page followed: back to it, not an error page.
+        Err(accounts::AccountsError::TooManyAttempts { .. }) => see_other(&with_outcome("/sign-in", "too_many")),
         Err(err) => error(err),
     }
 }

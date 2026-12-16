@@ -439,7 +439,7 @@ pub(crate) struct Attempts {
     /// Quick Connect codes started from each address.
     quick_connect_starts: Window<Option<IpAddr>>,
     /// Sign-ins through a provider started, by address.
-    sso_starts: Window<Option<IpAddr>>,
+    sso_starts: Window<IpAddr>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped

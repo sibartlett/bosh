@@ -3222,16 +3222,6 @@
         "responses": {
           "303": {
             "description": "To the provider's sign-in, the saved address, or back to the sign-in page"
-          },
-          "429": {
-            "description": "Too many starts from this address",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         },
         "x-access": "public"
