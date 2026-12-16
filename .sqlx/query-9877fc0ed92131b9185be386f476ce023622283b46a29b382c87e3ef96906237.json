@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"account!: Uuid\", p.id AS \"profile!: Uuid\", p.name\n               FROM sign_in_links l JOIN accounts a ON a.id = l.account_id\n               JOIN profiles p ON p.account_id = a.id AND p.main = 1\n               WHERE l.provider_id = ?1 AND l.subject = ?2 AND a.disabled = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9877fc0ed92131b9185be386f476ce023622283b46a29b382c87e3ef96906237"
+}

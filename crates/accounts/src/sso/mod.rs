@@ -14,6 +14,7 @@
 //! allow several. There are no plugins: a kind is code in Bosh, given to
 //! the accounts as the server starts ([`Accounts::with_sign_in_kind`]).
 
+mod direct;
 mod finish;
 pub(crate) mod flows;
 mod providers;
@@ -28,6 +29,7 @@ use uuid::Uuid;
 
 use crate::{Accounts, AgeLimit};
 
+pub use direct::{DirectProvider, LinkedTo, TAILSCALE};
 pub use finish::{Answered, Finished, Refusal};
 pub(crate) use finish::{SessionStart, effective_role, session_start_through};
 pub use flows::{Binding, Joining, Start, Started, Tried};

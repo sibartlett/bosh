@@ -157,7 +157,7 @@ questions](#open-questions)
 
 | Client | How | Token goes |
 |---|---|---|
-| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
+| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale/sign-in` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
 | Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
 | Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
 
@@ -220,6 +220,22 @@ questions](#open-questions)
   `only_way_in`, `no_password` (409), `confirm_through_provider` (403),
   and, for the provider's settings, `unreachable`, `wrong_issuer` and
   `not_secure` (422), or `turned_down` and `refused` (409).
+- Tailscale sign-in ([accounts.md](accounts.md#tailscale)),
+  answered only for a browser straight on the server's tailnet (no
+  proxy, no forwarded headers, the tailnet `Origin`); each route that
+  asks `tailscaled` is a `POST`, as a browser sends `Origin` only then.
+  Who the device is, `POST /api/v1/auth/tailscale/device` (`state`:
+  `linked`, `unlinked`, `tagged`, `shared_in`, `routes` or `away`, with
+  the login and the linked account's profile; `404` with `tailscale_off`
+  when it's off); signing in, `POST /api/v1/auth/tailscale/sign-in`;
+  linking, `POST /api/v1/account/sign-in/tailscale`; accepting an
+  invitation, `POST /api/v1/invitations/{code}/accept` with
+  `tailscale: true` (a password is still chosen); the owner's settings,
+  `GET`/`PATCH /api/v1/sign-in/providers/tailscale` (`enabled`). Refusals'
+  `details.reason` (409): `tailscale_off`, `tailscale_not_direct`,
+  `tailscale_not_linked` (with `login`), `tailscale_tagged`,
+  `tailscale_shared_in`, `tailscale_routes`, `tailscale_unreachable`,
+  `disabled`, `linked_elsewhere` and `already_linked`.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 

@@ -378,10 +378,20 @@ pub(crate) struct AcceptRequest {
     password: String,
     /// The main profile's name; the sign-in name if left out.
     profile_name: Option<String>,
+    /// Link the new account to this device's Tailscale user too, as the
+    /// invitation is accepted on a device on the tailnet
+    /// (accounts.md#tailscale): a password is still chosen.
+    #[serde(default)]
+    tailscale: bool,
 }
 
 /// Accepts an invitation: makes its account, with the role, home and
-/// limits it carries, and signs in to its main profile.
+/// limits it carries, and signs in to its main profile. With `tailscale`,
+/// it's linked to this device's Tailscale user in the same step, under
+/// the rules signing in with Tailscale has (`tailscale_off`,
+/// `tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`,
+/// `tailscale_routes`; `linked_elsewhere` when that user is linked to
+/// another account).
 #[utoipa::path(
     post,
     path = "/auth/invitations/accept",
@@ -391,7 +401,7 @@ pub(crate) struct AcceptRequest {
     responses(
         (status = 200, description = "The account is made, and signed in; the session cookie is set", body = MeInfo),
         (status = 404, description = "The code is wrong", body = ApiError),
-        (status = 409, description = "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version", body = ApiError),
+        (status = 409, description = "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version; with `tailscale`, the device can't be linked", body = ApiError),
         (status = 422, description = "A name or the password can't be used", body = ApiError),
         (status = 429, description = "Too many wrong codes; `Retry-After` says when to try again", body = ApiError),
     ),
@@ -400,14 +410,29 @@ pub(crate) struct AcceptRequest {
 pub(crate) async fn accept(
     State(state): State<AppState>,
     address: PeerAddress,
+    connection: crate::tailscale::Connection,
     headers: HeaderMap,
     Json(request): Json<AcceptRequest>,
 ) -> Response {
     let device = device(&headers, address);
-    let result = state
-        .accounts
-        .accept_invitation(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
-        .await;
+    let profile_name = request.profile_name.as_deref();
+    let result = if request.tailscale {
+        let (provider, identity) = take!(crate::tailscale::invitation_identity(&state, &connection, &headers).await);
+        state
+            .accounts
+            .accept_invitation_linked(
+                &request.code,
+                &request.name,
+                &request.password,
+                profile_name,
+                &device,
+                provider,
+                identity,
+            )
+            .await
+    } else {
+        state.accounts.accept_invitation(&request.code, &request.name, &request.password, profile_name, &device).await
+    };
     match result {
         Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(err) => invitation_error(err),

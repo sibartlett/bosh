@@ -923,6 +923,15 @@
     "turnedDown": "The provider turned this server down. Check the client id, the secret and the redirect address.",
     "refused": "The provider's answer was refused. Try again.",
     "wrongAddress": "Open this server at {{address}} to do that.",
-    "startAgain": "That sign-in took too long, or was used already. Start again."
+    "startAgain": "That sign-in took too long, or was used already. Start again.",
+    "tailscale": {
+      "off": "Signing in with Tailscale is turned off here.",
+      "notDirect": "Open this server at its tailnet address, on a device signed in to Tailscale, to use Tailscale.",
+      "notLinked": "This device is signed in to Tailscale as {{login}}, which isn't linked to an account here.",
+      "tagged": "This device is tagged in Tailscale, so it isn't anyone's to sign in as.",
+      "sharedIn": "This device is shared in from another tailnet, so it can't sign in with Tailscale here.",
+      "routes": "This device routes others' traffic in Tailscale, so it can't sign in as anyone.",
+      "unreachable": "Bosh can't reach Tailscale on the server's computer, or it isn't signed in to its tailnet."
+    }
   }
 }

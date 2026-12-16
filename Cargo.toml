@@ -49,6 +49,7 @@ schedulesdirect = { path = "crates/schedulesdirect" }
 seal = { path = "crates/seal" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }
+tailscale = { path = "crates/tailscale" }
 targets = { path = "crates/targets" }
 transcoder-api = { path = "crates/transcoder-api" }
 getrandom = "0.4.3"

@@ -510,8 +510,8 @@ once they arrive.
 
 Built ahead of phase 1d at the owner's word: the identity layer and
 OpenID Connect on the server, with their API, in SSO2 ([How it's
-built](#how-its-built)). Not built yet: the web screens (SSO3) and
-Tailscale (SSO4). The design is SSO1's: the mockup's
+built](#how-its-built)), and Tailscale, server and web, in SSO4. Not
+built yet: OpenID Connect's web screens (SSO3). The design is SSO1's: the mockup's
 `index.html#settings/users/sign-in`, `#account/sign-in` and `signin.html`'s
 single sign-on states ([DESIGN.md](../DESIGN.md#single-sign-on)).
 
@@ -681,9 +681,9 @@ Every way in besides a password feeds one layer, written once:
 
 ### Tailscale
 
-Built in SSO4. A browser on a device in the server's tailnet can sign in
-as that device's Tailscale user, by asking the local `tailscaled` who is
-connecting (its LocalAPI `whois`):
+Built in SSO4, server and web. A browser on a device in the server's
+tailnet can sign in as that device's Tailscale user, by asking the local
+`tailscaled` who is connecting (its LocalAPI `whois`):
 
 - **Browsers only**: the web client's sign-in, linking and accepting an
   invitation. Never Jellyfin's or Plex's APIs, app grants or tokens.
@@ -707,8 +707,8 @@ connecting (its LocalAPI `whois`):
   name isn't shown through a proxy either.
 - **A person's device only**: a tagged device, a device shared in from
   another tailnet, and a device that routes others' traffic (a subnet
-  router or an app connector) never sign in, since `whois` would name the
-  wrong person or none.
+  router, an exit node or an app connector) never sign in, since `whois`
+  would name the wrong person or none.
 - **Linked by the Tailscale user's stable id**, never the login name,
   only from Account → Sign-in on such a browser after confirming it's
   them, or by accepting an invitation there. No automatic accounts and no
@@ -728,7 +728,9 @@ connecting (its LocalAPI `whois`):
   `tailscaled`'s socket (`/var/run/tailscale/tailscaled.sock`; in Docker
   mounted into the container, with the host's network or Tailscale in
   the container's network), shows its tailnet and address, and the owner
-  turns sign-in on (off by default).
+  turns sign-in on (off by default). The socket is found as Tailscale's
+  own clients find it, or named by `tailscale_socket`
+  ([ops.md](ops.md#configuration)).
 - Tested against a stubbed `tailscaled` that answers `whois` as a person,
   a tagged device, a shared-in one, a subnet router, the server's own
   node and an unknown address, and with a proxied request through an
@@ -815,6 +817,37 @@ What the rules above leave open, as SSO2 built it:
   typed with or without its last slash is saved as the provider's own.
 - **Tool tokens** aren't built yet; a group's grant works by the
   account's role as each request reads it, which they'll take.
+- **Tailscale's provider** is a row of kind `tailscale`, made the first
+  time the owner turns it on (with the tailnet's name Tailscale gave
+  then); off keeps it and its links. It never makes accounts or reads a
+  group: its identity (the subject, the user's id; the login, as the
+  link's name) is handed to the layer by the API, which asks
+  `tailscaled`, and the layer signs it in, links it or refuses it as for
+  any kind. Its sessions are never confirmed and never two-step.
+- **Straight over the tailnet**, as the API checks it before
+  `tailscaled` is asked anything: the connection's peer is a Tailscale
+  address, and the address it arrived at is one of the server's own
+  Tailscale addresses (so a tailnet address put on the local network
+  can't stand in); it came through no named proxy and carries no
+  `Forwarded`, `X-Forwarded-*`, `X-Real-IP` or `Via`; its `Host` is the
+  server's MagicDNS name, that name's first label (MagicDNS's search
+  domain), or one of its Tailscale addresses; its `Origin` is
+  `http://` and that `Host` exactly; and `Sec-Fetch-Site`, when sent, is
+  `same-origin`. Every route that reads or acts on the device is a
+  `POST` (what Tailscale says of the device too), since browsers send
+  no `Origin` with a page's own `GET`s. `tailscaled` in userspace
+  networking (Docker's image without a TUN device) hands connections on
+  from this computer, so it can't sign anyone in: it needs the kernel's
+  networking.
+- **The LocalAPI** is found as Tailscale's own clients find it: on
+  Linux and the BSDs `/var/run/tailscale/tailscaled.sock` (or
+  `/run/…`, Synology's package's `/var/packages/Tailscale/var/…`
+  and `…/etc/…` for DSM 6, QNAP's `/tmp/tailscale/…`); on macOS the
+  open-source `tailscaled`'s `/var/run/tailscaled.socket`, else the
+  standalone app's port and token in `/Library/Tailscale`; on Windows
+  the service's named pipe. `tailscale_socket` names another. A device
+  `tailscaled` doesn't know, and the server's own node (a proxy or
+  tunnel on it), are as good as away: the page shows nothing.
 
 ### Testing
 
@@ -831,8 +864,11 @@ against Authelia and Authentik run in Docker
 and signing in again for confirming. A Quick Connect approval by an
 account with no password comes with SSO3. tsidp is tested for signing in
 and linking; Tailscale marks it experimental, so the docs promise no more
-than it does. Tailscale sign-in is tested against the stubbed
-`tailscaled` above.
+than it does. Not in CI yet: tsidp signs people in by asking
+`tailscaled` who they are, so it needs a tailnet to run on, which CI
+doesn't have. Tailscale sign-in is tested against the stubbed
+`tailscaled` above (`crates/tailscale`'s stub, through the API's
+tests).
 
 ## Two-step sign-in
 

@@ -46,6 +46,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sources-api.workspace = true
 sources-local.workspace = true
+tailscale.workspace = true
 targets.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "rt", "sync", "time", "macros"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
@@ -78,6 +79,7 @@ schedulesdirect = { workspace = true, features = ["test-util"] }
 scan = { workspace = true, features = ["test-util"] }
 sources-local.workspace = true
 sqlx.workspace = true
+tailscale = { workspace = true, features = ["test-util"] }
 targets.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

@@ -306,39 +306,13 @@ impl Accounts {
                 }
                 Ok(Finished::Joining { return_to })
             }
-            Purpose::Link { account, .. } => {
-                match self.linked_account(provider.id, &identity.subject).await? {
-                    Some((other, _)) if other != account => {
-                        audit(provider.id, Some(account), "refused linking: the identity is linked to another account");
-                        return Ok(refused(Refusal::Taken, &return_to));
-                    }
-                    Some(_) => return Ok(Finished::Linked { return_to }),
-                    None => {}
+            Purpose::Link { account, .. } => match self.link_identity(provider.id, account, &identity).await? {
+                Ok(()) => {
+                    audit(provider.id, Some(account), "linked from Account → Sign-in");
+                    Ok(Finished::Linked { return_to })
                 }
-                let mut tx = self.inner.db.write().await?;
-                let has = sqlx::query_scalar!(
-                    r#"SELECT EXISTS (SELECT 1 FROM sign_in_links WHERE provider_id = ?1 AND account_id = ?2) AS "has!: bool""#,
-                    provider.id,
-                    account
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                let taken = sqlx::query_scalar!(
-                    r#"SELECT EXISTS (SELECT 1 FROM sign_in_links WHERE provider_id = ?1 AND subject = ?2) AS "taken!: bool""#,
-                    provider.id,
-                    identity.subject
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                if has || taken {
-                    let why = if taken { Refusal::Taken } else { Refusal::AlreadyLinked };
-                    return Ok(refused(why, &return_to));
-                }
-                self.insert_link(&mut tx, provider.id, account, &identity).await?;
-                tx.commit().await?;
-                audit(provider.id, Some(account), "linked from Account → Sign-in");
-                Ok(Finished::Linked { return_to })
-            }
+                Err(why) => Ok(refused(why, &return_to)),
+            },
             Purpose::Confirm { session, account } => {
                 let linked = self.linked_account(provider.id, &identity.subject).await?;
                 let Some((linked_to, link)) = linked.filter(|(a, _)| *a == account) else {
@@ -406,9 +380,49 @@ impl Accounts {
         }
     }
 
+    /// Links `account` to `identity` at `provider`: refused when the
+    /// identity is linked to another account, or the account has a link
+    /// through it already. Linked to this account already, it's done.
+    pub(super) async fn link_identity(
+        &self,
+        provider: Uuid,
+        account: Uuid,
+        identity: &VerifiedIdentity,
+    ) -> Result<Result<(), Refusal>, AccountsError> {
+        match self.linked_account(provider, &identity.subject).await? {
+            Some((other, _)) if other != account => {
+                audit(provider, Some(account), "refused linking: the identity is linked to another account");
+                return Ok(Err(Refusal::Taken));
+            }
+            Some(_) => return Ok(Ok(())),
+            None => {}
+        }
+        let mut tx = self.inner.db.write().await?;
+        let has = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM sign_in_links WHERE provider_id = ?1 AND account_id = ?2) AS "has!: bool""#,
+            provider,
+            account
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let taken = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM sign_in_links WHERE provider_id = ?1 AND subject = ?2) AS "taken!: bool""#,
+            provider,
+            identity.subject
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if has || taken {
+            return Ok(Err(if taken { Refusal::Taken } else { Refusal::AlreadyLinked }));
+        }
+        self.insert_link(&mut tx, provider, account, identity).await?;
+        tx.commit().await?;
+        Ok(Ok(()))
+    }
+
     /// Signs in the identity `provider` verified: through its link, or by
     /// an automatic account, or refused.
-    async fn sign_in_through(
+    pub(super) async fn sign_in_through(
         &self,
         provider: &super::providers::ProviderRow,
         identity: VerifiedIdentity,
@@ -507,7 +521,11 @@ impl Accounts {
 
     /// The account the identity `subject` at `provider` is linked to, and
     /// the link.
-    async fn linked_account(&self, provider: Uuid, subject: &str) -> Result<Option<(Uuid, Uuid)>, AccountsError> {
+    pub(super) async fn linked_account(
+        &self,
+        provider: Uuid,
+        subject: &str,
+    ) -> Result<Option<(Uuid, Uuid)>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT account_id AS "account!: Uuid", id AS "link!: Uuid" FROM sign_in_links
                WHERE provider_id = ?1 AND subject = ?2"#,

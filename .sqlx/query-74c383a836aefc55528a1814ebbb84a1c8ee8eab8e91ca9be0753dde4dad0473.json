@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO sign_in_providers (id, kind, name, enabled, settings, address, created)\n                     VALUES (?1, ?2, ?3, 1, ?4, '', ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "74c383a836aefc55528a1814ebbb84a1c8ee8eab8e91ca9be0753dde4dad0473"
+}
