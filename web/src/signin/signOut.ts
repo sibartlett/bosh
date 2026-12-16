@@ -2,13 +2,15 @@
 // downloads leave the browser once it's done, what was played offline
 // sent first (downloads/collector.ts), and what the browser kept for the
 // account goes with them: the cache, the screens kept (screens.ts) and the
-// look; then the sign-in page.
+// look; then the sign-in page, or the provider that signed the browser in
+// when the owner chose to sign out there too (its end-session address).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
 import { leaveHere } from "../downloads/collector";
 import { forgetScreens } from "../screens";
 import { dropLook } from "../shell/look";
+import { browser } from "../sso/data";
 import { meQuery } from "./session";
 
 export function useSignOut() {
@@ -19,11 +21,13 @@ export function useSignOut() {
       const me = client.getQueryData<Me>(meQuery.queryKey);
       return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
     },
-    onSuccess: () => {
+    onSuccess: (answer) => {
       client.clear();
       forgetScreens();
       dropLook();
-      void navigate("/sign-in", { replace: true });
+      const there = (answer as { sign_out_at?: string } | undefined)?.sign_out_at;
+      if (there && /^https?:\/\//i.test(there)) browser.go(there);
+      else void navigate("/sign-in", { replace: true });
     },
   });
 }

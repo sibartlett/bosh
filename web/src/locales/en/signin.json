@@ -60,7 +60,17 @@
     "creating": "Creating your account…",
     "backToSignIn": "Back to sign in",
     "ledeByOnly": "{{name}} invited you. This invitation works once, until {{date}}.",
-    "ledeOnly": "This invitation works once, until {{date}}."
+    "ledeOnly": "This invitation works once, until {{date}}.",
+    "ssoLede": "{{provider}} signed you in as <strong>{{name}}</strong>. Choose your sign-in name to finish.",
+    "ssoLedeNoName": "{{provider}} signed you in. Choose your sign-in name to finish.",
+    "ssoNameHint": "You sign in with {{provider}}. This name is for apps, with an app password.",
+    "usePassword": "Use a password instead",
+    "startAgain": "Back to the invitation",
+    "takenTitle": "That {{name}} account is already here",
+    "takenLede": "It's linked to another account here, and the invitation still works.",
+    "useAnother": "Use another {{name}} account",
+    "choosePassword": "Choose a password instead",
+    "signInLinked": "Sign in to the account it's linked to"
   },
   "choose": {
     "pageTitle": "Choose your password · Bosh",
@@ -83,5 +93,42 @@
     "joinAs": "Join as {{login}} with Tailscale",
     "joiningLede": "Tailscale says this device is <strong>{{login}}</strong>, and it's linked once you join. Choose a sign-in name and password for anywhere else.",
     "back": "Back"
+  },
+  "sso": {
+    "signInWith": "Sign in with {{name}}",
+    "continueWith": "Continue with {{name}}",
+    "openToJoin": "To join with {{name}}, open the invitation at <address>{{address}}</address>.",
+    "opening": "Opening {{name}}…",
+    "yourProvider": "Your provider",
+    "answer": {
+      "notLinked": "{{name}} signed you in, but that account isn't linked to one here.",
+      "notLinkedMore": "To join, open your invitation's link. If you have an account, sign in below and link {{name}} in Account → Sign-in.",
+      "notInGroup": "{{name}} signed you in, but you're not in the group this server lets in.",
+      "notInGroupMore": "Ask an administrator to add you, or to invite you.",
+      "denied": "{{name}} didn't let you into this server.",
+      "deniedMore": "Try again, or ask an administrator to let you in.",
+      "refused": "{{name}} didn't sign you in.",
+      "refusedMore": "Try again, or sign in with your name and password.",
+      "refusedMoreInvite": "Try again, or choose a password below.",
+      "down": "{{name}} can't be reached right now.",
+      "downMore": "Try again in a moment, or sign in with your name and password.",
+      "downMoreInvite": "Try again in a moment, or choose a password below.",
+      "expired": "That sign-in took too long.",
+      "tryAgain": "Try again.",
+      "off": "Single sign-on is turned off on this server.",
+      "offMore": "Sign in with your name and password.",
+      "disabled": "That account is disabled.",
+      "disabledMore": "Ask an administrator to turn it back on.",
+      "tooMany": "Too many sign-ins from here.",
+      "tooManyMore": "Try again in a few minutes."
+    },
+    "unlink": {
+      "ownBrowsers_one": "Also sign out the other browser it signed in",
+      "ownBrowsers_other": "Also sign out the {{count}} other browsers it signed in",
+      "browsers_one": "Also sign out the browser it signed in",
+      "browsers_other": "Also sign out the {{count}} browsers it signed in",
+      "thisStays": "This one stays signed in.",
+      "otherwise": "Otherwise they stay signed in to {{name}}'s account."
+    }
   }
 }

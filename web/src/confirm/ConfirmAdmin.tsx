@@ -4,15 +4,32 @@
 // password again, then the request goes again. Every request refused
 // while it's open waits on the one answer. The mockup's password prompt
 // (mockups/web/admin.js), in a dialog over the page, on every page:
-// Settings, setup, and a library's Scan or Home's Add library.
-import { useQueryClient } from "@tanstack/react-query";
+// Settings, setup, and a library's Scan or Home's Add library. With single
+// sign-on, signing in again through the provider confirms too: under the
+// password, or alone for an account with none (or an administrator by the
+// provider's group). That trip leaves the page; what was refused is done
+// again once back (DESIGN.md#single-sign-on).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { api, call, Failure, tryAgainIn, type Me } from "../api";
+import { api, call, Failure, tryAgainIn } from "../api";
 import { meQuery } from "../signin/session";
+import { confirmAnswer } from "../sso/answers";
+import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
+import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
-import { isAsking, pageShown, promptMounted, settleConfirmation, subscribe } from "./confirmation";
+import {
+  confirmAdministration,
+  isAsking,
+  pageShown,
+  promptMounted,
+  settleConfirmation,
+  subscribe,
+} from "./confirmation";
+
+/** Codes only confirming comes back with, whoever's trip it was. */
+const CONFIRMING = ["confirmed", "not_this_account", "not_fresh"];
 
 /** The prompt, open while a request waits on the password. */
 export function ConfirmAdmin() {
@@ -22,8 +39,8 @@ export function ConfirmAdmin() {
   const { pathname } = useLocation();
   useLayoutEffect(() => pageShown(pathname), [pathname]);
   const client = useQueryClient();
-  /** Who's signed in, as the page knows it when the prompt opens; not asked for here. */
-  const account = () => client.getQueryData<Me>(meQuery.queryKey)?.account;
+  /** Who's signed in, as the page knows it; not asked for here. */
+  const account = useQuery({ ...meQuery, enabled: false }).data?.account;
   const [password, setPassword] = useState("");
   /** What's wrong with the password: none given, or not the account's. */
   const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
@@ -44,12 +61,57 @@ export function ConfirmAdmin() {
   const lockedFor = useRef<string | undefined>(undefined);
   const noticeId = useId();
   useEffect(promptMounted, []);
+  // Single sign-on: the provider, and whether this account is linked to it and has a password.
+  const arrival = useArrival(
+    (a) => a.purpose === "confirm" || a.purpose === "confirm_only" || (!a.purpose && CONFIRMING.includes(a.code)),
+  );
+  const ways = useQuery({ ...waysQuery, enabled: open || arrival !== null });
+  const way = oidcWay(ways.data);
+  // Only where there's a provider to confirm through.
+  const own = useQuery({ ...ownSignInQuery, enabled: (open || arrival !== null) && way !== undefined, retry: false });
+  const link = own.data?.links.find((l) => l.provider === way?.provider);
+  /** Confirmed only through the provider: refused the password (an administrator by its group). */
+  const [throughProvider, setThroughProvider] = useState(arrival?.purpose === "confirm_only");
+  /** What the provider answered when it didn't confirm, until the prompt is cancelled. */
+  const [dismissed, setDismissed] = useState(false);
+  const answered = arrival && !dismissed ? confirmAnswer(arrival, way?.name, link?.name ?? account?.name) : null;
+  // The account's links not read (another profile than the main one may not; or no server): the provider is offered, and its start says if it isn't linked.
+  const viaProvider = way && (link || own.isError) ? way : undefined;
+  const onlyProvider = viaProvider !== undefined && (own.data?.password === false || throughProvider);
+  // Back from the provider: confirmed, said once the page is heard; or not, said in the prompt, opened again.
+  useEffect(() => {
+    if (!arrival) return;
+    if (arrival.code === "confirmed") {
+      settleConfirmation(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => setSaid(t("confirmed"))));
+      return;
+    }
+    void confirmAdministration();
+  }, [arrival]);
   useEffect(() => {
     locked.current = lockedUntil !== null;
   }, [lockedUntil]);
 
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
+  // Closed (confirmed or not), what the provider answered last and how it confirmed go with it.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) {
+      setDismissed(true);
+      setThroughProvider(false);
+    }
+    wasOpen.current = open;
+  }, [open]);
+  // Another account signed in, in this tab: nothing of the last one's.
+  const lastAccount = useRef(account?.id);
+  useEffect(() => {
+    if (lastAccount.current && lastAccount.current !== account?.id) {
+      setDismissed(true);
+      setThroughProvider(false);
+    }
+    lastAccount.current = account?.id;
+  }, [account?.id]);
   // Each time it opens, it starts afresh, with focus in the password;
   // while too many tries still wait, it says so, with focus on its heading.
   useEffect(() => {
@@ -58,7 +120,7 @@ export function ConfirmAdmin() {
     setPassword("");
     setFieldError(null);
     setChecking(false);
-    if (locked.current && lockedFor.current === account()?.id) return heading.current?.focus();
+    if (locked.current && lockedFor.current === account?.id) return heading.current?.focus();
     setLockedUntil(null);
     setProblem(null);
     focusPassword();
@@ -114,11 +176,15 @@ export function ConfirmAdmin() {
         setProblem(wait ? t("tooMany", { wait: tryAgainIn(wait) }) : t("tooManyNow"));
         if (wait) {
           setLockedUntil(Date.now() + wait * 1000);
-          lockedFor.current = account()?.id;
+          lockedFor.current = account?.id;
         }
         if (isAsking()) heading.current?.focus();
       } else if (!current) {
         return;
+      } else if (failure?.reason === "confirm_through_provider") {
+        setPassword("");
+        setFieldError(null);
+        setThroughProvider(true);
       } else if (failure?.status === 422) {
         // The password is cleared, and focus stays with it.
         setPassword("");
@@ -137,10 +203,11 @@ export function ConfirmAdmin() {
   const cancel = () => {
     setChecking(false);
     setPassword("");
+    setDismissed(true);
     settleConfirmation(false);
   };
 
-  const name = account()?.name;
+  const name = account?.name;
   const fieldWords = fieldError === "empty" ? t("enterPassword") : fieldError === "wrong" ? t("wrong") : undefined;
 
   return (
@@ -149,7 +216,9 @@ export function ConfirmAdmin() {
         open={open}
         onClose={cancel}
         title={t("title")}
-        description={t("lede")}
+        description={
+          onlyProvider ? t("sso.ledeProvider", { provider: viaProvider.name }) : viaProvider ? t("sso.lede") : t("lede")
+        }
         icon="lock"
         headingRef={heading}
         narrow
@@ -177,47 +246,130 @@ export function ConfirmAdmin() {
             )
           )}
         </div>
-        <form
-          onSubmit={(event) => void submit(event)}
-          noValidate
-          aria-busy={checking || undefined}
-          className="flex flex-col gap-6"
-        >
-          <div ref={field}>
-            <Field
-              label={t("password")}
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              readOnly={checking || lockedUntil !== null}
-              error={fieldWords}
-              describedBy={problem ? noticeId : undefined}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                if (fieldError === "empty") setFieldError(null);
-              }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="submit"
-              kind="primary"
-              busy={checking && t("checking")}
-              aria-disabled={lockedUntil !== null || undefined}
+        {onlyProvider ? (
+          <>
+            {answered && (
+              <Notice tone={answered.tone} title={answered.title} alert>
+                {answered.more}
+              </Notice>
+            )}
+            <ThroughProvider way={viaProvider} only onCancel={cancel} />
+          </>
+        ) : (
+          <>
+            <form
+              onSubmit={(event) => void submit(event)}
+              noValidate
+              aria-busy={checking || undefined}
+              className="flex flex-col gap-6"
             >
-              {t("confirm")}
-            </Button>
-            <Button kind="quiet" onClick={cancel}>
-              {t("cancel")}
-            </Button>
-          </div>
-        </form>
+              <div ref={field}>
+                <Field
+                  label={t("password")}
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  readOnly={checking || lockedUntil !== null}
+                  error={fieldWords}
+                  describedBy={problem ? noticeId : undefined}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (fieldError === "empty") setFieldError(null);
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="submit"
+                  kind="primary"
+                  busy={checking && t("checking")}
+                  aria-disabled={lockedUntil !== null || undefined}
+                >
+                  {t("confirm")}
+                </Button>
+                <Button kind="quiet" onClick={cancel}>
+                  {t("cancel")}
+                </Button>
+              </div>
+            </form>
+            {viaProvider && (
+              <>
+                <OrRule />
+                {answered && (
+                  <Notice tone={answered.tone} title={answered.title} alert>
+                    {answered.more}
+                  </Notice>
+                )}
+                <ThroughProvider way={viaProvider} />
+              </>
+            )}
+          </>
+        )}
       </Dialog>
       {/* Already in the page, so what fills it is heard once the dialog has closed. */}
       <p className="sr-only" role="status">
         {said}
       </p>
     </>
+  );
+}
+
+/** Sign in again with the provider: primary when it's the only way, else under the password. */
+function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; onCancel?: () => void }) {
+  const { t } = useTranslation("confirm");
+  // Back to the page that asked, where the person does it again.
+  const { pathname, search } = useLocation();
+  const go = useMutation({
+    mutationFn: () => goThrough(way.provider, only ? "confirm_only" : "confirm", { returnTo: pathname + search }),
+  });
+  useShownAgain(go.reset);
+  const failure = go.error instanceof Failure ? go.error : null;
+  // Away from the saved address, or turned down before leaving: said here.
+  const elsewhere = !way.here || failure?.reason === "sso_wrong_address";
+  const problem = go.error
+    ? failure?.status === 422
+      ? `${t("sso.down", { provider: way.name })} ${only ? t("sso.tryAgain") : t("sso.downWithPassword")}`
+      : go.error.message
+    : null;
+  return (
+    <div className="flex flex-col gap-3">
+      {problem && !elsewhere && <Notice tone="problem" title={problem} alert />}
+      {elsewhere ? (
+        <p className="text-sm text-muted">
+          <Trans
+            t={t}
+            i18nKey="sso.openAt"
+            values={{ provider: way.name, address: way.address }}
+            components={{ address: <span className="font-mono [overflow-wrap:anywhere]" /> }}
+          />
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            kind={only ? "primary" : "secondary"}
+            icon="enter"
+            // The only way, it takes the focus the password had.
+            autoFocus={only}
+            busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
+            onClick={() => go.mutate()}
+          >
+            {t("sso.again", { provider: way.name })}
+          </Button>
+          {only && onCancel && (
+            <Button kind="quiet" onClick={onCancel}>
+              {t("cancel")}
+            </Button>
+          )}
+        </div>
+      )}
+      {elsewhere && only && onCancel && (
+        <div>
+          <Button kind="quiet" onClick={onCancel}>
+            {t("cancel")}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

@@ -129,6 +129,8 @@ const paths = {
   // Tailscale: three devices joined through a fourth.
   tailnet:
     "M12 3.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4z M5.5 16.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4z M18.5 16.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4z M12 7.5v4.5 M12 12l-5 4.8 M12 12l5 4.8",
+  // Signing in through a provider: into a door.
+  enter: "M14 4h5v16h-5 M3 12h11 M10 8l4 4-4 4",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
   // Downloads (DESIGN.md#downloads): an arrow onto a line.

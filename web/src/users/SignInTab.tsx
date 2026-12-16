@@ -1,21 +1,26 @@
-// Settings → Users → Sign-in (specs/accounts.md#tailscale; mockups/web/sign-on.js,
-// tailscaleSection): signing in with Tailscale, as Bosh reaches the
-// `tailscaled` on the server's computer: its tailnet, the server's address
-// on it, how many accounts are linked, and the owner's switch; or, where
-// Bosh can't reach it, how to connect it, and Check again.
+// Settings → Users → Sign-in (specs/accounts.md#single-sign-on; mockups/web/sign-on.js):
+// the provider's sections (sso/SettingsSignIn), then signing in with
+// Tailscale (tailscaleSection), as Bosh reaches the `tailscaled` on the
+// server's computer: its tailnet, the server's address on it, how many
+// accounts are linked, and the owner's switch; or, where Bosh can't reach
+// it, how to connect it, and Check again.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { count } from "../format";
-import { asError, Section, useSaving } from "../settings/common";
+import { asError, Section, useFlash, useSaving } from "../settings/common";
+import { ProviderSections } from "../sso/SettingsSignIn";
 import { Badge, Button, Icon, mono, Notice, Problem, Skeleton, Switch } from "../ui";
 import { isOwner, tailscaleSettingsQuery } from "./data";
 import { UsersTabPage } from "./parts";
 
 export function SignInTab({ me }: { me: Me }) {
+  // Back from the provider's form, what it saved.
+  const flash = useFlash();
   return (
-    <UsersTabPage>
+    <UsersTabPage notice={flash && <Notice tone="good" title={flash} />}>
+      <ProviderSections me={me} />
       <TailscaleSection owner={isOwner(me)} />
     </UsersTabPage>
   );

@@ -100,6 +100,7 @@ function signedIn(more: Record<string, Handler> = {}, who: unknown = mainMe) {
     [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: simon }),
     [`GET /api/v1/profiles/${KIDS}`]: () => ({ status: 200, body: kids }),
     "GET /api/v1/account/sessions": () => ({ status: 200, body: sessions }),
+    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
     ...more,
   });
 }

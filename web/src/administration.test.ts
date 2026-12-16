@@ -39,6 +39,10 @@ const CHECKED: Record<string, string> = {
   "setup/PlexStep.tsx": "first-run setup",
   "setup/Ready.tsx": "first-run setup",
   "setup/ServerStep.tsx": "first-run setup",
+  // Settings → Users → Sign-in, kept with single sign-on's other pages.
+  "sso/ProviderForm.tsx": "Settings → Users → Sign-in",
+  "sso/SettingsSignIn.tsx": "Settings → Users → Sign-in",
+  "sso/data.ts": "Settings → Users → Sign-in's reads and an account's links, kept beside the sign-in page's",
   // Asked for by the person (`ASKS`), so a lapsed confirmation asks.
   "collections/Editor.tsx": "See as",
   "ui/FolderPicker.tsx": "choosing a folder",

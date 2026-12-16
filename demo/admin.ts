@@ -51,6 +51,9 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   const lineup = { id: "demo-ota", name: "Demo antenna lineup", location: "Toronto", transport: "Antenna" };
   const data: ReadFixtures = {
     "/api/v1/auth/setup/keys": { needed: false },
+    // Single sign-on isn't set up in the demo.
+    "/api/v1/auth/sso": { ways: [] },
+    "/api/v1/account/sign-in": { password: true, links: [] },
     "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
     "/api/v1/server/settings": {
@@ -298,6 +301,8 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   };
   if (Object.hasOwn(data, path)) return data[path as keyof ReadFixtures];
   switch (path) {
+    case "/api/v1/sign-in/providers/oidc":
+      return { provider: null } satisfies ReadBody<paths["/api/v1/sign-in/providers/{kind}"]>;
     case "/api/v1/live/lineup": {
       // Every channel is shown, online and on the demo guide: only Shown and All have any.
       const group = url.searchParams.get("group");

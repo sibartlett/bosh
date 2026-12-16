@@ -5,7 +5,7 @@
 // their own account, or the owner's.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf, type Account, type Profile } from "../account/data";
@@ -33,6 +33,7 @@ import {
 } from "../ui";
 import {
   accountsQuery,
+  accountLinksQuery,
   accountSessionsQuery,
   isOwner,
   mainOf,
@@ -44,6 +45,8 @@ import {
   seesSessions,
 } from "./data";
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
+import { providerQuery, type Link as SignInLink } from "../sso/data";
+import { SignOutToo } from "../sso/parts";
 
 export function AccountPage({ me, id }: { me: Me; id: string }) {
   const { t } = useTranslation(["users", "common", "limits"]);
@@ -259,8 +262,12 @@ function SigningIn({
   own: boolean;
   ownMain: boolean;
 }) {
-  const { t } = useTranslation(["users", "common", "limits"]);
+  const { t } = useTranslation(["users", "common", "limits", "signin"]);
   const [setting, setSetting] = useState(false);
+  const provider = useQuery({ ...providerQuery, enabled: manage });
+  const links = useQuery({ ...accountLinksQuery(account.id), enabled: manage && Boolean(provider.data) });
+  const providerName = provider.data?.name ?? "";
+  const link = links.data?.find((l) => l.provider === provider.data?.id);
   return (
     <Section id="account-signing-in" title={t("signing.title")}>
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
@@ -271,23 +278,117 @@ function SigningIn({
         <dt className="text-ink-soft">{t("signing.password")}</dt>
         <dd className="flex flex-col items-start gap-1">
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
+          {account.password === false && (
+            <span className="text-ink-soft">
+              {t("signIn.links.none", { provider: providerName || t("signin:sso.yourProvider") })}
+            </span>
+          )}
           {own ? (
             // Your own password is changed with the old one, in Account, by the main profile.
             ownMain && <Link to="/account/sign-in">{t("signing.own")}</Link>
           ) : (
             <Button kind="secondary" onClick={() => setSetting(true)} disabled={!manage || Boolean(account.disabled)}>
-              {t("signing.setNew")}
+              {account.password === false ? t("signIn.links.setFirst") : t("signing.setNew")}
             </Button>
           )}
         </dd>
+        {provider.data && (
+          <>
+            <dt className="text-ink-soft">{providerName}</dt>
+            <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {links.isPending ? (
+                <Skeleton className="h-6 w-40" />
+              ) : link ? (
+                <>
+                  <span>
+                    <Trans
+                      t={t}
+                      i18nKey="signIn.links.linkedAs"
+                      values={{ name: link.name }}
+                      components={{ mono: <span className="font-mono" /> }}
+                    />
+                  </span>
+                  {!own && !account.disabled && link.can_unlink && (
+                    <UnlinkFor account={account} link={link} providerName={providerName} />
+                  )}
+                </>
+              ) : (
+                t("signIn.links.notLinked")
+              )}
+            </dd>
+          </>
+        )}
         <TailscaleFact account={account} manage={manage} own={own} ownMain={ownMain} />
       </dl>
-      {setting && <NewPassword account={account} onClose={() => setSetting(false)} />}
+      {setting && (
+        <NewPassword
+          account={account}
+          first={account.password === false ? providerName || t("signin:sso.yourProvider") : undefined}
+          onClose={() => setSetting(false)}
+        />
+      )}
     </Section>
   );
 }
 
-function NewPassword({ account, onClose }: { account: Account; onClose: () => void }) {
+/** An administrator unlinks a provider account that's gone; never an account's only way in. */
+function UnlinkFor({ account, link, providerName }: { account: Account; link: SignInLink; providerName: string }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const client = useQueryClient();
+  const say = useSay();
+  const name = nameOf(account);
+  const [asking, setAsking] = useState(false);
+  const [signOut, setSignOut] = useState(false);
+  const unlink = useMutation({
+    mutationFn: () =>
+      call(
+        api.DELETE("/api/v1/accounts/{id}/links/{provider}", {
+          params: { path: { id: account.id, provider: link.provider }, query: { sign_out: signOut } },
+        }),
+      ),
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: ["sso"] });
+      say(
+        answer.signed_out
+          ? t("signIn.links.unlinkedOut", { name, count: answer.signed_out })
+          : t("signIn.links.unlinked", { name }),
+      );
+      setAsking(false);
+    },
+  });
+  return (
+    <>
+      <Button
+        kind="quiet"
+        className="min-h-9 px-3 text-sm"
+        aria-label={t("signIn.links.unlinkLabel", { provider: providerName, name })}
+        onClick={() => {
+          setSignOut(false);
+          setAsking(true);
+        }}
+      >
+        {t("signIn.links.unlink")}
+      </Button>
+      {asking && (
+        <AskFirst
+          title={t("signIn.links.unlinkTitle", { provider: providerName })}
+          confirm={t("signIn.links.unlinkConfirm")}
+          kind="primary"
+          busy={unlink.isPending && t("signIn.links.unlinking")}
+          error={unlink.error}
+          onConfirm={() => unlink.mutate()}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{t("signIn.links.unlinkLine", { name })}</p>
+          <SignOutToo count={link.sessions} name={name} checked={signOut} onChange={setSignOut} />
+        </AskFirst>
+      )}
+    </>
+  );
+}
+
+function NewPassword({ account, first, onClose }: { account: Account; first?: string; onClose: () => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
@@ -298,7 +399,7 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
       call(api.POST("/api/v1/accounts/{id}/password", { params: { path: { id: account.id } }, body: { password } })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
-      say(t("password.set", { name }));
+      say(first ? t("password.firstSet", { name }) : t("password.set", { name }));
       onClose();
     },
   });
@@ -313,8 +414,8 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
       open
       onClose={held.onClose}
       editor={{ saving: set.isPending }}
-      title={t("password.title", { name })}
-      description={t("password.lede", { name })}
+      title={first ? t("password.firstTitle", { name }) : t("password.title", { name })}
+      description={first ? t("password.firstLede", { name, provider: first }) : t("password.lede", { name })}
     >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field

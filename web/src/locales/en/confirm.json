@@ -10,5 +10,23 @@
   "confirm": "Confirm",
   "checking": "Checking…",
   "cancel": "Cancel",
-  "confirmed": "Confirmed. Bosh won't ask again for 4 hours."
+  "confirmed": "Confirmed. Bosh won't ask again for 4 hours.",
+  "sso": {
+    "lede": "This changes the whole server, so Bosh asks you to confirm it's you again. It asks again only after 4 hours without changing the server.",
+    "ledeProvider": "This changes the whole server, so {{provider}} asks you to sign in again.",
+    "again": "Sign in again with {{provider}}",
+    "opening": "Opening {{provider}}…",
+    "openAt": "To confirm with {{provider}}, open Bosh at <address>{{address}}</address>.",
+    "notThisAccount": "{{provider}} signed in someone else, not {{name}}, so nothing was confirmed.",
+    "notThisAccountMore": "Sign in again as {{name}}: {{provider}} asks which account.",
+    "notFresh": "{{provider}} didn't ask you to sign in again, so nothing was confirmed.",
+    "down": "{{provider}} can't be reached right now.",
+    "downWithPassword": "Confirm with your password instead.",
+    "denied": "{{provider}} didn't let you in.",
+    "refused": "{{provider}} didn't sign you in.",
+    "expired": "That took too long.",
+    "off": "{{provider}} sign-in is turned off.",
+    "notConfirmed": "Nothing was confirmed.",
+    "tryAgain": "Try again."
+  }
 }

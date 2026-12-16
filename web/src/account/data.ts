@@ -70,11 +70,8 @@ export const picksQuery = {
   queryFn: () => call(api.GET("/api/v1/account/profiles")),
 };
 
-/** The account's ways in: whether it has a password, and its links. */
-export const ownSignInQuery = {
-  queryKey: ["account", "sign-in"],
-  queryFn: () => call(api.GET("/api/v1/account/sign-in")),
-};
+/** Kept with single sign-on's queries, as confirming (loaded first) reads it too. */
+export { ownSignInQuery } from "../sso/data";
 
 export const sessionsQuery = {
   queryKey: ["account", "sessions"],
