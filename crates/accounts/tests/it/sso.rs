@@ -14,7 +14,7 @@ use accounts::sso::{
     Ask, Binding, Callback, Finished, FlowSecrets, Kind, KindError, KindFuture, KindProvider, NewAccounts,
     NewAccountsChange, ProviderChange, ProviderForm, Refusal, Start, StartingLimits, VerifiedIdentity,
 };
-use accounts::{Accounts, AccountsError, Clash, Device, Forbid, InvitationLimits, Role, SessionViewer};
+use accounts::{Accounts, AccountsError, Clash, Device, Forbid, InvitationLimits, Refused, Role, SessionViewer};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -563,25 +563,31 @@ async fn a_new_issuer_unlinks_everyone_once_the_owner_agrees() {
     let s = setup().await;
     s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
     s.sign_in(identity("sub-12", "gus", &[])).await;
-    let form = |issuer: &str, unlink| ProviderForm {
+    let form = |issuer: &str, unlink, secret: Option<&str>| ProviderForm {
         kind: "oidc".into(),
         name: "Authentik".into(),
         address: "https://bosh.example".into(),
         settings: serde_json::json!({ "issuer": issuer, "client_id": "bosh" }),
-        secret: None,
+        secret: secret.map(|s| zeroize::Zeroizing::new(s.to_owned())),
         unlink,
     };
-    // A new secret or client keeps the links.
-    let kept = s.accounts.save_sign_in_provider(&s.owner, form("https://idp.example", false)).await.unwrap();
+    // A new secret or client keeps the links; the secret kept is the old one.
+    let kept = s.accounts.save_sign_in_provider(&s.owner, form("https://idp.example", false, None)).await.unwrap();
     assert_eq!((kept.id, kept.linked), (s.provider, 1));
-    let err = s.accounts.save_sign_in_provider(&s.owner, form("https://new.example", false)).await.unwrap_err();
+    // Another issuer never gets the old secret: it needs its own.
+    let err = s.accounts.save_sign_in_provider(&s.owner, form("https://new.example", true, None)).await.unwrap_err();
+    assert!(matches!(err, AccountsError::Invalid { field: "secret", why: Refused::NewIssuerSecret }), "{err:?}");
+    let new_secret = Some("n3w-secret");
+    let err =
+        s.accounts.save_sign_in_provider(&s.owner, form("https://new.example", false, new_secret)).await.unwrap_err();
     assert!(matches!(err, AccountsError::Conflict(Clash::IssuerChange)));
-    let err = s.accounts.save_sign_in_provider(&s.owner, form("https://down.example", true)).await.unwrap_err();
+    let err =
+        s.accounts.save_sign_in_provider(&s.owner, form("https://down.example", true, new_secret)).await.unwrap_err();
     assert!(matches!(err, AccountsError::Provider(KindError::Unreachable(_))), "saved only when it answers");
-    let new = s.accounts.save_sign_in_provider(&s.owner, form("https://new.example", true)).await.unwrap();
+    let new = s.accounts.save_sign_in_provider(&s.owner, form("https://new.example", true, new_secret)).await.unwrap();
     assert_ne!(new.id, s.provider);
     assert_eq!(new.linked, 0);
-    assert!(new.has_secret, "the secret is kept, sealed for the new provider");
+    assert!(new.has_secret);
     assert_eq!(new.new_accounts, NewAccounts::Anyone, "the choices stay");
 }
 

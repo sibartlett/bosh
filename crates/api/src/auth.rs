@@ -619,6 +619,7 @@ fn refused(why: Refused) -> Text {
         Refused::Group => Text::new("signIn.group").with("most", accounts::sso::GROUP_AT_MOST),
         Refused::Kind => Text::new("signIn.kind"),
         Refused::Address => Text::new("signIn.address"),
+        Refused::NewIssuerSecret => Text::new("signIn.newIssuerSecret"),
     }
 }
 

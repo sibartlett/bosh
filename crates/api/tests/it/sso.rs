@@ -279,6 +279,12 @@ async fn only_the_owner_changes_the_provider() {
     assert_eq!(location(&linked), "/account/sign-in?sso=linked");
     let body =
         json!({ "name": "Authentik", "address": ADDRESS, "issuer": "https://other.example", "client_id": "bosh" });
+    // Another issuer needs its own secret: the old one isn't sent to it.
+    let unsecret = send(&s.api, Method::PUT, "/api/v1/sign-in/providers/oidc", &[&owner], Some(body.clone())).await;
+    assert_eq!(unsecret.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(json(unsecret).await["details"]["fields"]["secret"].is_string());
+    let mut body = body;
+    body["client_secret"] = "n3w-secret".into();
     let asked = send(&s.api, Method::PUT, "/api/v1/sign-in/providers/oidc", &[&owner], Some(body.clone())).await;
     assert_eq!(asked.status(), StatusCode::CONFLICT);
     let error = json(asked).await;
@@ -290,7 +296,7 @@ async fn only_the_owner_changes_the_provider() {
     assert_eq!(changed.status(), StatusCode::OK);
     let changed = json(changed).await;
     assert_eq!((changed["issuer"].as_str(), changed["linked"].as_i64()), (Some("https://other.example"), Some(0)));
-    assert_eq!(changed["has_secret"], true, "the secret is kept");
+    assert_eq!(changed["has_secret"], true);
 
     let removed = send(&s.api, Method::DELETE, "/api/v1/sign-in/providers/oidc", &[&owner], None).await;
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);

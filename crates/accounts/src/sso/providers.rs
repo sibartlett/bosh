@@ -331,6 +331,10 @@ impl Accounts {
         let same = existing.as_ref().is_some_and(|old| kind.same_provider(&old.settings, &settings));
         let secret: Option<Zeroizing<String>> = match (form.secret.filter(|s| !s.trim().is_empty()), &existing) {
             (Some(secret), _) => Some(Zeroizing::new(secret.trim().to_owned())),
+            // The old issuer's secret is never sent to another one.
+            (None, Some(_)) if !same => {
+                return Err(AccountsError::Invalid { field: "secret", why: Refused::NewIssuerSecret });
+            }
             (None, Some(old)) => self.open_secret(old)?,
             (None, None) => None,
         };

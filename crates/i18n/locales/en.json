@@ -915,6 +915,7 @@
     "group": "A group's name needs 1 to {{most}} characters, none of them unprintable.",
     "kind": "This server can't sign in through that kind of provider.",
     "address": "Enter this server's address as people open it, starting with http:// or https://.",
+    "newIssuerSecret": "Enter the client secret for the new issuer. The old one is never sent to another provider.",
     "unreachable": "The provider can't be reached. Check that its address opens from the server's computer, and that it's running.",
     "wrongIssuer": "The provider answers as another issuer. Check the issuer's address.",
     "notSecure": "The provider must be reached over HTTPS, or HTTP on a private address.",

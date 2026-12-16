@@ -670,7 +670,8 @@ Every way in besides a password feeds one layer, written once:
   the ID token as the hint.
 - **Changing the issuer** is another provider: it unlinks every account
   linked to the old one. The form says how many, names the accounts with
-  no password, and asks first. A new client id or secret keeps the links.
+  no password, and asks first, and the client secret is typed again for
+  it. A new client id or secret keeps the links.
 - **Turning it off** keeps the settings and the links: the button goes,
   and nobody signs in through it until it's on again. **Removing** the
   provider unlinks everyone. Either way, accounts with a password sign in
@@ -796,8 +797,9 @@ What the rules above leave open, as SSO2 built it:
 - **Automatic accounts' names**: `preferred_username` (or the name),
   cleaned to what a sign-in name may be, else `member`; taken, it's
   numbered (`ada2`, `ada3`).
-- **Changing the issuer** keeps the provider's other choices and its
-  client secret; the links go.
+- **Changing the issuer** keeps the provider's other choices; the links
+  go. It needs the new issuer's client secret typed in: the old one is
+  never sent to another issuer (`422`, with `details.fields.secret`).
 - **Unlinking** a provider's link needs a password or another provider's
   link (a Tailscale one doesn't count).
 - **Signing out there**: `POST /api/v1/auth/sign-out` answers where to go

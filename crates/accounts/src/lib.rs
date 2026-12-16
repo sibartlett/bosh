@@ -295,6 +295,8 @@ pub enum Refused {
     Kind,
     #[error("an address is http:// or https:// and a host, with no query")]
     Address,
+    #[error("another issuer needs its own client secret")]
+    NewIssuerSecret,
 }
 
 /// Why something isn't allowed, for the API to say.
