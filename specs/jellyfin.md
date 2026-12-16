@@ -528,7 +528,12 @@ slow on an Apple TV.
   converted, its codec profiles as limits (profiles, levels, bit depth,
   size, dynamic ranges, applied as their conditions say, but a width and
   height together hold either way round, as
-  [playback.md](playback.md#device-profiles) says). An app that sends
+  [playback.md](playback.md#device-profiles) says). A video's audio
+  channels: a limit for every codec is the output's; a codec's own
+  (`VideoAudio` for `aac`, `AudioChannels` at most 2) is kept for that
+  codec, so "AAC 2, AC-3 6" converts 5.1 AAC rather than playing it with
+  no sound, as a Roku does, and once every codec it decodes has one, the
+  largest is the output's. An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,

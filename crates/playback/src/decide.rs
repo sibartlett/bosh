@@ -323,7 +323,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if !container_ok {
         reasons.push(Reason::Container);
     }
-    let audio_plays = audio.is_none_or(|a| profile.plays_audio(&a.codec));
+    let audio_plays = audio.is_none_or(|a| profile.plays_track(&a.codec, a.channels.unwrap_or(2)));
     let track_ok = audio.is_none_or(|a| profile.audio_track_switching || is_default_audio(media, a.index));
     if let Err(reason) = video_fits {
         reasons.push(reason);
@@ -815,8 +815,9 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
     if v.shown_sideways() { (v.height, v.width) } else { (v.width, v.height) }
 }
 
-/// Converted audio: AAC at the device's channels up to 5.1; AC-3 or E-AC-3
-/// where it passes them through and the source has more than two. With
+/// Converted audio: AAC at the device's channels up to 5.1, and no more
+/// than it decodes of AAC; AC-3 or E-AC-3 where it passes them through and
+/// the source has more than two. With
 /// `not_its_own` (the player failed on the track, [`NoCopy::audio`]), never
 /// E-AC-3 or AC-3 again from itself.
 pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
@@ -827,7 +828,8 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
     } else if source > 2 && takes("ac3") {
         (AudioCodec::Ac3, source.min(6))
     } else {
-        (AudioCodec::Aac, source.min(profile.audio_channels).min(6))
+        let aac = profile.decoded_channels("aac").unwrap_or(u32::MAX);
+        (AudioCodec::Aac, source.min(profile.audio_channels).min(aac).min(6))
     };
     AudioRequest {
         stream_index: Some(a.index),
@@ -845,8 +847,9 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
 /// are compared as subtitles' are (`eng` is `en`), the closest to the tag
 /// by RFC 4647 lookup ([`language::closeness`]); an undetermined track is
 /// never taken for a language. Of that language: the main sound (not
-/// commentary), the one the device plays as it is, at no more channels
-/// than it takes, then the most channels, then the default. With
+/// commentary), the one the device plays as it is (its codec, with no more
+/// channels than it decodes of it), at no more channels than its output
+/// takes, then the most channels, then the default. With
 /// `default_plays` (the file would play as it is on a device that plays
 /// only its default track), the default where the device plays it comes
 /// before the channels: another track would convert the stream, a device
@@ -868,7 +871,7 @@ fn choose_audio<'a>(
     candidates
         .into_iter()
         .max_by_key(|(s, close)| {
-            let plays = profile.plays_audio(&s.codec);
+            let plays = profile.plays_track(&s.codec, channels(s));
             let kept = default_plays && s.index == default.index;
             let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
             let most = channels(s).min(i64::from(profile.audio_channels));
@@ -1425,6 +1428,93 @@ mod tests {
         switches.audio_decode.push("ac3".into());
         switches.audio_track_switching = true;
         assert_eq!(decided(&m, "mp4", &switches).unwrap().audio, Some(2));
+    }
+
+    /// A Roku Ultra's profile: 1080p H.264, AAC decoded in stereo only,
+    /// AC-3 and E-AC-3 decoded too, and passed through to a 5.1 system
+    /// with `surround`.
+    fn roku(surround: bool) -> DeviceProfile {
+        let (channels, passthrough) = if surround { (6, vec!["ac3".into(), "eac3".into()]) } else { (2, vec![]) };
+        DeviceProfile {
+            containers: ["mp4", "m4v", "mov", "mkv"].map(str::to_owned).to_vec(),
+            video: vec![VideoDecoder { codec: "h264".into(), max_height: Some(1080), ..VideoDecoder::default() }],
+            audio_decode: ["aac", "mp3", "ac3", "eac3"].map(str::to_owned).to_vec(),
+            audio_decode_channels: [("aac".to_owned(), 2)].into(),
+            audio_passthrough: passthrough,
+            audio_channels: channels,
+            hls: Some(Hls { segments: vec![Segments::Ts], variants: true, subtitles: false }),
+            ..DeviceProfile::default()
+        }
+        .bounded()
+    }
+
+    #[test]
+    fn audio_with_more_channels_than_the_player_decodes_is_converted() {
+        let aac = |channels| media(vec![video("h264", 1920, 1080), audio(1, "aac", channels, "eng")]);
+        // Stereo AAC plays as it is; 5.1 AAC is converted, the video copied.
+        assert_eq!(decided(&aac(2), "mkv", &roku(false)).unwrap().method, Method::Direct);
+        let converted = |profile: &DeviceProfile| {
+            let d = decided(&aac(6), "mkv", profile).unwrap();
+            assert_eq!((d.method, d.reasons.as_slice()), (Method::Audio, &[Reason::AudioCodec][..]));
+            let stream = d.stream.unwrap();
+            assert_eq!(stream.video.map(|v| v.mode), Some(VideoMode::Copy));
+            let a = stream.audio.unwrap();
+            assert_eq!(a.mode, AudioMode::Transcode);
+            (a.codec, a.channels)
+        };
+        assert_eq!(converted(&roku(false)), (AudioCodec::Aac, Some(2)));
+        assert_eq!(converted(&roku(true)), (AudioCodec::Eac3, Some(6)));
+        // A surround output with nothing but AAC: stereo AAC, what it
+        // decodes.
+        let mut only_aac = roku(true);
+        (only_aac.audio_decode, only_aac.audio_passthrough) = (vec!["aac".into()], vec![]);
+        assert_eq!(converted(&only_aac), (AudioCodec::Aac, Some(2)));
+        // In a stream it needs anyway, it isn't copied either.
+        let d = decide(&Input {
+            media: Some(&aac(6)),
+            container: Some("mkv"),
+            profile: &roku(false),
+            audio: None,
+            audio_languages: &[],
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter { fmp4_segments: true, ..Converter::default() },
+            quality: Some(QualityId::M4),
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        let a = d.stream.unwrap().audio.unwrap();
+        assert_eq!((a.mode, a.codec, a.channels), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+        // Passed through, a codec's decoded channels don't count.
+        let mut tv = roku(true);
+        tv.audio_decode_channels = [("aac".to_owned(), 2), ("eac3".to_owned(), 2)].into();
+        let eac3 = media(vec![video("h264", 1920, 1080), audio(1, "eac3", 6, "eng")]);
+        assert_eq!(decided(&eac3, "mkv", &tv).unwrap().method, Method::Direct);
+        tv.audio_passthrough = vec![];
+        assert_eq!(decided(&eac3, "mkv", &tv).unwrap().reasons, [Reason::AudioCodec]);
+        // Players that don't say, or say more, play it as before.
+        let mut unsaid = roku(false);
+        unsaid.audio_decode_channels.clear();
+        assert_eq!(decided(&aac(6), "mkv", &unsaid).unwrap().method, Method::Direct);
+        let mut more = roku(false);
+        more.audio_decode_channels = [("aac".to_owned(), 6)].into();
+        assert_eq!(decided(&aac(6), "mkv", &more).unwrap().method, Method::Direct);
+        assert_eq!(decided(&aac(8), "mkv", &more).unwrap().reasons, [Reason::AudioCodec]);
+    }
+
+    #[test]
+    fn of_a_languages_tracks_the_one_decoded_with_its_channels_is_chosen() {
+        // AAC 5.1 (the default) and AC-3 5.1 in English, for a player that
+        // decodes AAC in stereo only and switches tracks itself.
+        let mut main = audio(1, "aac", 6, "eng");
+        main.default = true;
+        let m = media(vec![video("h264", 1920, 1080), main, audio(2, "ac3", 6, "eng")]);
+        let mut roku = roku(false);
+        roku.audio_track_switching = true;
+        let d = decided(&m, "mkv", &roku).unwrap();
+        assert_eq!((d.audio, d.method), (Some(2), Method::Direct), "the AC-3, as it is");
+        roku.audio_decode_channels.clear();
+        assert_eq!(decided(&m, "mkv", &roku).unwrap().audio, Some(1), "the default AAC, as it is");
     }
 
     #[test]

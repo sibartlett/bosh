@@ -4,6 +4,8 @@
 //! ones dropped rather than refused: a device naming a format Bosh doesn't
 //! know still plays what it does.
 
+use std::collections::BTreeMap;
+
 /// Entries per list at most.
 pub const LIST_AT_MOST: usize = 64;
 
@@ -35,6 +37,12 @@ pub struct DeviceProfile {
     pub audio_decode: Vec<String>,
     /// Audio sent as it is to a receiver.
     pub audio_passthrough: Vec<String>,
+    /// The most channels it decodes of a codec, for codecs it decodes with
+    /// fewer than others: `aac: 2` for a player that plays AAC in stereo
+    /// only. A track with more isn't played or copied as it is, unless the
+    /// codec is passed through: it's converted. Codecs left out decode
+    /// whatever their channels.
+    pub audio_decode_channels: BTreeMap<String, u32>,
     /// The most channels its output takes.
     pub audio_channels: u32,
     /// Subtitles the player shows itself.
@@ -120,6 +128,17 @@ impl DeviceProfile {
         self.containers = known(self.containers, CONTAINERS);
         self.audio_decode = known(self.audio_decode, AUDIO_CODECS);
         self.audio_passthrough = known(self.audio_passthrough, AUDIO_CODECS);
+        // Names in lower case, the lowest where two name one codec.
+        let mut limits = BTreeMap::new();
+        for (codec, most) in std::mem::take(&mut self.audio_decode_channels) {
+            let codec = codec.to_ascii_lowercase();
+            if !AUDIO_CODECS.contains(&codec.as_str()) {
+                continue;
+            }
+            let most = most.clamp(1, 16);
+            limits.entry(codec).and_modify(|was: &mut u32| *was = (*was).min(most)).or_insert(most);
+        }
+        self.audio_decode_channels = limits;
         self.subtitles = known(self.subtitles, SUBTITLES);
         self.video.retain(|v| VIDEO_CODECS.contains(&v.codec.to_ascii_lowercase().as_str()));
         self.video.truncate(LIST_AT_MOST);
@@ -146,9 +165,24 @@ impl DeviceProfile {
         self
     }
 
-    /// Whether it decodes or passes through `codec`.
+    /// Whether it decodes or passes through `codec`, whatever its channels.
     pub fn plays_audio(&self, codec: &str) -> bool {
         self.audio_decode.iter().chain(&self.audio_passthrough).any(|c| c == codec)
+    }
+
+    /// Whether it plays a track of `codec` with `channels` as it is: passes
+    /// the codec through, or decodes it with no more channels than
+    /// [`DeviceProfile::decoded_channels`] says.
+    pub fn plays_track(&self, codec: &str, channels: i64) -> bool {
+        self.passes_through(codec)
+            || self.audio_decode.iter().any(|c| c == codec)
+                && self.decoded_channels(codec).is_none_or(|most| channels <= i64::from(most))
+    }
+
+    /// The most channels it decodes of `codec`, when it says
+    /// ([`DeviceProfile::audio_decode_channels`]).
+    pub fn decoded_channels(&self, codec: &str) -> Option<u32> {
+        self.audio_decode_channels.get(codec).copied()
     }
 
     /// Whether it passes `codec` through to a receiver.
@@ -219,6 +253,26 @@ mod tests {
         assert_eq!(profile.video[0].max_width, None, "a width of 0 is no limit");
         assert_eq!(profile.hls.unwrap().segments, [Segments::Ts], "HLS without a format is MPEG-TS");
         assert_eq!(profile.audio_channels, 1);
+    }
+
+    #[test]
+    fn a_codecs_channels_are_kept_by_its_name() {
+        let profile = DeviceProfile {
+            audio_decode: vec!["aac".into(), "ac3".into()],
+            audio_passthrough: vec!["eac3".into()],
+            audio_decode_channels: [("AAC", 6), ("aac", 2), ("ac3", 0), ("eac3", 2), ("smell", 2)]
+                .map(|(c, n)| (c.to_owned(), n))
+                .into(),
+            audio_channels: 6,
+            ..DeviceProfile::default()
+        }
+        .bounded();
+        let limits: Vec<(&str, u32)> = profile.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
+        assert_eq!(limits, [("aac", 2), ("ac3", 1), ("eac3", 2)], "the lowest of a codec's, at least 1");
+        assert!(profile.plays_track("aac", 2) && !profile.plays_track("aac", 6));
+        assert!(profile.plays_track("eac3", 8), "passed through, its decoded channels don't count");
+        assert!(!profile.plays_track("mp3", 2), "not decoded");
+        assert!(profile.plays_audio("aac"), "the codec plays, with fewer channels");
     }
 
     #[test]

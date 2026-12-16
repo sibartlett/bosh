@@ -181,6 +181,8 @@ impl Model {
             hdr: row.hdr.to_vec(),
             audio_decode: row.audio.iter().map(|c| (*c).to_owned()).collect(),
             audio_passthrough: row.passthrough.iter().map(|c| (*c).to_owned()).collect(),
+            // Each row's codecs decode at its output's channels.
+            audio_decode_channels: Default::default(),
             audio_channels: row.channels,
             subtitles: vec!["webvtt".into()],
             audio_track_switching: false,
