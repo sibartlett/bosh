@@ -876,7 +876,8 @@ export function PlayerPage(props: {
   // This browser, as the server names a device that added to a queue: its own additions aren't labeled.
   const ownDevice = wordedName(browserCodes());
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
-  const upNext = useUpNext(nextUp, media.time, live, autoplay.on, (entry) => playEntry(entry, true));
+  // Counted once the video says where it is: from the 0 before, the count would be over at once.
+  const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));
   // Played to its end while counting: what's next plays now.
   const wasCounting = useRef(false);
   if (live) wasCounting.current = upNext.counting;
