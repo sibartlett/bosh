@@ -36,6 +36,7 @@ mod schedules_direct;
 mod search;
 mod shows;
 mod shows_playing;
+mod sso;
 mod task_runs;
 mod trusted_proxies;
 mod watched;
