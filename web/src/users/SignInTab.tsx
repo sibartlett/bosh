@@ -4,33 +4,22 @@
 // on it, how many accounts are linked, and the owner's switch; or, where
 // Bosh can't reach it, how to connect it, and Check again.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { count } from "../format";
-import { AreaHead, asError, Section, useSaving } from "../settings/common";
-import { Badge, Button, Icon, Problem, Skeleton, Switch } from "../ui";
-import { isOwner } from "./data";
-import { UsersTabs } from "./parts";
-
-export const tailscaleSettingsQuery = {
-  queryKey: ["sign-in", "tailscale"],
-  queryFn: () => call(api.GET("/api/v1/sign-in/providers/tailscale")),
-};
+import { asError, Section, useSaving } from "../settings/common";
+import { Badge, Button, Icon, mono, Problem, Skeleton, Switch } from "../ui";
+import { isOwner, tailscaleSettingsQuery } from "./data";
+import { UsersTabPage } from "./parts";
 
 export function SignInTab({ me }: { me: Me }) {
   return (
-    <div className="flex flex-col gap-section">
-      <AreaHead area="users" />
-      <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
-        {/* The tabs' own rule stands for the first section's. */}
-        <UsersTabs />
-        <TailscaleSection owner={isOwner(me)} />
-      </div>
-    </div>
+    <UsersTabPage>
+      <TailscaleSection owner={isOwner(me)} />
+    </UsersTabPage>
   );
 }
-
-const mono = <span className="font-mono [overflow-wrap:anywhere]" />;
 
 function TailscaleSection({ owner }: { owner: boolean }) {
   const { t } = useTranslation("users");
@@ -44,20 +33,16 @@ function TailscaleSection({ owner }: { owner: boolean }) {
     },
   });
   const now = settings.data;
+  let body: ReactNode;
   if (!now) {
-    return (
-      <Section id="users-tailscale" title={t("tailscale.title")}>
-        {settings.error ? (
-          <Problem error={asError(settings.error)} retry={() => void settings.refetch()} />
-        ) : (
-          <Skeleton className="h-32 w-full" />
-        )}
-      </Section>
+    body = settings.error ? (
+      <Problem error={asError(settings.error)} retry={() => void settings.refetch()} />
+    ) : (
+      <Skeleton className="h-32 w-full" />
     );
-  }
-  if (!now.reachable) {
-    return (
-      <Section id="users-tailscale" title={t("tailscale.title")}>
+  } else if (!now.reachable) {
+    body = (
+      <>
         <p className="text-base text-ink-soft">{t("tailscale.unreachable")}</p>
         <details className="group rounded-md bg-sunken px-4 py-3">
           <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
@@ -89,44 +74,47 @@ function TailscaleSection({ owner }: { owner: boolean }) {
             )}
           </div>
         </details>
-      </Section>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
+          {now.tailnet && (
+            <>
+              <dt className="text-ink-soft">{t("tailscale.tailnet")}</dt>
+              <dd className="[overflow-wrap:anywhere]">{now.tailnet}</dd>
+            </>
+          )}
+          {now.address && (
+            <>
+              <dt className="text-ink-soft">{t("tailscale.address")}</dt>
+              <dd className="font-mono [overflow-wrap:anywhere]">{now.address}</dd>
+            </>
+          )}
+          {now.enabled && (
+            <>
+              <dt className="text-ink-soft">{t("tailscale.linked")}</dt>
+              <dd>{t("tailscale.accounts", { count: now.linked, n: count(now.linked) })}</dd>
+            </>
+          )}
+        </dl>
+        <Switch
+          label={t("tailscale.switch")}
+          hint={change.error ? asError(change.error).message : t("tailscale.switchHint")}
+          checked={change.isPending ? Boolean(change.variables) : now.enabled}
+          disabled={!owner || change.isPending}
+          onChange={(enabled) => change.mutate(enabled)}
+        />
+      </>
     );
   }
-  const on = change.isPending ? Boolean(change.variables) : now.enabled;
+  const badge =
+    now?.reachable &&
+    (now.enabled ? <Badge tone="ok">{t("tailscale.on")}</Badge> : <Badge>{t("tailscale.off")}</Badge>);
   return (
-    <Section
-      id="users-tailscale"
-      title={t("tailscale.title")}
-      saved={change.saved}
-      badge={now.enabled ? <Badge tone="ok">{t("tailscale.on")}</Badge> : <Badge>{t("tailscale.off")}</Badge>}
-    >
-      <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
-        {now.tailnet && (
-          <>
-            <dt className="text-ink-soft">{t("tailscale.tailnet")}</dt>
-            <dd className="[overflow-wrap:anywhere]">{now.tailnet}</dd>
-          </>
-        )}
-        {now.address && (
-          <>
-            <dt className="text-ink-soft">{t("tailscale.address")}</dt>
-            <dd className="font-mono [overflow-wrap:anywhere]">{now.address}</dd>
-          </>
-        )}
-        {now.enabled && (
-          <>
-            <dt className="text-ink-soft">{t("tailscale.linked")}</dt>
-            <dd>{t("tailscale.accounts", { count: now.linked, n: count(now.linked) })}</dd>
-          </>
-        )}
-      </dl>
-      <Switch
-        label={t("tailscale.switch")}
-        hint={change.error ? asError(change.error).message : t("tailscale.switchHint")}
-        checked={on}
-        disabled={!owner || change.isPending}
-        onChange={(enabled) => change.mutate(enabled)}
-      />
+    <Section id="users-tailscale" title={t("tailscale.title")} saved={change.saved} badge={badge || undefined}>
+      {body}
     </Section>
   );
 }

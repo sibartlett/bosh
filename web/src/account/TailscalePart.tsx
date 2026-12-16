@@ -4,20 +4,14 @@
 // server's tailnet; or where to open Bosh to link one. Linking and
 // unlinking ask for the password first, as any change to signing in does.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { asError, Section } from "../settings/common";
 import { tailscaleDeviceQuery } from "../signin/tailscale";
-import { AskFirst, Badge, Button, Notice, Problem } from "../ui";
-
-/** The account's ways in: its password, and its links. */
-export const ownSignInQuery = {
-  queryKey: ["account", "sign-in"],
-  queryFn: () => call(api.GET("/api/v1/account/sign-in")),
-};
-
-const mono = <span className="font-mono [overflow-wrap:anywhere]" />;
+import { AskFirst, Badge, Button, mono, Notice, Problem } from "../ui";
+import { ownSignInQuery } from "./data";
+import { UnlinkAsk } from "./parts";
 
 export function TailscalePart() {
   const { t } = useTranslation("account");
@@ -25,57 +19,46 @@ export function TailscalePart() {
   const own = useQuery(ownSignInQuery);
   const device = useQuery(tailscaleDeviceQuery);
   const [asking, setAsking] = useState<"link" | "unlink" | null>(null);
-  const [out, setOut] = useState(false);
-  const outHint = useId();
   const [done, setDone] = useState<string | null>(null);
   const link = own.data?.links.find((l) => l.kind === "tailscale");
-  const afresh = () => {
+  const answered = (said: string) => {
+    setAsking(null);
+    setDone(said);
     void client.invalidateQueries({ queryKey: ownSignInQuery.queryKey });
     void client.invalidateQueries({ queryKey: tailscaleDeviceQuery.queryKey });
   };
   const linking = useMutation({
     mutationFn: () => call(api.POST("/api/v1/account/sign-in/tailscale")),
     onMutate: () => setDone(null),
-    onSuccess: () => {
-      setAsking(null);
-      setDone(t("tailscale.linked"));
-      afresh();
-    },
+    onSuccess: () => answered(t("tailscale.linked")),
   });
   const unlinking = useMutation({
-    mutationFn: (provider: string) =>
+    mutationFn: ({ provider, signOut }: { provider: string; signOut: boolean }) =>
       call(
         api.DELETE("/api/v1/account/sign-in/links/{provider}", {
-          params: { path: { provider }, query: { sign_out: out } },
+          params: { path: { provider }, query: { sign_out: signOut } },
         }),
       ),
     onMutate: () => setDone(null),
-    onSuccess: (answer) => {
-      setAsking(null);
-      setDone(answer.signed_out > 0 ? t("tailscale.unlinkedOut") : t("tailscale.unlinked"));
-      afresh();
-    },
+    onSuccess: (answer) => answered(answer.signed_out > 0 ? t("tailscale.unlinkedOut") : t("tailscale.unlinked")),
   });
+  const ask = (what: "link" | "unlink") => {
+    linking.reset();
+    unlinking.reset();
+    setAsking(what);
+  };
   const here = device.data;
   // Off, and nothing linked: nothing to show.
   if (!link && !here) return null;
   const login = here?.login;
+  const line = (children: ReactNode) => <p className="text-base text-ink-soft">{children}</p>;
   let body: ReactNode;
   if (link) {
     body = (
       <>
-        <p className="text-base text-ink-soft">
-          <Trans t={t} i18nKey="tailscale.linkedTo" values={{ login: link.name }} components={{ mono }} />
-        </p>
+        {line(<Trans t={t} i18nKey="tailscale.linkedTo" values={{ login: link.name }} components={{ mono }} />)}
         <div>
-          <Button
-            kind="secondary"
-            onClick={() => {
-              setOut(false);
-              unlinking.reset();
-              setAsking("unlink");
-            }}
-          >
+          <Button kind="secondary" onClick={() => ask("unlink")}>
             {t("tailscale.unlink")}
           </Button>
         </div>
@@ -84,18 +67,9 @@ export function TailscalePart() {
   } else if (here?.state === "unlinked" && login) {
     body = (
       <>
-        <p className="text-base text-ink-soft">
-          <Trans t={t} i18nKey="tailscale.thisDevice" values={{ login }} components={{ mono }} />
-        </p>
+        {line(<Trans t={t} i18nKey="tailscale.thisDevice" values={{ login }} components={{ mono }} />)}
         <div className="flex flex-col items-start gap-1.5">
-          <Button
-            kind="secondary"
-            icon="link"
-            onClick={() => {
-              linking.reset();
-              setAsking("link");
-            }}
-          >
+          <Button kind="secondary" icon="link" onClick={() => ask("link")}>
             {t("tailscale.link", { login })}
           </Button>
           <p className="text-sm text-muted">{t("tailscale.linkHint")}</p>
@@ -103,22 +77,16 @@ export function TailscalePart() {
       </>
     );
   } else if (here?.state === "linked" && login) {
-    body = (
-      <p className="text-base text-ink-soft">
-        <Trans t={t} i18nKey="tailscale.linkedElsewhere" values={{ login }} components={{ mono }} />
-      </p>
-    );
+    body = line(<Trans t={t} i18nKey="tailscale.linkedElsewhere" values={{ login }} components={{ mono }} />);
   } else if (here?.state === "tagged" || here?.state === "shared_in" || here?.state === "routes") {
-    body = <p className="text-base text-ink-soft">{t(`tailscale.device.${here.state}`)}</p>;
+    body = line(t(`tailscale.device.${here.state}`));
   } else {
-    body = (
-      <p className="text-base text-ink-soft">
-        {here?.address ? (
-          <Trans t={t} i18nKey="tailscale.openAt" values={{ address: here.address }} components={{ mono }} />
-        ) : (
-          t("tailscale.openOnTailnet")
-        )}
-      </p>
+    body = line(
+      here?.address ? (
+        <Trans t={t} i18nKey="tailscale.openAt" values={{ address: here.address }} components={{ mono }} />
+      ) : (
+        t("tailscale.openOnTailnet")
+      ),
     );
   }
   return (
@@ -145,34 +113,18 @@ export function TailscalePart() {
         </AskFirst>
       )}
       {asking === "unlink" && link && (
-        <AskFirst
+        <UnlinkAsk
           title={t("tailscale.unlinkTitle")}
           confirm={t("tailscale.unlinkConfirm")}
-          kind="primary"
           busy={unlinking.isPending && t("tailscale.unlinking")}
           error={unlinking.error}
-          onConfirm={() => unlinking.mutate(link.provider)}
+          sessions={link.sessions}
+          signOut={{ label: t("tailscale.signOutToo", { count: link.sessions }), hint: t("tailscale.thisOneStays") }}
+          onConfirm={(signOut) => unlinking.mutate({ provider: link.provider, signOut })}
           onCancel={() => setAsking(null)}
         >
           <p>{t("tailscale.unlinkBody")}</p>
-          {link.sessions > 0 && (
-            <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-md bg-sunken px-4 py-3.5">
-              <input
-                type="checkbox"
-                checked={out}
-                onChange={(event) => setOut(event.target.checked)}
-                aria-describedby={outHint}
-                className="mt-0.5 size-5 shrink-0 accent-primary"
-              />
-              <span className="flex flex-col gap-0.5">
-                <strong className="font-medium">{t("tailscale.signOutToo", { count: link.sessions })}</strong>
-                <small id={outHint} className="text-sm leading-snug text-ink-soft">
-                  {t("tailscale.thisOneStays")}
-                </small>
-              </span>
-            </label>
-          )}
-        </AskFirst>
+        </UnlinkAsk>
       )}
       {own.error && !own.data && <Problem error={asError(own.error)} retry={() => void own.refetch()} />}
     </Section>

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 accounts.workspace = true
+addresses.workspace = true
 axum = { workspace = true, features = ["ws"] }
 backups.workspace = true
 cast.workspace = true

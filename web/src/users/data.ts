@@ -31,6 +31,20 @@ export function oneAccountQuery(id: string) {
   };
 }
 
+/** An account's links to sign-in providers (its Tailscale user's among them). */
+export function accountLinksQuery(id: string) {
+  return {
+    queryKey: ["accounts", id, "links"],
+    queryFn: () => call(api.GET("/api/v1/accounts/{id}/links", { params: { path: { id } } })),
+  };
+}
+
+/** Signing in with Tailscale, as Bosh reaches `tailscaled`. */
+export const tailscaleSettingsQuery = {
+  queryKey: ["sign-in", "tailscale"],
+  queryFn: () => call(api.GET("/api/v1/sign-in/providers/tailscale")),
+};
+
 export function accountSessionsQuery(id: string) {
   return {
     queryKey: ["accounts", id, "sessions"],

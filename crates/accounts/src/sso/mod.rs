@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::{Accounts, AgeLimit};
 
+pub(crate) use direct::joined;
 pub use direct::{DirectProvider, LinkedTo, TAILSCALE};
 pub use finish::{Answered, Finished, Refusal};
 pub(crate) use finish::{SessionStart, effective_role, session_start_through};

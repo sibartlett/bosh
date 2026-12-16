@@ -416,23 +416,15 @@ pub(crate) async fn accept(
 ) -> Response {
     let device = device(&headers, address);
     let profile_name = request.profile_name.as_deref();
-    let result = if request.tailscale {
-        let (provider, identity) = take!(crate::tailscale::invitation_identity(&state, &connection, &headers).await);
-        state
-            .accounts
-            .accept_invitation_linked(
-                &request.code,
-                &request.name,
-                &request.password,
-                profile_name,
-                &device,
-                provider,
-                identity,
-            )
-            .await
+    let linked = if request.tailscale {
+        Some(take!(crate::tailscale::invitation_identity(&state, &connection, &headers).await))
     } else {
-        state.accounts.accept_invitation(&request.code, &request.name, &request.password, profile_name, &device).await
+        None
     };
+    let result = state
+        .accounts
+        .accept_invitation(&request.code, &request.name, &request.password, profile_name, &device, linked)
+        .await;
     match result {
         Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(err) => invitation_error(err),

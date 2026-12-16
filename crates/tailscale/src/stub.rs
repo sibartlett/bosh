@@ -35,8 +35,6 @@ pub enum Device {
     SharedIn,
     /// A subnet router.
     SubnetRouter,
-    /// An untagged device running a reverse proxy: to `whois`, a person's.
-    Proxy { id: u64, login: String },
     /// This server's own node.
     Server,
 }
@@ -55,7 +53,7 @@ impl Device {
             )
         };
         match self {
-            Self::Person { id, login } | Self::Proxy { id, login } => node(&format!("n{id}"), "", *id, login),
+            Self::Person { id, login } => node(&format!("n{id}"), "", *id, login),
             Self::Tagged => node("nTagged", r#","Tags":["tag:server"]"#, 123, "tagged-devices"),
             Self::SharedIn => node("nShared", r#","Sharer":9001"#, 9002, "visitor@elsewhere.example"),
             Self::SubnetRouter => {

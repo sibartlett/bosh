@@ -10,7 +10,7 @@ import { api, call } from "../api";
 import type { Account, Role } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { count } from "../format";
-import { aboutFields, asError, fieldError } from "../settings/common";
+import { aboutFields, AreaHead, asError, fieldError } from "../settings/common";
 import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Problem } from "../ui";
 import { invitationsQuery, mainOf, nameOf } from "./data";
 
@@ -51,6 +51,20 @@ export function UsersTabs() {
         </NavLink>
       ))}
     </nav>
+  );
+}
+
+/** A tab of Settings → Users with only its own sections: the area's heading, the tabs, then them. */
+export function UsersTabPage({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="users" />
+      <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
+        {/* The tabs' own rule stands for the first section's. */}
+        <UsersTabs />
+        {children}
+      </div>
+    </div>
   );
 }
 

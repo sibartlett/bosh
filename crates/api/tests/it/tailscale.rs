@@ -59,7 +59,8 @@ async fn setup() -> Setup {
         .knows(TAGGED, Device::Tagged)
         .knows(SHARED, Device::SharedIn)
         .knows(ROUTER, Device::SubnetRouter)
-        .knows(PROXY, Device::Proxy { id: 77, login: "vps-owner@example.com".into() })
+        // An untagged device running a reverse proxy: to `whois`, a person's.
+        .knows(PROXY, Device::person(77, "vps-owner@example.com"))
         .knows(stub::SERVER_V4, Device::Server);
     let api = Api::new(
         context.clone(),

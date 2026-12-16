@@ -4,7 +4,7 @@
 // with Tailscale sign-in on); a device whose person is linked offers
 // "Continue as" their account first, and any other device on the tailnet
 // "Sign in with Tailscale", whose answer comes once it's pressed.
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import type { components } from "../schema";
@@ -34,16 +34,6 @@ export const tailscaleDeviceQuery = {
   refetchOnWindowFocus: false,
 };
 
-/** Whether a refusal is Tailscale's: the device can't sign in, or be linked, with it. */
-export function isTailscaleRefusal(error: unknown): error is Failure {
-  return (
-    error instanceof Failure &&
-    error.status === 409 &&
-    !!error.reason &&
-    (error.reason.startsWith("tailscale_") || error.reason === "linked_elsewhere")
-  );
-}
-
 /** What to do after Tailscale said no on the sign-in page: the server's words say why. */
 export function nextAfter(error: Failure): string | undefined {
   if (error.reason === "tailscale_not_linked") return t("signin:tailscale.linkAfter");
@@ -52,25 +42,11 @@ export function nextAfter(error: Failure): string | undefined {
   return undefined;
 }
 
-/** The ways in above the name and password, and the line between them; nothing without any. */
-export function Ways({ children }: { children: ReactNode[] }) {
-  const { t } = useTranslation("signin");
-  if (!children.some(Boolean)) return null;
-  return (
-    <>
-      <div className="mt-5 grid gap-3">{children}</div>
-      <p className="mt-6 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-        {t("or")}
-      </p>
-    </>
-  );
-}
-
 const way =
   "flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink hover:bg-well aria-disabled:cursor-default aria-disabled:opacity-60";
 
 /** "Sign in with Tailscale", or "Join as … with Tailscale": the answer comes once it's pressed. */
-export function TailscaleButton(props: { label: string; busy: string | false; onClick: () => void }) {
+export function TailscaleButton(props: { label: string; busy?: string | false; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -87,13 +63,14 @@ export function TailscaleButton(props: { label: string; busy: string | false; on
 
 /** "Continue as Simon", with their face and the Tailscale user under it: one click in. */
 export function ContinueAs(props: {
-  device: TailscaleDevice & { account: NonNullable<TailscaleDevice["account"]> };
+  account: NonNullable<TailscaleDevice["account"]>;
+  login?: string;
   busy: boolean;
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation("signin");
-  const { account, login } = props.device;
+  const { account, login } = props;
   return (
     <button
       ref={props.ref}
@@ -122,9 +99,4 @@ export function ContinueAs(props: {
       </span>
     </button>
   );
-}
-
-/** Signs in with Tailscale: the server asks `tailscaled` who this device is. */
-export function signInWithTailscale(_: void) {
-  return call(api.POST("/api/v1/auth/tailscale/sign-in"));
 }

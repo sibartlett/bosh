@@ -104,12 +104,9 @@ impl LocalApi {
 
     async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), TailscaleError> {
         let endpoint = self.endpoint();
-        let at = endpoint.describe();
-        match tokio::time::timeout(ANSWER_WITHIN, ask(&endpoint, path)).await {
-            Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(err)) => Err(err),
-            Err(_) => Err(TailscaleError::TimedOut(at)),
-        }
+        tokio::time::timeout(ANSWER_WITHIN, ask(&endpoint, path))
+            .await
+            .map_err(|_| TailscaleError::TimedOut(endpoint.describe()))?
     }
 }
 

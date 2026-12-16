@@ -16,17 +16,9 @@ import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone, useUntil, WindowTitle } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { dropLook } from "../shell/look";
-import { Door, Panel, Title } from "./Door";
+import { Door, Panel, Title, Ways } from "./Door";
 import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
-import {
-  ContinueAs,
-  isTailscaleRefusal,
-  nextAfter,
-  signInWithTailscale,
-  tailscaleDeviceQuery,
-  TailscaleButton,
-  Ways,
-} from "./tailscale";
+import { ContinueAs, nextAfter, tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
@@ -51,6 +43,14 @@ function saidFor(error: Failure): Said {
   if (error.status === 0)
     return { tone: "trouble", title: t("signin:failed.unreachable"), more: t("signin:failed.checkConnection") };
   return { tone: "problem", title: error.message };
+}
+
+/** What Tailscale's answer says: why it said no (a 409) and what to do, or what went wrong on the way. */
+function saidOfTailscale(error: Error | null): Said | null {
+  if (!error) return null;
+  if (!(error instanceof Failure)) return { tone: "problem", title: error.message };
+  if (error.status === 409) return { tone: "trouble", title: error.message, more: nextAfter(error) };
+  return saidFor(error);
 }
 
 export function SignInPage() {
@@ -95,13 +95,16 @@ export function SignInPage() {
     signedIn,
   );
   const device = useQuery(tailscaleDeviceQuery).data;
-  const tailscale = useSignIn(signInWithTailscale, signedIn);
-  const tailscaleFailure = tailscale.error instanceof Failure ? tailscale.error : null;
-  // Once Tailscale has said no, it isn't offered again on this page.
-  const tailscaleRefused = isTailscaleRefusal(tailscale.error);
+  const tailscale = useSignIn((_: void) => call(api.POST("/api/v1/auth/tailscale/sign-in")), signedIn);
+  // Once Tailscale has said no (a 409 from it), it isn't offered again on this page.
+  const tailscaleRefused = tailscale.error instanceof Failure && tailscale.error.status === 409;
   const offered = !!device && device.state !== "away";
   const continueAs = useRef<HTMLButtonElement>(null);
-  const linked = device?.state === "linked" && device.account ? { ...device, account: device.account } : null;
+  const linked = device?.state === "linked" ? device.account : undefined;
+  const tryTailscale = () => {
+    setTried(true);
+    tailscale.mutate();
+  };
   // A device Tailscale knows starts on Continue as, unless the person is already in a field.
   useEffect(() => {
     if (linked && !nameField.current?.contains(document.activeElement)) continueAs.current?.focus();
@@ -140,13 +143,7 @@ export function SignInPage() {
               return { tone: "trouble" as const, title, more };
             })()
           : null;
-  const tailscaleSaid: Said | null = tailscaleFailure
-    ? tailscaleRefused
-      ? { tone: "trouble", title: tailscaleFailure.message, more: nextAfter(tailscaleFailure) }
-      : saidFor(tailscaleFailure)
-    : tailscale.error
-      ? { tone: "problem", title: tailscale.error.message }
-      : null;
+  const tailscaleSaid = saidOfTailscale(tailscale.error);
   const busy = signIn.isPending || tailscale.isPending;
   const locked = lockedUntil !== null;
   const serverName = server.data?.name;
@@ -181,31 +178,22 @@ export function SignInPage() {
           </div>
         )}
         <Ways>
-          {[
-            linked && (
-              <ContinueAs
-                key="continue"
-                ref={continueAs}
-                device={linked}
-                busy={tailscale.isPending}
-                onClick={() => {
-                  setTried(true);
-                  tailscale.mutate();
-                }}
-              />
-            ),
-            offered && !linked && !tailscaleRefused && (
-              <TailscaleButton
-                key="tailscale"
-                label={t("tailscale.signIn")}
-                busy={tailscale.isPending && t("signingIn")}
-                onClick={() => {
-                  setTried(true);
-                  tailscale.mutate();
-                }}
-              />
-            ),
-          ]}
+          {linked && (
+            <ContinueAs
+              ref={continueAs}
+              account={linked}
+              login={device?.login ?? undefined}
+              busy={tailscale.isPending}
+              onClick={tryTailscale}
+            />
+          )}
+          {offered && !linked && !tailscaleRefused && (
+            <TailscaleButton
+              label={t("tailscale.signIn")}
+              busy={tailscale.isPending && t("signingIn")}
+              onClick={tryTailscale}
+            />
+          )}
         </Ways>
         {/* Always in the page, so what fills it is heard. */}
         <div role="alert" id={noticeId} className={said ? "mt-6" : undefined}>

@@ -102,20 +102,14 @@ fn host_of(headers: &HeaderMap) -> Option<String> {
     Some(bare)
 }
 
-/// Whether the request is a browser's straight over the tailnet to this
-/// server (`status`), with nothing in front of it: the peer to ask
-/// `tailscaled` about, or why not.
-fn straight_over_the_tailnet(
-    connection: &Connection,
-    headers: &HeaderMap,
-    status: &Status,
-) -> Result<SocketAddr, Indirect> {
+/// What can be told of a request before `tailscaled` is asked anything:
+/// from a Tailscale address, through no proxy, its `Origin` its own scheme
+/// and `Host` exactly (Bosh serves plain HTTP), from the same site. The
+/// peer to ask about, and the host it asked for.
+fn before_asking(connection: &Connection, headers: &HeaderMap) -> Result<(SocketAddr, String), Indirect> {
     let peer = connection.peer.ok_or(Indirect::NotFromTheTailnet)?;
-    if !tailscale::is_tailnet_address(peer.ip()) {
+    if !addresses::tailscale(peer.ip()) {
         return Err(Indirect::NotFromTheTailnet);
-    }
-    if !connection.local.is_some_and(|local| status.is_own(local.ip())) {
-        return Err(Indirect::NotAtTheTailnetAddress);
     }
     if connection.via.is_some() {
         return Err(Indirect::NamedProxy);
@@ -127,18 +121,41 @@ fn straight_over_the_tailnet(
     if proxied {
         return Err(Indirect::ProxyHeaders);
     }
-    let host = host_of(headers).filter(|h| status.names(h)).ok_or(Indirect::Host)?;
-    // The page is at this server's tailnet address: its origin is the
-    // request's own scheme and `Host`, exactly (Bosh serves plain HTTP).
-    let asked = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
-    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(str::to_ascii_lowercase);
-    if host != host_of(headers).unwrap_or_default() || origin.as_deref() != Some(format!("http://{asked}").as_str()) {
+    let asked = headers.get(header::HOST).and_then(|v| v.to_str().ok()).ok_or(Indirect::Host)?;
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if !origin.strip_prefix("http://").is_some_and(|rest| rest.eq_ignore_ascii_case(asked.trim())) {
         return Err(Indirect::Origin);
     }
     let site = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok());
     if site.is_some_and(|site| site != "same-origin") {
         return Err(Indirect::CrossSite);
     }
+    Ok((peer, host_of(headers).ok_or(Indirect::Host)?))
+}
+
+/// Whether the request arrived at this server (`status`): at its own
+/// tailnet address (not one spoofed on the LAN), naming it.
+fn at_this_server(connection: &Connection, host: &str, status: &Status) -> Result<(), Indirect> {
+    if !connection.local.is_some_and(|local| status.is_own(local.ip())) {
+        return Err(Indirect::NotAtTheTailnetAddress);
+    }
+    if !status.names(host) {
+        return Err(Indirect::Host);
+    }
+    Ok(())
+}
+
+/// Whether the request is a browser's straight over the tailnet to this
+/// server, with nothing in front of it: the peer to ask `tailscaled`
+/// about, or why not.
+#[cfg(test)]
+fn straight_over_the_tailnet(
+    connection: &Connection,
+    headers: &HeaderMap,
+    status: &Status,
+) -> Result<SocketAddr, Indirect> {
+    let (peer, host) = before_asking(connection, headers)?;
+    at_this_server(connection, &host, status)?;
     Ok(peer)
 }
 
@@ -148,9 +165,24 @@ enum Reading {
     Off,
     /// Not a request straight over the tailnet, or from a device
     /// `tailscaled` doesn't know.
-    Away { provider: DirectProvider, status: Status },
+    Away(DirectProvider),
     /// Who the device is.
     Device { provider: DirectProvider, status: Status, who: Who },
+}
+
+/// `tailscaled`'s status, when it's there and signed in to its tailnet.
+async fn running_status(state: &AppState) -> Option<Status> {
+    match state.tailscale.get()?.status().await {
+        Ok(status) if status.running => Some(status),
+        Ok(_) => {
+            tracing::info!("Tailscale isn't signed in to its tailnet, so nobody signs in with it");
+            None
+        }
+        Err(err) => {
+            tracing::warn!("signing in with Tailscale: {err}");
+            None
+        }
+    }
 }
 
 async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) -> Result<Reading, Box<Response>> {
@@ -160,27 +192,22 @@ async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) ->
         Err(err) => return Err(Box::new(error(err))),
     };
     let Some(local_api) = state.tailscale.get() else { return Ok(Reading::Off) };
-    let status = match local_api.status().await {
-        Ok(status) if status.running => status,
-        Ok(_) => {
-            tracing::info!("Tailscale isn't signed in to its tailnet, so nobody signs in with it");
-            return Ok(Reading::Off);
-        }
-        Err(err) => {
-            tracing::warn!("signing in with Tailscale: {err}");
-            return Ok(Reading::Off);
-        }
-    };
-    let peer = match straight_over_the_tailnet(connection, headers, &status) {
-        Ok(peer) => peer,
+    // What the request alone tells, before `tailscaled` is asked anything.
+    let (peer, host) = match before_asking(connection, headers) {
+        Ok(found) => found,
         Err(why) => {
             tracing::debug!("not asking Tailscale about a request: {}", why.why());
-            return Ok(Reading::Away { provider, status });
+            return Ok(Reading::Away(provider));
         }
     };
+    let Some(status) = running_status(state).await else { return Ok(Reading::Off) };
+    if let Err(why) = at_this_server(connection, &host, &status) {
+        tracing::debug!("not asking Tailscale about a request: {}", why.why());
+        return Ok(Reading::Away(provider));
+    }
     match local_api.whois(peer).await {
         Ok(Some(found)) => Ok(Reading::Device { who: Who::of(&found, &status), provider, status }),
-        Ok(None) => Ok(Reading::Away { provider, status }),
+        Ok(None) => Ok(Reading::Away(provider)),
         Err(err) => {
             tracing::warn!("signing in with Tailscale: {err}");
             Ok(Reading::Off)
@@ -214,44 +241,64 @@ fn identity(user: &tailscale::User) -> VerifiedIdentity {
     }
 }
 
-/// What a device that isn't a person's own is, as the API says it.
-fn not_a_person(who: &Who) -> Option<&'static str> {
-    match who {
-        Who::Person(_) => None,
-        Who::Tagged => Some("tagged"),
-        Who::SharedIn => Some("shared_in"),
-        Who::Routes => Some("routes"),
-        Who::Server => Some("server"),
-    }
+/// A device that isn't a person's own: its state for the API, why it's
+/// refused for the audit log, and the refusal's text and reason.
+struct NotAPerson {
+    state: &'static str,
+    why: &'static str,
+    key: &'static str,
+    reason: &'static str,
+}
+
+fn not_a_person(who: &Who) -> Option<NotAPerson> {
+    let (state, why, key, reason) = match who {
+        Who::Person(_) => return None,
+        Who::Tagged => ("tagged", "a tagged device", "signIn.tailscale.tagged", "tailscale_tagged"),
+        Who::SharedIn => {
+            ("shared_in", "a device shared in from another tailnet", "signIn.tailscale.sharedIn", "tailscale_shared_in")
+        }
+        Who::Routes => {
+            ("routes", "a device that routes others' traffic", "signIn.tailscale.routes", "tailscale_routes")
+        }
+        // The server's own browser is no device on the tailnet to sign in as.
+        Who::Server => ("away", "the server's own node", "signIn.tailscale.notDirect", "tailscale_not_direct"),
+    };
+    Some(NotAPerson { state, why, key, reason })
 }
 
 /// A refusal of Tailscale's, with its reason (`details.reason`).
-fn refused(key: &'static str, reason: &str) -> Response {
-    ApiError::new(ErrorCode::Conflict, key).with_details(serde_json::json!({ "reason": reason })).into_response()
+fn refused(code: ErrorCode, key: impl Into<Text>, details: serde_json::Value) -> Response {
+    ApiError::new(code, key).with_details(details).into_response()
 }
 
 fn off() -> Response {
-    refused("signIn.tailscale.off", "tailscale_off")
+    refused(ErrorCode::Conflict, "signIn.tailscale.off", serde_json::json!({ "reason": "tailscale_off" }))
 }
 
 fn not_direct() -> Response {
-    refused("signIn.tailscale.notDirect", "tailscale_not_direct")
+    refused(ErrorCode::Conflict, "signIn.tailscale.notDirect", serde_json::json!({ "reason": "tailscale_not_direct" }))
 }
 
-/// A device that isn't a person's own, refused.
-fn device_refused(state: &AppState, provider: Uuid, what: &'static str) -> Response {
-    let why = match what {
-        "tagged" => "a tagged device",
-        "shared_in" => "a device shared in from another tailnet",
-        "routes" => "a device that routes others' traffic",
-        _ => "the server's own node",
-    };
-    state.accounts.direct_refused(provider, why);
-    match what {
-        "tagged" => refused("signIn.tailscale.tagged", "tailscale_tagged"),
-        "shared_in" => refused("signIn.tailscale.sharedIn", "tailscale_shared_in"),
-        "routes" => refused("signIn.tailscale.routes", "tailscale_routes"),
-        _ => not_direct(),
+/// The person at this device, or the answer that there's none to sign in,
+/// link or join as; a refused device is written to the audit log.
+async fn person(
+    state: &AppState,
+    connection: &Connection,
+    headers: &HeaderMap,
+) -> Result<(Uuid, tailscale::User), Box<Response>> {
+    match read(state, connection, headers).await? {
+        Reading::Off => Err(Box::new(off())),
+        Reading::Away(provider) => {
+            state.accounts.direct_refused(provider.id, "the request isn't straight over the tailnet");
+            Err(Box::new(not_direct()))
+        }
+        Reading::Device { provider, who: Who::Person(user), .. } => Ok((provider.id, user)),
+        Reading::Device { provider, who, .. } => {
+            let Some(refusal) = not_a_person(&who) else { return Err(Box::new(not_direct())) };
+            state.accounts.direct_refused(provider.id, refusal.why);
+            let details = serde_json::json!({ "reason": refusal.reason });
+            Err(Box::new(refused(ErrorCode::Conflict, refusal.key, details)))
+        }
     }
 }
 
@@ -303,46 +350,43 @@ pub(crate) struct TailscaleDeviceView {
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn device_view(State(state): State<AppState>, connection: Connection, headers: HeaderMap) -> Response {
-    let reading = take!(read(&state, &connection, &headers).await);
-    let view = |state: &str, login: Option<String>, account: Option<LinkedAccountView>| TailscaleDeviceView {
-        state: state.to_owned(),
-        login,
-        account,
-        address: None,
-    };
-    let (mut view, status) = match reading {
+    let (state_name, login, account, status) = match take!(read(&state, &connection, &headers).await) {
         Reading::Off => {
-            return ApiError::new(ErrorCode::NotFound, "signIn.tailscale.off")
-                .with_details(serde_json::json!({ "reason": "tailscale_off" }))
-                .into_response();
+            let details = serde_json::json!({ "reason": "tailscale_off" });
+            return refused(ErrorCode::NotFound, "signIn.tailscale.off", details);
         }
-        Reading::Away { status, .. } => (view("away", None, None), status),
-        Reading::Device { provider, status, who } => match &who {
-            Who::Person(user) => match state.accounts.direct_linked_to(provider.id, &user.id).await {
+        Reading::Away(_) => ("away", None, None, None),
+        Reading::Device { provider, status, who: Who::Person(user) } => {
+            match state.accounts.direct_linked_to(provider.id, &user.id).await {
                 Ok(Some(linked)) => (
-                    view(
-                        "linked",
-                        Some(user.login.clone()),
-                        Some(LinkedAccountView { profile: linked.profile, name: linked.name }),
-                    ),
-                    status,
+                    "linked",
+                    Some(user.login),
+                    Some(LinkedAccountView { profile: linked.profile, name: linked.name }),
+                    Some(status),
                 ),
-                Ok(None) => (view("unlinked", Some(user.login.clone()), None), status),
+                Ok(None) => ("unlinked", Some(user.login), None, Some(status)),
                 Err(err) => return error(err),
-            },
-            Who::Server => (view("away", None, None), status),
-            other => (view(not_a_person(other).unwrap_or("tagged"), None, None), status),
-        },
+            }
+        }
+        Reading::Device { status, who, .. } => {
+            (not_a_person(&who).map_or("away", |n| n.state), None, None, Some(status))
+        }
     };
     // Where to open Bosh on the tailnet: for someone signed in here.
     let signed_in = match session_token(&headers) {
         Some(token) => state.accounts.session_untouched(token).await.ok().flatten().is_some(),
         None => false,
     };
-    if signed_in {
-        view.address = tailnet_address(&status, &connection);
-    }
-    Json(view).into_response()
+    let address = if signed_in {
+        let status = match status {
+            Some(status) => Some(status),
+            None => running_status(&state).await,
+        };
+        status.and_then(|s| tailnet_address(&s, &connection))
+    } else {
+        None
+    };
+    Json(TailscaleDeviceView { state: state_name.to_owned(), login, account, address }).into_response()
 }
 
 // Signing in -------------------------------------------------------------------
@@ -367,28 +411,17 @@ pub(crate) async fn sign_in(
     address: PeerAddress,
     headers: HeaderMap,
 ) -> Response {
-    let (provider, who) = match take!(read(&state, &connection, &headers).await) {
-        Reading::Off => return off(),
-        Reading::Away { provider, .. } => {
-            state.accounts.direct_refused(provider.id, "the request isn't straight over the tailnet");
-            return not_direct();
-        }
-        Reading::Device { provider, who, .. } => (provider, who),
-    };
-    let user = match &who {
-        Who::Person(user) => user,
-        other => return device_refused(&state, provider.id, not_a_person(other).unwrap_or("server")),
-    };
+    let (provider, user) = take!(person(&state, &connection, &headers).await);
     let device = device(&headers, address);
-    match state.accounts.direct_sign_in(provider.id, identity(user), &device).await {
+    match state.accounts.direct_sign_in(provider, identity(&user), &device).await {
         Ok(Ok(done)) => crate::auth::signed_in(&state, &headers, device.address, done).await,
-        Ok(Err(Refusal::NotLinked | Refusal::NotInGroup)) => {
-            ApiError::new(ErrorCode::Conflict, Text::new("signIn.tailscale.notLinked").with("login", &user.login))
-                .with_details(serde_json::json!({ "reason": "tailscale_not_linked", "login": user.login }))
-                .into_response()
-        }
         Ok(Err(Refusal::Disabled)) => error(accounts::AccountsError::Conflict(accounts::Clash::Disabled)),
-        Ok(Err(_)) => off(),
+        // Not linked: the layer makes no accounts for a direct kind.
+        Ok(Err(_)) => refused(
+            ErrorCode::Conflict,
+            Text::new("signIn.tailscale.notLinked").with("login", &user.login),
+            serde_json::json!({ "reason": "tailscale_not_linked", "login": user.login }),
+        ),
         Err(err) => error(err),
     }
 }
@@ -420,17 +453,9 @@ pub(crate) struct TailscaleLinkedView {
 )]
 pub(crate) async fn link(State(state): State<AppState>, connection: Connection, headers: HeaderMap) -> Response {
     let viewer = with_session!(state, headers);
-    let (provider, who) = match take!(read(&state, &connection, &headers).await) {
-        Reading::Off => return off(),
-        Reading::Away { .. } => return not_direct(),
-        Reading::Device { provider, who, .. } => (provider, who),
-    };
-    let user = match &who {
-        Who::Person(user) => user,
-        other => return device_refused(&state, provider.id, not_a_person(other).unwrap_or("server")),
-    };
-    match state.accounts.direct_link(&viewer, provider.id, identity(user)).await {
-        Ok(Ok(())) => Json(TailscaleLinkedView { login: user.login.clone() }).into_response(),
+    let (provider, user) = take!(person(&state, &connection, &headers).await);
+    match state.accounts.direct_link(&viewer, provider, identity(&user)).await {
+        Ok(Ok(())) => Json(TailscaleLinkedView { login: user.login }).into_response(),
         Ok(Err(Refusal::Taken)) => error(accounts::AccountsError::Conflict(accounts::Clash::LinkedElsewhere)),
         Ok(Err(Refusal::AlreadyLinked)) => error(accounts::AccountsError::Conflict(accounts::Clash::AlreadyLinked)),
         Ok(Err(_)) => off(),
@@ -445,14 +470,7 @@ pub(crate) async fn invitation_identity(
     connection: &Connection,
     headers: &HeaderMap,
 ) -> Result<(Uuid, VerifiedIdentity), Box<Response>> {
-    match read(state, connection, headers).await? {
-        Reading::Off => Err(Box::new(off())),
-        Reading::Away { .. } => Err(Box::new(not_direct())),
-        Reading::Device { provider, who: Who::Person(user), .. } => Ok((provider.id, identity(&user))),
-        Reading::Device { provider, who, .. } => {
-            Err(Box::new(device_refused(state, provider.id, not_a_person(&who).unwrap_or("server"))))
-        }
-    }
+    person(state, connection, headers).await.map(|(provider, user)| (provider, identity(&user)))
 }
 
 // The owner's switch ---------------------------------------------------------------
@@ -483,17 +501,12 @@ async fn settings_view(
     connection: &Connection,
     provider: Option<DirectProvider>,
 ) -> TailscaleSettingsView {
-    let local_api = state.tailscale.get();
-    let status = match local_api {
-        Some(api) => api.status().await.inspect_err(|err| tracing::info!("Tailscale: {err}")).ok(),
-        None => None,
-    };
-    let reachable = status.as_ref().is_some_and(|s| s.running);
+    let status = running_status(state).await;
     TailscaleSettingsView {
-        reachable,
-        socket: local_api.map(tailscale::LocalApi::describe).unwrap_or_default(),
-        tailnet: status.as_ref().filter(|_| reachable).and_then(|s| s.tailnet.clone()),
-        address: status.as_ref().filter(|_| reachable).and_then(|s| tailnet_address(s, connection)),
+        reachable: status.is_some(),
+        socket: state.tailscale.get().map(tailscale::LocalApi::describe).unwrap_or_default(),
+        tailnet: status.as_ref().and_then(|s| s.tailnet.clone()),
+        address: status.as_ref().and_then(|s| tailnet_address(s, connection)),
         enabled: provider.as_ref().is_some_and(|p| p.enabled),
         linked: provider.as_ref().map_or(0, |p| p.linked),
         provider: provider.map(|p| p.id),
@@ -561,20 +574,16 @@ pub(crate) async fn change(
         if let Err(err) = state.accounts.administration(&viewer).await {
             return error(err);
         }
-        let status = match state.tailscale.get() {
-            Some(api) => api.status().await.ok().filter(|s| s.running),
-            None => None,
+        let Some(status) = running_status(&state).await else {
+            let details = serde_json::json!({ "reason": "tailscale_unreachable" });
+            return refused(ErrorCode::Conflict, "signIn.tailscale.unreachable", details);
         };
-        let Some(status) = status else { return refused("signIn.tailscale.unreachable", "tailscale_unreachable") };
         tailnet = status.tailnet;
     }
     match state.accounts.set_tailscale(&viewer, request.enabled, tailnet.as_deref()).await {
         Ok(provider) => Json(settings_view(&state, &connection, Some(provider)).await).into_response(),
         // Off, and never turned on: there's nothing to change.
-        Err(accounts::AccountsError::NotFound) => match state.accounts.tailscale_provider().await {
-            Ok(provider) => Json(settings_view(&state, &connection, provider).await).into_response(),
-            Err(err) => error(err),
-        },
+        Err(accounts::AccountsError::NotFound) => Json(settings_view(&state, &connection, None).await).into_response(),
         Err(err) => error(err),
     }
 }

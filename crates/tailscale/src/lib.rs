@@ -21,7 +21,7 @@ mod who;
 pub mod stub;
 
 pub use local::{Endpoint, LocalApi};
-pub use who::{Peer, Status, User, Who, is_tailnet_address};
+pub use who::{Peer, Status, User, Who};
 
 /// Why `tailscaled` couldn't be asked, or its answer read.
 #[derive(Debug, thiserror::Error)]

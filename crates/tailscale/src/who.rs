@@ -1,23 +1,10 @@
 //! What `tailscaled` answered, read: this server's own node, a peer, and
 //! who that peer is for signing in (accounts.md#tailscale).
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 
 use serde::Deserialize;
 use serde_json::Value;
-
-/// Whether `ip` is in Tailscale's ranges: 100.64.0.0/10 (shared with
-/// carrier-grade NAT) or fd7a:115c:a1e0::/48. An IPv4-mapped IPv6 address
-/// is its IPv4 address, as a dual-stack listener gives it.
-pub fn is_tailnet_address(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v4) => u32::from(v4) & 0xffc0_0000 == u32::from(Ipv4Addr::new(100, 64, 0, 0)),
-        IpAddr::V6(v6) => {
-            let ula = Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 0);
-            v6.segments()[..3] == ula.segments()[..3]
-        }
-    }
-}
 
 /// This server's own node, as `status` says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +71,7 @@ impl Status {
         }
         let bare = host.trim_start_matches('[').trim_end_matches(']');
         if let Ok(ip) = bare.parse::<IpAddr>() {
-            return self.addresses.iter().any(|a| a.to_canonical() == ip.to_canonical());
+            return self.is_own(ip);
         }
         self.dns_name.as_deref().is_some_and(|name| name == host || name.split('.').next() == Some(host.as_str()))
     }
@@ -102,7 +89,6 @@ pub struct User {
     pub id: String,
     /// Their login name (`sam@example.com`): shown, never matched.
     pub login: String,
-    pub display_name: String,
 }
 
 impl std::fmt::Debug for User {
@@ -155,7 +141,6 @@ impl Peer {
             #[serde(rename = "ID")]
             id: Option<Value>,
             login_name: Option<String>,
-            display_name: Option<String>,
         }
         let raw: Raw = serde_json::from_slice(body).ok()?;
         let node = raw.node?;
@@ -167,7 +152,7 @@ impl Peer {
             || node.hostinfo.as_ref().and_then(|h| h.get("AppConnector")).is_some_and(truthy);
         let user = raw.user_profile.and_then(|u| {
             let id = u.id.as_ref().map(id_text).filter(|id| !id.is_empty() && id != "0")?;
-            Some(User { id, login: u.login_name.unwrap_or_default(), display_name: u.display_name.unwrap_or_default() })
+            Some(User { id, login: u.login_name.unwrap_or_default() })
         });
         Some(Self {
             node: node.stable_id.unwrap_or_default(),
@@ -236,16 +221,6 @@ impl Who {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tailnet_addresses_are_tailscale_s_ranges() {
-        for ip in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1", "::ffff:100.100.1.2"] {
-            assert!(is_tailnet_address(ip.parse().unwrap()), "{ip}");
-        }
-        for ip in ["100.63.255.255", "100.128.0.0", "192.168.1.2", "127.0.0.1", "fd7a:115c:a1e1::1", "::1"] {
-            assert!(!is_tailnet_address(ip.parse().unwrap()), "{ip}");
-        }
-    }
 
     const STATUS: &str = r#"{"BackendState":"Running","Self":{"ID":"nSelf","DNSName":"Bosh.example.ts.net.",
         "TailscaleIPs":["100.100.1.1","fd7a:115c:a1e0::1"]},"CurrentTailnet":{"Name":"example.com"}}"#;

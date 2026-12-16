@@ -13,8 +13,7 @@ use uuid::Uuid;
 
 use super::finish::{Finished, Refusal};
 use super::{VerifiedIdentity, audit};
-use crate::invitations::NewLink;
-use crate::{Accounts, AccountsError, Clash, Device, SessionViewer, SignedIn, check_name, check_password};
+use crate::{Accounts, AccountsError, Clash, Device, SessionViewer, SignedIn};
 
 /// Tailscale's kind, as its provider's row keeps it.
 pub const TAILSCALE: &str = "tailscale";
@@ -26,8 +25,6 @@ const TAILSCALE_NAME: &str = "Tailscale";
 pub struct DirectProvider {
     pub id: Uuid,
     pub enabled: bool,
-    /// The tailnet it was turned on for, as Tailscale named it then.
-    pub tailnet: Option<String>,
     /// How many accounts are linked through it.
     pub linked: i64,
 }
@@ -35,7 +32,6 @@ pub struct DirectProvider {
 /// The account an identity is linked to, for "Continue as".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedTo {
-    pub account: Uuid,
     /// Its main profile, whose name and face the button shows.
     pub profile: Uuid,
     pub name: String,
@@ -45,21 +41,14 @@ impl Accounts {
     /// Tailscale's provider, if the owner has ever turned it on.
     pub async fn tailscale_provider(&self) -> Result<Option<DirectProvider>, AccountsError> {
         let row = sqlx::query!(
-            r#"SELECT p.id AS "id!: Uuid", p.enabled AS "enabled!: bool", p.settings,
+            r#"SELECT p.id AS "id!: Uuid", p.enabled AS "enabled!: bool",
                       (SELECT COUNT(*) FROM sign_in_links l WHERE l.provider_id = p.id) AS "linked!: i64"
                FROM sign_in_providers p WHERE p.kind = ?1 ORDER BY p.created, p.id LIMIT 1"#,
             TAILSCALE
         )
         .fetch_optional(self.inner.db.read())
         .await?;
-        Ok(row.map(|r| DirectProvider {
-            id: r.id,
-            enabled: r.enabled,
-            tailnet: serde_json::from_str::<serde_json::Value>(&r.settings)
-                .ok()
-                .and_then(|s| s.get("tailnet").and_then(|t| t.as_str()).map(str::to_owned)),
-            linked: r.linked,
-        }))
+        Ok(row.map(|r| DirectProvider { id: r.id, enabled: r.enabled, linked: r.linked }))
     }
 
     /// Turns signing in with Tailscale on or off: the owner's alone, with
@@ -83,14 +72,16 @@ impl Accounts {
         .await?;
         let id = match existing {
             Some(id) => {
-                sqlx::query!("UPDATE sign_in_providers SET enabled = ?2 WHERE id = ?1", id, enabled)
-                    .execute(&mut *tx)
-                    .await?;
-                if tailnet.is_some() {
-                    sqlx::query!("UPDATE sign_in_providers SET settings = ?2 WHERE id = ?1", id, settings)
-                        .execute(&mut *tx)
-                        .await?;
-                }
+                // The tailnet as Tailscale names it now, when it was asked.
+                let settings = tailnet.map(|_| settings.as_str());
+                sqlx::query!(
+                    "UPDATE sign_in_providers SET enabled = ?2, settings = COALESCE(?3, settings) WHERE id = ?1",
+                    id,
+                    enabled,
+                    settings
+                )
+                .execute(&mut *tx)
+                .await?;
                 id
             }
             // Nothing to turn off.
@@ -143,7 +134,7 @@ impl Accounts {
         )
         .fetch_optional(self.inner.db.read())
         .await?;
-        Ok(row.map(|r| LinkedTo { account: r.account, profile: r.profile, name: r.name }))
+        Ok(row.map(|r| LinkedTo { profile: r.profile, name: r.name }))
     }
 
     /// Signs in the identity the direct kind's `provider` verified: through
@@ -192,22 +183,14 @@ impl Accounts {
         }
     }
 
-    /// Accepts the invitation with `code`, as [`Accounts::accept_invitation`]
-    /// does (a sign-in name and a password are still chosen: such a kind is
-    /// never an account's only way in), and links the new account to the
-    /// identity the direct kind's `provider` verified, in the same step.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn accept_invitation_linked(
+    /// The identity an invitation is accepted with, through the direct
+    /// kind's `provider`: refused while it's off, or while the identity is
+    /// linked to another account.
+    pub(crate) async fn direct_joining(
         &self,
-        code: &str,
-        name: &str,
-        password: &str,
-        profile_name: Option<&str>,
-        device: &Device,
         provider: Uuid,
         identity: VerifiedIdentity,
-    ) -> Result<SignedIn, AccountsError> {
-        let waiting = self.waiting_invitation(code, device).await?;
+    ) -> Result<VerifiedIdentity, AccountsError> {
         if self.direct_provider(provider).await?.is_none() {
             return Err(AccountsError::Conflict(Clash::ProviderOff));
         }
@@ -216,15 +199,13 @@ impl Accounts {
             audit(provider, None, "refused an invitation: the identity is linked to another account");
             return Err(AccountsError::Conflict(Clash::LinkedElsewhere));
         }
-        let name = check_name("name", name)?;
-        check_name("profile_name", profile_name.unwrap_or(&name))?;
-        check_password(password, &name)?;
-        let hash = self.inner.passwords.hash(password, self.random()).await?;
-        let link = NewLink { provider, identity: &identity };
-        let signed_in = self.accept_waiting(&waiting, &name, Some(&hash), profile_name, device, Some(link)).await?;
-        audit(provider, Some(signed_in.me.account), "an invitation was accepted, linking the device's user");
-        Ok(signed_in)
+        Ok(identity)
     }
+}
+
+/// An invitation accepted linking a direct kind's identity, for the log.
+pub(crate) fn joined(provider: Uuid, account: Uuid) {
+    audit(provider, Some(account), "an invitation was accepted, linking the device's user");
 }
 
 /// The identity as a direct kind's counts: it never confirms (no sign-in

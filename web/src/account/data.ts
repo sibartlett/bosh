@@ -70,6 +70,12 @@ export const picksQuery = {
   queryFn: () => call(api.GET("/api/v1/account/profiles")),
 };
 
+/** The account's ways in: whether it has a password, and its links. */
+export const ownSignInQuery = {
+  queryKey: ["account", "sign-in"],
+  queryFn: () => call(api.GET("/api/v1/account/sign-in")),
+};
+
 export const sessionsQuery = {
   queryKey: ["account", "sessions"],
   queryFn: () => call(api.GET("/api/v1/account/sessions")),

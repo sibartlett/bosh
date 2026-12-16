@@ -196,6 +196,7 @@ name = "api"
 version = "0.0.0"
 dependencies = [
  "accounts",
+ "addresses",
  "axum",
  "backups",
  "base64 0.22.1",

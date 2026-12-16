@@ -102,14 +102,14 @@ async fn an_invitations_limits_become_the_new_main_profiles() {
     let member =
         NewInvitation { note: String::new(), role: Role::Member, home: false, limits: limits.clone(), days: 7 };
     let (_, code) = s.accounts.make_invitation(&sam, member).await.unwrap();
-    let joined = s.accounts.accept_invitation(code.expose(), "priya", PASSWORD, None, &device()).await.unwrap();
+    let joined = s.accounts.accept_invitation(code.expose(), "priya", PASSWORD, None, &device(), None).await.unwrap();
     assert_eq!(*s.limits.asked.lock().unwrap(), [Asked::Invitation(joined.me.profile, limits.clone())]);
 
     // An administrator's invitation carries none, and none are given.
     let admin = NewInvitation { role: Role::Administrator, limits, ..member_like() };
     let (made, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
     assert_eq!(made.limits, InvitationLimits::default());
-    s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device()).await.unwrap();
+    s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device(), None).await.unwrap();
     assert_eq!(s.limits.asked.lock().unwrap().len(), 1);
 }
 
@@ -122,7 +122,7 @@ async fn a_change_of_owner_is_told_once_saved() {
     changes.mark_unchanged();
     let admin = NewInvitation { role: Role::Administrator, ..member_like() };
     let (_, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
-    let alex = s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device()).await.unwrap();
+    let alex = s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device(), None).await.unwrap();
     assert!(!changes.has_changed().unwrap(), "an administrator joining isn't one");
     let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", &device()).await;
     assert!(wrong.is_err());
