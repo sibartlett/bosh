@@ -24,10 +24,14 @@ that kind of attention to detail.
 
 - **Run it on your own hardware.** Accounts stay on your server. Bosh
   requires no central account and sends no telemetry.
+- **Choose how to sign in.** Use a local password, an OpenID Connect
+  provider or Tailscale in a browser directly over your tailnet.
 - **Give everyone a profile.** Set library access, download permissions and
   age limits that adjust automatically as children grow up.
 - **Watch across devices.** Pick up where you left off in the web player
   or a compatible Jellyfin app. Cast with Google Cast or AirPlay.
+- **[Try TV mode](https://bosh.media/demo/?tv).** Browse the library, open
+  the TV guide and change settings with a remote, controller or keyboard.
 - **Take your library offline.** Install the web app, queue a download
   from another device and open Bosh on the destination device to collect it.
 - **Watch and record live TV.** Connect IPTV or an HDHomeRun tuner, pause

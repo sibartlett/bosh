@@ -53,6 +53,17 @@ const pair = (view, desktop, phone) => [
 ];
 
 const features = [
+  {
+    name: "features-sign-in",
+    width: 480,
+    height: 780,
+    path: "sign-in",
+    title: "Sign in to Bosh Demo",
+    async subject(page) {
+      await page.getByRole("button", { name: /Continue as Alex/ }).waitFor();
+      await page.getByRole("link", { name: "Sign in with Authentik" }).waitFor();
+    },
+  },
   ...pair(
     {
       name: "features-collection",
@@ -207,7 +218,29 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
         },
       );
     }
-    if (offline) {
+    if (name === "features-sign-in") {
+      // Show a signed-out browser on the sample household’s tailnet.
+      await page.addInitScript(() => {
+        window.boshCaptureTransport = (transport) => async (request, options) => {
+          switch (new URL(request.url).pathname) {
+            case "/api/v1/me":
+              return Response.json({ code: "unauthorized", message: "Sign in" }, { status: 401 });
+            case "/api/v1/auth/sso":
+              return Response.json({
+                ways: [{ provider: "demo", kind: "oidc", name: "Authentik", address: location.origin, here: true }],
+              });
+            case "/api/v1/auth/tailscale/device":
+              return Response.json({
+                state: "linked",
+                login: "alex@example.com",
+                account: { profile: "demo-profile", name: "Alex" },
+              });
+            default:
+              return transport(request, options);
+          }
+        };
+      });
+    } else if (offline) {
       await page.addInitScript(
         (usage) => {
           Object.defineProperty(navigator, "standalone", { value: true });

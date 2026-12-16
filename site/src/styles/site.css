@@ -398,6 +398,7 @@ h1 span {
   margin-top: clamp(22px, 3vw, 40px);
 }
 .ownership p {
+  text-wrap: pretty;
   border-top: 1px solid #a4b19f;
   padding-top: 16px;
   font-size: clamp(1.05rem, 1.4vw, 1.25rem);

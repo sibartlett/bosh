@@ -14,13 +14,26 @@ type Topic = { id: string; title: string; features: readonly Feature[] };
 export const topics: readonly Topic[] = [
   {
     id: "library",
-    title: "Library and discovery",
+    title: "Library management",
     features: [
       ["Movie libraries", "implemented", "Scan movie folders, including multipart files and different editions."],
       ["TV show libraries", "implemented", "Organize shows into seasons and episodes, with specials and artwork."],
       ["Automatic library scans", "implemented", "Watch local folders for changes and run scheduled scans."],
       ["Metadata and artwork", "implemented", "Match titles on TMDB and read local NFO files and artwork."],
       ["Match and edit titles", "implemented", "Correct a match, edit details, and choose a poster or backdrop."],
+      [
+        "Music libraries",
+        "planned",
+        "Artists, albums, and tracks with MusicBrainz metadata and gapless playback.",
+        "horizon",
+      ],
+      ["Audiobooks", "planned", "Chapters, bookmarks, a sleep timer, and progress across devices.", "horizon"],
+    ],
+  },
+  {
+    id: "discovery",
+    title: "Discovery and organization",
+    features: [
       [
         "Search and filters",
         "implemented",
@@ -34,13 +47,6 @@ export const topics: readonly Topic[] = [
         "Group titles by hand or have rules keep a collection up to date.",
       ],
       ["Playlists", "implemented", "Order titles for playback, shuffle them, or save the current queue as a playlist."],
-      [
-        "Music libraries",
-        "planned",
-        "Artists, albums, and tracks with MusicBrainz metadata and gapless playback.",
-        "horizon",
-      ],
-      ["Audiobooks", "planned", "Chapters, bookmarks, a sleep timer, and progress across devices.", "horizon"],
     ],
   },
   {
@@ -141,13 +147,34 @@ export const topics: readonly Topic[] = [
     ],
   },
   {
+    id: "accounts",
+    title: "Accounts and sign-in",
+    features: [
+      ["Accounts and invitations", "implemented", "Invite people to create their own accounts on your server."],
+      ["OpenID Connect (OIDC)", "implemented", "Use single sign-on with a provider such as Authentik or Keycloak."],
+      ["Tailscale sign-in", "implemented", "Sign in from a browser connected directly to Bosh over your tailnet."],
+      [
+        "Account linking",
+        "implemented",
+        "Link a provider or Tailscale to your existing account and keep your profiles.",
+      ],
+      [
+        "Quick Connect and app passwords",
+        "implemented",
+        "Authorize a compatible app from Bosh or give an app its own password.",
+      ],
+      ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
+      ["Two-step sign-in", "planned", "Add a second step when signing in with a password.", "next"],
+    ],
+  },
+  {
     id: "profiles",
-    title: "Profiles and age limits",
+    title: "Profiles and parental controls",
     features: [
       [
-        "Accounts, profiles, and invitations",
+        "Multiple profiles",
         "implemented",
-        "Invite people to the server and let an account switch among its profiles.",
+        "Switch profiles on one account to keep watch history and preferences separate.",
       ],
       ["Profile PINs", "implemented", "Protect access to a profile when someone switches to it."],
       ["Library access", "implemented", "Choose which libraries each profile can see and play."],
@@ -173,8 +200,26 @@ export const topics: readonly Topic[] = [
         "Decide whether unrated titles appear and allow or hide particular titles with labels.",
       ],
       ["Check a title", "implemented", "See whether a profile can watch a particular title under its current limits."],
-      ["Two-step sign-in", "planned", "Add a second step when signing in with a password.", "next"],
-      ["OpenID Connect", "planned", "Sign in through a self-hosted identity provider.", "next"],
+    ],
+  },
+  {
+    id: "controls",
+    title: "Navigation and controls",
+    features: [
+      ["TV mode", "implemented", "Switch to larger text and a prominent focus ring from the profile menu."],
+      ["Keyboard navigation", "implemented", "Browse titles with the arrow keys and press Enter to open one."],
+      [
+        "TV remote navigation",
+        "implemented",
+        "Browse titles, navigate the TV guide, and change settings with the arrows and OK.",
+      ],
+      [
+        "Game controller navigation",
+        "implemented",
+        "Browse with the D-pad or left stick and control playback with a supported controller.",
+      ],
+      ["Touch navigation", "implemented", "Swipe through shelves and new arrivals on a phone or tablet."],
+      ["Control another device", "implemented", "Control playback on another device signed into your account."],
     ],
   },
   {
@@ -182,32 +227,16 @@ export const topics: readonly Topic[] = [
     title: "Devices, apps, and casting",
     features: [
       ["Web player", "implemented", "Watch in a supported browser on your computer, phone, tablet, or TV."],
-      ["TV mode", "implemented", "Switch to larger text and a prominent focus ring from the profile menu."],
-      ["Keyboard navigation", "implemented", "Browse titles with the arrow keys and press Enter to open one."],
-      ["TV remote navigation", "implemented", "Move between titles and rows with the directional buttons."],
-      [
-        "Game controller navigation",
-        "implemented",
-        "Browse with the D-pad or left stick and control playback with a supported controller.",
-      ],
-      ["Touch navigation", "implemented", "Swipe through shelves and new arrivals on a phone or tablet."],
       [
         "Jellyfin-compatible apps",
         "implemented",
         "Browse and play through apps such as Swiftfin. Controls and Live TV support vary by app.",
       ],
       [
-        "Quick Connect and app passwords",
-        "implemented",
-        "Authorize a compatible app from Bosh or give an app its own password.",
-      ],
-      [
         "Google Cast and AirPlay",
         "implemented",
         "Cast movies, episodes, or live channels from your browser to a compatible TV or receiver.",
       ],
-      ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
-      ["Control another device", "implemented", "Control playback on another device signed into your account."],
       ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV.", "horizon"],
       [
         "Bosh apps for Android and TVs",
@@ -267,7 +296,11 @@ export const topics: readonly Topic[] = [
         "Read media from local disks and shares mounted by the host system.",
       ],
       ["Backups and restore", "implemented", "Back up and restore Bosh library data and settings."],
-      ["Server activity and logs", "implemented", "See current sessions, tasks, recent activity, and server health."],
+      [
+        "Server activity and logs",
+        "implemented",
+        "Administrators can open Activity from the sidebar to check sessions and tasks. Logs are in Settings.",
+      ],
       [
         "Trusted reverse proxies",
         "implemented",
