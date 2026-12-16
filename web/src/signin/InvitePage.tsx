@@ -3,10 +3,12 @@
 // typed at `/invite`; then who invited them and until when, a sign-in name
 // and a password, and in to the new account's main profile. A used or
 // expired invitation says so, and makes nothing; so does a wrong code,
-// which counts against the address's tries like a setup code. On a device
-// whose Tailscale user isn't linked yet, joining with Tailscale links it
-// too; a password is still chosen, as Tailscale is never the only way in.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+// which counts against the address's tries like a setup code. With single
+// sign-on on, Continue with the provider stands in for the password: back
+// from it, only the sign-in name is chosen (DESIGN.md#single-sign-on). On a
+// device whose Tailscale user isn't linked yet, joining with Tailscale links
+// it too; a password is still chosen, as Tailscale is never the only way in.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -16,6 +18,9 @@ import { t } from "../i18n";
 import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
 import { Button, Field, Icon, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
+import { goThrough, oidcWay, trimSlash, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
+import { wayClass } from "../sso/parts";
+import { signInAnswer } from "../sso/SignInWays";
 import { Door, Lede, Panel, Title, Ways } from "./Door";
 import { nowWatching, serverQuery, useSignIn } from "./session";
 import { tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
@@ -38,7 +43,24 @@ export function formatInvitation(typed: string): string {
 export default function InvitePage() {
   const { code } = useParams();
   // Each code starts afresh.
-  return code ? <Invitation key={code} code={code} /> : <EnterCode />;
+  return code ? <Arrived key={code} code={code} /> : <EnterCode />;
+}
+
+/** Back from the provider: the name to choose, an identity already here, or the invitation as it was. */
+function Arrived({ code }: { code: string }) {
+  const arrival = useArrival((a) => a.purpose === "invitation" || a.purpose === undefined);
+  const [answer, setAnswer] = useState(arrival?.code ?? null);
+  // Back to the invitation as it was: the same address, so it's this page's to show.
+  const back = () => setAnswer(null);
+  if (answer === "join") return <ChooseName onTaken={() => setAnswer("taken")} onBack={back} />;
+  if (answer === "taken") return <AlreadyHere code={code} onBack={back} />;
+  if (answer === "invitation_gone") return <Unusable error={gone()} />;
+  return <Invitation code={code} answer={answer} />;
+}
+
+/** The invitation was used, withdrawn or expired meanwhile: which, the answer doesn't say. */
+function gone(): Failure {
+  return new Failure(409, "", {}, undefined, "invitation_gone");
 }
 
 /** The page's title in the browser's tab. */
@@ -102,15 +124,7 @@ function EnterCode() {
 
 function BackToSignIn() {
   const { t } = useTranslation("signin");
-  return (
-    <Link
-      to="/sign-in"
-      className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
-    >
-      <Icon name="left" className="size-5" />
-      {t("invite.backToSignIn")}
-    </Link>
-  );
+  return <BackTo to="/sign-in">{t("invite.backToSignIn")}</BackTo>;
 }
 
 /** Why an invitation can't be used, as its screen's title and words: a wrong code, or one used, expired or withdrawn. */
@@ -164,7 +178,7 @@ function unusable(error: unknown): error is Failure {
   );
 }
 
-function Invitation({ code }: { code: string }) {
+function Invitation({ code, answer }: { code: string; answer: string | null }) {
   const { t } = useTranslation("signin");
   const preview = useQuery({
     queryKey: ["invitation", code],
@@ -206,13 +220,15 @@ function Invitation({ code }: { code: string }) {
       </Door>
     );
   }
-  return <Accept code={code} preview={preview.data} />;
+  return <Accept code={code} preview={preview.data} answer={answer} />;
 }
 
 type Preview = components["schemas"]["InvitationPreviewView"];
 
-function Accept({ code, preview }: { code: string; preview: Preview }) {
+function Accept({ code, preview, answer }: { code: string; preview: Preview; answer: string | null }) {
   const { t } = useTranslation(["signin", "setup"]);
+  const ways = useQuery(waysQuery);
+  const oidc = oidcWay(ways.data);
   const navigate = useNavigate();
   const client = useQueryClient();
   const [name, setName] = useState("");
@@ -297,8 +313,18 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
         ? accept.error?.message
         : undefined;
   const by = preview.made_by;
-  // Joining with Tailscale on offer, the lede leaves choosing a password to the form.
-  const lede = login ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
+  // With another way in on offer, the lede leaves choosing a password to the form.
+  const only = oidc || login;
+  const lede = only ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
+  const tailscale = login && (
+    <TailscaleButton
+      label={t("tailscale.joinAs", { login })}
+      onClick={() => {
+        accept.reset();
+        setWithTailscale(true);
+      }}
+    />
+  );
   return (
     <Door screen={joining ? "invite-tailscale" : "invite"}>
       <PageTitle />
@@ -316,17 +342,14 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
             t(lede, { name: by, date: until })
           )}
         </Lede>
-        {!joining && login && (
-          <Ways>
-            <TailscaleButton
-              label={t("tailscale.joinAs", { login })}
-              onClick={() => {
-                accept.reset();
-                setWithTailscale(true);
-              }}
-            />
-          </Ways>
-        )}
+        {!joining &&
+          (oidc ? (
+            <ContinueWith way={oidc} code={code} answer={answer}>
+              {tailscale}
+            </ContinueWith>
+          ) : (
+            <Ways>{tailscale}</Ways>
+          ))}
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
@@ -397,5 +420,242 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
         )}
       </Panel>
     </Door>
+  );
+}
+
+/**
+ * Continue with the provider, in place of a password: what it answered last,
+ * then its button beside the other ways in (`children`), and the rule.
+ */
+function ContinueWith({
+  way,
+  code,
+  answer,
+  children,
+}: {
+  way: Way;
+  code: string;
+  answer: string | null;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation("signin");
+  const start = useMutation({
+    mutationFn: () => goThrough(way.provider, "invitation", { invitation: code, returnTo: `/invite/${code}` }),
+  });
+  useShownAgain(start.reset);
+  const said = start.error
+    ? { tone: "problem" as const, title: start.error.message, more: undefined }
+    : answer
+      ? signInAnswer(answer, way.name, true)
+      : null;
+  return (
+    <>
+      <div role="alert" className={said ? "mt-6" : undefined}>
+        {said && (
+          <Notice tone={said.tone} title={said.title} live={false}>
+            {said.more}
+          </Notice>
+        )}
+      </div>
+      <Ways>
+        {way.here ? (
+          <Button
+            kind="secondary"
+            icon="enter"
+            busy={(start.isPending || start.isSuccess) && t("sso.opening", { name: way.name })}
+            onClick={() => start.mutate()}
+            className="min-h-12 w-full text-base"
+          >
+            {t("sso.continueWith", { name: way.name })}
+          </Button>
+        ) : (
+          // The provider sends people back only to the saved address.
+          <p className="text-sm text-ink-soft">
+            <Trans
+              t={t}
+              i18nKey="sso.openToJoin"
+              values={{ name: way.name, address: `${trimSlash(way.address)}/invite/${code}` }}
+              components={{ address: <span className="font-mono [overflow-wrap:anywhere]" /> }}
+            />
+          </p>
+        )}
+        {children}
+      </Ways>
+    </>
+  );
+}
+
+/** Back from the provider: only the sign-in name is chosen, then in to the new account. */
+function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => void }) {
+  const { t } = useTranslation(["signin", "setup"]);
+  const server = useQuery(serverQuery);
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const joining = useQuery({
+    queryKey: ["sso", "joining"],
+    queryFn: () => call(api.GET("/api/v1/auth/sso/join")),
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const [name, setName] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string | undefined>();
+  const join = useSignIn(
+    (fields: { name: string }) => call(api.POST("/api/v1/auth/sso/join", { body: fields })),
+    (me) => {
+      client.removeQueries({ queryKey: ["invitation"] });
+      nowWatching(client, me);
+      navigate("/", { replace: true });
+    },
+  );
+  const failure = join.error instanceof Failure ? join.error : null;
+  useEffect(() => {
+    if (failure?.reason === "linked_elsewhere") onTaken();
+  }, [failure]);
+  if (failure?.reason === "invitation_gone") return <Unusable error={failure} />;
+  const shown = name ?? joining.data?.suggested_name ?? "";
+  const provider = joining.data?.provider_name ?? "";
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (join.isPending) return;
+    if (!shown.trim()) return setMissing(t("setup:account.chooseName"));
+    join.mutate({ name: shown.trim() });
+  };
+  const title = server.data?.name ? t("invite.titleTo", { server: server.data.name }) : t("invite.title");
+  // Nothing waits any more (it took too long, or was used): start again from the invitation.
+  const lost = joining.error ?? (failure?.status === 404 ? failure : null);
+  const fieldWords = missing ?? failure?.fields.name;
+  const other = failure && !failure.fields.name && failure.status !== 404 ? failure.message : undefined;
+  return (
+    <Door screen="invite-sso">
+      <PageTitle />
+      <Panel>
+        <Title>{title}</Title>
+        {lost ? (
+          <div className="mt-6">
+            <Notice tone="trouble" title={lost.message} alert />
+          </div>
+        ) : !joining.data ? (
+          <p className="mt-8 flex justify-center" aria-busy="true">
+            <Spinner />
+          </p>
+        ) : (
+          <>
+            <Lede>
+              {joining.data.suggested_name ? (
+                <Trans
+                  t={t}
+                  i18nKey="invite.ssoLede"
+                  values={{ provider, name: joining.data.suggested_name }}
+                  components={{ strong: <strong className="font-semibold text-ink" /> }}
+                />
+              ) : (
+                t("invite.ssoLedeNoName", { provider })
+              )}
+            </Lede>
+            <div role="alert" className={other ? "mt-6" : undefined}>
+              {other && <Notice tone="problem" title={other} live={false} />}
+            </div>
+            <form
+              onSubmit={submit}
+              noValidate
+              aria-busy={join.isPending || undefined}
+              className="mt-8 flex flex-col gap-5"
+            >
+              <Field
+                label={t("setup:account.name")}
+                name="name"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={shown}
+                readOnly={join.isPending}
+                error={fieldWords}
+                hint={t("invite.ssoNameHint", { provider })}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setMissing(undefined);
+                }}
+              />
+              <div className="mt-3">
+                <Button
+                  type="submit"
+                  kind="primary"
+                  busy={join.isPending && t("invite.creating")}
+                  className="min-h-12 px-6 text-base max-wide:w-full"
+                >
+                  {t("invite.create")}
+                </Button>
+              </div>
+            </form>
+          </>
+        )}
+        <BackTo onClick={onBack}>{lost ? t("invite.startAgain") : t("invite.usePassword")}</BackTo>
+      </Panel>
+    </Door>
+  );
+}
+
+/** The provider's account is linked to another one here: another of its accounts, or a password instead. */
+function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
+  const { t } = useTranslation("signin");
+  const ways = useQuery(waysQuery);
+  const way = oidcWay(ways.data);
+  const again = useMutation({
+    mutationFn: (provider: string) =>
+      goThrough(provider, "invitation", { invitation: code, returnTo: `/invite/${code}`, again: true }),
+  });
+  useShownAgain(again.reset);
+  const name = way?.name ?? t("sso.yourProvider");
+  return (
+    <Door screen="invite-sso-taken">
+      <PageTitle />
+      <Panel>
+        <Title>{t("invite.takenTitle", { name })}</Title>
+        <Lede>{t("invite.takenLede")}</Lede>
+        <div role="alert" className={again.error ? "mt-6" : undefined}>
+          {again.error && <Notice tone="problem" title={again.error.message} live={false} />}
+        </div>
+        <div className="mt-8 grid gap-3">
+          {way && (
+            <Button
+              kind="secondary"
+              icon="enter"
+              busy={(again.isPending || again.isSuccess) && t("sso.opening", { name })}
+              onClick={() => again.mutate(way.provider)}
+              className="min-h-12 w-full text-base"
+            >
+              {t("invite.useAnother", { name })}
+            </Button>
+          )}
+          <button type="button" className={wayClass} onClick={onBack}>
+            {t("invite.choosePassword")}
+          </button>
+        </div>
+        <BackTo to="/sign-in">{t("invite.signInLinked")}</BackTo>
+      </Panel>
+    </Door>
+  );
+}
+
+/** The way back under a panel: a link, or a button where it's back to this same address. */
+function BackTo({ to, onClick, children }: { to?: string; onClick?: () => void; children: ReactNode }) {
+  const look =
+    "mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline";
+  const inner = (
+    <>
+      <Icon name="left" className="size-5" />
+      {children}
+    </>
+  );
+  return to ? (
+    <Link to={to} className={look}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" className={look} onClick={onClick}>
+      {inner}
+    </button>
   );
 }

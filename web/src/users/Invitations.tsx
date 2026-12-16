@@ -304,7 +304,7 @@ type Draft = {
 };
 
 /** The age limit a draft makes. */
-function ageLimit(draft: Draft): InvitationLimits["age_limit"] {
+export function ageLimit(draft: AgeDraft): InvitationLimits["age_limit"] {
   switch (draft.how) {
     case "none":
       return null;
@@ -540,11 +540,15 @@ function OrAddProfile({ accounts }: { accounts: Account[] }) {
   );
 }
 
-function InviteLibraries(props: {
-  draft: Draft;
+/** What the libraries' choice reads and changes: an invitation's, or an automatic account's starting limits. */
+export type LibrariesDraft = Pick<Draft, "every" | "libraries">;
+
+export function InviteLibraries(props: {
+  draft: LibrariesDraft;
   libraries: Library[];
   error?: string;
-  onChange: (change: Partial<Draft>) => void;
+  onChange: (change: Partial<LibrariesDraft>) => void;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const name = useId();
@@ -561,6 +565,7 @@ function InviteLibraries(props: {
             type="radio"
             name={name}
             checked={draft.every === choice.every}
+            disabled={props.disabled}
             onChange={() => props.onChange({ every: choice.every })}
             className="mt-1 size-4 accent-primary"
           />
@@ -581,7 +586,7 @@ function InviteLibraries(props: {
             >
               <input
                 type="checkbox"
-                disabled={draft.every}
+                disabled={draft.every || props.disabled}
                 checked={draft.every || draft.libraries.includes(library.id)}
                 onChange={(event) =>
                   props.onChange({
@@ -607,11 +612,17 @@ function InviteLibraries(props: {
   );
 }
 
-function InviteAge(props: {
-  draft: Draft;
+/** What the age limit's choice reads and changes. */
+export type AgeDraft = Pick<Draft, "how" | "country" | "rating" | "age" | "month" | "year">;
+
+export function InviteAge(props: {
+  draft: AgeDraft;
   systems: RatingSystem[];
   error?: string;
-  onChange: (change: Partial<Draft>) => void;
+  onChange: (change: Partial<AgeDraft>) => void;
+  /** A birthday is offered too (an invitation's; an automatic account's is set once it's made). */
+  birthday?: boolean;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const say = useSay();
@@ -624,10 +635,12 @@ function InviteAge(props: {
         value={draft.how}
         onChange={(how) => props.onChange({ how })}
         choices={[
-          { value: "none", label: t("limits:age.none") },
-          { value: "rating", label: t("limits:age.rating") },
-          { value: "age", label: t("limits:age.age") },
-          { value: "birthday", label: t("limits:age.birthday") },
+          { value: "none", label: t("limits:age.none"), disabled: props.disabled },
+          { value: "rating", label: t("limits:age.rating"), disabled: props.disabled },
+          { value: "age", label: t("limits:age.age"), disabled: props.disabled },
+          ...(props.birthday === false
+            ? []
+            : [{ value: "birthday" as const, label: t("limits:age.birthday"), disabled: props.disabled }]),
         ]}
       />
       {draft.how === "rating" && (
@@ -638,6 +651,7 @@ function InviteAge(props: {
             choices={[...systems]
               .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
               .map((s) => ({ value: s.country, label: countryName(s.country) }))}
+            disabled={props.disabled}
             onChange={(next) =>
               props.onChange({
                 country: next,
@@ -654,6 +668,7 @@ function InviteAge(props: {
             value={draft.rating}
             choices={(system?.ratings ?? []).map((r) => ({ value: r.rating, label: ratingChoice(r) }))}
             onChange={(rating) => props.onChange({ rating })}
+            disabled={props.disabled}
           />
         </div>
       )}
@@ -664,6 +679,7 @@ function InviteAge(props: {
           min={0}
           max={AGE_AT_MOST}
           onChange={(age) => props.onChange({ age })}
+          disabled={props.disabled}
         />
       )}
       {draft.how === "birthday" && (

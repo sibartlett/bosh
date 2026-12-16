@@ -12,6 +12,7 @@ import { useHeldOpen } from "../account/parts";
 import { count } from "../format";
 import { aboutFields, AreaHead, asError, fieldError } from "../settings/common";
 import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Problem } from "../ui";
+import { useActiveTab } from "../ui/useActiveTab";
 import { invitationsQuery, mainOf, nameOf } from "./data";
 
 /** Accounts, Invitations (with how many wait), Sign-in and home. */
@@ -25,8 +26,10 @@ export function UsersTabs() {
     { to: "/settings/users/home", label: t("homeNetwork") },
     { to: "/settings/users/sign-in", label: t("tabs.signIn") },
   ];
+  // On a phone the row scrolls sideways: the current tab is kept in sight.
+  const nav = useActiveTab();
   return (
-    <nav aria-label={t("tabs.label")} className="tabs flex flex-wrap gap-1 border-b border-line">
+    <nav ref={nav} aria-label={t("tabs.label")} className="tabs flex flex-wrap gap-1 border-b border-line">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
@@ -55,10 +58,11 @@ export function UsersTabs() {
 }
 
 /** A tab of Settings → Users with only its own sections: the area's heading, the tabs, then them. */
-export function UsersTabPage({ children }: { children: ReactNode }) {
+export function UsersTabPage({ children, notice }: { children: ReactNode; notice?: ReactNode }) {
   return (
     <div className="flex flex-col gap-section">
       <AreaHead area="users" />
+      {notice}
       <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
         {/* The tabs' own rule stands for the first section's. */}
         <UsersTabs />

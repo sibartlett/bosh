@@ -1,17 +1,65 @@
 // Account → Sign-in, for the account's main profile: changing the
 // password, which asks whether to sign out everywhere else (ticked); and
-// the Tailscale user linked to it (./TailscalePart).
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+// single sign-on's links (sso/AccountSignIn), and the Tailscale user linked
+// to it (./TailscalePart). An account with no password leads with the
+// provider it signs in with, then a Password section that sets a first one
+// after signing in again through the provider.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
+import { t as tText } from "../i18n";
 import { asError, Section } from "../settings/common";
-import { Button, CheckRow, cx, Field, Icon, Notice, Problem } from "../ui";
-import { AccountHead } from "./parts";
+import { NoPasswordSection, ProviderSection } from "../sso/AccountSignIn";
+import { confirmAnswer, failedTrip, type Said } from "../sso/answers";
+import { oidcWay, useArrival, waysQuery, type Arrival } from "../sso/data";
+import { ownSignInQuery } from "./data";
+import { Button, CheckRow, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { AccountHead, useHeldOpen } from "./parts";
 import { TailscalePart } from "./TailscalePart";
+
+/** Codes that come back from linking, whoever's trip it was. */
+const LINKING = ["linked", "taken", "already_linked"];
 
 export function SignInArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
+  const own = useQuery(ownSignInQuery);
+  const ways = useQuery(waysQuery);
+  const way = oidcWay(ways.data);
+  const arrival = useArrival(
+    (a) =>
+      a.purpose === "link" ||
+      a.purpose === "password" ||
+      a.purpose === "unlink" ||
+      (!a.purpose && LINKING.includes(a.code)),
+  );
+  const [flash, setFlash] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  // Back from the provider to set a first password: it's them, so the password is asked for now.
+  useEffect(() => {
+    if (arrival?.purpose === "password" && arrival.code === "confirmed") setChoosing(true);
+    if (arrival?.code === "linked" && way) setFlash(t("sso.linkedNow", { provider: way.name }));
+  }, [arrival, way?.name]);
+  const link = own.data?.links.find((l) => l.provider === way?.provider);
+  const confirming = arrival?.purpose === "password" || arrival?.purpose === "unlink";
+  const confirmSaid = arrival && confirming ? confirmAnswer(arrival, way?.name, link?.name ?? me.account.name) : null;
+  const linkSaid =
+    arrival && !confirming ? linkAnswer(arrival, way?.name) : arrival?.purpose === "unlink" ? confirmSaid : null;
+  const passwordSaid = arrival?.purpose === "password" ? confirmSaid : null;
+  const password = own.data?.password ?? true;
+  // Unread, it's said once here; Tailscale's section, reading it too, waits.
+  const lost = own.error && !own.data;
+  const provider = way && (
+    <ProviderSection
+      way={way}
+      link={link}
+      password={password}
+      taken={arrival?.code === "taken"}
+      unlinking={arrival?.purpose === "unlink" && arrival.code === "confirmed"}
+      said={linkSaid}
+      onDone={setFlash}
+    />
+  );
   return (
     <div className="flex flex-col gap-6">
       <AccountHead
@@ -19,15 +67,122 @@ export function SignInArea({ me }: { me: Me }) {
         line={
           <Trans
             ns="account"
-            i18nKey="signIn.line"
-            values={{ name: me.account.name }}
+            i18nKey={password || !way ? "signIn.line" : "sso.line"}
+            values={{ name: me.account.name, provider: way?.name }}
             components={{ name: <span className="font-mono" /> }}
           />
         }
       />
-      <PasswordPart name={me.account.name} />
-      <TailscalePart />
+      <div role="status" className="empty:hidden">
+        {flash && <Notice tone="good" title={flash} live={false} className="max-w-[44rem]" />}
+      </div>
+      {lost && <Problem error={own.error} retry={() => void own.refetch()} />}
+      {own.isPending ? (
+        <Skeleton className="h-64 w-full max-w-[44rem]" />
+      ) : password ? (
+        <>
+          <PasswordPart name={me.account.name} />
+          {provider}
+          {!lost && <TailscalePart />}
+        </>
+      ) : (
+        <>
+          {/* It's how they sign in, so it leads. */}
+          {provider}
+          <NoPasswordSection way={way} said={passwordSaid} onDone={setFlash} />
+          {!lost && <TailscalePart />}
+        </>
+      )}
+      {choosing && (
+        <FirstPassword
+          name={me.account.name}
+          onClose={() => setChoosing(false)}
+          onDone={() => {
+            setChoosing(false);
+            setFlash(t("sso.passwordSet"));
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** What linking's trip came back with, in the provider's section; linked is said at the top. */
+function linkAnswer(arrival: Arrival, provider = tText("signin:sso.yourProvider")): Said | null {
+  switch (arrival.code) {
+    case "linked":
+      return null;
+    case "taken":
+      return { tone: "problem", title: tText("account:sso.taken", { provider }) };
+    case "already_linked":
+      return { tone: "problem", title: tText("account:sso.alreadyLinked", { provider }) };
+    default:
+      return failedTrip(arrival.code, provider, tText("account:sso.notLinked"));
+  }
+}
+
+/** A first password, once the provider has said it's them: nobody is signed out, as nothing was lost. */
+function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: () => void }) {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const rulesId = useId();
+  const [next, setNext] = useState("");
+  const [problem, setProblem] = useState<string | undefined>();
+  const [turnedDown, setTurnedDown] = useState<string | null>(null);
+  const set = useMutation({
+    mutationFn: (password: string) =>
+      call(api.POST("/api/v1/account/password", { body: { current: "", new: password, sign_out_elsewhere: false } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["account"] });
+      void client.invalidateQueries({ queryKey: ["me"] });
+      onDone();
+    },
+    onError: (error, password) => {
+      const refused = error instanceof Failure ? error.fields.password : undefined;
+      if (refused) {
+        setTurnedDown(password);
+        setProblem(refused);
+      }
+    },
+  });
+  const held = useHeldOpen(set.isPending, onClose);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (set.isPending) return;
+    const now = newPasswordProblem(next, name);
+    setProblem(now);
+    if (!now) set.mutate(next);
+  };
+  const other = set.error && !(set.error instanceof Failure && set.error.fields.password) ? set.error : null;
+  return (
+    <Dialog key={held.key} open onClose={held.onClose} title={t("sso.setPasswordTitle")} narrow>
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <div>
+          <Field
+            label={t("signIn.new")}
+            type="password"
+            name="new"
+            autoComplete="new-password"
+            autoFocus
+            value={next}
+            error={problem}
+            describedBy={rulesId}
+            onChange={(event) => {
+              setNext(event.target.value);
+              setProblem(undefined);
+            }}
+          />
+          <Rules id={rulesId} password={next} name={name} turnedDown={turnedDown} />
+        </div>
+        {other && <Problem error={asError(other)} />}
+        <div className="flex flex-wrap justify-end gap-3">
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          <Button type="submit" kind="primary" busy={set.isPending && t("sso.savingPassword")}>
+            {t("sso.savePassword")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -69,18 +224,9 @@ function PasswordPart({ name }: { name: string }) {
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const chars = [...next].length;
     const now: Problems = {
       current: current ? undefined : t("signIn.enterCurrent"),
-      new: !next
-        ? t("signIn.enterNew")
-        : chars < 8
-          ? t("signIn.useAtLeast")
-          : chars > 256
-            ? t("signIn.useAtMost")
-            : next.trim().toLowerCase() === name.trim().toLowerCase()
-              ? t("signIn.notTheName")
-              : undefined,
+      new: newPasswordProblem(next, name),
     };
     setProblems(now);
     if (now.current || now.new) {
@@ -188,4 +334,14 @@ function Rule({ mark, children }: { mark: Mark; children: ReactNode }) {
       </span>
     </li>
   );
+}
+
+/** What's wrong with a new password before it's sent: none, too short or long (in characters), or the name. */
+function newPasswordProblem(next: string, name: string): string | undefined {
+  const chars = [...next].length;
+  if (!next) return tText("account:signIn.enterNew");
+  if (chars < 8) return tText("account:signIn.useAtLeast");
+  if (chars > 256) return tText("account:signIn.useAtMost");
+  if (next.trim().toLowerCase() === name.trim().toLowerCase()) return tText("account:signIn.notTheName");
+  return undefined;
 }

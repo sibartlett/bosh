@@ -510,8 +510,8 @@ once they arrive.
 
 Built ahead of phase 1d at the owner's word: the identity layer and
 OpenID Connect on the server, with their API, in SSO2 ([How it's
-built](#how-its-built)), and Tailscale, server and web, in SSO4. Not
-built yet: OpenID Connect's web screens (SSO3). The design is SSO1's: the mockup's
+built](#how-its-built)), their web screens in SSO3, and Tailscale, server and
+web, in SSO4. The design is SSO1's: the mockup's
 `index.html#settings/users/sign-in`, `#account/sign-in` and `signin.html`'s
 single sign-on states ([DESIGN.md](../DESIGN.md#single-sign-on)).
 
@@ -631,8 +631,7 @@ Every way in besides a password feeds one layer, written once:
   until it has one; a Tailscale link always can, as Tailscale is never an
   account's only way in. Each session records the link it signed in
   through; Unlink offers, when there are any, to sign those out too
-  (the person's own browser stays: the API's `sign_out`, built in SSO2,
-  its offer in SSO3); left unticked, they stay until they sign
+  (the person's own browser stays: the API's `sign_out`); left unticked, they stay until they sign
   out or are ended from the account's Sessions.
 - **Refused**: an identity that isn't linked is told why on the sign-in
   page, with how to join, and nothing is made: with automatic accounts
@@ -880,8 +879,8 @@ OpenID Connect is tested against a provider of the tests' own (every
 check of the ID token, keys read again, userinfo's groups), and in CI
 against Authelia and Authentik run in Docker
 (`crates/oidc/tests/providers/run.sh`, which needs Docker): signing in,
-and signing in again for confirming. A Quick Connect approval by an
-account with no password comes with SSO3. tsidp is tested for signing in
+and signing in again for confirming. An account with no password
+approves Quick Connect for its apps. tsidp is tested for signing in
 and linking; Tailscale marks it experimental, so the docs promise no more
 than it does. Not in CI yet: tsidp signs people in by asking
 `tailscaled` who they are, so it needs a tailnet to run on, which CI

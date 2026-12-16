@@ -4,8 +4,10 @@
 // never saying which; how long to wait after too many tries; a busy or
 // unreachable server said plainly; and why a session that was in use
 // ended. No "remember me" and no reset link: a line says how long the
-// browser stays signed in, and who resets a password. Above them, on a
-// device on the server's tailnet, Tailscale's way in (./tailscale).
+// browser stays signed in, and who resets a password. Above them, the ways
+// in: on a device on the server's tailnet, Tailscale's (./tailscale), and
+// the single sign-on provider's button (sso/SignInWays), with what the
+// provider answered.
 import { landing } from "../account/quickConnectLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -16,8 +18,11 @@ import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone, useUntil, WindowTitle } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { dropLook } from "../shell/look";
+import { onTv } from "../shell/tv";
+import { useArrival, waysQuery, oidcWay } from "../sso/data";
+import { ProviderLink, signInAnswer } from "../sso/SignInWays";
 import { Door, Panel, Title, Ways } from "./Door";
-import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
+import { meQuery, nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 import { ContinueAs, nextAfter, tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 
 /** Why a session in use ended, by the reason the server gives. */
@@ -65,6 +70,10 @@ export function SignInPage() {
   // Restored from this browser: when to, said until someone signs in.
   const [restored] = useState(restoredFrom);
   const client = useQueryClient();
+  // What the provider answered, coming back from it.
+  const arrival = useArrival(() => true);
+  const ways = useQuery(waysQuery);
+  const oidc = oidcWay(ways.data);
   // No one is signed in, however the session ended: the next page load starts at Bosh's own look.
   useEffect(() => dropLook(), []);
   // What was kept came from the server as it was before: it's asked for afresh.
@@ -94,24 +103,44 @@ export function SignInPage() {
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
     signedIn,
   );
-  const device = useQuery(tailscaleDeviceQuery).data;
+  const deviceQuery = useQuery(tailscaleDeviceQuery);
+  const device = deviceQuery.data;
   const tailscale = useSignIn((_: void) => call(api.POST("/api/v1/auth/tailscale/sign-in")), signedIn);
   // Once Tailscale has said no (a 409 from it), it isn't offered again on this page.
   const tailscaleRefused = tailscale.error instanceof Failure && tailscale.error.status === 409;
   const offered = !!device && device.state !== "away";
   const continueAs = useRef<HTMLButtonElement>(null);
+  const providerLink = useRef<HTMLAnchorElement>(null);
   const linked = device?.state === "linked" ? device.account : undefined;
   const tryTailscale = () => {
     setTried(true);
     tailscale.mutate();
   };
   // A device Tailscale knows starts on Continue as, unless the person has
-  // already moved somewhere (a field, the link to the other ways in).
+  // already moved somewhere (a field, the link to the other ways in). On a
+  // TV, otherwise, the provider's button does, so the remote goes down
+  // through the ways in; only once Tailscale has answered, as Continue as
+  // comes first.
   useEffect(() => {
+    if (deviceQuery.isPending) return;
     const unmoved = !document.activeElement || document.activeElement === document.body;
-    if (linked && unmoved) continueAs.current?.focus();
-    // Once, as what Tailscale says arrives.
-  }, [Boolean(linked)]);
+    if (!unmoved) return;
+    if (linked) continueAs.current?.focus();
+    else if (onTv()) providerLink.current?.focus();
+    // Once each, as what Tailscale and the provider say arrives.
+  }, [deviceQuery.isPending, Boolean(linked), Boolean(oidc)]);
+  // Signed in through the provider: on as a password's sign-in goes. No
+  // session after all (its cookie refused), it's said as a refusal.
+  const [notKept, setNotKept] = useState(false);
+  /** Who's signed in couldn't be read (no server): said as it is. */
+  const [lost, setLost] = useState<Error | null>(null);
+  useEffect(() => {
+    if (arrival?.code !== "in") return;
+    client.fetchQuery({ ...meQuery, staleTime: 0 }).then(signedIn, (error: unknown) => {
+      if (error instanceof Failure && error.status === 401) setNotKept(true);
+      else setLost(error instanceof Error ? error : new Error(String(error)));
+    });
+  }, [arrival]);
   const failure = signIn.error instanceof Failure ? signIn.error : null;
   const wrong = failure?.status === 401;
 
@@ -133,18 +162,25 @@ export function SignInPage() {
   // Until the first account is made, there's no one to sign in as.
   if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
 
+  const answered = arrival && !tried ? (arrival.code !== "in" ? arrival.code : notKept ? "not_kept" : null) : null;
+  const problem = signIn.error ?? (tried ? null : lost);
   const said: Said | null = failure
     ? saidFor(failure)
-    : signIn.error
-      ? { tone: "problem", title: signIn.error.message }
-      : restored && !tried
-        ? { tone: "good", title: t("restored.title", { when: madeAt(restored) }), more: t("restored.signInAgain") }
-        : ended
-          ? (() => {
-              const [title, more] = endedBecause(ended);
-              return { tone: "trouble" as const, title, more };
-            })()
-          : null;
+    : problem
+      ? { tone: "problem", title: problem.message }
+      : answered
+        ? signInAnswer(answered, oidc?.name)
+        : restored && !tried
+          ? { tone: "good", title: t("restored.title", { when: madeAt(restored) }), more: t("restored.signInAgain") }
+          : ended
+            ? (() => {
+                const [title, more] = endedBecause(ended);
+                return { tone: "trouble" as const, title, more };
+              })()
+            : null;
+  const fromProvider = !failure && !problem && answered !== null;
+  const above = fromProvider ? said : null;
+  const below = fromProvider ? null : said;
   const tailscaleSaid = saidOfTailscale(tailscale.error);
   const busy = signIn.isPending || tailscale.isPending;
   const locked = lockedUntil !== null;
@@ -164,6 +200,30 @@ export function SignInPage() {
     signIn.mutate({ name: name.trim(), password });
   };
 
+  // The ways in besides a password: Tailscale's "Continue as" first, the
+  // provider's button, then Tailscale's button; "or" under them.
+  const waysIn = (
+    <Ways>
+      {linked && (
+        <ContinueAs
+          ref={continueAs}
+          account={linked}
+          login={device?.login ?? undefined}
+          busy={tailscale.isPending}
+          onClick={tryTailscale}
+        />
+      )}
+      {oidc && <ProviderLink ref={providerLink} way={oidc} />}
+      {offered && !linked && !tailscaleRefused && (
+        <TailscaleButton
+          label={t("tailscale.signIn")}
+          busy={tailscale.isPending && t("signingIn")}
+          onClick={tryTailscale}
+        />
+      )}
+    </Ways>
+  );
+
   return (
     <Door art={null}>
       <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
@@ -179,29 +239,23 @@ export function SignInPage() {
             )}
           </div>
         )}
-        <Ways>
-          {linked && (
-            <ContinueAs
-              ref={continueAs}
-              account={linked}
-              login={device?.login ?? undefined}
-              busy={tailscale.isPending}
-              onClick={tryTailscale}
-            />
-          )}
-          {offered && !linked && !tailscaleRefused && (
-            <TailscaleButton
-              label={t("tailscale.signIn")}
-              busy={tailscale.isPending && t("signingIn")}
-              onClick={tryTailscale}
-            />
-          )}
-        </Ways>
-        {/* Always in the page, so what fills it is heard. */}
-        <div role="alert" id={noticeId} className={said ? "mt-6" : undefined}>
-          {said && (
-            <Notice tone={said.tone} title={said.title} live={false}>
-              {said.more}
+        {/* What the provider answered leads, above the ways in; a password's sits over the form.
+            Each in the page while it can be filled, so what fills it is heard; the ways in stay put,
+            keeping focus. */}
+        {arrival && (
+          <div role="alert" className={above ? "mt-6" : undefined}>
+            {above && (
+              <Notice tone={above.tone} title={above.title} live={false}>
+                {above.more}
+              </Notice>
+            )}
+          </div>
+        )}
+        {waysIn}
+        <div role="alert" id={noticeId} className={below ? "mt-6" : undefined}>
+          {below && (
+            <Notice tone={below.tone} title={below.title} live={false}>
+              {below.more}
             </Notice>
           )}
         </div>
