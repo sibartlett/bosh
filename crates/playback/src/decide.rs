@@ -94,9 +94,9 @@ pub struct NoCopy {
     /// HDR the device shows is kept, as HEVC Main 10, rather than tone
     /// mapped.
     pub video: bool,
-    /// The audio is converted, never copied, nor made again in its own
-    /// codec or the one it would be converted to, nor into an E-AC-3 or
-    /// AC-3 the device only decodes: AAC, or a receiver's other one.
+    /// The audio is converted, never copied, nor made E-AC-3 or AC-3 again
+    /// in its own codec or the one it was made into, nor one the device
+    /// only decodes: a receiver's other one, else AAC.
     pub audio: bool,
 }
 
@@ -829,12 +829,16 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 /// and only where its streams take it ([`DeviceProfile::streams_audio`]);
 /// AAC at the device's output, no more than it decodes of it. With
 /// `not_its_own` (the player failed on the track, copied or made,
-/// [`NoCopy::audio`]), neither its own codec nor the one it would be made
-/// into again, nor one only decoded: a receiver's other one, else AAC.
+/// [`NoCopy::audio`]), no E-AC-3 or AC-3 of its own codec, nor the one it
+/// was made into where it doesn't play as it is, nor one only decoded: a
+/// receiver's other one, else AAC, the last resort, even where AAC
+/// failed.
 pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
-    // What it would be made into, which may be what failed.
-    let failed = not_its_own.then(|| convert_audio(a, profile, false).codec);
+    // What it was made into, which may be what failed: none where it
+    // plays the track's own, copied.
+    let failed = (not_its_own && !profile.plays_track(&a.codec, a.channels.unwrap_or(2)))
+        .then(|| convert_audio(a, profile, false).codec);
     let surround = |codec: AudioCodec| {
         let name = codec.as_str();
         if (not_its_own && a.codec == name) || failed == Some(codec) || !profile.streams_audio(name) {
@@ -1603,6 +1607,9 @@ mod tests {
         assert_eq!(convert_audio(&dts, &receiver, false).codec, AudioCodec::Eac3);
         let again = convert_audio(&dts, &receiver, true);
         assert_eq!((again.codec, again.channels), (AudioCodec::Ac3, Some(6)));
+        // AC-3 it passes through failed copied: E-AC-3, never made.
+        let again = convert_audio(&audio(1, "ac3", 6, "eng"), &receiver, true);
+        assert_eq!((again.codec, again.channels), (AudioCodec::Eac3, Some(6)));
         // AAC is copied into its streams whatever they name.
         let mut mp3 = tv.clone();
         mp3.hls.as_mut().unwrap().audio = vec!["mp3".into()];

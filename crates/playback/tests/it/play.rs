@@ -2032,8 +2032,8 @@ async fn parts_joined_in_aac_keep_to_the_channels_it_decodes_of_aac() {
     let s = two_parts(&fake).await;
     // A 5.1 receiver, AAC decoded in stereo only, retried with the sound
     // converted: the first part becomes AC-3 (not E-AC-3 again), the
-    // second neither AC-3 nor E-AC-3 again, but AAC, so the two are
-    // joined in AAC, in stereo.
+    // second E-AC-3 (not AC-3 again), so the two are joined in AAC, in
+    // stereo.
     let receiver = DeviceProfile {
         audio_decode: vec!["aac".into()],
         audio_decode_channels: [("aac".to_owned(), 2)].into(),

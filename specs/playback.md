@@ -308,9 +308,9 @@ The method is the first of these that works:
   name first, or E-AC-3 where they name neither), an Apple TV or Safari E-AC-3 5.1, and a
   device with a stereo output stereo AAC, whatever it decodes. Sound the
   player failed on, copied or made (`NoCopy`, a Jellyfin app's retry), is
-  made neither its own codec nor the one it would be made into again, nor
-  an E-AC-3 or AC-3 the device only decodes: a receiver's other one, else
-  AAC. A track is copied into a stream only where its streams take its
+  made E-AC-3 or AC-3 neither in its own codec nor in the one it was made
+  into (where it doesn't play as it is), nor in one the device only
+  decodes: a receiver's other one, else AAC, the last resort. A track is copied into a stream only where its streams take its
   codec too (AAC always). Live TV and offline downloads aren't decided this way: a channel's sound is
   its AAC as it comes, else stereo AAC made once for every viewer
   ([live.md](live.md#as-built-tuning)), and a converted download's is
