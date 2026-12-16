@@ -771,12 +771,13 @@ What the rules above leave open, as SSO2 built it:
   sign-in name the cookie is set again, so it lasts as long as the wait
   (10 minutes from the callback, and from each name refused). A
   callback in another browser is refused, and its flow can't be used
-  again. Sign-ins and invitations an address starts (an IPv6 address
-  by its /64) are limited to 30 in 10 minutes, counting only starts that
-  went on to the provider, so a flood from one can't push everyone's
-  waiting flows out. A start from this computer (a proxy or tunnel the
-  server isn't told of, which everyone would share) or from an address
-  not known isn't limited: only the bound of 1,000 flows holds.
+  again. Sign-ins and invitations an address starts (a public IPv6
+  address by its /64; a local one, a tailnet's, whole) are limited to 30
+  in 10 minutes, counting only starts that asked the provider, so a
+  flood from one can't push everyone's waiting flows out. Starts from
+  this computer (a proxy or tunnel the server isn't told of) or from an
+  address not known share 300 in 10 minutes, below the bound of 1,000
+  flows.
 - **Starting**: signing in starts from a link the sign-in page follows
   (`GET /api/v1/auth/sso/start`), which goes to the saved address first
   when the page is at another; every other purpose starts with a `POST`

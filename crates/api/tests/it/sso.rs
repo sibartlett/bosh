@@ -299,3 +299,17 @@ async fn only_the_owner_changes_the_provider() {
     let other = send(&s.api, Method::GET, "/api/v1/sign-in/providers/saml", &[&owner], None).await;
     assert_eq!(other.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_sign_in_link_goes_back_to_the_page_when_starts_are_limited() {
+    let s = setup().await;
+    let (_, provider) = s.owner_with_provider().await;
+    let uri = format!("/api/v1/auth/sso/start?provider={}", provider["id"].as_str().unwrap());
+    // No address known: the limit everyone the server can't tell apart shares.
+    for _ in 0..300 {
+        let started = send(&s.api, Method::GET, &uri, &[], None).await;
+        assert!(location(&started).starts_with("https://id.example/"), "{}", location(&started));
+    }
+    let limited = send(&s.api, Method::GET, &uri, &[], None).await;
+    assert_eq!(location(&limited), "/sign-in?sso=too_many");
+}

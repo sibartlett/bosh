@@ -20,6 +20,9 @@ use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_
 const FLOWS_AT_MOST: usize = 1000;
 /// Sign-ins and invitations an address may start in [`STARTS_WINDOW`].
 pub(crate) const STARTS_FROM_AN_ADDRESS: usize = 30;
+/// Starts everyone the server can't tell apart shares in [`STARTS_WINDOW`]:
+/// below [`FLOWS_AT_MOST`], so they can't push out every flow waiting.
+pub(crate) const STARTS_SHARED: usize = 300;
 pub(crate) const STARTS_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// The identity layer's own state.
@@ -184,15 +187,19 @@ pub struct Tried {
     pub would_make_account: bool,
 }
 
-/// What starts from `address` are limited by: an IPv4 address, an IPv6
-/// address's /64 (one home's, which it may rotate through). None when it
+/// What starts from `address` are limited by: an IPv4 address, a public
+/// IPv6 address's /64 (one home's, which it may rotate through), or a
+/// local IPv6 address whole (a tailnet's share one prefix). None when it
 /// isn't the client's own: unknown, or this computer (a proxy or tunnel
-/// the server isn't told of, which everyone would share); then only the
-/// bound on flows waiting holds.
+/// the server isn't told of); everyone then shares a larger limit.
 fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
     match address?.to_canonical() {
         a if a.is_loopback() => None,
-        IpAddr::V6(v6) => Some(IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)))),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            let local = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80;
+            Some(IpAddr::V6(if local { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
+        }
         v4 => Some(v4),
     }
 }
@@ -242,22 +249,26 @@ impl Accounts {
     ) -> Result<Started, AccountsError> {
         let found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
         // Starts nobody signed in for are limited by address, so a flood
-        // from one can't push everyone's waiting flows out. Only a start
-        // that goes on to the provider stays counted.
-        let from = match start {
-            Start::SignIn { device } | Start::Invitation { device, .. } => starts_key(device.address),
-            _ => None,
-        };
+        // from one can't push everyone's waiting flows out; one the server
+        // can't tell apart shares a limit with everyone else's, below the
+        // bound on flows. Only a start that asked the provider stays
+        // counted.
         let at = self.elapsed();
-        let counted = from
-            .map(|key| {
-                self.count_attempt(
+        let counted = match start {
+            Start::SignIn { device } | Start::Invitation { device, .. } => Some(match starts_key(device.address) {
+                Some(key) => self.count_attempt(
                     |attempts| attempts.sso_starts.wait(&key, at),
                     |attempts| attempts.sso_starts.count(key, at),
                     move |attempts| attempts.sso_starts.uncount(&key, at),
-                )
-            })
-            .transpose()?;
+                )?,
+                None => self.count_attempt(
+                    |attempts| attempts.sso_starts_shared.wait(&(), at),
+                    |attempts| attempts.sso_starts_shared.count((), at),
+                    move |attempts| attempts.sso_starts_shared.uncount(&(), at),
+                )?,
+            }),
+            _ => None,
+        };
         let purpose = match start {
             Start::SignIn { .. } => Purpose::SignIn,
             Start::Invitation { code, device } => Purpose::Invitation(self.waiting_invitation(code, device).await?.id),
@@ -301,6 +312,10 @@ impl Accounts {
                 ask,
             )
             .await;
+        // The provider was asked: counted, whatever it answered.
+        if let Some(counted) = counted {
+            counted.keep();
+        }
         let address = match started {
             Ok(address) => address,
             Err(err) => {
@@ -324,9 +339,6 @@ impl Accounts {
             secrets: secrets.clone(),
         };
         keep(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now, |f| f.expires);
-        if let Some(counted) = counted {
-            counted.keep();
-        }
         Ok(Started { address, binding })
     }
 

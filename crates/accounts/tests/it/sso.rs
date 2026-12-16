@@ -467,7 +467,7 @@ async fn sign_ins_started_from_one_address_are_limited() {
         let elsewhere = Device { user_agent: "Firefox".into(), address: Some(address.parse().unwrap()) };
         s.accounts.sso_start(s.provider, Start::SignIn { device: &elsewhere }, None, false).await.unwrap();
     }
-    // A start that doesn't reach the provider isn't counted.
+    // A start that doesn't ask the provider isn't counted.
     let unlucky = Device { user_agent: "Firefox".into(), address: Some("192.168.1.4".parse().unwrap()) };
     let off = ProviderChange { enabled: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, off).await.unwrap();
