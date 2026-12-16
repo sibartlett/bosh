@@ -47,6 +47,8 @@ export function SignInArea({ me }: { me: Me }) {
     arrival && !confirming ? linkAnswer(arrival, way?.name) : arrival?.purpose === "unlink" ? confirmSaid : null;
   const passwordSaid = arrival?.purpose === "password" ? confirmSaid : null;
   const password = own.data?.password ?? true;
+  // Unread, it's said once here; Tailscale's section, reading it too, waits.
+  const lost = own.error && !own.data;
   const provider = way && (
     <ProviderSection
       way={way}
@@ -74,21 +76,21 @@ export function SignInArea({ me }: { me: Me }) {
       <div role="status" className="empty:hidden">
         {flash && <Notice tone="good" title={flash} live={false} className="max-w-[44rem]" />}
       </div>
-      {own.error && !own.data && <Problem error={own.error} retry={() => void own.refetch()} />}
+      {lost && <Problem error={own.error} retry={() => void own.refetch()} />}
       {own.isPending ? (
         <Skeleton className="h-64 w-full max-w-[44rem]" />
       ) : password ? (
         <>
           <PasswordPart name={me.account.name} />
           {provider}
-          <TailscalePart />
+          {!lost && <TailscalePart />}
         </>
       ) : (
         <>
           {/* It's how they sign in, so it leads. */}
           {provider}
           <NoPasswordSection way={way} said={passwordSaid} onDone={setFlash} />
-          <TailscalePart />
+          {!lost && <TailscalePart />}
         </>
       )}
       {choosing && (

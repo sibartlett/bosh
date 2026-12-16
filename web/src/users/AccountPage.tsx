@@ -296,7 +296,12 @@ function SigningIn({
           <>
             <dt className="text-ink-soft">{providerName}</dt>
             <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {links.isPending ? (
+              {links.error ? (
+                // The owner's own links are theirs alone to read: nothing to say.
+                links.error instanceof Failure && links.error.reason === "owner_only" ? null : (
+                  <Problem error={asError(links.error)} retry={() => void links.refetch()} />
+                )
+              ) : links.isPending ? (
                 <Skeleton className="h-6 w-40" />
               ) : link ? (
                 <>
@@ -308,9 +313,10 @@ function SigningIn({
                       components={{ mono: <span className="font-mono" /> }}
                     />
                   </span>
-                  {!own && !account.disabled && link.can_unlink && (
-                    <UnlinkFor account={account} link={link} providerName={providerName} />
-                  )}
+                  {own
+                    ? ownMain && <Link to="/account/sign-in">{t("tailscaleFact.own")}</Link>
+                    : !account.disabled &&
+                      link.can_unlink && <UnlinkFor account={account} link={link} providerName={providerName} />}
                 </>
               ) : (
                 t("signIn.links.notLinked")

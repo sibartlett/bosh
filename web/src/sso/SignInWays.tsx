@@ -4,7 +4,7 @@
 // Tailscale's button. It's a link the page follows: nothing signs in until
 // it's pressed. What the provider answered comes back in the address
 // (`sso`), said in a notice above the ways in.
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "../i18n";
 import { Icon, Spinner, type NoticeTone } from "../ui";
@@ -12,7 +12,7 @@ import { rememberSignIn, signInAddress, useShownAgain, type Way } from "./data";
 import { wayClass } from "./parts";
 
 /** Sign in with the provider: a link, with its spinner once it's followed. */
-export function ProviderLink({ way, focus }: { way: Way; focus?: boolean }) {
+export function ProviderLink({ way, ref }: { way: Way; ref?: Ref<HTMLAnchorElement> }) {
   const { t } = useTranslation("signin");
   const [opening, setOpening] = useState(false);
   useShownAgain(() => setOpening(false));
@@ -20,9 +20,8 @@ export function ProviderLink({ way, focus }: { way: Way; focus?: boolean }) {
     <a
       href={signInAddress(way.provider)}
       className={wayClass}
+      ref={ref}
       aria-disabled={opening || undefined}
-      // On a TV the first way in takes focus, so the remote goes down through them.
-      autoFocus={focus}
       onClick={(event) => {
         if (opening) return event.preventDefault();
         // Opened in another tab or window, this page stays.

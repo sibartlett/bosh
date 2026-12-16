@@ -186,12 +186,13 @@ test.each([
   server({}, null);
   away("sign_in");
   start(`/sign-in?sso=${code}`);
-  const notice = await screen.findByRole("alert");
-  await waitFor(() => expect(within(notice).getByText(title)).toBeTruthy());
+  // Said above the ways in, in its own alert.
+  const notice = (await screen.findByText(title)).closest("[role=alert]") as HTMLElement;
   expect(within(notice).getByText(more)).toBeTruthy();
   await waitFor(() => expect(at.current).toBe("/sign-in"));
-  // The button is still there, to try again.
-  expect(screen.getByRole("link", { name: "Sign in with Authentik" })).toBeTruthy();
+  // The button is still there, under it, to try again.
+  const button = await screen.findByRole("link", { name: "Sign in with Authentik" });
+  expect(notice.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("back from a sign-in through the provider, the page goes on as a password's would", async () => {
@@ -982,4 +983,73 @@ test("signing out goes on to sign out at the provider, when the owner chose that
   await userEvent.click(await screen.findByRole("button", { name: "User menu for Simon" }));
   await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(went).toEqual(["https://auth.example.com/end-session?x"]));
+});
+
+/* ---------- Beside Tailscale ---------- */
+
+const tailnet = (device: unknown, more: Record<string, Handler> = {}) => ({
+  "POST /api/v1/auth/tailscale/device": () => ({ status: 200, body: device }),
+  ...more,
+});
+
+test("the sign-in page puts Continue as first, then the provider's button, under one rule", async () => {
+  server(tailnet({ state: "linked", login: "simon@example.com", account: { profile: SIMON, name: "Simon" } }), null);
+  start("/sign-in");
+  const continueAs = await screen.findByRole("button", { name: /Continue as Simon/ });
+  const provider = await screen.findByRole("link", { name: "Sign in with Authentik" });
+  expect(continueAs.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(continueAs));
+  expect(screen.getAllByText("or")).toHaveLength(1);
+});
+
+test("back from the provider, signing in with Tailscale keeps its button where it was, and focused", async () => {
+  server(
+    tailnet(
+      { state: "unlinked", login: "simon@example.com" },
+      {
+        "POST /api/v1/auth/tailscale/sign-in": () => ({ status: 503, body: { code: "unavailable", message: "Busy." } }),
+      },
+    ),
+    null,
+  );
+  away("sign_in");
+  start("/sign-in?sso=not_linked");
+  expect(await screen.findByText("Authentik signed you in, but that account isn't linked to one here.")).toBeTruthy();
+  const button = await screen.findByRole("button", { name: "Sign in with Tailscale" });
+  await userEvent.click(button);
+  await waitFor(() =>
+    expect(screen.queryByText("Authentik signed you in, but that account isn't linked to one here.")).toBeNull(),
+  );
+  expect(screen.getByRole("button", { name: "Sign in with Tailscale" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
+
+test("an invitation offers the provider and joining with Tailscale side by side, under one rule", async () => {
+  server(
+    tailnet({ state: "unlinked", login: "sam@example.com" }, { [`GET /api/v1/auth/invitations/${CODE}`]: waiting }),
+    null,
+  );
+  start(`/invite/${CODE}`);
+  const provider = await screen.findByRole("button", { name: "Continue with Authentik" });
+  const join = await screen.findByRole("button", { name: "Join as sam@example.com with Tailscale" });
+  expect(provider.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByText("or")).toHaveLength(1);
+  expect(screen.getByText("Simon invited you. This invitation works once, until December 1.")).toBeTruthy();
+});
+
+test("Account → Sign-in has the provider's section and Tailscale's together", async () => {
+  accountServer(
+    {
+      password: true,
+      links: [
+        linked(),
+        { ...linked(), provider: "t1", kind: "tailscale", provider_name: "Tailscale", name: "simon@example.com" },
+      ],
+    },
+    tailnet({ state: "away" }),
+  );
+  start("/account/sign-in");
+  expect(await screen.findByText(/Linked as/)).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Tailscale" })).toBeTruthy();
+  expect(screen.getByText(/Any browser on a device signed in to Tailscale as that user/)).toBeTruthy();
 });
