@@ -6,7 +6,6 @@
 
 use context::ms;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use super::flows::{Binding, Flow, Purpose};
 use super::{
@@ -679,13 +678,9 @@ impl Accounts {
         // A hint that doesn't open (sealed with another secret.key) is
         // let go: the provider is asked to sign out without one.
         let hint = match (row.sign_out_hint_nonce, row.sign_out_hint_sealed) {
-            (Some(nonce), Some(sealed)) => self
-                .sso()
-                .hint_sealer
-                .get()
-                .and_then(|sealer| sealer.open_parts(row.session.as_bytes(), &nonce, &sealed))
-                .and_then(|plain| String::from_utf8(plain.to_vec()).ok())
-                .map(Zeroizing::new),
+            (Some(nonce), Some(sealed)) => {
+                super::open_text(&self.sso().hint_sealer, row.session.as_bytes(), &seal::Sealed { nonce, sealed })
+            }
             _ => None,
         };
         let Some(provider) = self.provider_row(row.provider).await? else { return Ok(None) };
@@ -694,7 +689,7 @@ impl Accounts {
         let kind_provider =
             KindProvider { id: provider.id, settings: &provider.settings, secret: None, redirect: &redirect };
         let back_to = format!("{}{SIGN_IN_PAGE}", provider.address);
-        Ok(kind.sign_out_address(kind_provider, hint.as_deref().map(String::as_str), &back_to).await)
+        Ok(kind.sign_out_address(kind_provider, hint.as_ref().map(|h| h.as_str()), &back_to).await)
     }
 
     /// The sign-out hint the session `session`, signed in through `link`,
@@ -702,7 +697,7 @@ impl Accounts {
     /// provider signs out there too. None without `secret.key`.
     pub(crate) async fn seal_sign_out_hint(
         &self,
-        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        tx: &mut Tx,
         link: Uuid,
         session: Uuid,
         hint: &str,
@@ -717,8 +712,7 @@ impl Accounts {
         if there != Some(true) {
             return Ok(None);
         }
-        let random = self.inner.context.random();
-        Ok(self.sso().hint_sealer.get().map(|sealer| sealer.seal(random, session.as_bytes(), hint.as_bytes())))
+        Ok(self.seal_text(&self.sso().hint_sealer, session.as_bytes(), hint))
     }
 }
 

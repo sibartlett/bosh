@@ -21,11 +21,12 @@ mod providers;
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{Accounts, AgeLimit};
 
@@ -291,6 +292,13 @@ impl ProviderState {
 /// for this purpose alone (ops.md#keys).
 const SECRET_PURPOSE: &[u8] = b"bosh accounts: sign-in providers' client secrets, XChaCha20-Poly1305, v1";
 
+/// Opens what [`Accounts::seal_text`] sealed with `sealer` and `aad`:
+/// none without `secret.key`, or when it was sealed with another one.
+fn open_text(sealer: &OnceLock<seal::Sealer>, aad: &[u8], sealed: &seal::Sealed) -> Option<Zeroizing<String>> {
+    let plain = sealer.get()?.open(aad, sealed)?;
+    std::str::from_utf8(&plain).ok().map(|text| Zeroizing::new(text.to_owned()))
+}
+
 /// The key a session's sign-out hint is sealed with, bound to the session.
 const HINT_PURPOSE: &[u8] = b"bosh accounts: sessions' sign-out hints, XChaCha20-Poly1305, v1";
 
@@ -339,6 +347,12 @@ impl Accounts {
 
     pub(crate) fn sso(&self) -> &flows::Sso {
         &self.inner.sso
+    }
+
+    /// Seals `text` with `sealer`, bound to `aad` (the row it's kept in):
+    /// none without `secret.key`.
+    fn seal_text(&self, sealer: &OnceLock<seal::Sealer>, aad: &[u8], text: &str) -> Option<seal::Sealed> {
+        sealer.get().map(|sealer| sealer.seal(self.inner.context.random(), aad, text.as_bytes()))
     }
 
     fn kind(&self, name: &str) -> Option<Arc<dyn Kind>> {

@@ -276,20 +276,15 @@ impl Accounts {
     /// Opens a provider's client secret for one use.
     pub(crate) fn open_secret(&self, row: &ProviderRow) -> Result<Option<Zeroizing<String>>, AccountsError> {
         let Some(sealed) = &row.secret else { return Ok(None) };
-        let opened = self
-            .sso()
-            .sealer
-            .get()
-            .and_then(|sealer| sealer.open(row.id.as_bytes(), sealed))
-            .and_then(|plain| String::from_utf8(plain.to_vec()).ok())
+        super::open_text(&self.sso().sealer, row.id.as_bytes(), sealed)
             // Sealed with another secret.key: it's entered again.
-            .ok_or(AccountsError::Provider(KindError::Setting("client_secret")))?;
-        Ok(Some(Zeroizing::new(opened)))
+            .ok_or(AccountsError::Provider(KindError::Setting("client_secret")))
+            .map(Some)
     }
 
     fn seal_secret(&self, provider: Uuid, secret: &str) -> Result<seal::Sealed, AccountsError> {
-        let sealer = self.sso().sealer.get().ok_or(AccountsError::Provider(KindError::Setting("client_secret")))?;
-        Ok(sealer.seal(self.inner.context.random(), provider.as_bytes(), secret.as_bytes()))
+        self.seal_text(&self.sso().sealer, provider.as_bytes(), secret)
+            .ok_or(AccountsError::Provider(KindError::Setting("client_secret")))
     }
 
     /// Notes how a provider answered, for its state in the settings, when

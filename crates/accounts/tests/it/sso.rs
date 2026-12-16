@@ -142,10 +142,10 @@ async fn setup() -> Setup {
 }
 
 impl Setup {
-    /// How many sessions keep a sign-out hint.
-    async fn hints_kept(&self) -> i64 {
-        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
-            .fetch_one(self.db.read())
+    /// The sign-out hints sessions keep, as they're kept.
+    async fn hints_kept(&self) -> Vec<Vec<u8>> {
+        sqlx::query_scalar("SELECT sign_out_hint_sealed FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
+            .fetch_all(self.db.read())
             .await
             .unwrap()
     }
@@ -684,7 +684,7 @@ async fn signing_out_at_the_provider_is_a_setting_and_its_hint_is_kept_sealed_on
     s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
     let off = token(&s.sign_in(identity("sub-15", "kai", &[])).await);
     assert_eq!(s.accounts.sso_sign_out_address(&off).await.unwrap(), None, "off by default");
-    assert_eq!(s.hints_kept().await, 0, "no hint kept while it's off");
+    assert!(s.hints_kept().await.is_empty(), "no hint kept while it's off");
 
     let change = ProviderChange { sign_out_there: Some(true), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
@@ -695,15 +695,11 @@ async fn signing_out_at_the_provider_is_a_setting_and_its_hint_is_kept_sealed_on
     let address = s.accounts.sso_sign_out_address(&on).await.unwrap().unwrap();
     assert!(address.contains("hint=id.token.hint"), "with the ID token as the hint");
     assert!(address.ends_with("back=https://bosh.example/sign-in"), "{address}");
-    assert_eq!(s.hints_kept().await, 1);
-    let sealed: Vec<Vec<u8>> =
-        sqlx::query_scalar("SELECT sign_out_hint_sealed FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
-            .fetch_all(s.db.read())
-            .await
-            .unwrap();
-    assert!(!sealed[0].windows(b"id.token.hint".len()).any(|w| w == b"id.token.hint"), "never in the clear");
+    let kept = s.hints_kept().await;
+    assert_eq!(kept.len(), 1);
+    assert!(!kept[0].windows(b"id.token.hint".len()).any(|w| w == b"id.token.hint"), "never in the clear");
 
     let change = ProviderChange { sign_out_there: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
-    assert_eq!(s.hints_kept().await, 0, "turned off, the hints go");
+    assert!(s.hints_kept().await.is_empty(), "turned off, the hints go");
 }
