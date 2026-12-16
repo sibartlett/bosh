@@ -11,8 +11,8 @@
 //! a profile that names no ranges has it tone mapped.
 //!
 //! Not yet: codec profiles' `ApplyConditions` (their limits apply to every
-//! video of the codec, but audio channels for secondary tracks only, which
-//! are left out), and limits by bitrate per codec.
+//! video of the codec, and its audio channels every track), and limits by
+//! bitrate per codec.
 
 use playback::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use serde_json::Value;
@@ -168,11 +168,6 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
     for p in array(field(profile, "CodecProfiles")) {
         let kind = text(field(p, "Type")).unwrap_or_default().to_ascii_lowercase();
         let codecs: Vec<String> = names(field(p, "Codec")).iter().map(|c| codec(c)).collect();
-        // Limits for secondary tracks only: a main track's go beside them.
-        let secondary = array(field(p, "ApplyConditions")).iter().any(|c| {
-            let is = |name: &str, want: &str| text(field(c, name)).is_some_and(|v| v.eq_ignore_ascii_case(want));
-            is("Property", "IsSecondaryAudio") && is("Condition", "Equals") && is("Value", "true")
-        });
         for condition in array(field(p, "Conditions")) {
             let (Some(how), Some(property)) = (text(field(condition, "Condition")), text(field(condition, "Property")))
             else {
@@ -186,14 +181,13 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             // output's; a limit for codecs alone is kept for each (a track
             // of one with more channels is converted), and once every codec
             // it decodes has one, the largest of them is the output's. A
-            // limit for some containers only is taken for all: a track
-            // converted needlessly beats one played with no sound. One for
-            // secondary tracks only isn't taken.
+            // limit for some files only (a container, `ApplyConditions`) is
+            // taken for all: a track converted needlessly, or in fewer
+            // channels, beats one played with no sound.
             // Audio profiles are music's.
             if kind.starts_with("videoaudio") {
                 if property == "audiochannels"
                     && at_most
-                    && !secondary
                     && let Some(n) = number
                 {
                     // A part of a channel is one.
@@ -394,8 +388,7 @@ mod tests {
         let limits: Vec<(&str, u32)> = roku.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
         assert_eq!(limits, [("aac", 2), ("ac3", 6)], "the lowest of a codec's");
         assert!(!roku.plays_track("aac", 6) && roku.plays_track("ac3", 6) && roku.plays_track("mp3", 6));
-        // A limit for some containers is taken for all; one for secondary
-        // tracks only isn't taken.
+        // A limit for some files only is taken for all.
         let some = json!({
             "DirectPlayProfiles": [{ "Type": "Video", "Container": "mkv,ts", "VideoCodec": "h264", "AudioCodec": "aac,ac3" }],
             "CodecProfiles": [
@@ -408,7 +401,7 @@ mod tests {
         });
         let some = device_profile(Some(&some), Asked::default()).unwrap();
         let limits: Vec<(&str, u32)> = some.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
-        assert_eq!((limits.as_slice(), some.audio_channels), (&[("aac", 2)][..], CHANNELS_UNSAID));
+        assert_eq!((limits.as_slice(), some.audio_channels), (&[("aac", 2), ("ac3", 2)][..], 1));
         let half = json!({
             "DirectPlayProfiles": [{ "Type": "Video", "Container": "mkv", "AudioCodec": "aac" }],
             "CodecProfiles": [{ "Type": "VideoAudio", "Codec": "aac", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "0.5" }] }]

@@ -532,10 +532,10 @@ slow on an Apple TV.
   channels: a limit for every codec is the output's; a codec's own
   (`VideoAudio` for `aac`, `AudioChannels` at most 2) is kept for that
   codec, so "AAC 2, AC-3 6" converts 5.1 AAC rather than playing it with
-  no sound, as a Roku does (one for some containers only is taken for
-  every file, a needless conversion being better than no sound; one for
-  secondary tracks only is left out), and once every codec it decodes has
-  one, the largest is the output's. An app that sends
+  no sound, as a Roku does (one for some files only, a `Container` or
+  `ApplyConditions`, is taken for every file and track: a needless
+  conversion, or one in fewer channels, beats no sound), and once every
+  codec it decodes has one, the largest is the output's. An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,

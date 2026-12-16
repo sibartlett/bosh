@@ -42,8 +42,8 @@ pub struct DeviceProfile {
     /// The most channels it decodes of a codec, for codecs it decodes with
     /// fewer than others: `aac: 2` for a player that plays AAC in stereo
     /// only. A track with more isn't played or copied as it is, unless the
-    /// codec is passed through: it's converted. Codecs left out decode
-    /// whatever their channels.
+    /// codec is passed through: it's converted. Codecs left out, or at 0,
+    /// decode whatever their channels.
     pub audio_decode_channels: BTreeMap<String, u32>,
     /// The most channels its output takes.
     pub audio_channels: u32,
