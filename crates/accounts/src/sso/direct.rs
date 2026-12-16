@@ -84,7 +84,7 @@ impl Accounts {
                 let id = row.id;
                 // Turned on for another tailnet: its users' ids are another
                 // tailnet's, so every link goes, as an issuer change's do.
-                if enabled && tailnet_of(&row.settings).as_deref() != tailnet {
+                if enabled && another_tailnet(tailnet_of(&row.settings).as_deref(), tailnet) {
                     let gone = sqlx::query!("DELETE FROM sign_in_links WHERE provider_id = ?1", id)
                         .execute(&mut *tx)
                         .await?
@@ -93,8 +93,9 @@ impl Accounts {
                         audit(id, None, &format!("turned on for another tailnet: {gone} links were removed"));
                     }
                 }
-                // Turned on, the tailnet as Tailscale names it now; off keeps it.
-                let settings = enabled.then_some(settings.as_str());
+                // Turned on, the tailnet as Tailscale names it now; off, or
+                // with no name from Tailscale, keeps the one it had.
+                let settings = (enabled && tailnet.is_some()).then_some(settings.as_str());
                 sqlx::query!(
                     "UPDATE sign_in_providers SET enabled = ?2, settings = COALESCE(?3, settings) WHERE id = ?1",
                     id,
@@ -230,6 +231,13 @@ pub(crate) fn joined(provider: Uuid, account: Uuid) {
 }
 
 /// The tailnet a provider's settings name.
+/// Whether Tailscale's tailnet is another than the one sign-in was turned
+/// on for. A tailnet with no name (an older `tailscaled` doesn't say) is
+/// never another: only two names that differ are.
+pub fn another_tailnet(turned_on_for: Option<&str>, now: Option<&str>) -> bool {
+    matches!((turned_on_for, now), (Some(then), Some(now)) if then != now)
+}
+
 fn tailnet_of(settings: &str) -> Option<String> {
     let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
     settings.get("tailnet")?.as_str().map(str::to_owned)

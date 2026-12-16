@@ -927,7 +927,9 @@ test("Settings → Users → Sign-in: left on while Tailscale is out of reach, t
   const on = screen.getByRole("switch", { name: "Sign in with Tailscale" });
   await userEvent.click(on);
   expect(sentTo(sent, "PATCH /api/v1/sign-in/providers/tailscale")[0]?.body).toEqual({ enabled: false });
-  await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+  // The switch stays where it was, so focus isn't lost.
+  await waitFor(() => expect(on.getAttribute("aria-checked")).toBe("false"));
+  expect(screen.getByRole("switch", { name: "Sign in with Tailscale" })).toBe(on);
 });
 
 test("an account's Tailscale fact: your own points to Account; another administrator's isn't guessed at", async () => {

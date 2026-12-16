@@ -380,10 +380,12 @@ impl Accounts {
         let mut role = waiting.role;
         let token = match link {
             // A password chosen as well (a direct kind's link): the session
-            // is the password's, confirmed as any new account's is.
+            // is confirmed as any new account's is, and records the link, so
+            // unlinking it (a lost phone's) can sign it out.
             Some(link) if hash.is_some() => {
-                self.insert_link(&mut tx, link.provider, account, link.identity).await?;
-                self.insert_session(&mut tx, account, profile, device).await?
+                let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
+                let start = crate::sso::SessionStart { link: Some(made.id), ..crate::sso::SessionStart::password(now) };
+                self.insert_session_as(&mut tx, account, profile, device, start).await?
             }
             Some(link) => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;

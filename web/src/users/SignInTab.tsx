@@ -83,8 +83,9 @@ function TailscaleSection({ owner }: { owner: boolean }) {
             )}
           </div>
         </details>
-        {/* Left on while Tailscale can't be reached, it can still be turned off. */}
-        {now.enabled && toggle}
+        {/* Left on while Tailscale can't be reached, it can still be turned
+            off, and the switch stays where it was once it is. */}
+        {(now.enabled || change.isSuccess) && toggle}
       </>
     );
   } else {

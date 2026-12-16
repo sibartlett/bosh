@@ -393,10 +393,16 @@ async fn joining_with_tailscale_still_chooses_a_password() {
     let joined = joined.await;
     assert_eq!(joined.status(), StatusCode::OK);
     let session = cookie(&joined);
+    let sam = json(joined).await["account"]["id"].as_str().unwrap().to_owned();
     let own = json(send(&s, ON_LAN, Method::GET, "/api/v1/account/sign-in", Some(&session), None).await).await;
     assert_eq!(own["password"], true);
     assert_eq!(own["links"][0]["name"], "sam@example.com");
     assert_eq!(s.device(on_tailnet(SAM), None).await.1["state"], "linked");
+    // The joining browser's session records the link: unlinking it (a lost
+    // phone's) can sign it out.
+    let uri = format!("/api/v1/accounts/{sam}/links");
+    let links = json(send(&s, ON_LAN, Method::GET, &uri, Some(&owner), None).await).await;
+    assert_eq!(links[0]["sessions"], 1);
 
     // The same Tailscale user can't join twice.
     let code = s.invitation(&owner).await;
@@ -438,6 +444,11 @@ async fn on_another_tailnet_nobody_signs_in_until_the_owner_turns_it_on_there() 
     let refused = s.sign_in(on_tailnet(SAM)).await;
     assert_eq!(refused.status(), StatusCode::CONFLICT);
     assert_eq!(reason(&json(refused).await), "tailscale_off");
+    // Settings shows it off, so the owner turns it on again there.
+    let shown =
+        json(send(&s, ON_LAN, Method::GET, "/api/v1/sign-in/providers/tailscale", Some(&owner), None).await).await;
+    assert_eq!(shown["enabled"], false);
+    assert_eq!(shown["tailnet"], "elsewhere.example");
 
     // Turned on there, it starts again with no link.
     let now = s.turned_on(&owner).await;

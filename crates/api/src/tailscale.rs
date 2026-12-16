@@ -16,7 +16,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 
-use accounts::sso::{DirectProvider, Refusal, VerifiedIdentity};
+use accounts::sso::{DirectProvider, Refusal, VerifiedIdentity, another_tailnet};
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequestParts, State};
 use axum::http::request::Parts;
@@ -203,7 +203,7 @@ async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) ->
     let Some(status) = running_status(state).await else { return Ok(Reading::Off) };
     // On another tailnet than it was turned on for, its users' ids are
     // others': nobody signs in until the owner turns it on again there.
-    if status.tailnet != provider.tailnet {
+    if another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()) {
         tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
         return Ok(Reading::Off);
     }
@@ -510,12 +510,18 @@ async fn settings_view(
     provider: Option<DirectProvider>,
 ) -> TailscaleSettingsView {
     let status = running_status(state).await;
+    // Moved to another tailnet, it signs nobody in: shown off, so the owner
+    // turns it on again there.
+    let moved = provider
+        .as_ref()
+        .zip(status.as_ref())
+        .is_some_and(|(provider, status)| another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()));
     TailscaleSettingsView {
         reachable: status.is_some(),
         socket: state.tailscale.get().map(tailscale::LocalApi::describe).unwrap_or_default(),
         tailnet: status.as_ref().and_then(|s| s.tailnet.clone()),
         address: status.as_ref().and_then(|s| tailnet_address(s, connection)),
-        enabled: provider.as_ref().is_some_and(|p| p.enabled),
+        enabled: provider.as_ref().is_some_and(|p| p.enabled) && !moved,
         linked: provider.as_ref().map_or(0, |p| p.linked),
         provider: provider.map(|p| p.id),
     }

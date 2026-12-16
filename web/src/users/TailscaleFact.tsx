@@ -7,11 +7,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Trans, useTranslation } from "react-i18next";
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { ownSignInQuery, type Account } from "../account/data";
 import { UnlinkAsk } from "../account/parts";
 import { useSay } from "../settings/common";
-import { Button, mono } from "../ui";
+import { asError, Button, mono, Problem } from "../ui";
 import { accountLinksQuery, nameOf, tailscaleSettingsQuery } from "./data";
 
 export function TailscaleFact(props: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
@@ -38,22 +38,24 @@ function OwnFact({ ownMain }: { ownMain: boolean }) {
 }
 
 /** A fact's term and what it says: linked to whom, or not. */
-function Fact({ linked, action, children }: { linked?: string; action?: ReactNode; children?: ReactNode }) {
+function Fact(props: { linked?: string; action?: ReactNode; problem?: ReactNode; children?: ReactNode }) {
+  const { linked, action, problem, children } = props;
   const { t } = useTranslation("users");
   return (
     <div className="contents">
       <dt className="text-ink-soft">{t("tailscale.title")}</dt>
       <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {linked ? (
-          <>
-            <span>
-              <Trans t={t} i18nKey="tailscaleFact.linkedTo" values={{ login: linked }} components={{ mono }} />
-            </span>
-            {action}
-          </>
-        ) : (
-          t("tailscaleFact.notLinked")
-        )}
+        {problem ??
+          (linked ? (
+            <>
+              <span>
+                <Trans t={t} i18nKey="tailscaleFact.linkedTo" values={{ login: linked }} components={{ mono }} />
+              </span>
+              {action}
+            </>
+          ) : (
+            t("tailscaleFact.notLinked")
+          ))}
         {children}
       </dd>
     </div>
@@ -88,8 +90,12 @@ function TheirFact({ account, manage }: { account: Account; manage: boolean }) {
       void client.invalidateQueries({ queryKey: tailscaleSettingsQuery.queryKey });
     },
   });
-  // Shown while signing in with Tailscale is on, or the account is still
-  // linked; never from links that couldn't be read (another administrator's).
+  // Another administrator's links are the owner's to read: nothing is said.
+  if (links.error instanceof Failure && links.error.status === 403) return null;
+  if (links.error) {
+    return <Fact problem={<Problem error={asError(links.error)} retry={() => void links.refetch()} />} />;
+  }
+  // Shown while signing in with Tailscale is on, or the account is still linked.
   if (!links.data || (!link && !settings.data?.enabled)) return null;
   return (
     <Fact
