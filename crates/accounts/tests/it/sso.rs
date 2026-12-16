@@ -142,6 +142,13 @@ async fn setup() -> Setup {
 }
 
 impl Setup {
+    /// Writes to the database as the server never would.
+    async fn tamper(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     /// The sign-out hints sessions keep, as they're kept.
     async fn hints_kept(&self) -> Vec<Vec<u8>> {
         sqlx::query_scalar("SELECT sign_out_hint_sealed FROM sessions WHERE sign_out_hint_sealed IS NOT NULL")
@@ -702,4 +709,41 @@ async fn signing_out_at_the_provider_is_a_setting_and_its_hint_is_kept_sealed_on
     let change = ProviderChange { sign_out_there: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
     assert!(s.hints_kept().await.is_empty(), "turned off, the hints go");
+}
+
+#[tokio::test]
+async fn a_sign_out_hint_is_bound_to_its_session_renewed_by_confirming_and_goes_with_the_link() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    let before = s.sign_in(identity("sub-16", "lee", &[])).await;
+    let change = ProviderChange { sign_out_there: Some(true), ..ProviderChange::default() };
+    s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
+    let after = token(&s.sign_in(identity("sub-16", "lee", &[])).await);
+
+    // Copied to another session's row, a hint doesn't open there.
+    s.tamper(
+        "UPDATE sessions SET (sign_out_hint_nonce, sign_out_hint_sealed) =
+            (SELECT sign_out_hint_nonce, sign_out_hint_sealed FROM sessions WHERE sign_out_hint_sealed IS NOT NULL)
+         WHERE sign_out_hint_sealed IS NULL AND link_id IS NOT NULL",
+    )
+    .await;
+    let address = s.accounts.sso_sign_out_address(&token(&before)).await.unwrap().unwrap();
+    assert!(address.contains("hint=&"), "{address}");
+
+    // Confirming through the provider keeps its newer ID token.
+    let mut fresh = identity("sub-16", "lee", &[]);
+    fresh.auth_time = Some(1_795_000_000_000);
+    fresh.sign_out_hint = Some("newer.id.token".into());
+    let viewer = s.viewer(&before).await;
+    let (finished, _) = s.through(Start::Confirm { viewer: &viewer }, Ok(fresh), Some(&token(&before))).await;
+    assert!(matches!(finished, Finished::Confirmed { .. }), "{finished:?}");
+    let address = s.accounts.sso_sign_out_address(&token(&before)).await.unwrap().unwrap();
+    assert!(address.contains("hint=newer.id.token"), "{address}");
+    let address = s.accounts.sso_sign_out_address(&after).await.unwrap().unwrap();
+    assert!(address.contains("hint=id.token.hint"), "the other session's own: {address}");
+
+    // The link gone (unlinked, the provider removed, a new issuer), the
+    // session can't sign out there: its hint goes too.
+    s.tamper("DELETE FROM sign_in_links").await;
+    assert!(s.hints_kept().await.is_empty());
 }

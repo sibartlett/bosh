@@ -340,6 +340,21 @@ impl Accounts {
                 )
                 .execute(&mut *tx)
                 .await?;
+                // The provider's newer ID token is the hint from now on.
+                if let Some(hint) = start.sign_out_hint.as_deref()
+                    && let Some(sealed) = self.seal_sign_out_hint(&mut tx, link, session, hint).await?
+                {
+                    sqlx::query!(
+                        "UPDATE sessions SET sign_out_hint_nonce = ?2, sign_out_hint_sealed = ?3
+                         WHERE id = ?1 AND account_id = ?4",
+                        session,
+                        sealed.nonce,
+                        sealed.sealed,
+                        account
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 tx.commit().await?;
                 audit(provider.id, Some(account), "confirmed through the provider");
                 Ok(Finished::Confirmed { return_to })
@@ -679,7 +694,12 @@ impl Accounts {
         // let go: the provider is asked to sign out without one.
         let hint = match (row.sign_out_hint_nonce, row.sign_out_hint_sealed) {
             (Some(nonce), Some(sealed)) => {
-                super::open_text(&self.sso().hint_sealer, row.session.as_bytes(), &seal::Sealed { nonce, sealed })
+                let opened =
+                    super::open_text(&self.sso().hint_sealer, row.session.as_bytes(), &seal::Sealed { nonce, sealed });
+                if opened.is_none() {
+                    tracing::info!(provider = %row.provider, "a session's sign-out hint couldn't be opened: signing out there without it");
+                }
+                opened
             }
             _ => None,
         };

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET sign_out_hint_nonce = ?2, sign_out_hint_sealed = ?3\n                         WHERE id = ?1 AND account_id = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e0f50f30689383f7135ff526d5eaced18ddedee843f2b356887f11c083abfb05"
+}

@@ -668,9 +668,10 @@ Every way in besides a password feeds one layer, written once:
   too is a setting (off by default), by its end-session address, with
   the ID token as the hint. A session keeps that token only while the
   setting is on, sealed with a key from `secret.key` and bound to the
-  session ([ops.md](ops.md#keys)); turning the setting off drops every
-  session's token, and a session from while it was off signs out there
-  without one.
+  session ([ops.md](ops.md#keys)); confirming through the provider
+  keeps its newer one. Turning the setting off, or the session's link
+  going, drops it; a session without one (from while the setting was
+  off, or whose token doesn't open) signs out there without a hint.
 - **Changing the issuer** is another provider: it unlinks every account
   linked to the old one. The form says how many, names the accounts with
   no password, and asks first, and the client secret is typed again for
