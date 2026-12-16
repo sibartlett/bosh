@@ -4604,7 +4604,12 @@ fn plan_parts(
                 Some(codec) if converted.iter().all(|r| r.codec == codec) => codec,
                 _ => AudioCodec::Aac,
             };
-            let channels = converted.iter().filter_map(|r| r.channels).min();
+            let fewest = converted.iter().filter_map(|r| r.channels).min();
+            // AAC no part was converted to keeps to what the device decodes.
+            let channels = match codec {
+                AudioCodec::Aac => fewest.map(|n| crate::decide::aac_channels(input.profile, n)),
+                _ => fewest,
+            };
             for (_, decision) in &mut parts {
                 let Some(audio) = decision.stream.as_mut().and_then(|s| s.audio.as_mut()) else { continue };
                 let stream_index = audio.stream_index.or(decision.audio);

@@ -121,6 +121,13 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   reverse proxy needs nothing extra.
 - Every port can be changed; the server listens on every address unless
   told one.
+- **HTTP/1 answers** write their header names title-cased
+  (`Content-Length`, `Content-Range`, not `content-length`): older
+  Samsung TVs read a file's size only from those written with capitals,
+  and refuse every seek in a file whose size they don't know. HTTP's
+  names are otherwise read in any case, so nothing else minds. A
+  request's head not sent within 30 seconds (the first, or the next on a
+  connection kept open) lets the connection go.
 
 ## Configuration
 

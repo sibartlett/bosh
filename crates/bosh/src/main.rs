@@ -882,7 +882,7 @@ async fn wait_for_keys(
     let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, done)));
     let mut ending = unlocked.clone();
     let was_unlocked = unlocked.clone();
-    let serving = axum_serve(listener, router, async move {
+    let serving = api::serving::serve(listener, router, async move {
         let _ = ending.wait_for(|&done| done).await;
     });
     tracing::warn!(
@@ -911,15 +911,6 @@ async fn wait_for_keys(
             Err(err) => Err(RunError::Serve(err)),
         },
     }
-}
-
-/// Serves `router` on `listener` until `until`.
-fn axum_serve(
-    listener: tokio::net::TcpListener,
-    router: axum::Router,
-    until: impl Future<Output = ()> + Send + 'static,
-) -> impl Future<Output = io::Result<()>> {
-    std::future::IntoFuture::into_future(axum::serve(listener, router).with_graceful_shutdown(until))
 }
 
 /// Stops watching locations, its watches with it; past a short wait, it's

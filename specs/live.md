@@ -774,6 +774,10 @@ Wave 2 settled these:
   `video` and `audio`, by FFmpeg's names, null for what it plays. HLS the
   transcoder can't make is refused `unavailable`, as a play's stream it
   can't make is; `offline` where the tuner stopped meanwhile.
+  A device's audio codecs count here whatever their channels: a channel's
+  AAC is copied whatever its channels, though a film's 5.1 AAC is
+  converted for a device that decodes AAC in stereo only
+  ([playback.md](playback.md#how-a-copy-plays)).
 - **A smaller picture.** A player that can't decode the channel's picture
   as the transcoder makes it (a browser and 4K H.264) asks
   `POST /live/sessions/{id}/smaller`: where the HLS it reads is taller

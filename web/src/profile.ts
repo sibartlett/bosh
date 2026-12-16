@@ -84,6 +84,8 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     hdr: [],
     audio_decode: audio,
     audio_passthrough: [],
+    // A browser says nothing of a codec's channels: each decodes at the output's.
+    audio_decode_channels: {},
     // Safari, which plays HLS itself and has AirPlay, mixes 5.1 down to the speakers it has, so a 5.1 track plays
     // as it is there. Elsewhere two channels, as a conversion for Media Source keeps to: other browsers that play
     // HLS themselves (Chrome's, lately) aren't known to mix down as well.

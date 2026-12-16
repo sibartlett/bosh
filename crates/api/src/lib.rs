@@ -85,6 +85,7 @@ mod schedules_direct;
 mod search;
 mod server_logs;
 mod server_numbers;
+pub mod serving;
 mod settings;
 mod setup;
 mod show_marks;
@@ -823,12 +824,10 @@ impl Api {
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
         // limits (behind a named proxy, the client's: `proxies`).
-        let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
-        let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
+        serving::serve(listener, self.router(), async move {
             // Ends on the stop, or if the API is gone.
             let _ = stopping.wait_for(|&stop| stop).await;
-        });
-        std::future::IntoFuture::into_future(serve)
+        })
     }
 
     /// Stops taking requests: `/health/ready` and the API answer `503`,

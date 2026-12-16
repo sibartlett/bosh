@@ -204,6 +204,8 @@ dependencies = [
  "futures-util",
  "http-body",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "i18n",
  "image",
  "integrations",
@@ -531,7 +533,6 @@ version = "0.0.0"
 dependencies = [
  "accounts",
  "api",
- "axum",
  "backups",
  "cast",
  "catalog",

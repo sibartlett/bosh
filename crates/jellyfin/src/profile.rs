@@ -11,7 +11,8 @@
 //! a profile that names no ranges has it tone mapped.
 //!
 //! Not yet: codec profiles' `ApplyConditions` (their limits apply to every
-//! video of the codec), and limits by bitrate per codec.
+//! video of the codec, and its audio channels every track), and limits by
+//! bitrate per codec.
 
 use playback::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use serde_json::Value;
@@ -163,7 +164,7 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             ..VideoDecoder::default()
         })
         .collect();
-    let mut per_codec_channels: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut per_codec_channels: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for p in array(field(profile, "CodecProfiles")) {
         let kind = text(field(p, "Type")).unwrap_or_default().to_ascii_lowercase();
         let codecs: Vec<String> = names(field(p, "Codec")).iter().map(|c| codec(c)).collect();
@@ -176,21 +177,27 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             let value = text(field(condition, "Value")).unwrap_or_default();
             let number = value.trim().parse::<f64>().ok().filter(|n| n.is_finite() && *n > 0.0);
             let at_most = matches!(how.as_str(), "lessthanequal" | "equals");
-            // A video's audio: a limit for every codec is the device's;
-            // limits for codecs alone are, once every codec it decodes has
-            // one, the largest of them, as the server's profiles have one
-            // limit. Audio profiles are music's.
+            // A video's audio: a limit for every codec is the device's
+            // output's; a limit for codecs alone is kept for each (a track
+            // of one with more channels is converted), and once every codec
+            // it decodes has one, the largest of them is the output's. A
+            // limit for some files only (a container, `ApplyConditions`) is
+            // taken for all: a track converted needlessly, or in fewer
+            // channels, beats one played with no sound.
+            // Audio profiles are music's.
             if kind.starts_with("videoaudio") {
                 if property == "audiochannels"
                     && at_most
                     && let Some(n) = number
                 {
+                    // A part of a channel is one.
+                    let n = (n.ceil() as u32).max(1);
                     if codecs.is_empty() {
-                        out.audio_channels = out.audio_channels.min(n as u32);
+                        out.audio_channels = out.audio_channels.min(n);
                     }
                     for codec in &codecs {
-                        let limit = per_codec_channels.entry(codec.clone()).or_insert(n as u32);
-                        *limit = (*limit).min(n as u32);
+                        let limit = per_codec_channels.entry(codec.clone()).or_insert(n);
+                        *limit = (*limit).min(n);
                     }
                 }
                 continue;
@@ -247,6 +254,7 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
     if let Some(most) = every_codec.and_then(|limits| limits.into_iter().max()) {
         out.audio_channels = out.audio_channels.min(most);
     }
+    out.audio_decode_channels = per_codec_channels;
     if let Some(p) = hls_profile(profile) {
         let container = text(field(p, "Container")).unwrap_or_default().to_ascii_lowercase();
         let segments = if matches!(container.as_str(), "mp4" | "fmp4") { Segments::Fmp4 } else { Segments::Ts };
@@ -351,6 +359,8 @@ mod tests {
         assert_eq!(out.hdr, [Hdr::Hdr10], "Dolby Vision only as its HDR10 base layer");
         assert_eq!(out.hls.as_ref().unwrap().segments, [Segments::Fmp4]);
         assert_eq!(out.audio_channels, 6, "one codec's limit, and music's, aren't the device's");
+        assert_eq!(out.decoded_channels("aac"), Some(2), "but AAC's is kept");
+        assert!(out.plays_track("aac", 2) && !out.plays_track("aac", 6) && out.plays_track("ac3", 6));
         let stereo = json!({
             "DirectPlayProfiles": [{ "Type": "Video", "Container": "mp4", "VideoCodec": "h264", "AudioCodec": "aac,ac3" }],
             "CodecProfiles": [
@@ -362,6 +372,44 @@ mod tests {
             device_profile(Some(&stereo), Asked::default()).unwrap().audio_channels,
             2,
             "every codec's limit is"
+        );
+        // A Roku's: AAC in stereo, AC-3 in 5.1. 5.1 AAC is converted, not
+        // played as it is with no sound; a device that says nothing of a
+        // codec decodes it whatever its channels.
+        let roku = json!({
+            "DirectPlayProfiles": [{ "Type": "Video", "Container": "mkv,mp4", "VideoCodec": "h264", "AudioCodec": "aac,ac3,mp3" }],
+            "CodecProfiles": [
+                { "Type": "VideoAudio", "Codec": "aac", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }] },
+                { "Type": "VideoAudio", "Codec": "AAC,ac3", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "6" }] }
+            ]
+        });
+        let roku = device_profile(Some(&roku), Asked::default()).unwrap();
+        assert_eq!(roku.audio_channels, CHANNELS_UNSAID, "not every codec has a limit");
+        let limits: Vec<(&str, u32)> = roku.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
+        assert_eq!(limits, [("aac", 2), ("ac3", 6)], "the lowest of a codec's");
+        assert!(!roku.plays_track("aac", 6) && roku.plays_track("ac3", 6) && roku.plays_track("mp3", 6));
+        // A limit for some files only is taken for all.
+        let some = json!({
+            "DirectPlayProfiles": [{ "Type": "Video", "Container": "mkv,ts", "VideoCodec": "h264", "AudioCodec": "aac,ac3" }],
+            "CodecProfiles": [
+                { "Type": "VideoAudio", "Codec": "aac", "Container": "ts", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }] },
+                { "Type": "VideoAudio", "Codec": "ac3", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "2" }],
+                  "ApplyConditions": [{ "Condition": "Equals", "Property": "IsSecondaryAudio", "Value": "true" }] },
+                { "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "0.5" }],
+                  "ApplyConditions": [{ "Condition": "Equals", "Property": "IsSecondaryAudio", "Value": "true" }] }
+            ]
+        });
+        let some = device_profile(Some(&some), Asked::default()).unwrap();
+        let limits: Vec<(&str, u32)> = some.audio_decode_channels.iter().map(|(c, n)| (c.as_str(), *n)).collect();
+        assert_eq!((limits.as_slice(), some.audio_channels), (&[("aac", 2), ("ac3", 2)][..], 1));
+        let half = json!({
+            "DirectPlayProfiles": [{ "Type": "Video", "Container": "mkv", "AudioCodec": "aac" }],
+            "CodecProfiles": [{ "Type": "VideoAudio", "Codec": "aac", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": "0.5" }] }]
+        });
+        assert_eq!(
+            device_profile(Some(&half), Asked::default()).unwrap().decoded_channels("aac"),
+            Some(1),
+            "a part is one"
         );
         assert_eq!(out.subtitles, ["subrip", "webvtt"], "WebVTT beside");
         let hls_only = json!({

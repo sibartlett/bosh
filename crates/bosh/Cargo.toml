@@ -14,7 +14,6 @@ path = "src/main.rs"
 [dependencies]
 accounts.workspace = true
 api.workspace = true
-axum.workspace = true
 backups.workspace = true
 cast.workspace = true
 catalog.workspace = true

@@ -132,6 +132,7 @@ interface DeviceProfile {
   dolby_vision_profiles?: { profile: number; max_level?: number }[];
   audio_decode: string[];               // decoded on the device
   audio_passthrough: string[];          // sent as they are to a receiver: "ac3", "eac3", "truehd", "dts"
+  audio_decode_channels: Record<string, number>; // the most it decodes of a codec, where fewer than others: { aac: 2 }
   audio_channels: number;               // the most the output takes: 2, 6, 8
   subtitles: string[];                  // shown by the player itself: "webvtt", "subrip", "ass", "hdmv_pgs_subtitle"
   picture_subtitles_beside: boolean;    // shows picture subtitles fetched beside an HLS stream
@@ -289,14 +290,23 @@ The method is the first of these that works:
 |---|---|
 | `direct` | The device plays the container, the video and the chosen audio track; the dynamic range shows; the subtitles are none, or ones the player shows itself; the bitrate fits the quality; and the chosen audio is the file's default or the player switches tracks |
 | `remux` | The device plays the video and audio but not the container, or needs another audio track it can't switch to: both are copied into HLS |
-| `audio` | The device plays the video but not the chosen audio: the video is copied, the audio converted |
+| `audio` | The device plays the video but not the chosen audio (its codec, or its channels: below): the video is copied, the audio converted |
 | `transcode` | Anything else: a codec, profile, level, size, frame rate or bit depth the device lacks; HDR it can't show; picture subtitles it can't draw; a quality below the file |
 
 - Converted video is H.264 or HEVC, whichever the device plays and the
   transcoder encodes in real time (HEVC only with a hardware encoder);
-  converted audio is AAC, at the device's channels up to 5.1, or AC-3 or
-  E-AC-3 where it passes them through and the source has more than two
-  channels.
+  converted audio is AAC, at the device's channels up to 5.1 and no more
+  than it decodes of AAC, or AC-3 or E-AC-3 where it passes them through
+  and the source has more than two channels.
+- **A codec's channels**: a device may decode a codec with fewer
+  channels than its others (`audio_decode_channels`: a Roku plays 5.1 AAC
+  with no sound, though it decodes 5.1 AC-3). A track of that codec with
+  more channels isn't played or copied into a stream as it is, unless the
+  device passes the codec through: it's converted, its reason
+  `audio_codec`. A codec left out decodes whatever its channels, as it
+  does for a device that says nothing of them. Live TV isn't decided
+  this way: a channel's AAC is copied whatever its channels
+  ([live.md](live.md#as-built-tuning)).
 - A file the transcoder hasn't probed, or whose keyframes it doesn't know
   yet, plays as a transcode until they're read.
 - `method: "direct"` in the request plays the file as it is whatever the
@@ -342,7 +352,8 @@ Without a track asked for, the server chooses, as Pley does:
   ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description unless chosen); then the one this device plays best: as it is
-  rather than converted; the channels its output takes, a mix made for no
+  rather than converted (its codec, with no more channels than the device
+  decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
   cheapest to convert; then the file's default.
 - **The default track keeps a file playing as it is**: on a device that
@@ -763,9 +774,10 @@ them:
     one SDR), every part is made SDR. Parts whose sound would differ
     (copied in other codecs, channels or sample rates, or converted
     unalike) all have it converted: to the codec each would be converted
-    to where they agree, else AAC, in the fewest channels any has, at
-    48 kHz; a part without sound is left out of it. A transcoder that
-    doesn't take the rate (no `audio_sample_rate`) isn't asked one, and
+    to where they agree, else AAC, in the fewest channels any has (and no
+    more than the device decodes of AAC), at 48 kHz; a part without
+    sound is left out of it. A transcoder that doesn't take the rate (no
+    `audio_sample_rate`) isn't asked one, and
     keeps each part's at 44.1 or 48 kHz, so sound that differs only in
     its rate isn't converted there: parts at both still play, the
     stream changing rate at the join as it did before the rate was asked

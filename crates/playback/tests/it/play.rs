@@ -2019,6 +2019,30 @@ async fn parts_whose_sound_differs_are_all_converted_to_one_sound() {
     assert!(jobs.iter().all(|(_, j)| j.video.as_ref().is_some_and(|v| v.mode == transcoder_api::VideoMode::Copy)));
 }
 
+#[tokio::test]
+async fn parts_joined_in_aac_keep_to_the_channels_it_decodes_of_aac() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd1.mkv".into(), "eac3".into(), 6, None));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "dts".into(), 6, None));
+    let s = two_parts(&fake).await;
+    // A 5.1 receiver, AAC decoded in stereo only, retried with the sound
+    // converted: the first part becomes AC-3 (not E-AC-3 again), the
+    // second E-AC-3, so the two are joined in AAC, in stereo.
+    let receiver = DeviceProfile {
+        audio_decode: vec!["aac".into()],
+        audio_decode_channels: [("aac".to_owned(), 2)].into(),
+        audio_passthrough: vec!["eac3".into(), "ac3".into()],
+        audio_channels: 6,
+        ..plays_it_all()
+    };
+    let request = PlayRequest { no_copy: playback::NoCopy { video: false, audio: true }, ..s.request(receiver) };
+    s.playback.play(sam_on(TV), request).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let sounds: Vec<_> = jobs.iter().map(|(_, j)| j.audio.as_ref().map(|a| (a.codec, a.channels))).collect();
+    let aac = Some((transcoder_api::AudioCodec::Aac, Some(2)));
+    assert_eq!(sounds, [aac, aac]);
+}
+
 /// Two parts streamed, played into the second long enough for the first's
 /// job to expire.
 async fn first_part_expired(fake: &Fake, s: &Setup, profile: DeviceProfile) -> Played {

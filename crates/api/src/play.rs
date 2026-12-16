@@ -197,6 +197,12 @@ pub(crate) struct ProfileBody {
     audio_decode: Vec<String>,
     /// Audio sent as it is to a receiver: `ac3`, `eac3`, `truehd`, `dts`.
     audio_passthrough: Vec<String>,
+    /// The most channels it decodes of a codec, for codecs it decodes with
+    /// fewer than others: `{"aac": 2}` for a player that plays AAC in
+    /// stereo only. A track with more is converted, unless the codec is
+    /// passed through; codecs left out, or at 0, decode whatever their
+    /// channels.
+    audio_decode_channels: std::collections::BTreeMap<String, u32>,
     /// The most channels its output takes; 2 if left out.
     audio_channels: Option<u32>,
     /// Subtitles the player shows itself.
@@ -278,6 +284,7 @@ impl ProfileBody {
             hdr: self.hdr.iter().filter_map(|h| Hdr::named(h)).collect(),
             audio_decode: self.audio_decode,
             audio_passthrough: self.audio_passthrough,
+            audio_decode_channels: self.audio_decode_channels,
             audio_channels: self.audio_channels.unwrap_or(2),
             subtitles: self.subtitles,
             audio_track_switching: self.audio_track_switching,
