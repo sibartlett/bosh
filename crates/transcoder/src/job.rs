@@ -1173,9 +1173,12 @@ impl JobManager {
         };
         // Media info from before probes looked for HDR10's static metadata:
         // Quick Sync's tone mapping does nothing without it (see
-        // `Plan::quick_sync_could_tonemap`), so the first frames say now.
+        // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve and
+        // NVIDIA's tone mapper take 1000 cd/m² where it's missing rather
+        // than PQ's 10,000, so the first frames say now.
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let mut media = if self.ff.caps.qsv_tonemap && !wants_copy && media.video().is_some_and(unknown) {
+        let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10 || self.ff.caps.cuda_tonemap;
+        let mut media = if told && !wants_copy && media.video().is_some_and(unknown) {
             Arc::new(self.with_hdr10_metadata(&input, &media).await)
         } else {
             media
@@ -2301,6 +2304,10 @@ impl JobManager {
     /// too ([`Runtime::opencl_disproved`]). Run as each of its processes
     /// exits.
     fn opencl_taken_back(&self, job: &Job) {
+        // Most exits have nothing to take back: the manager's lock waits.
+        if !job.runtime.lock().opencl_disproved {
+            return;
+        }
         let mut failed = self.opencl_failed.lock();
         let mut rt = job.runtime.lock();
         if rt.opencl_counted && rt.opencl_disproved {
