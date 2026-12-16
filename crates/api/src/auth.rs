@@ -28,7 +28,7 @@ use crate::{AppState, Auth, Viewer};
 pub const SESSION_COOKIE: &str = "bosh_session";
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
-const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
+pub(crate) const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
 
 tokio::task_local! {
     /// The session a request's cookie opened, found once as the request
@@ -255,6 +255,12 @@ fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue
         .or_else(|| headers.get(header::REFERER))
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("https://"));
+    session_cookie_for(token, max_age, https)
+}
+
+/// The session's cookie, `Secure` when `https`: for an answer whose request
+/// says nothing of the page (a provider sending the browser back).
+pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> HeaderValue {
     let secure = if https { "; Secure" } else { "" };
     let cookie = format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
     // Hex and fixed words only: always a valid header value.
@@ -543,11 +549,21 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     "too_many_app_passwords",
                     Text::new("apps.tooManyAppPasswords").with("most", accounts::app_passwords::APP_PASSWORDS_AT_MOST),
                 ),
+                Clash::AlreadyLinked => ("already_linked", Text::new("signIn.alreadyLinked")),
+                Clash::NotLinked => ("not_linked", Text::new("signIn.notLinked")),
+                Clash::LinkedElsewhere => ("linked_elsewhere", Text::new("signIn.linkedElsewhere")),
+                Clash::ProviderOff => ("sso_off", Text::new("signIn.off")),
+                // Said with the counts by the route that saves a provider.
+                Clash::IssuerChange => ("issuer_change", Text::new("signIn.issuerChange").with("linked", "")),
+                Clash::AnyoneUnconfirmed => ("anyone_unconfirmed", Text::new("signIn.anyoneUnconfirmed")),
+                Clash::OnlyWayIn => ("only_way_in", Text::new("signIn.onlyWayIn")),
+                Clash::NoPassword => ("no_password", Text::new("signIn.noPassword")),
             };
             ApiError::new(ErrorCode::Conflict, words)
                 .with_details(serde_json::json!({ "reason": reason }))
                 .into_response()
         }
+        AccountsError::Provider(err) => crate::sso::provider_error(&err),
         err @ (AccountsError::Hash(HashError::Failed) | AccountsError::Db(_)) => {
             tracing::error!("the accounts failed: {err}");
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
@@ -583,6 +599,9 @@ fn refused(why: Refused) -> Text {
         Refused::Birthday => Text::new("limits.invalid.birthday"),
         Refused::Label => Text::new("limits.invalid.labels"),
         Refused::TooManyLabels => Text::new("limits.invalid.tooManyLabels"),
+        Refused::Group => Text::new("signIn.group").with("most", accounts::sso::GROUP_AT_MOST),
+        Refused::Kind => Text::new("signIn.kind"),
+        Refused::Address => Text::new("signIn.address"),
     }
 }
 
@@ -603,6 +622,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::QuickConnectOff => "quickConnect.off",
         Forbid::AppearanceNotYours => "household.appearanceNotYours",
         Forbid::PlayingNotYours => "household.playingNotYours",
+        Forbid::ConfirmThroughProvider => "signIn.confirmThroughProvider",
     })
 }
 
@@ -624,6 +644,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::QuickConnectOff => "quick_connect_off",
         Forbid::AppearanceNotYours => "appearance_not_yours",
         Forbid::PlayingNotYours => "playing_not_yours",
+        Forbid::ConfirmThroughProvider => "confirm_through_provider",
     }
 }
 
@@ -783,7 +804,10 @@ pub(crate) struct SignOutRequest {
     operation_id = "sign_out",
     tag = "auth",
     request_body(content = Option<SignOutRequest>, description = "Optional: what was playing, and where it stopped"),
-    responses((status = 204, description = "Signed out")),
+    responses(
+        (status = 200, description = "Signed out; the browser goes on to sign out at the provider that signed it in", body = SignedOut),
+        (status = 204, description = "Signed out"),
+    ),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
@@ -792,14 +816,32 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
     if let Some(viewer) = state.auth.viewer(&headers).await {
         crate::play::stop_at(&state, viewer.profile, request.playback).await;
     }
-    if let Some(token) = session_token(&headers)
-        && let Err(err) = state.accounts.sign_out(token).await
-    {
-        return error(err);
+    let mut at_provider = None;
+    if let Some(token) = session_token(&headers) {
+        // Asked before the session ends: what signed it in. Signing out
+        // here never waits on it.
+        at_provider = state.accounts.sso_sign_out_address(token).await.unwrap_or_else(|err| {
+            tracing::warn!("can't read where to sign out at the provider: {err}");
+            None
+        });
+        if let Err(err) = state.accounts.sign_out(token).await {
+            return error(err);
+        }
     }
-    let mut response = StatusCode::NO_CONTENT.into_response();
+    let mut response = match at_provider {
+        Some(address) => Json(SignedOut { sign_out_at: address }).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    };
     response.headers_mut().insert(header::SET_COOKIE, session_cookie(&headers, "", 0));
     response
+}
+
+/// Signed out here, and where to go to sign out at the single sign-on
+/// provider that signed this session in, where the owner turned that on.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SignedOut {
+    /// The provider's end-session address: the web client goes there next.
+    sign_out_at: String,
 }
 
 /// Who is signed in.
@@ -961,6 +1003,7 @@ mod tests {
             main: true,
             confirmed: false,
             password_change_needed: false,
+            granted: false,
         };
         assert_eq!(find(&accounts, &token).await.unwrap(), None, "the database has no such session");
         // Found as the request came in: the database isn't asked again.
