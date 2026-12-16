@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/job.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; the automatic preset's rework from commit
-// b1699ddf1, #301), Copyright (c) 2026 the Pley authors.
+// b1699ddf1, #301; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
 //! HLS transcode jobs.
 //!
 //! A job owns a fixed segment layout (its VOD playlist never changes) and at
@@ -359,8 +359,9 @@ pub struct JobManager {
     /// last failed: a driver reset is no reason to give the decoder up for
     /// good.
     decode_failed: Mutex<HashMap<String, Instant>>,
-    /// The jobs whose process tone mapping Dolby Vision on OpenCL failed
-    /// before its first segment ([`Runtime::opencl_failed`]), and when:
+    /// The playbacks ([`playback_id`]) whose process tone mapping HDR on
+    /// OpenCL failed before its first segment ([`Runtime::opencl_failed`]),
+    /// and when:
     /// while [`OPENCL_FAILURES`] of them are within [`LATCH_HOLDS`], no job
     /// goes there. A file that can't be read fails there too.
     opencl_failed: Mutex<HashMap<String, Instant>>,
@@ -783,6 +784,14 @@ struct Runtime {
     /// A process tone mapping on OpenCL ([`Share::opencl`]) failed before
     /// its first segment: libplacebo tone maps again, as planned.
     opencl_failed: bool,
+    /// This job is among those OpenCL failed ([`JobManager::opencl_fails`]),
+    /// until the process after that failure shows it wasn't OpenCL's
+    /// ([`JobManager::opencl_taken_back`]).
+    opencl_counted: bool,
+    /// The process after that failure, tone mapping as planned, failed
+    /// before its first segment too: the encoder, the decoder or the file
+    /// failed, not OpenCL.
+    opencl_disproved: bool,
     /// A process whose frames came from Quick Sync's own decoder
     /// ([`Plan::decodes_on_quick_sync`]), which has no software fallback,
     /// failed before its first segment: FFmpeg's decoder paired with the
@@ -792,6 +801,11 @@ struct Runtime {
     /// ([`Plan::decodes_on_rkmpp`]), which has no software fallback, failed
     /// before its first segment: the CPU decodes the video from then on.
     rkmpp_decode_failed: bool,
+    /// NVIDIA's or the Mac's own tone mapping failed before its first
+    /// segment, or its own subtitles at any point: the CPU does them from
+    /// then on, the GPU's decoder and encoder kept
+    /// ([`Plan::without_own_gpu_filters`]).
+    own_gpu_failed: bool,
     /// [`Runtime::rkmpp_decode_failed`] was a guess, FFmpeg having crashed
     /// saying nothing: undone when the hardware encoder fails in the next
     /// process to end by itself, back to whether the job said it decoded
@@ -830,11 +844,18 @@ struct Runtime {
     stop_cost: Option<Duration>,
 }
 
-/// Jobs whose tone mapping on OpenCL failed before its first segment after
-/// which no job is tone mapped there, while they are within
+/// Playbacks whose tone mapping on OpenCL failed before its first segment
+/// after which no job is tone mapped there, while they are within
 /// [`LATCH_HOLDS`]. One alone goes back to libplacebo: a file that fails
 /// every way isn't OpenCL's doing.
 const OPENCL_FAILURES: usize = 3;
+
+/// The playback `job` is for, which the latch counts failures by: a
+/// variant's ([`Job::variants`], `{id}-v{k}`) is its main job's, so one
+/// playback whose renditions all fail counts once.
+fn playback_id(job: &Job) -> &str {
+    job.id.split_once("-v").map_or(job.id.as_str(), |(main, _)| main)
+}
 
 /// How long a decoder or OpenCL failure keeps other jobs off it
 /// ([`JobManager::own_decoder_failed`], [`JobManager::opencl_fails`]).
@@ -856,6 +877,24 @@ impl Runtime {
     /// HDR10+ ([`Plan::quick_sync_would_decode`]).
     fn quick_sync_decodes(&self, plan: &Plan) -> bool {
         plan.quick_sync_would_decode() && self.share.is_some_and(|s| s.base_layer || s.quick_sync)
+    }
+
+    /// HDR10 whose frames FFmpeg's decoder on Direct3D 11 couldn't bring
+    /// OpenCL: Quick Sync's decoder brings libplacebo's again, as planned,
+    /// for the process about to start with `share`, and the CPU decodes
+    /// nothing of it. Not once Quick Sync's decoder failed too: FFmpeg's
+    /// decoder brings libplacebo its frames then, and the CPU may still be
+    /// decoding them.
+    fn decodes_on_quick_sync_again(&mut self, plan: &Plan, share: Option<Share>) {
+        if self.decoded_in_software
+            && !self.qsv_decode_failed
+            && plan.opencl_first()
+            && plan.decodes_on_quick_sync()
+            && !share.is_some_and(|s| s.opencl)
+        {
+            self.decoded_in_software = false;
+            self.warnings.retain(|w| w != GPU_DECODING_FAILED);
+        }
     }
 }
 
@@ -1142,13 +1181,14 @@ impl JobManager {
         };
         // Media info from before probes looked for HDR10's static metadata:
         // Quick Sync's tone mapping does nothing without it (see
-        // `Plan::quick_sync_could_tonemap`), so the first frames say now.
+        // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve takes
+        // 1000 cd/m² where it's missing rather than PQ's 10,000, so the
+        // first frames say now, before the GPU's share is known. NVIDIA's
+        // tone mapper, which does the same, is in the plan (below).
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let mut media = if self.ff.caps.qsv_tonemap && !wants_copy && media.video().is_some_and(unknown) {
-            Arc::new(self.with_hdr10_metadata(&input, &media).await)
-        } else {
-            media
-        };
+        let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10;
+        let read_early = told && !wants_copy && media.video().is_some_and(unknown);
+        let mut media = if read_early { Arc::new(self.with_hdr10_metadata(&input, &media).await) } else { media };
         let mut probed = probing.elapsed();
         let indexing = Instant::now();
         let keyframes = if wants_copy {
@@ -1165,6 +1205,16 @@ impl JobManager {
             Plan::build(&req, media, &self.ff, keyframes.as_deref().map(Vec::as_slice)).map_err(ApiError::BadRequest)
         };
         let mut plan = build(&media)?;
+        // Once a job: a read that found no frames isn't tried again.
+        if !read_early
+            && plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
+            && media.video().is_some_and(unknown)
+        {
+            let probing = Instant::now();
+            media = Arc::new(self.with_hdr10_metadata(&input, &media).await);
+            probed += probing.elapsed();
+            plan = build(&media)?;
+        }
         // Media info from before probes read the pixels' shape, which
         // Rockchip's encoder leaves out of its stream and Bosh writes in:
         // read for a job it encodes, or a lower rendition of one (which
@@ -2128,18 +2178,27 @@ impl JobManager {
         let takes = job.plan.source_rate(&job.media).map_or(0.0, |(pixels, fps)| share::decode_cores(pixels, fps));
         // Dolby Vision goes to OpenCL where it can, its metadata applied
         // without a frame leaving the GPU, where libplacebo gets them whole
-        // through memory: where the GPU falls behind or the CPU has no time
-        // to spare, before Quick Sync's tone mapping of the base layer and
-        // the CPU's decoding. Not once FFmpeg's decoder, whose frames it
-        // takes, failed on the GPU, nor once it failed itself.
+        // through memory, and so does HDR10+, by HDR10's metadata: where the
+        // GPU falls behind or the CPU has no time to spare, before Quick
+        // Sync's tone mapping and the CPU's decoding. HDR10 goes there from
+        // the start. Not once FFmpeg's decoder, whose frames it takes,
+        // failed on the GPU, nor once it failed itself.
         let own_decoder_failed = self.own_decoder_failed(job);
         // Quick Sync's own decoder failed on this video: it neither decodes
         // the base layer nor tone maps (it decodes what it tone maps).
         let qsv_decode_failed = job.runtime.lock().qsv_decode_failed;
-        let opencl = (gpu.behind || held.cpu_busy)
+        // `Plan::opencl_first`: HDR10 from the start, as a job's first
+        // choice; not to move one already running on libplacebo (where a
+        // latch on OpenCL's or the decoder's failures ran out, say), which
+        // would change its picture mid-film.
+        let on_libplacebo = job.runtime.lock().share.is_some_and(|s| !s.opencl);
+        // Asked first, whatever else holds: a failure libplacebo confirmed
+        // since counts against OpenCL here.
+        let opencl_failed = job.plan.opencl_could_tonemap() && self.opencl_fails(job);
+        let opencl = (gpu.behind || held.cpu_busy || (job.plan.opencl_first() && !on_libplacebo))
             && job.plan.opencl_could_tonemap()
             && !own_decoder_failed
-            && !self.opencl_fails(job);
+            && !opencl_failed;
         // Where Quick Sync decodes and scales, its scaler tone maps instead,
         // several times cheaper: where the GPU falls behind, and where the
         // CPU has no time to spare for video Quick Sync would decode in its
@@ -2227,25 +2286,63 @@ impl JobManager {
         failed.contains_key(&key)
     }
 
-    /// Whether OpenCL failed to tone map `job`'s Dolby Vision, or that of
+    /// Whether OpenCL failed to tone map `job`'s HDR, or that of
     /// [`OPENCL_FAILURES`] jobs before it: a driver or an FFmpeg that passed
     /// the start-up test and fails real videos, say. libplacebo tone maps it
-    /// then, as planned.
+    /// then, as planned. The playback counts at once, so that the next jobs
+    /// don't each try OpenCL while this one plays on, and no longer once
+    /// its next process fails before its first segment too
+    /// ([`JobManager::opencl_taken_back`]): an encoder, a decoder or a file
+    /// that fails every way isn't OpenCL's doing. Its renditions started
+    /// after that take libplacebo too.
     fn opencl_fails(&self, job: &Job) -> bool {
         let now = Instant::now();
         let mut failed = self.opencl_failed.lock();
         failed.retain(|_, at| now.duration_since(*at) < LATCH_HOLDS);
         let given_up = failed.len() >= OPENCL_FAILURES;
-        let this = job.runtime.lock().opencl_failed;
-        if this && !given_up && failed.insert(job.id.clone(), now).is_none() {
-            let from_here_on =
-                if failed.len() >= OPENCL_FAILURES { ", and every job for the next half hour" } else { "" };
-            tracing::warn!(
-                job = %job.id,
-                "OpenCL failed to tone map Dolby Vision before its first segment: libplacebo tone maps this job{from_here_on}"
-            );
+        let mut rt = job.runtime.lock();
+        let this = rt.opencl_failed;
+        // A rendition the playback starts after OpenCL failed one of its
+        // others takes libplacebo from its start, as that one went on with:
+        // their pictures match, and it doesn't fail the same way first. One
+        // already running keeps its tone mapper, as it would its picture.
+        let playback = rt.share.is_none() && failed.contains_key(playback_id(job));
+        // Counted by the rendition that put the playback there alone, so that
+        // another's failure disproved doesn't take back one of its own.
+        if this && !rt.opencl_disproved && !given_up && (rt.opencl_counted || !failed.contains_key(playback_id(job))) {
+            rt.opencl_counted = true;
+            if failed.insert(playback_id(job).to_owned(), now).is_none() {
+                let from_here_on =
+                    if failed.len() >= OPENCL_FAILURES { ", and every job for the next half hour" } else { "" };
+                tracing::warn!(
+                    job = %job.id,
+                    "OpenCL failed to tone map HDR before its first segment: libplacebo tone maps this job{from_here_on}"
+                );
+            }
         }
-        this || given_up
+        this || given_up || playback
+    }
+
+    /// Takes `job`'s playback out of those OpenCL failed
+    /// ([`JobManager::opencl_fails`]) once the process after that failure failed before its first segment
+    /// too ([`Runtime::opencl_disproved`]). Run as each of its processes
+    /// exits.
+    fn opencl_taken_back(&self, job: &Job) {
+        // Most exits have nothing to take back: the manager's lock waits.
+        if !job.runtime.lock().opencl_disproved {
+            return;
+        }
+        let mut failed = self.opencl_failed.lock();
+        let mut rt = job.runtime.lock();
+        if rt.opencl_counted && rt.opencl_disproved {
+            rt.opencl_counted = false;
+            if failed.remove(playback_id(job)).is_some() {
+                tracing::info!(
+                    job = %job.id,
+                    "libplacebo failed too where OpenCL seemed to: the playback no longer counts against OpenCL"
+                );
+            }
+        }
     }
 
     /// What the jobs tone mapping on the GPU now need together (see
@@ -2299,7 +2396,7 @@ impl JobManager {
             let opencl = job.plan.opencl_could_tonemap() && !self.opencl_fails(job);
             let learned = match verdict {
                 share::Verdict::CpuBound if opencl => {
-                    "the CPU has no time to spare: OpenCL tone maps Dolby Vision on the GPU".to_owned()
+                    "the CPU has no time to spare: OpenCL tone maps HDR on the GPU".to_owned()
                 }
                 share::Verdict::CpuBound
                     if job.plan.quick_sync_would_decode()
@@ -2311,7 +2408,7 @@ impl JobManager {
                 _ if share.quick_sync => "the GPU falls behind even with Quick Sync tone mapping".to_owned(),
                 _ if share.opencl => "the GPU falls behind even with OpenCL tone mapping".to_owned(),
                 _ if share.quality == TonemapQuality::Fast && opencl => {
-                    "the GPU falls behind even at fast: OpenCL tone maps Dolby Vision".to_owned()
+                    "the GPU falls behind even at fast: OpenCL tone maps HDR".to_owned()
                 }
                 _ if share.quality == TonemapQuality::Fast
                     && job.plan.quick_sync_could_tonemap(&job.media, self.ff.caps.qsv_tonemap) =>
@@ -2450,14 +2547,19 @@ impl JobManager {
         let bitrate = *job.bitrate.lock();
         // Quick Sync's own decoder failed on the video: FFmpeg's in its place.
         // Rockchip's: the CPU's.
-        let (qsv_decode_failed, rkmpp_decode_failed) = {
+        // NVIDIA's or the Mac's own filters: the CPU's.
+        let (qsv_decode_failed, rkmpp_decode_failed, own_gpu_failed) = {
             let rt = job.runtime.lock();
-            (rt.qsv_decode_failed, rt.rkmpp_decode_failed)
+            (rt.qsv_decode_failed, rt.rkmpp_decode_failed, rt.own_gpu_failed)
         };
-        let adjusted = (share.is_some() || bitrate.is_some() || qsv_decode_failed || rkmpp_decode_failed).then(|| {
+        let failed_on_gpu = qsv_decode_failed || rkmpp_decode_failed || own_gpu_failed;
+        let adjusted = (share.is_some() || bitrate.is_some() || failed_on_gpu).then(|| {
             let mut plan = share.map_or_else(|| plan.clone(), |s| plan.with_share(s));
             if qsv_decode_failed {
                 plan = plan.without_quick_sync_decoding();
+            }
+            if own_gpu_failed {
+                plan = plan.without_own_gpu_filters();
             }
             if rkmpp_decode_failed {
                 plan = plan.without_rkmpp_decoding();
@@ -2545,6 +2647,7 @@ impl JobManager {
             rt.quick = quick;
             rt.kind = kind;
             rt.kind_on_cpu = kind_on_cpu;
+            rt.decodes_on_quick_sync_again(&job.plan, share);
             rt.share = share;
             rt.process = Some(ProcessStatus {
                 pid: child.id(),
@@ -2599,6 +2702,7 @@ impl JobManager {
         let mut yielded = slot.yielded();
         let mut slot = slot;
         let metrics = self.metrics.clone();
+        let manager = Arc::downgrade(self);
         let job_ref = job.clone();
         let next_ref = next.clone();
         let pace_ref = pace.clone();
@@ -2683,6 +2787,9 @@ impl JobManager {
             if job_ref.on_exit(generation, end, at, status, killed, reason, &tail, &metrics) && place == Place::Memory {
                 // The segment it was making, half made, takes no memory.
                 job_ref.drop_unmade(at, generation);
+            }
+            if let Some(manager) = manager.upgrade() {
+                manager.opencl_taken_back(&job_ref);
             }
             let _ = exit_tx.send(true);
             job_ref.notify.notify_waiters();
@@ -3422,6 +3529,23 @@ impl Job {
         // encoder's only by the next process to end by itself: one stopped,
         // or made ahead, says nothing either way.
         let guessed = if killed || self.making_ahead() { None } else { rt.rkmpp_decode_guessed.take() };
+        // The process after OpenCL's failure, tone mapping as planned,
+        // failing before it made anything too shows the fault was elsewhere
+        // (the encoder, the decoder, the file), as every HDR10 job's first
+        // process on Intel's GPU on Windows tone maps on OpenCL
+        // (`Plan::opencl_first`): the job no longer counts against OpenCL
+        // (`JobManager::opencl_taken_back`). Not Quick Sync's tone mapping,
+        // which a job takes after OpenCL where the GPU falls behind or the
+        // CPU has no time to spare: it fails on the same driver as OpenCL
+        // may, which says nothing of it.
+        if rt.opencl_failed
+            && !killed
+            && !success
+            && !rt.share.is_some_and(|s| s.opencl || s.quick_sync)
+            && process.as_ref().is_some_and(|p| next == p.start_segment)
+        {
+            rt.opencl_disproved = true;
+        }
         if killed {
             rt.state = JobState::Idle;
         } else if success {
@@ -3462,6 +3586,18 @@ impl Job {
                 // video's: the next process tone maps as planned, and this
                 // one doesn't count against the segment.
                 rt.opencl_failed = true;
+            } else if !rt.own_gpu_failed
+                && rt.encoder_override.is_none()
+                && ((made_nothing && self.plan.tonemaps_on_own_gpu()) || self.plan.burns_on_own_gpu())
+            {
+                // So is NVIDIA's or the Mac's own tone mapping failing before
+                // it made anything, or its own subtitles whenever (the first
+                // may come late): the CPU does them for the next process, the
+                // GPU's decoder and encoder kept, as a conversion does, and
+                // this one doesn't count against the segment. A second
+                // failure is the encoder's or the video's (below).
+                tracing::warn!(job = %self.id, "the GPU's own tone mapping or subtitles failed: on the CPU instead");
+                rt.own_gpu_failed = true;
             } else if made_nothing && !rt.qsv_decode_failed && self.quick_sync_decoded(&rt) {
                 // So is Quick Sync's own decoder failing before it made
                 // anything, which has no software fallback: the next process
@@ -3677,7 +3813,11 @@ impl Job {
         let paused =
             self.process.try_lock().is_ok_and(|guard| guard.as_ref().is_some_and(|p| p.running() && p.halted()));
         let rt = self.runtime.lock();
-        let mut video = self.plan.video_plan(&self.media, rt.encoder_override.as_ref());
+        let mut video = if rt.own_gpu_failed {
+            self.plan.without_own_gpu_filters().video_plan(&self.media, rt.encoder_override.as_ref())
+        } else {
+            self.plan.video_plan(&self.media, rt.encoder_override.as_ref())
+        };
         // The bitrate its player asked for since (see `JobManager::set_bitrate`).
         if let (Some(v), Some(kbps)) = (video.as_mut().filter(|v| v.mode != VideoMode::Copy), *self.bitrate.lock()) {
             v.bitrate_kbps = Some(kbps);
@@ -3718,9 +3858,18 @@ impl Job {
                 if !rt.decoded_in_software || quick_sync_decodes {
                     v.pipeline = intel.pipeline;
                 }
+                // OpenCL's frames come from FFmpeg's decoder on Direct3D 11,
+                // HDR10's in place of Quick Sync's.
+                if share.opencl && !rt.decoded_in_software {
+                    v.decoder = intel.decoder;
+                }
             }
         }
         let mut warnings = self.plan.warnings.clone();
+        // The CPU tone mapping in the GPU's place warns as its plan does.
+        if rt.own_gpu_failed || rt.encoder_override.is_some() {
+            self.plan.warn_without_gpu_tonemapping(&mut warnings);
+        }
         // The CPU decodes no more once Quick Sync took over.
         warnings.extend(rt.warnings.iter().filter(|w| !(quick_sync_decodes && *w == GPU_DECODING_FAILED)).cloned());
         if rt.qsv_decode_failed {
@@ -6343,6 +6492,7 @@ mod tests {
                 }],
                 qsv_tonemap: true,
                 qsv_opencl_dovi: true,
+                qsv_opencl_hdr10: true,
                 opencl_bt2390: true,
                 tonemap_speed: Some(TonemapSpeed { high: 54.0, balanced: 79.0, fast: 118.0 }),
                 ..Default::default()
@@ -6429,6 +6579,126 @@ mod tests {
             let share = jobs.gpu_share(job, true).unwrap();
             assert_eq!((share.opencl, share.cpu_decode, share.quality), (true, false, TonemapQuality::High));
         }
+    }
+
+    /// HDR10 goes to OpenCL from a job's start, alone on the GPU, and
+    /// HDR10+ where the GPU falls behind, as Dolby Vision does, before Quick
+    /// Sync's own tone mapping: FFmpeg's decoder on Direct3D 11 brings it the
+    /// frames in place of Quick Sync's. Where OpenCL failed on it,
+    /// libplacebo tone maps HDR10 as planned, and the job counts against
+    /// OpenCL at once, until libplacebo's process fails before its first
+    /// segment too; Quick Sync's tone mapping takes
+    /// HDR10+ where the GPU falls behind. A job already on libplacebo isn't
+    /// moved to OpenCL.
+    #[tokio::test]
+    async fn hdr10_goes_to_opencl_from_the_start_and_hdr10plus_where_the_gpu_falls_behind() {
+        use transcoder_api::{DynamicRange, StreamKind, Tonemapper, VideoRequest};
+        if !cfg!(windows) {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let ff = iris_xe(dir.path());
+        let video = MediaStream {
+            kind: StreamKind::Video,
+            codec: "hevc".into(),
+            width: Some(3840),
+            height: Some(2160),
+            bit_depth: Some(10),
+            frame_rate: Some(24.0),
+            dynamic_range: Some(DynamicRange::Hdr10),
+            color_transfer: Some("smpte2084".into()),
+            color_primaries: Some("bt2020".into()),
+            color_space: Some("bt2020nc".into()),
+            hdr10_metadata: Some(true),
+            ..Default::default()
+        };
+        let media = MediaInfo { duration_ms: Some(8_000), streams: vec![video], ..Default::default() };
+        let req = JobRequest {
+            input: "/media/movie.mkv".into(),
+            video: Some(VideoRequest { max_height: Some(1080), ..Default::default() }),
+            ..Default::default()
+        };
+        let mut film = job(dir.path(), vec![0, 4_000, 8_000]);
+        film.plan = Plan::build(&req, &media, &ff, None).unwrap();
+        film.media = Arc::new(media.clone());
+        // And HDR10+, planned before the manager takes `ff`.
+        let mut plus = media;
+        plus.streams[0].dynamic_range = Some(DynamicRange::Hdr10plus);
+        plus.streams[0].hdr10plus = Some(true);
+        let plus_plan = Plan::build(&req, &plus, &ff, None).unwrap();
+        let mut plus60 = plus.clone();
+        plus60.streams[0].frame_rate = Some(60.0);
+        let plus60_plan = Plan::build(&req, &plus60, &ff, None).unwrap();
+        let jobs = manager_with(dir.path(), ff);
+
+        // HDR10 alone on the GPU: OpenCL from the start, the frames on the GPU.
+        let share = jobs.gpu_share(&film, true).unwrap();
+        assert!(share.opencl && !share.quick_sync);
+        film.runtime.lock().share = Some(share);
+        let v = film.status().video.unwrap();
+        assert_eq!(
+            (v.tonemap, v.decoder.as_deref(), v.pipeline.as_deref()),
+            (Some(Tonemapper::Opencl), Some("d3d11va"), Some("gpu"))
+        );
+        // OpenCL failing on it before its first segment: libplacebo, as planned.
+        film.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+        let (tail, metrics) = (Mutex::new(VecDeque::new()), Metrics::default());
+        film.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+        assert!(film.runtime.lock().opencl_failed);
+        let share = jobs.gpu_share(&film, true).unwrap();
+        assert_eq!((share.opencl, share.quick_sync, share.quality), (false, false, TonemapQuality::High));
+        // Counted against OpenCL at once, so that the next jobs don't each
+        // try it while this one plays on.
+        assert!(jobs.opencl_failed.lock().contains_key(playback_id(&film)));
+        // libplacebo failing before its first segment too shows the fault
+        // was elsewhere (the decoder, the encoder, the file): the job no
+        // longer counts, nor again as the job goes on.
+        film.runtime.lock().share = Some(share);
+        film.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+        film.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+        jobs.opencl_taken_back(&film);
+        assert!(jobs.opencl_failed.lock().is_empty());
+        assert!(jobs.gpu_share(&film, true).is_none_or(|s| !s.opencl));
+        assert!(jobs.opencl_failed.lock().is_empty());
+
+        // An HDR10 job already on libplacebo (a latch ran out, say) stays there.
+        let kept = Job { id: "kept".into(), ..job(dir.path(), vec![0, 4_000, 8_000]) };
+        let kept = Job { plan: film.plan.clone(), media: film.media.clone(), ..kept };
+        kept.runtime.lock().share = Some(Share { opencl: false, ..FAST });
+        assert!(!jobs.gpu_share(&kept, true).unwrap().opencl);
+
+        // HDR10+ alone on the GPU: libplacebo, at its best.
+        let mut film = job(dir.path(), vec![0, 4_000, 8_000]);
+        film.id = "hdr10plus".into();
+        film.plan = plus_plan;
+        film.media = Arc::new(plus);
+        let share = jobs.gpu_share(&film, true).unwrap();
+        assert_eq!((share.opencl, share.quick_sync, share.quality), (false, false, TonemapQuality::High));
+        let v = film.status().video.unwrap();
+        assert_eq!(v.tonemap, Some(Tonemapper::Libplacebo));
+        // At 60 frames a second too: libplacebo keeps up with it alone, its
+        // frames not counted as Dolby Vision's (`WHOLE_FRAME_SECS_4K`).
+        let sixty = Job { id: "hdr10plus-60".into(), ..job(dir.path(), vec![0, 4_000, 8_000]) };
+        let sixty = Job { plan: plus60_plan, media: Arc::new(plus60), ..sixty };
+        assert!(!jobs.gpu_share(&sixty, true).unwrap().opencl);
+
+        // It fell behind even at fast: OpenCL, the frames on the GPU.
+        let need = film.plan.tonemap_need(&film.media).unwrap();
+        jobs.lessons.lock().learn(share::Verdict::GpuBound, FAST, need, Instant::now());
+        let share = jobs.gpu_share(&film, true).unwrap();
+        assert_eq!(share, Share { opencl: true, ..FAST });
+        film.runtime.lock().share = Some(share);
+        let v = film.status().video.unwrap();
+        assert_eq!(v.tonemap, Some(Tonemapper::Opencl));
+        assert_eq!((v.decoder.as_deref(), v.pipeline.as_deref()), (Some("d3d11va"), Some("gpu")));
+
+        // OpenCL failing on it before its first segment: Quick Sync's tone
+        // mapping from then on.
+        film.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+        film.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+        assert!(film.runtime.lock().opencl_failed);
+        let share = jobs.gpu_share(&film, true).unwrap();
+        assert_eq!((share.opencl, share.quick_sync), (false, true));
     }
 
     /// A job moved to Quick Sync's scaler or to OpenCL leaves libplacebo
@@ -6518,18 +6788,23 @@ mod tests {
             assert!(rt.opencl_failed && !rt.hardware_failed);
             assert_eq!(rt.failures.get(&1), None, "the segment is tried again");
         }
-        // libplacebo from here on, for this job.
+        // libplacebo from here on, for this job, which counts against
+        // OpenCL at once.
         let share = jobs.gpu_share(&p5, true).unwrap();
         assert!(!share.opencl);
+        assert!(jobs.opencl_failed.lock().contains_key(playback_id(&p5)));
         assert!(jobs.gpu_share(&other, true).unwrap().opencl);
-        // Failing there too is the encoder's, as before.
+        // Failing there too is the encoder's, as before, and so was the
+        // first: the job no longer counts against OpenCL.
         started(&p5, Some(share));
         p5.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+        jobs.opencl_taken_back(&p5);
         {
             let rt = p5.runtime.lock();
             assert!(rt.hardware_failed);
             assert_eq!(rt.failures.get(&1), Some(&1));
         }
+        assert!(!jobs.opencl_failed.lock().contains_key(&p5.id));
 
         // One that made segments before it failed isn't OpenCL's doing.
         started(&other, Some(Share { opencl: true, ..FAST }));
@@ -6540,19 +6815,114 @@ mod tests {
             assert_eq!(rt.failures.get(&2), Some(&1));
         }
 
-        // The third job to fail there is the last to try.
-        for job in [&other, &third] {
+        // The third job to fail there, while the others play on with
+        // libplacebo, is the last to try.
+        for job in [&other, &third, &next] {
             assert!(jobs.gpu_share(job, true).unwrap().opencl);
             started(job, Some(Share { opencl: true, ..FAST }));
             job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
-            assert!(!jobs.gpu_share(job, true).unwrap().opencl);
+            let share = jobs.gpu_share(job, true).unwrap();
+            assert!(!share.opencl);
+            started(job, Some(share));
         }
+        assert_eq!(jobs.opencl_failed.lock().len(), 3);
         assert!(!jobs.gpu_share(&fourth, true).unwrap().opencl);
 
         // The three failures hold for half an hour, then OpenCL is tried again.
         let long_ago = Instant::now() - LATCH_HOLDS - Duration::from_secs(1);
         jobs.opencl_failed.lock().values_mut().for_each(|at| *at = long_ago);
         assert!(jobs.gpu_share(&fourth, true).unwrap().opencl);
+    }
+
+    /// One playback's renditions failing on OpenCL count once against it,
+    /// by the rendition that failed first: another's failure disproved
+    /// leaves it counted.
+    #[tokio::test]
+    async fn a_renditions_disproved_failure_leaves_anothers_counted() {
+        let dir = crate::testing::tempdir();
+        let jobs = manager(dir.path());
+        let [first, second] = ["film-v0", "film-v1"].map(|id| Job { id: id.into(), ..job(dir.path(), vec![0, 4_000]) });
+        for job in [&first, &second] {
+            job.runtime.lock().opencl_failed = true;
+            assert!(jobs.opencl_fails(job));
+        }
+        assert!(first.runtime.lock().opencl_counted && !second.runtime.lock().opencl_counted);
+        second.runtime.lock().opencl_disproved = true;
+        jobs.opencl_taken_back(&second);
+        assert!(jobs.opencl_failed.lock().contains_key("film"));
+        first.runtime.lock().opencl_disproved = true;
+        jobs.opencl_taken_back(&first);
+        assert!(jobs.opencl_failed.lock().is_empty());
+        // A rendition started after another failed takes libplacebo.
+        let third = Job { id: "film-v2".into(), ..job(dir.path(), vec![0, 4_000]) };
+        first.runtime.lock().opencl_disproved = false;
+        first.runtime.lock().opencl_counted = false;
+        assert!(jobs.opencl_fails(&first));
+        assert!(jobs.opencl_fails(&third));
+    }
+
+    /// Quick Sync's tone mapping, which a job takes after OpenCL failed
+    /// where the GPU falls behind, failing before its first segment too
+    /// doesn't show OpenCL's failure was elsewhere; libplacebo's does.
+    #[tokio::test]
+    async fn only_the_planned_tone_mapping_failing_too_disproves_opencls_failure() {
+        let dir = crate::testing::tempdir();
+        let (tail, metrics) = (Mutex::new(VecDeque::new()), Metrics::default());
+        for (quick_sync, disproved) in [(true, false), (false, true)] {
+            let job = job(dir.path(), vec![0, 4_000, 8_000]);
+            {
+                let mut rt = job.runtime.lock();
+                rt.opencl_failed = true;
+                rt.share = Some(Share { quick_sync, ..FAST });
+                rt.process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+            }
+            job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+            assert_eq!(job.runtime.lock().opencl_disproved, disproved, "on Quick Sync: {quick_sync}");
+        }
+    }
+
+    /// HDR10 that went to libplacebo after FFmpeg's decoder failed on
+    /// OpenCL's route has Quick Sync decode it again, as planned, and no
+    /// longer says the CPU decodes it; not once Quick Sync's decoder failed
+    /// too, when FFmpeg's decoder takes the video again.
+    #[tokio::test]
+    async fn the_cpu_decoding_warning_stays_once_quick_syncs_decoder_failed() {
+        use transcoder_api::{DynamicRange, StreamKind, VideoRequest};
+        if !cfg!(windows) {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let video = MediaStream {
+            kind: StreamKind::Video,
+            codec: "hevc".into(),
+            width: Some(3840),
+            height: Some(2160),
+            bit_depth: Some(10),
+            frame_rate: Some(24.0),
+            dynamic_range: Some(DynamicRange::Hdr10),
+            color_transfer: Some("smpte2084".into()),
+            color_primaries: Some("bt2020".into()),
+            color_space: Some("bt2020nc".into()),
+            hdr10_metadata: Some(true),
+            ..Default::default()
+        };
+        let media = MediaInfo { duration_ms: Some(8_000), streams: vec![video], ..Default::default() };
+        let req = JobRequest {
+            input: "/media/movie.mkv".into(),
+            video: Some(VideoRequest { max_height: Some(1080), ..Default::default() }),
+            ..Default::default()
+        };
+        let plan = Plan::build(&req, &media, &iris_xe(dir.path()), None).unwrap();
+        assert!(plan.opencl_first() && plan.decodes_on_quick_sync());
+        for qsv_decode_failed in [false, true] {
+            let job = job(dir.path(), vec![0, 4_000, 8_000]);
+            job.decoded_in_software();
+            let mut rt = job.runtime.lock();
+            rt.qsv_decode_failed = qsv_decode_failed;
+            rt.decodes_on_quick_sync_again(&plan, Some(FAST));
+            assert_eq!(rt.decoded_in_software, qsv_decode_failed);
+            assert_eq!(rt.warnings.iter().any(|w| w == GPU_DECODING_FAILED), qsv_decode_failed);
+        }
     }
 
     /// Rockchip's decoder has no software fallback either: a process whose
@@ -6902,6 +7272,141 @@ mod tests {
         // An encoder that won't open (H.263 takes only its own sizes).
         let (ok, lines) = ffmpeg(&["-i", source.to_str().unwrap(), "-c:v", "h263", "-s", "100x100", "-f", "null", "-"]);
         assert!(!ok && !decoder_failed(&lines, Some(0)), "{lines:?}");
+    }
+
+    /// NVIDIA's own tone mapping failing before its first segment is its
+    /// own failure, not the encoder's: the next process tone maps on the
+    /// CPU, NVENC kept, and the segment is tried again. A second failure
+    /// is the encoder's.
+    #[tokio::test]
+    async fn the_gpus_own_tone_mapping_gives_way_to_the_cpu_where_it_fails() {
+        use transcoder_api::{Capabilities, DynamicRange, GpuPipeline, HwAccel, StreamKind, Tonemapper, VideoRequest};
+        let dir = crate::testing::tempdir();
+        let nvenc = EncoderInfo {
+            name: "h264_nvenc".into(),
+            codec: VideoCodec::H264,
+            hardware: true,
+            accel: HwAccel::Nvenc,
+            main10: false,
+            low_power: false,
+            max_sizes: Vec::new(),
+            reorder_frames: None,
+        };
+        let ff = Ffmpeg {
+            ffmpeg: dir.path().join("no-ffmpeg"),
+            ffprobe: dir.path().join("no-ffprobe"),
+            caps: Capabilities {
+                ffmpeg_available: true,
+                encoders: vec![nvenc],
+                hwaccels: vec!["cuda".into()],
+                gpu_pipelines: vec![GpuPipeline {
+                    accel: HwAccel::Nvenc,
+                    codecs: vec!["hevc10".into()],
+                    ..Default::default()
+                }],
+                tonemappers: vec![Tonemapper::Zscale],
+                cuda_tonemap: true,
+                ffmpeg_version: Some("9.1-pley".into()),
+                ..Default::default()
+            },
+            segment_times_relative: true,
+        };
+        let video = MediaStream {
+            kind: StreamKind::Video,
+            codec: "hevc".into(),
+            width: Some(3840),
+            height: Some(2160),
+            bit_depth: Some(10),
+            dynamic_range: Some(DynamicRange::Hdr10),
+            hdr10_metadata: Some(true),
+            frame_rate: Some(24.0),
+            ..Default::default()
+        };
+        let media = MediaInfo { duration_ms: Some(8_000), streams: vec![video], ..Default::default() };
+        let req = JobRequest {
+            input: "/media/movie.mkv".into(),
+            video: Some(VideoRequest { max_height: Some(1080), ..Default::default() }),
+            ..Default::default()
+        };
+        let mut film = job(dir.path(), vec![0, 4_000, 8_000]);
+        film.plan = Plan::build(&req, &media, &ff, None).unwrap();
+        film.media = Arc::new(media);
+        assert!(film.plan.tonemaps_on_own_gpu());
+        let (tail, metrics) = (Mutex::new(VecDeque::new()), Metrics::default());
+        let fail = |job: &Job| {
+            job.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+            job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+        };
+
+        fail(&film);
+        {
+            let rt = film.runtime.lock();
+            assert!(rt.own_gpu_failed && !rt.hardware_failed);
+            assert_eq!(rt.failures.get(&1), None, "the segment is tried again");
+        }
+        // zimg, still into NVENC.
+        let shown = film.status().video.unwrap();
+        assert_eq!((shown.tonemap, shown.encoder.as_deref()), (Some(Tonemapper::Zscale), Some("h264_nvenc")));
+        // Profile 5, which zimg doesn't reshape, says its colors are off then.
+        let p5 = MediaStream {
+            dynamic_range: Some(DynamicRange::DolbyVision),
+            dv_profile: Some(5),
+            dv_bl_compat: Some(0),
+            ..film.media.streams[0].clone()
+        };
+        let p5 = MediaInfo { streams: vec![p5], ..(*film.media).clone() };
+        let mut dv = job(dir.path(), vec![0, 4_000, 8_000]);
+        dv.plan = Plan::build(&req, &p5, &ff, None).unwrap();
+        dv.media = Arc::new(p5);
+        let off = |j: &Job| j.status().warnings.iter().any(|w| w == crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS);
+        assert!(dv.plan.tonemaps_on_own_gpu() && !off(&dv));
+        dv.runtime.lock().own_gpu_failed = true;
+        assert!(off(&dv));
+        // Failing there too: the encoder's.
+        fail(&film);
+        {
+            let rt = film.runtime.lock();
+            assert!(rt.hardware_failed);
+            assert_eq!(rt.failures.get(&1), Some(&1));
+        }
+
+        // Once it made segments, its tone mapping failing isn't its own:
+        // the segment counts, as for any process.
+        let made = |job: &Job| {
+            job.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
+            job.on_exit(0, 2, 2, Ok(exit(1)), false, None, &tail, &metrics);
+        };
+        let mut played = job(dir.path(), vec![0, 4_000, 8_000]);
+        (played.plan, played.media) = (film.plan.clone(), film.media.clone());
+        made(&played);
+        assert!(!played.runtime.lock().own_gpu_failed);
+        // Its own subtitles failing is theirs whenever it comes (the first
+        // subtitle may come late): the CPU lays them on, NVENC kept.
+        let mut ff = ff;
+        (ff.caps.cuda_overlay, ff.caps.subtitle_burn_image) = (true, true);
+        let mut media = (*film.media).clone();
+        media.streams.push(MediaStream {
+            index: 1,
+            kind: StreamKind::Subtitle,
+            codec: "hdmv_pgs_subtitle".into(),
+            ..Default::default()
+        });
+        let req = JobRequest {
+            subtitle: Some(transcoder_api::SubtitleBurnRequest { stream_index: Some(1), external_path: None }),
+            ..req
+        };
+        let mut burned = job(dir.path(), vec![0, 4_000, 8_000]);
+        burned.plan = Plan::build(&req, &media, &ff, None).unwrap();
+        burned.media = Arc::new(media);
+        assert!(burned.plan.burns_on_own_gpu());
+        made(&burned);
+        {
+            let rt = burned.runtime.lock();
+            assert!(rt.own_gpu_failed && !rt.hardware_failed);
+            assert_eq!(rt.failures.get(&2), None, "the segment is tried again");
+        }
+        let shown = burned.status().video.unwrap();
+        assert_eq!((shown.pipeline.as_deref(), shown.encoder.as_deref()), (Some("hybrid"), Some("h264_nvenc")));
     }
 
     /// Quick Sync's own decoder has no software fallback: a process whose

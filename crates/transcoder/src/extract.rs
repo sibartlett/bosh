@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/extract.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
 //! One-shot extractions: video frame thumbnails, embedded cover art,
 //! subtitles converted to WebVTT (read block by block through a Matroska
 //! file's Cues, or else all text tracks of a file in one FFmpeg pass, since
@@ -174,7 +174,7 @@ impl Extractor {
             Some(d) if d > 2_000 => at.clamp(0, d - 1_000),
             _ => at.max(0),
         };
-        let width = req.width.unwrap_or(640).clamp(64, 1920);
+        let width = req.width.unwrap_or(640).clamp(64, 1920) & !1;
         let plain = Picture::plain(width);
         let picture = if req.hdr {
             Picture::hdr(width, media.as_deref().and_then(MediaInfo::video), &self.ff.caps)

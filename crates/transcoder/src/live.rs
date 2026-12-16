@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/live.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; Rockchip from commit f1abe05b7, #361; CUDA and Metal from commit 280997b26, #468), Copyright
+// (c) 2026 the Pley authors.
 //! Live channels (IPTV): an MPEG-TS stream sent in as the channel sends it
 //! (`PUT /v1/live/{id}/input`) made into a live HLS stream, a sliding window
 //! of short segments (1 s, or a copied channel's keyframe interval) that
@@ -830,9 +831,13 @@ fn video_args(plan: &Plan, enc: &EncoderInfo) -> Vec<String> {
         }
         HwAccel::Qsv => {
             let max = (u64::from(br) * 1000 + 1).to_string();
-            push(&["-preset", "veryfast", "-look_ahead", "0", "-forced_idr", "1", "-g", &gop, "-mbbrc", "1"]);
+            push(&["-preset", "veryfast", "-look_ahead", "0", "-forced_idr", "1", "-g", &gop]);
+            // In low power without bitrate control per macroblock, as
+            // jobs' H.264 (see `plan::QSV_VBR`).
             if enc.low_power {
                 push(&crate::plan::QSV_LOW_POWER);
+            } else {
+                push(&crate::plan::QSV_VBR);
             }
             push(&["-b:v", &b, "-maxrate", &max, "-bufsize", &buf, "-profile:v", "high"]);
         }
