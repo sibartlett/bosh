@@ -163,7 +163,7 @@ export function DeviceMenu() {
           setQueueOf(null);
         }}
         className={cx(
-          "relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft",
+          "relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]",
           on && "bg-tint-soft text-primary-strong wide:grid-flow-col wide:gap-2 wide:pr-4 wide:pl-[11px]",
         )}
       >

@@ -11,7 +11,7 @@
 // that when Bosh can't be reached or away from home, and says so ("Play ·
 // downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
@@ -235,7 +235,7 @@ export function PlayButton(props: {
    * A line under the place, in place of its time left: a show's episode
    * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
    */
-  note?: string;
+  note?: ReactNode;
 }) {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
@@ -271,7 +271,7 @@ export function PlayButton(props: {
   const label = downloaded ? t("play.verbDownloaded", { verb }) : where ? t("play.verbOn", { verb, where }) : verb;
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
-      <span className="split-play">
+      <span className="split-play" data-alternatives={where || kept ? "" : undefined}>
         <button
           type="button"
           className="action"
@@ -390,9 +390,8 @@ function OtherWay(props: { kept: Kept; downloaded: boolean; verb: string; onChoo
 }
 
 /**
- * From the start as a quiet button of its own, after Play: a TV's
- * browser, where Play has no ▾ (DESIGN.md#hero-and-banner). Drawn only
- * there (shell/tv.css).
+ * TV layout gives From the start its own button after Play
+ * (DESIGN.md#hero-and-banner, shell/tv.css).
  */
 export function FromTheStart(props: {
   work: string;

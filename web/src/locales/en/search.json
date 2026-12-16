@@ -1,10 +1,11 @@
 {
+  "backToResults": "Search results",
   "searching": "Searching for “{{query}}”",
   "noMatches": {
     "title": "No matches for “{{query}}”",
     "edit": "Edit search",
     "home": "Go to Home",
-    "hint": "Try a few words from a film's name, its year, or someone in it."
+    "hint": "Try part of a title, a year, or a person's name."
   },
   "kinds": {
     "movies": "Movies",
@@ -13,7 +14,9 @@
     "episodes": "Episodes",
     "people": "People",
     "all": "All",
-    "boxSets": "Box sets"
+    "boxSets": "Box sets",
+    "collections": "Collections",
+    "playlists": "Playlists"
   },
   "matches_one": "{{shown}} match",
   "matches_other": "{{shown}} matches",
@@ -35,6 +38,7 @@
   "start": {
     "hint": "Type in the search field above: a film's name, or a few words of it.",
     "recent": "Recent searches",
+    "undo": "Undo",
     "clearAll": "Clear all",
     "removeQuery": "Remove “{{query}}” from recent searches",
     "remove": "Remove",

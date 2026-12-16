@@ -163,7 +163,7 @@ function AddedDevices() {
           ))}
         </ul>
       )}
-      <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-3">
+      <form onSubmit={submit} noValidate data-nav-row="" className="flex flex-wrap items-end gap-3">
         <Field
           label={t("network.address")}
           value={typed}

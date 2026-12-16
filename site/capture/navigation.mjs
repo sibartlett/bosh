@@ -1,0 +1,557 @@
+// Run against demo/dist and web/dist. All responses stay local, including the media stand-ins.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium, webkit } from "playwright-core";
+
+const dist = new URL("../../demo/dist/", import.meta.url);
+const client = new URL("../../web/dist/", import.meta.url);
+const base = "https://bosh.test/demo/";
+const axe = await readFile(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
+const films = JSON.parse(await readFile(new URL("../../demo/media.json", import.meta.url), "utf8"));
+const assets = Object.fromEntries(
+  films.map(({ id }) => [id, { width: 1280, height: 720, duration: 180000, segments: Array(90).fill(2000) }]),
+);
+
+// A silent mono WAV keeps the player open without fetching a film or requiring video codecs.
+function silence() {
+  const sound = Buffer.alloc(44 + 8000 * 100, 128);
+  sound.write("RIFF");
+  sound.writeUInt32LE(sound.length - 8, 4);
+  sound.write("WAVEfmt ", 8);
+  sound.writeUInt32LE(16, 16);
+  sound.writeUInt16LE(1, 20);
+  sound.writeUInt16LE(1, 22);
+  sound.writeUInt32LE(8000, 24);
+  sound.writeUInt32LE(8000, 28);
+  sound.writeUInt16LE(1, 32);
+  sound.writeUInt16LE(8, 34);
+  sound.write("data", 36);
+  sound.writeUInt32LE(sound.length - 44, 40);
+  return sound;
+}
+
+// The film, as silence, answering a seek's byte range as a server would: WebKit
+// on Linux gives up on a stream that answers a range with the whole file.
+const quiet = silence();
+function serveSilence(route) {
+  const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? "");
+  if (!range) return route.fulfill({ contentType: "audio/wav", body: quiet, headers: { "Accept-Ranges": "bytes" } });
+  const start = Math.min(Number(range[1]), quiet.length - 1);
+  const end = Math.min(range[2] ? Number(range[2]) : quiet.length - 1, quiet.length - 1);
+  return route.fulfill({
+    status: 206,
+    contentType: "audio/wav",
+    body: quiet.subarray(start, end + 1),
+    headers: { "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${quiet.length}` },
+  });
+}
+
+// Serve the same marked shell that the worker returns when the server is unreachable.
+async function serveOffline(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (url.origin !== new URL(base).origin || url.pathname.startsWith("/api/")) return route.abort();
+  if (request.isNavigationRequest()) {
+    const html = await readFile(new URL("index.html", client), "utf8");
+    return route.fulfill({ contentType: "text/html", body: html.replace("<html ", "<html data-offline ") });
+  }
+  const file = new URL(url.pathname.slice(1), client);
+  return file.href.startsWith(client.href) ? route.fulfill({ path: fileURLToPath(file) }) : route.abort();
+}
+
+async function serve(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (!url.href.startsWith(base)) return route.abort();
+  if (url.pathname.startsWith("/demo/media/")) {
+    if (url.pathname.endsWith(".json")) return route.fulfill({ json: assets });
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="480"/>',
+    });
+  }
+  const file = new URL(request.isNavigationRequest() ? "index.html" : url.pathname.slice(6), dist);
+  return file.href.startsWith(dist.href) ? route.fulfill({ path: fileURLToPath(file) }) : route.abort();
+}
+
+function setup({ tv, scenario }) {
+  localStorage.setItem("bosh-theme", tv ? "dark" : "light");
+  localStorage.setItem("bosh-tv", tv ? "1" : "0");
+  const pad = {
+    index: 0,
+    connected: true,
+    mapping: "standard",
+    axes: [0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+  };
+  Object.defineProperty(navigator, "getGamepads", { value: () => [pad] });
+  window.pressPad = async (i) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    pad.buttons[i].pressed = true;
+    await frame();
+    await frame();
+    pad.buttons[i].pressed = false;
+    await frame();
+  };
+  window.boshCaptureTransport = (transport) => async (input, options) => {
+    const path = new URL(input.url || input, location.href).pathname;
+    if (scenario === "retry" && path.endsWith("/my-list")) {
+      if (!window.failed) {
+        window.failed = true;
+        return Response.json({ error: "forbidden" }, { status: 403 });
+      }
+      await new Promise((resolve) => {
+        window.releaseList = resolve;
+      });
+    }
+    const response = await transport(input, options);
+    if (scenario === "large grid" && path.endsWith("/libraries/movies/works")) {
+      const { items } = await response.json();
+      const works = Array.from({ length: 1200 }, (_, i) => ({
+        ...items[i % items.length],
+        id: "movie-" + i,
+        title: "Movie " + i,
+      }));
+      return Response.json({ items: works, total: works.length });
+    }
+    if (scenario === "conflict" && path.endsWith("/live/schedule")) {
+      const data = await response.json();
+      const item = data.items[0];
+      Object.assign(item, {
+        state: "conflict",
+        reason: "conflict",
+        shortage: { at: item.start, required: 2, available: 1 },
+        conflicts: [{ yours: false }],
+      });
+      return Response.json(data);
+    }
+    return response;
+  };
+}
+
+// WCAG A and AA in the state each journey ends in. Two rules wait on
+// their fixes: cards named apart from the words they show, and one
+// crowded target on a phone (issue 491).
+async function accessibility(page) {
+  await page.evaluate(axe);
+  return page.evaluate(async () => {
+    const { violations } = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      rules: { "label-content-name-mismatch": { enabled: false }, "target-size": { enabled: false } },
+    });
+    return violations.map((v) => v.id + ": " + v.nodes[0].target.join(" "));
+  });
+}
+
+async function journey(browser, scenario, path, tv, run) {
+  // `ONLY=appearance,settings` runs those alone, while working on one.
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
+  const page = await browser.newPage({
+    viewport: { width: 1366, height: 830 },
+    serviceWorkers: "block",
+    locale: "en-US",
+    timezoneId: "UTC",
+    reducedMotion: tv ? "reduce" : "no-preference",
+  });
+  const errors = [];
+  const said = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  // Kept for a failure's message: a media error says itself only here.
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") said.push(message.type() + ": " + message.text());
+  });
+  page.setDefaultTimeout(8000);
+  const focus = (selector) => page.locator(selector).and(page.locator(":focus")).waitFor({ state: "attached" });
+  const key = async (key, selector) => {
+    await page.keyboard.press(key);
+    if (selector) await focus(selector);
+  };
+  const pad = (i) => page.evaluate((i) => window.pressPad(i), i);
+  // Presses a key until focus is on what the selector names, a few times at most.
+  const until = async (key, selector, most = 12) => {
+    const there = () => page.evaluate((selector) => document.activeElement.matches(selector), selector);
+    for (let i = 0; i < most && !(await there()); i++) await page.keyboard.press(key);
+    await focus(selector);
+  };
+  try {
+    const offline = scenario === "offline";
+    await page.route("**/*", offline ? serveOffline : serve);
+    await page.clock.setFixedTime(new Date("2026-12-15T08:55:00Z"));
+    await page.addInitScript(setup, { tv, scenario });
+    await page.goto(new URL(path, offline ? new URL("/", base) : base).href);
+    if (!offline) await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
+    await run({ page, focus, key, pad, until });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await accessibility(page), []);
+    console.log(browser.browserType().name(), scenario, "passed");
+  } catch (error) {
+    const stop = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+    // What the page said went wrong (the player's error card), and what the console did.
+    const alert = await page.evaluate(() =>
+      [...document.querySelectorAll("[role=alert]")].map((el) => el.textContent?.trim()).join(" | "),
+    );
+    const told = [alert && "alert: " + alert, ...errors, ...said.slice(-8)].filter(Boolean).join("\n  ");
+    throw new Error(scenario + " failed with focus on " + stop + (told ? "\n  " + told : ""), { cause: error });
+  } finally {
+    await page.close();
+  }
+}
+
+async function shelf({ page, focus, key, pad }) {
+  await page.locator(".resume-card").first().waitFor();
+  if (await page.locator("html.tv").count()) await focus(".resume-card");
+  else await key("ArrowDown", ".resume-card");
+  await key("ArrowDown", ".detail-link");
+  const details = page.locator(".detail-link:focus");
+  const original = await details.getAttribute("href");
+  await key("ArrowRight", ".detail-link");
+  assert.notEqual(await details.getAttribute("href"), original);
+  await key("ArrowLeft", ".detail-link");
+  assert.equal(await details.getAttribute("href"), original);
+  await key("ArrowDown", ".poster-row .entry");
+  const card = page.locator(".poster-row .entry:focus");
+  const title = () => card.getAttribute("href");
+  const visible = () =>
+    page.waitForFunction(() => {
+      const a = document.activeElement,
+        cover = a.querySelector(".cover");
+      if (!cover) return false;
+      const box = cover.getBoundingClientRect(),
+        row = a.closest(".poster-row").getBoundingClientRect();
+      const css = getComputedStyle(cover);
+      const ring = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+      return (
+        css.outlineStyle === "solid" &&
+        ring > 0 &&
+        box.left - row.left >= ring - 1 &&
+        row.right - box.right >= ring - 1 &&
+        box.top >= 0 &&
+        box.bottom <= innerHeight
+      );
+    });
+  await visible();
+  // Compare the focus color to the actual page background in both themes.
+  const [outline, background] = await card.evaluate((el) => {
+    const cover = el.querySelector(".cover");
+    let bg = cover.parentElement;
+    while (bg && getComputedStyle(bg).backgroundColor === "rgba(0, 0, 0, 0)") bg = bg.parentElement;
+    return [getComputedStyle(cover).outlineColor, getComputedStyle(bg).backgroundColor];
+  });
+  function luminance(color) {
+    assert.match(color, /^rgb\(/);
+    const [r, g, b] = color
+      .match(/\d+/g)
+      .map((n) => Number(n) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const [dark, light] = [outline, background].map(luminance).sort((a, b) => a - b);
+  assert.ok((light + 0.05) / (dark + 0.05) >= 3, outline + " against " + background);
+  const first = await title();
+  for (let i = 0; i < 7; i++) await key("ArrowRight");
+  await visible();
+  const selected = await title();
+  assert.notEqual(selected, first);
+  for (const width of [700, 1280, 1600, 960]) {
+    await page.setViewportSize({ width, height: 760 });
+    await visible();
+    assert.equal(await title(), selected);
+  }
+  if (!(await page.locator("html.tv").count())) {
+    await page.mouse.move(350, 250);
+    await page.waitForFunction(() => document.activeElement === document.body);
+    await pad(0);
+    await visible();
+    assert.equal(await title(), selected);
+    await page.mouse.move(400, 280);
+    await page.waitForFunction(() => document.activeElement === document.body);
+    await key("ArrowLeft", ".entry");
+    assert.equal(await title(), selected);
+  }
+  for (let i = 0; i < 7; i++) await key("ArrowLeft");
+  await visible();
+  assert.equal(await title(), first);
+}
+
+async function guide({ page, focus, key, pad }) {
+  await page.locator(".lv-cell.is-now").first().waitFor({ state: "attached" });
+  if (await page.locator("html.tv").count()) await focus("a[aria-current]");
+  else await key("ArrowDown", "a");
+  await key("ArrowDown", "input");
+  await key("ArrowDown", ".lv-cell.is-now");
+  const cell = page.locator(".lv-cell:focus");
+  const id = await cell.getAttribute("data-key");
+  await key("ArrowUp", "button.lv-pill");
+  await key("ArrowDown", ".lv-cell.is-now");
+  await key("Enter", "dialog h2");
+  await key("ArrowDown", "dialog .lv-btn.primary");
+  await key("ArrowRight", "dialog .lv-btn.primary");
+  await key("Enter", "[role=dialog] button");
+  await pad(1);
+  await focus("dialog .lv-btn.primary");
+  await pad(1);
+  await focus(".lv-cell");
+  assert.equal(await cell.getAttribute("data-key"), id);
+  await key("ArrowRight", ".lv-cell");
+  assert.notEqual(await cell.getAttribute("data-key"), id);
+}
+
+for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch();
+  try {
+    for (const tv of [false, true]) {
+      const mode = tv ? "TV" : "desktop";
+      await journey(browser, mode + " shelf", "", tv, shelf);
+      await journey(browser, mode + " guide", "live", tv, guide);
+    }
+    await journey(browser, "tab order", "libraries/movies/box-sets", false, async ({ page, key }) => {
+      const tabs = page.locator(".library-sections a");
+      await tabs.first().focus();
+      // WebKit on macOS uses Option+Tab to include links in keyboard navigation.
+      const tab = engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      await key(tab, ".library-sections a");
+      assert.ok(await tabs.nth(1).evaluate((el) => el === document.activeElement));
+      await key("Shift+" + tab, ".library-sections a");
+      assert.ok(await tabs.first().evaluate((el) => el === document.activeElement));
+      await key("[");
+      await page.locator("[data-tv=rail] button[aria-expanded=false]").waitFor();
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await key("ArrowRight", ".library-sections a");
+    });
+    await journey(browser, "tab after pointer", "", false, async ({ page, key }) => {
+      await page.locator(".resume-card").first().waitFor();
+      await key("ArrowDown", ".resume-card");
+      await key("ArrowDown", ".detail-link");
+      await key("ArrowDown", ".poster-row .entry");
+      await key("ArrowRight", ".poster-row .entry");
+      await page.mouse.move(350, 250);
+      await page.waitForFunction(() => document.activeElement === document.body);
+      // Tab carries on from the card the pointer hid, not from the top of the page.
+      const tab = engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      await key(tab, ".poster-row a, .poster-row button");
+    });
+    await journey(browser, "search", "", false, async ({ page, key, focus }) => {
+      await page.locator(".resume-card").first().waitFor();
+      await key("ArrowDown", ".resume-card");
+      await key("ArrowUp", ".resume-hide");
+      await key("ArrowUp", "[role=search] input");
+      await page.keyboard.type("the");
+      await page.locator("main .search-kind a[href]").first().waitFor();
+      await key("ArrowLeft", "[role=search] input");
+      assert.equal(await page.evaluate(() => document.activeElement.selectionStart), 2);
+      await key("ArrowDown", "main .search-kind a[href]");
+      await page.locator("[role=search] input").click();
+      await key("ArrowDown");
+      await focus("[role=search] input");
+    });
+    await journey(browser, "player overlays", "", true, async ({ page, focus, key, pad }) => {
+      await page.route("**/*.mp4*", serveSilence);
+      await focus(".resume-card");
+      await key("Enter", ".p-play");
+      const player = page.url();
+      await key("q", ".p-queue .p-button");
+      await key("ArrowDown", ".p-queue .q-btn");
+      await pad(1);
+      await page.locator(".p-queue").waitFor({ state: "hidden" });
+      await focus(".p-qbtn, .p-play");
+      await key("?", ".p-help .p-button");
+      await pad(1);
+      await page.locator(".p-help").waitFor({ state: "hidden" });
+      await focus(".p-qbtn, .p-play");
+      assert.equal(page.url(), player);
+    });
+    await journey(browser, "appearance", "account/profile/appearance", true, async ({ page, focus, key, until }) => {
+      await page.locator("input[name=look-palette][value=tide]").waitFor({ state: "attached" });
+      // The page scrolls itself to Appearance, so it opens on what shows there: not on its
+      // area's link, now out of sight, nor in the Name field.
+      await focus("[data-nav-rows] :is(a, button, input:not([type=text]))");
+      const box = await page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
+      assert.ok(box.top >= 0 && box.bottom <= page.viewportSize().height, "focus opens in sight");
+      await until("ArrowDown", "[name=look-palette]");
+      // Into a set of choices: on the chosen one, and Left and Right choose along it.
+      await focus("input[name=look-palette][value=bosh]:checked");
+      await key("ArrowRight", "input[name=look-palette]:checked:not([value=bosh])");
+      await key("ArrowLeft", "input[name=look-palette][value=bosh]:checked");
+    });
+    await journey(browser, "account administration", "settings/users", true, async ({ page, focus, key, until }) => {
+      const guest = page.locator('a[href$="/settings/users/a/demo-guest"]');
+      await guest.waitFor();
+      await focus('[data-tv=list] a[href$="/settings/users"]');
+      // Right never climbs into the top bar, and Left comes back to this area.
+      await key("ArrowRight", "[data-nav-rows] :is(a, button)");
+      await key("ArrowLeft", '[data-tv=list] a[href$="/settings/users"]');
+      await key("ArrowRight", "[data-nav-rows] :is(a, button)");
+      await until("ArrowDown", "input[value=all]");
+      await key("ArrowRight", "input[value=admins]:checked");
+      await guest.waitFor({ state: "hidden" });
+      await page.locator('a[href$="/settings/users/a/demo-account"]').waitFor();
+      await key("ArrowLeft", "input[value=all]:checked");
+      await guest.waitFor();
+    });
+    await journey(browser, "sidebar return", "", true, async ({ focus, key }) => {
+      // Remove hides once its card loses focus: Right from the sidebar still returns to the page.
+      await focus(".resume-card");
+      await key("ArrowUp", ".resume-hide");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await key("ArrowRight", ".resume-card, .resume-hide");
+    });
+    await journey(browser, "activity", "", true, async ({ page, focus, key, until }) => {
+      // Activity is the sidebar's, above Settings: chosen there, it's marked current and keeps focus.
+      await focus(".resume-card");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await until("ArrowDown", '[data-tv=rail] a[href$="/activity"]');
+      await key("Enter", '[data-tv=rail] a[href$="/activity"][aria-current=page]');
+      await page.locator(".act-tabs a[aria-current=page]").waitFor();
+      assert.equal(await page.locator('main a[href$="/settings"]').count(), 0, "no link back to Settings");
+      await key("ArrowDown", '[data-tv=rail] a[href$="/settings"]');
+      await key("ArrowUp", '[data-tv=rail] a[href$="/activity"]');
+      // Right goes into the page on its current tab, and Left comes back.
+      await key("ArrowRight", ".act-tabs a[aria-current=page]");
+      await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
+      // What's playing sits at the row's end in the open sidebar.
+      const gap = await page.evaluate(() => {
+        const link = document.activeElement;
+        const count = link.querySelector(".rail-count");
+        return count && link.getBoundingClientRect().right - count.getBoundingClientRect().right;
+      });
+      assert.ok(gap !== null && gap >= 0 && gap < 40, "the count is " + gap + "px from the row's end");
+      // Another tab chosen: Right from the sidebar lands on it, not on the tab focus left from.
+      await key("ArrowRight", ".act-tabs a[aria-current=page]");
+      await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"]');
+      await key("Enter", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
+      await key("ArrowLeft", ".act-tabs a:not([aria-current])");
+      await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
+      await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
+    });
+    await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key, until }) => {
+      await focus('[data-tv=list] a[href$="/settings/playback"]');
+      await page.locator("[data-nav-rows] :is(button, input, select)").first().waitFor();
+      await key("ArrowRight", "[data-nav-rows] :is(a, button, input, select)");
+      // Down the whole form: every stop is in the form, never the list or the top bar.
+      const seen = new Set();
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("ArrowDown");
+        const at = await page.evaluate(() => {
+          const here = document.activeElement;
+          const box = here.getBoundingClientRect();
+          return { inside: !!here.closest("[data-nav-rows]"), id: here.outerHTML, top: box.top, bottom: box.bottom };
+        });
+        assert.ok(at.inside, "Down left the form for " + at.id);
+        assert.ok(at.top >= 0 && at.bottom <= page.viewportSize().height, "focus out of sight on " + at.id);
+        if (seen.has(at.id)) break;
+        seen.add(at.id);
+      }
+      assert.ok(seen.size > 3, "the form has rows to walk");
+      // Right at a row's end stays; Left from its start returns to the area.
+      for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+      assert.ok(await page.evaluate(() => !!document.activeElement.closest("[data-nav-rows]")));
+      await until("ArrowLeft", '[data-tv=list] a[href$="/settings/playback"]');
+      // Choosing another area keeps focus on it.
+      await key("ArrowUp", "[data-tv=list] a");
+      const href = await page.evaluate(() => document.activeElement.getAttribute("href"));
+      await page.keyboard.press("Enter");
+      await focus(`[data-tv=list] a[href="${href}"][aria-current=page]`);
+    });
+    await journey(browser, "settings dialog", "settings/users", true, async ({ page, focus, key }) => {
+      await page.locator('a[href$="/settings/users/a/demo-guest"]').waitFor();
+      await focus('[data-tv=list] a[href$="/settings/users"]');
+      // The first button that asks its question in a dialog.
+      const opener = await page.evaluate(async () => {
+        for (const button of document.querySelectorAll("[data-nav-rows] button")) {
+          button.focus();
+          button.click();
+          await new Promise((done) => setTimeout(done, 200));
+          if (document.querySelector("dialog[open]")) return button.textContent;
+        }
+      });
+      assert.ok(opener, "a button on Users opens a dialog");
+      await page.locator("dialog[open]").waitFor();
+      // Arrows stay in the dialog, and closing it returns focus to its button.
+      for (const arrow of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"]) {
+        await page.keyboard.press(arrow);
+        assert.ok(
+          await page.evaluate(() => !!document.activeElement.closest("dialog[open]")),
+          arrow + " left the dialog",
+        );
+      }
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      await focus("[data-nav-rows] button");
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), opener);
+    });
+    await journey(browser, "offline", "my-list", true, async ({ page, key, focus }) => {
+      await page.locator(".dl-empty").waitFor();
+      await page.locator(".dl-offline-line:not(.is-back)").waitFor();
+      await key("ArrowLeft", ".dl-page summary");
+      await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
+      await key("ArrowRight", ".dl-page summary");
+      await page.route("**/api/v1/server", (route) => route.fulfill({ json: { version: "test" } }));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".dl-offline-line.is-back a").waitFor();
+      assert.equal(new URL(page.url()).pathname, "/downloads");
+      await focus(".dl-page summary");
+      await key("ArrowUp", '.dl-offline-line a[href="/"]');
+    });
+    await journey(browser, "undo", "", true, async ({ page, focus, key }) => {
+      await focus(".resume-card");
+      const count = await page.locator(".resume-hide").count();
+      for (let i = 0; i < count; i++) {
+        await key("ArrowUp", ".resume-hide");
+        await key("Enter", i === count - 1 ? ".home-continue .link-button" : ".resume-card");
+      }
+      await key("Enter", ".resume-card");
+      assert.equal(await page.locator(".resume-card").count(), 1);
+    });
+    await journey(browser, "dropdown", "libraries/movies/collections", true, async ({ page, pad, focus }) => {
+      const select = page.locator("main select:visible").first();
+      await select.focus();
+      const original = await select.inputValue();
+      for (const button of [1, 0]) {
+        await pad(0);
+        await focus(".tv-select [aria-current]");
+        await pad(13);
+        await focus(".tv-select button:not([aria-current])");
+        await pad(button);
+        await focus("select");
+        assert.equal((await select.inputValue()) === original, button === 1);
+      }
+    });
+    await journey(browser, "large grid", "libraries/movies", true, async ({ page, key, focus }) => {
+      const first = page.locator(".poster-grid .entry").first();
+      await first.focus();
+      const origin = await first.getAttribute("href");
+      for (const direction of ["ArrowDown", "ArrowUp"]) {
+        for (let i = 0; i < 18; i++) {
+          const previous = await page.locator(".entry:focus").getAttribute("href");
+          await key(direction, ".poster-grid .entry");
+          await page.waitForFunction((prev) => document.activeElement.getAttribute("href") !== prev, previous);
+        }
+        await focus(".poster-grid .entry");
+        assert.equal((await page.locator(".entry:focus").getAttribute("href")) === origin, direction === "ArrowUp");
+      }
+    });
+    await journey(browser, "conflict", "live/recordings", true, async ({ page, focus, key }) => {
+      await page.locator(".lv-clash-sum").waitFor();
+      await focus("a");
+      await key("ArrowDown", ".lv-clash-sum");
+      await key("Enter");
+      await key("ArrowDown", ".lv-fix");
+      const first = await page.locator(".lv-fix:focus").innerText();
+      await key("ArrowRight", ".lv-fix");
+      assert.notEqual(await page.locator(".lv-fix:focus").innerText(), first);
+    });
+    await journey(browser, "retry", "my-list", true, async ({ page, focus, key }) => {
+      await page.getByRole("button", { name: "Try again" }).and(page.locator(":focus")).waitFor();
+      await key("Enter");
+      await page.waitForFunction(() => !!window.releaseList);
+      await key("ArrowLeft", "[data-tv=rail] [aria-current]");
+      await key("ArrowUp", '[data-tv=rail] a[href="/demo/"]');
+      await page.evaluate(() => window.releaseList());
+      await page.getByText("Your list is empty").waitFor();
+      await focus('[data-tv=rail] a[href="/demo/"]');
+    });
+  } finally {
+    await browser.close();
+  }
+}

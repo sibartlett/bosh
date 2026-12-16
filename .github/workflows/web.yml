@@ -13,6 +13,9 @@ on:
       - web/**
       - demo/**
       - site/worker.mjs
+      - site/capture/navigation.mjs
+      - site/package.json
+      - site/bun.lock
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -25,6 +28,9 @@ on:
       - web/**
       - demo/**
       - site/worker.mjs
+      - site/capture/navigation.mjs
+      - site/package.json
+      - site/bun.lock
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -63,7 +69,29 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run build
-      - run: bun run check
+      # build:app includes the demo type check. The navigation fixtures
+      # supply media metadata, so CI does not download the sample films.
+      - run: bun run build:app
         working-directory: demo
       - run: bun test
         working-directory: demo
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      # The browsers are kept between runs, by the versions the lockfile
+      # names. Their system packages still come from the runner's mirror,
+      # which has stalled a run: give up on it after four minutes and try
+      # once more.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('site/bun.lock') }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: node node_modules/playwright-core/cli.js install chromium webkit
+        working-directory: site
+      - run: |
+          deps() { timeout 240 node node_modules/playwright-core/cli.js install-deps chromium webkit; }
+          deps || deps
+        working-directory: site
+      - run: node capture/navigation.mjs
+        working-directory: site

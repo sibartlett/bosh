@@ -14,7 +14,7 @@ import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
 import { AskFirst, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
-import { castOf, casts, channelDevices, kindName, watchGoesTo } from "../cast";
+import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
 import { minutesLeft, programLine, progressAt, timeSpan } from "../player/data";
@@ -106,7 +106,7 @@ export function ProgramDialog(props: {
     p.rating,
   ].filter(Boolean);
   return (
-    <dialog {...modal} className="lv-dialog" aria-labelledby="lv-dlg-title">
+    <dialog {...modal} data-tv="panel" className="lv-dialog" aria-labelledby="lv-dlg-title">
       <div className="lv-dlg-hero">
         <ProgramPicture
           work={p.work}
@@ -300,7 +300,7 @@ export function ProgramDialog(props: {
  * The dialog's Watch: where Play goes, split as a work's Play is, its ▾
  * holding Just this time (Watch here, Watch on each device) and where Play
  * and Resume go, with Change. A channel already playing on a device for
- * this profile opens its remote instead. A TV's browser has no ▾.
+ * this profile opens its remote instead.
  */
 function WatchButton(props: {
   channel: ChannelView;
@@ -312,7 +312,7 @@ function WatchButton(props: {
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ top: number; left: number; up: boolean } | null>(null);
+  const [at, setAt] = useState<{ top: number; left: number; up: boolean; room: number } | null>(null);
   const playing = castOf(remote, props.channel.id);
   const to = watchGoesTo(remote);
   if (playing)
@@ -328,8 +328,8 @@ function WatchButton(props: {
       {to ? t("cast.watchOn", { device: to.name }) : t("program.watch")}
     </button>
   );
-  if (!casts()) return main;
   const devices = channelDevices(remote);
+  if (!devices.length && !open) return main;
   return (
     <span className="lv-split relative">
       {main}
@@ -342,6 +342,8 @@ function WatchButton(props: {
         aria-expanded={open}
         onClick={() => {
           const box = more.current?.getBoundingClientRect();
+          // Screen coordinates include TV zoom. Fixed offsets use layout pixels.
+          const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
           // Where the anchor's top left would sit at 0,0: an animated dialog,
           // not the window, may be what a fixed box is placed in.
           const wrapper = anchor.current;
@@ -349,21 +351,33 @@ function WatchButton(props: {
           if (wrapper) {
             const placed = wrapper.getBoundingClientRect();
             origin = {
-              top: placed.top - (parseFloat(wrapper.style.top) || 0),
-              left: placed.left - (parseFloat(wrapper.style.left) || 0),
+              top: placed.top / zoom - (parseFloat(wrapper.style.top) || 0),
+              left: placed.left / zoom - (parseFloat(wrapper.style.left) || 0),
             };
           }
           // Above the button when the window has no room for it below.
-          const up =
-            !!box && box.bottom + 8 + 380 > globalThis.innerHeight && box.top - 8 > globalThis.innerHeight - box.bottom;
-          if (box) setAt({ top: (up ? box.top - 8 : box.bottom + 8) - origin.top, left: box.right - origin.left, up });
+          if (box) {
+            const above = box.top / zoom - 8;
+            const below = (globalThis.innerHeight - box.bottom) / zoom - 8;
+            const up = below < 380 && above > below;
+            setAt({
+              top: (up ? above : box.bottom / zoom + 8) - origin.top,
+              left: box.right / zoom - origin.left,
+              up,
+              room: Math.max(0, (up ? above : below) - 12),
+            });
+          }
           setOpen(!open);
         }}
       >
         <Icon name="down" className="lv-icon" />
       </button>
       {/* Placed by the window, under its button: the dialog's scroll would cut it off. */}
-      <div ref={anchor} className="lv-where-at" style={at ? { top: at.top, left: at.left } : undefined}>
+      <div
+        ref={anchor}
+        className="lv-where-at"
+        style={at ? ({ top: at.top, left: at.left, "--menu-room": at.room + "px" } as React.CSSProperties) : undefined}
+      >
         <Menu
           label={t("cast.where.label")}
           title={t("cast.where.label")}

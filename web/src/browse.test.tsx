@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { fillEvery, Shelf } from "./browse";
+import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
@@ -96,6 +96,8 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries/l1/scan": () => scanStatus(),
     ...routes,
   });
@@ -107,6 +109,118 @@ const heat = work("w1", "Heat", 1995, {
   backdrop: { address: "/api/v1/works/w1/artwork/backdrop?v=cd", width: 1920, height: 1080, hash: "cd" },
   poster: poster("w1"),
 });
+
+test("loading layouts follow actual rows, then hints, then the last visit for just this profile and library", () => {
+  const saved = renderHook(() => useResumeLayout("sam", [{ kind: "continue_watching", items: [heat] }], false));
+  expect(saved.result.current).toBe(true);
+  saved.unmount();
+  const layout = renderHook(({ key, hint }: { key: string; hint?: boolean }) => useResumeLayout(key, undefined, hint), {
+    initialProps: { key: "sam" } as { key: string; hint?: boolean },
+  });
+  expect(layout.result.current).toBe(true);
+  layout.rerender({ key: "sam", hint: false });
+  expect(layout.result.current).toBe(false);
+  layout.rerender({ key: "alex" });
+  expect(layout.result.current).toBeUndefined();
+  layout.rerender({ key: "sam:l1" });
+  expect(layout.result.current).toBeUndefined();
+  layout.rerender({ key: "sam:l1", hint: true });
+  expect(layout.result.current).toBe(true);
+  renderHook(() => useResumeLayout("sam", []));
+  layout.rerender({ key: "sam" });
+  expect(layout.result.current).toBe(false);
+});
+
+test("Home keeps the full feature when there is nothing to resume", async () => {
+  signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: { featured: [{ work: heat, library: "l1" }], rows: [] } }),
+  });
+  start();
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
+  expect(hero.classList.contains("compact")).toBe(false);
+});
+
+test("Back restores the tapped poster and its shelf even when the tap did not move focus", async () => {
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recent", library: "l1", items: [heat, work("w3", "Tenet", 2020)] }],
+      },
+    }),
+  });
+  start();
+  const card = await screen.findByRole("link", { name: /^Tenet,/ });
+  card.closest(".poster-row")!.scrollLeft = 180;
+  fireEvent.click(card.querySelector("strong") ?? card);
+  expect(at.current).toBe("/works/w3");
+  act(() => at.go(-1));
+  const back = await screen.findByRole("link", { name: /^Tenet,/ });
+  await waitFor(() => expect(document.activeElement === back).toBe(true));
+  expect(back.closest(".poster-row")?.scrollLeft).toBe(180);
+});
+
+test("Back restores the same show when Continue Watching advances to another episode", async () => {
+  const episode = (number: number) =>
+    work("ep" + number, "Episode " + number, 2020, {
+      kind: "episode",
+      episode: { show: "s1", show_title: "Slow Horses", season: 1, number, next: true },
+    });
+  let number = 2;
+  const home = () => ({
+    rows: [{ kind: "continue_watching", title: "Continue Watching", items: [heat, episode(number)] }],
+  });
+  signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: home() }),
+    "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+  });
+  const { client } = start("/");
+  const card = await screen.findByRole("button", { name: /^Play Slow Horses, S1 E2/ });
+  card.closest(".poster-row")!.scrollLeft = 180;
+  fireEvent.click(card);
+  expect(at.current).toBe("/play/ep2");
+  number = 3;
+  act(() => {
+    client.setQueryData(["home"], home());
+    at.go(-1);
+  });
+  const next = await screen.findByRole("button", { name: /^Play Slow Horses, S1 E3/ });
+  await waitFor(() => expect(document.activeElement === next).toBe(true));
+  expect(next.closest(".poster-row")?.scrollLeft).toBe(180);
+});
+
+test.each([
+  ["movie", "Resume Heat", "Resume", { position_ms: 90_000 }, null],
+  ["episode", "Resume Slow Horses, S1 E2 · Heat", "Resume", { position_ms: 90_000 }, null],
+  ["movie", "Play Heat", "Play", undefined, 0],
+  ["episode", "Play Slow Horses, S1 E2 · Heat, Next episode", "Next episode", undefined, 0],
+] as const)(
+  "Continue Watching plays %s with label %s without a duration",
+  async (kind, label, caption, resume, startMs) => {
+    const item = work("w1", "Heat", 1995, {
+      kind,
+      resume,
+      episode:
+        kind === "episode" ? { show: "s1", show_title: "Slow Horses", season: 1, number: 2, next: !resume } : undefined,
+    });
+    const sent = signedIn({
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [item] }] },
+      }),
+      "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+    });
+    start("/");
+    const card = await screen.findByRole("button", { name: label });
+    expect(within(card).getByText(caption)).toBeTruthy();
+    expect(card.querySelector("progress")).toBeNull();
+    await userEvent.click(card);
+    await waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: startMs }),
+    );
+  },
+);
 
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {
   signedIn({
@@ -153,16 +267,13 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   start();
 
   const hero = await screen.findByRole("region", { name: "Recently added" });
-  expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
+  expect(hero.previousElementSibling?.classList.contains("home-continue")).toBe(true);
+  expect(within(hero).queryByText("A thief and a detective.")).toBeNull();
+  expect(hero.querySelectorAll(".hero-copy[inert]")).toHaveLength(1);
   expect(within(hero).getByText("New in Movies")).toBeTruthy();
-  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
-  // Its title is a heading, and opens it too.
+  expect(within(hero).getByRole("link", { name: "Details for Heat" }).getAttribute("href")).toBe("/works/w1");
   expect(within(hero).getByRole("heading", { level: 2, name: "Heat" })).toBeTruthy();
-  expect(
-    within(within(hero).getByRole("heading", { level: 2 }))
-      .getByRole("link", { name: "Heat" })
-      .getAttribute("href"),
-  ).toBe("/works/w1");
+  expect(within(hero).getAllByRole("link")).toHaveLength(1);
   // All of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual([
@@ -193,7 +304,7 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(live.textContent).toMatch(/, 2 of /);
   expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
   expect(within(hero).getByText("Season 5 added")).toBeTruthy();
-  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");
+  expect(within(hero).getByRole("link", { name: "Details for Slow Horses" }).getAttribute("href")).toBe("/works/s1");
   await user.click(within(hero).getByRole("button", { name: "Previous title" }));
   expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
 });
@@ -381,7 +492,7 @@ test("Play's ▾ plays from the start, just this time", async () => {
   expect((sent.find((s) => s.route === "POST /api/v1/play")?.body as { start_ms: number }).start_ms).toBe(0);
 });
 
-test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
+async function withTv(run: () => Promise<void>) {
   const { startTv, stopTv } = await import("./shell/tv");
   window.history.replaceState(null, "", "/?tv");
   startTv();
@@ -398,15 +509,139 @@ test("on a TV, a title's page opens with focus on Resume, not the link back", as
     toJSON: () => ({}),
   } as DOMRect);
   try {
-    signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
-    start("/works/w1");
-    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+    await run();
   } finally {
     stopTv();
     sessionStorage.clear();
     window.history.replaceState(null, "", "/");
   }
+}
+
+test("TV entry waits for the current library section before falling back to Search", async () => {
+  await withTv(async () => {
+    signedIn();
+    start("/libraries/l1/collections");
+    const tab = await screen.findByRole("link", { name: "Collections" });
+    await waitFor(() => expect(document.activeElement === tab).toBe(true));
+  });
+});
+
+test("Back to an empty list restores a directional exit", async () => {
+  await withTv(async () => {
+    signedIn({ "GET /api/v1/my-list": () => ({ status: 200, body: { items: [], total: 0 } }) });
+    start("/");
+    const sidebar = await screen.findByRole("navigation", { name: "Main navigation" });
+    const list = within(sidebar).getByRole("link", { name: "My List" });
+    list.focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("Your list is empty");
+    const home = within(sidebar).getByRole("link", { name: "Home" });
+    home.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(at.current).toBe("/");
+    act(() => at.go(-1));
+    await screen.findByText("Your list is empty");
+    await waitFor(() => expect(document.activeElement === list).toBe(true));
+  });
+});
+
+test.each(["direct", "retry"])("empty My List returns TV focus to the sidebar after %s entry", async (entry) => {
+  await withTv(async () => {
+    let fail = entry === "retry";
+    signedIn({
+      "GET /api/v1/my-list": () =>
+        fail
+          ? { status: 500, body: { code: "internal", message: "List failed." } }
+          : { status: 200, body: { items: [], total: 0 } },
+    });
+    start("/my-list");
+    if (fail) {
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      await waitFor(() => expect(document.activeElement === retry).toBe(true));
+      fail = false;
+      await userEvent.keyboard("{Enter}");
+    }
+    await screen.findByText("Your list is empty");
+    await waitFor(() => expect(document.activeElement?.matches('[data-tv=rail] a[href="/my-list"]')).toBe(true));
+  });
+});
+
+test("a controller with TV layout off opens the selected title on Resume", async () => {
+  await withTv(async () => {
+    const { setTvMode } = await import("./shell/tv");
+    setTvMode(false);
+    signedIn({
+      "GET /api/v1/my-list": () => ({ status: 200, body: { items: [heat], total: 1 } }),
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
+    });
+    start("/my-list");
+    const card = await screen.findByRole("link", { name: "Heat, 1995" });
+    document.documentElement.toggleAttribute("data-pad-focus", true);
+    card.focus();
+    fireEvent.click(card);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+  });
+});
+
+test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
+  await withTv(async () => {
+    signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
+    start("/works/w1");
+    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+  });
+});
+
+test("TV arrows change slides on Details and stop at the ends", async () => {
+  await withTv(async () => {
+    signedIn({
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: {
+          featured: [
+            { work: heat, library: "l1" },
+            { work: work("w2", "Ronin", 1998), library: "l1" },
+          ],
+          rows: [],
+        },
+      }),
+    });
+    start("/");
+    const first = await screen.findByRole("link", { name: "Details for Heat" });
+    await waitFor(() => expect(document.activeElement === first).toBe(true));
+    const pagination = vi.fn();
+    document.querySelector(".feature-controls")!.addEventListener("click", pagination);
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(pagination).not.toHaveBeenCalled();
+    const second = screen.getByRole("link", { name: "Details for Ronin" });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute("href")).toBe("/works/w2");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(first);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement?.closest("[data-tv=rail]")).toBeTruthy();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(first);
+  });
+});
+
+test("on a TV, retrying Home puts focus back on its first action", async () => {
+  await withTv(async () => {
+    let failed = true;
+    signedIn({
+      "GET /api/v1/home": () =>
+        failed
+          ? { status: 500, body: { code: "internal", message: "Home failed." } }
+          : { status: 200, body: { featured: [{ work: heat, library: "l1" }], rows: [] } },
+    });
+    start("/");
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(document.activeElement === retry).toBe(true));
+    failed = false;
+    await userEvent.keyboard("{Enter}");
+    const details = await screen.findByRole("link", { name: "Details for Heat" });
+    await waitFor(() => expect(document.activeElement === details).toBe(true));
+  });
 });
 
 test("a library is a grid of its posters, a page at a time, and an administrator scans it", async () => {
@@ -616,6 +851,10 @@ test("search finds titles as the person types, and keeps what was sent", async (
   expect(screen.getByRole("link", { name: "matirx" }).getAttribute("href")).toBe("/search?q=matirx");
   const browse = screen.getByRole("region", { name: "Browse" });
   expect(within(browse).getByRole("link", { name: "Movies" }).getAttribute("href")).toBe("/libraries/l1/recommended");
+  await user.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(screen.queryByRole("link", { name: "matirx" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("link", { name: "matirx" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove “matirx” from recent searches" }));
   expect(screen.queryByRole("link", { name: "matirx" })).toBeNull();
 
@@ -837,14 +1076,27 @@ test("a chosen copy gone offline names the other offline copies too", async () =
   expect(await screen.findByRole("button", { name: "4K (offline; SD offline)" })).toBeTruthy();
 });
 
-test("only films have Scan now, as only films are read", async () => {
+test("an existing unscannable library never suggests a scan", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "l2", name: "Albums", kind: "music" }], scan_kinds: ["movies", "shows"] },
+    }),
+    "GET /api/v1/libraries/l2/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+  });
+  start("/libraries/l2");
+  expect(await screen.findByText(/can't scan this kind/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+});
+
+test("an administrator can scan a shows library from its grid", async () => {
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l2", name: "Shows", kind: "shows" }] } }),
     "GET /api/v1/libraries/l2/works": () => ({ status: 200, body: { total: 0, items: [] } }),
   });
   start("/libraries/l2");
   expect(await screen.findByRole("heading", { level: 1, name: "Shows" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Scan now" })).toBeTruthy();
 });
 
 test("a library filling shows what arrives while it's scanned, and a page that failed isn't asked for again by itself", async () => {
@@ -882,7 +1134,11 @@ test("a library filling shows what arrives while it's scanned, and a page that f
   found = true;
   await vi.advanceTimersByTimeAsync(5000);
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  expect(await screen.findByText("The second page broke.")).toBeTruthy();
+  const error = await screen.findByText("The second page broke.");
+  const last = screen.getByRole("link", { name: "Heat, 1995" });
+  const retry = screen.getByRole("button", { name: "Show more" });
+  expect(last.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(error.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await vi.advanceTimersByTimeAsync(6000);
   expect(asked).toBe(1);
 });
@@ -1696,6 +1952,79 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   const theirs = await screen.findByRole("link", { name: "Beast, 2026, waiting for its details" });
   expect(within(theirs).queryByText("Not matched")).toBeNull();
   expect(within(theirs).getByText("2026 · Waiting for its details")).toBeTruthy();
+});
+
+test("Search includes matching collections and only the profile's matching playlists", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({ status: 200, body: { titles: [], people: [] } }),
+    "GET /api/v1/libraries/l1/collections": (_, url) => ({
+      status: 200,
+      body: {
+        items:
+          url.searchParams.get("q") === "night" ? [{ id: "c1", title: "Late Night", library: "l1", count: 2 }] : [],
+      },
+    }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "p1", title: "Film Night", count: 1, covers: [] },
+          { id: "p2", title: "Morning", count: 1, covers: [] },
+        ],
+      },
+    }),
+  });
+  start("/search?q=night");
+  expect((await screen.findByRole("link", { name: /Late Night/ })).getAttribute("href")).toBe("/collections/c1");
+  expect((await screen.findByRole("link", { name: /Film Night/ })).getAttribute("href")).toBe("/playlists/p1");
+  expect(screen.queryByText("Morning")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: /Playlists 1/ }));
+  await userEvent.click(screen.getByRole("link", { name: /Film Night/ }));
+  expect(at.state).toMatchObject({ searchFrom: "/search?q=night&kind=playlists" });
+});
+
+test("a slow playlist search never flashes results from other categories", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({ status: 200, body: { titles: [heat], people: [] } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: { items: [{ id: "p1", title: "Heat wave", count: 1, covers: [] }] },
+    }),
+  });
+  const serveRequest = globalThis.fetch;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).pathname === "/api/v1/playlists") await waiting;
+    return serveRequest(request);
+  });
+  const { client } = start("/search?q=heat&kind=playlists");
+  await waitFor(() => expect(client.getQueryState(["search", "heat"])?.status).toBe("success"));
+  expect(screen.queryByRole("link", { name: /^Heat, 1995/ })).toBeNull();
+  expect(screen.getByText(/Searching for/)).toBeTruthy();
+  release();
+  expect(await screen.findByRole("link", { name: /Heat wave/ })).toBeTruthy();
+});
+
+test("a result returns to its filtered search and restores focus", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: { titles: [heat], people: [{ id: "p1", name: "Heather", role: "cast", works: 1 }] },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
+  });
+  const user = userEvent.setup();
+  start("/search?q=heat&kind=titles");
+  await user.click(await screen.findByRole("link", { name: /^Heat, 1995/ }));
+  const back = await screen.findByRole("link", { name: "Search results" });
+  expect(back.getAttribute("href")).toBe("/search?q=heat&kind=titles");
+  await user.click(back);
+  const result = await screen.findByRole("link", { name: /^Heat, 1995/ });
+  await waitFor(() => expect(document.activeElement === result).toBe(true));
+  expect(at.current).toBe("/search?q=heat&kind=titles");
 });
 
 test("search offers the kinds it found, with their counts, when there's more than one", async () => {

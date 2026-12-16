@@ -6,6 +6,7 @@
 // using it up. It's sent again with the account; if it's gone wrong since
 // (the server restarted), setup goes back to the code.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -209,9 +210,8 @@ function CodeStep(props: {
         {refused && "locked" in refused && <Notice tone="problem" title={refused.locked} live={false} />}
         {refused && "problem" in refused && <Notice tone="problem" title={refused.problem} live={false} />}
       </div>
-      <WhereToFind />
       <form onSubmit={submit} noValidate aria-busy={props.checking || undefined}>
-        <div ref={field}>
+        <div ref={field} className="mt-6">
           <Field
             label={t("account.codeLabel")}
             name="code"
@@ -243,9 +243,13 @@ function CodeStep(props: {
           </Button>
         </div>
       </form>
+      <WhereToFind wrong={wrong} />
       <p className="mt-8 border-t border-line pt-4 text-sm text-ink-soft">
         {t("restore.instead")}{" "}
-        <Link to="/setup/restore" className="font-semibold text-ink">
+        <Link
+          to="/setup/restore"
+          className="font-semibold text-ink pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:items-center"
+        >
           {t("restore.insteadLink")}
         </Link>
       </p>
@@ -254,15 +258,16 @@ function CodeStep(props: {
 }
 
 /** Where to find the code: one way of running at a time, the line to look for, and that a restart makes a new one. */
-function WhereToFind() {
+function WhereToFind({ wrong }: { wrong: boolean }) {
   const { t } = useTranslation("setup");
   const say = useSay();
   const docker = useQuery(setupQuery).data?.docker === true;
   const [way, setWay] = useState<Way>(() => keptWay(docker));
+  const opened = useOpened(wrong);
   const [copied, setCopied] = useState(false);
   // Only where the browser lets a page copy (a secure address).
   const clipboard = globalThis.navigator?.clipboard;
-  const titleId = useId();
+
   const name = useId();
   useEffect(() => {
     if (!copied) return;
@@ -278,10 +283,10 @@ function WhereToFind() {
     }
   };
   return (
-    <section aria-labelledby={titleId} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
-      <h2 id={titleId} className="font-sans text-md font-semibold tracking-normal">
+    <details {...opened} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
+      <summary className="cursor-pointer font-sans text-md font-semibold tracking-normal pointer-coarse:min-h-[44px] pointer-coarse:py-3">
         {t("account.whereTitle")}
-      </h2>
+      </summary>
       <fieldset className="mt-3.5 min-w-0 border-0 p-0">
         <legend className="mb-2 p-0 text-sm font-medium text-ink-soft">{t("account.howRun")}</legend>
         <div className="inline-grid max-w-full auto-cols-fr grid-flow-col gap-0.5 rounded-md bg-well p-1">
@@ -371,7 +376,7 @@ function WhereToFind() {
       </pre>
       <p className="mt-3 text-base text-ink-soft">{t("account.openLink")}</p>
       <p className="mt-2.5 text-sm text-muted">{t("account.restartNewCode")}</p>
-    </section>
+    </details>
   );
 }
 

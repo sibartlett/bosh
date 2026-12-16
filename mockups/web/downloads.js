@@ -349,11 +349,8 @@
     add(
       "show-slow-horses/5/4",
       "720p",
-      dlParam === "room"
-        ? { state: "room" }
-        : dlParam === "behind"
-          ? { state: "ready" }
-          : { state: "collecting", pct: 35 },
+      // The episode fits. Only the larger film ahead of it needs room.
+      dlParam === "room" || dlParam === "behind" ? { state: "ready" } : { state: "collecting", pct: 35 },
     );
     add("show-slow-horses/5/5", "720p", dlParam === "room" ? { state: "queued" } : { state: "ready" });
     add("show-slow-horses/5/6", "720p", { state: "queued" });
@@ -1461,7 +1458,7 @@
   // and where this device can't keep downloads.
   const whoseSeg = () =>
     manager() && !offline
-      ? `<fieldset class="seg dl-whose"><legend class="adm-sr">Whose downloads</legend><div class="seg-track">${[
+      ? `<fieldset data-nav-segments class="seg dl-whose"><legend class="adm-sr">Whose downloads</legend><div class="seg-track">${[
           ["mine", "Mine"],
           ["everyone", "Everyone"],
         ]
@@ -1597,9 +1594,13 @@
           : words(d).line;
     const pushHint =
       push === "blocked" ? "Blocked in this browser’s settings." : push === "refused" ? refusedWhy[refuse] || "" : "";
-    const storage = `<section class="dl-storage" aria-labelledby="dl-storage-h"><h2 id="dl-storage-h" class="sr-only">Storage on this device</h2>
-          <div class="dl-device"><p><strong>${esc(longOf(here()))}</strong></p>${offline || !manager() ? "" : renameHere()}</div>
-          <p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh<span aria-hidden="true"> · </span><span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></p>
+    const expanded =
+      view.querySelector(".dl-storage")?.open ??
+      (free < 2 || dlParam === "unkept" || (!manager() && removeWatched && !offline));
+    const storage = `<details class="dl-storage"${expanded ? " open" : ""}>
+          <summary><strong>${esc(longOf(here()))}</strong>
+          <span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></summary>
+          <div class="dl-device"><p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh</p>${offline || !manager() ? "" : renameHere()}</div>
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()
@@ -1613,7 +1614,7 @@
                 : removeWatched
                   ? `<p class="dl-unkept">Downloads watched to the end are removed from this device.</p>`
                   : ""
-          }</section>`;
+          }</details>`;
     const offlineLine = offline
       ? `<p class="dl-offline-line" role="status">${ic("offline")}Simon’s server can’t be reached.</p>`
       : offlineParam === "back"

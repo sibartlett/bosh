@@ -14,7 +14,6 @@ function showChapter(index) {
 
   const source = chapters[index].querySelector(".chapter-media");
   visual.replaceChildren(...[...source.children].map((child) => child.cloneNode(true)));
-  visual.classList.toggle("is-phone", source.classList.contains("is-phone"));
   visual.getAnimations().forEach((animation) => animation.cancel());
   visual.classList.remove("is-changing");
   requestAnimationFrame(() => visual.classList.add("is-changing"));

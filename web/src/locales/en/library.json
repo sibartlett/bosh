@@ -29,7 +29,8 @@
   },
   "empty": {
     "title": "Nothing here yet",
-    "admin": "Its works arrive as its folders are read. Scan now if you've just added files.",
-    "member": "Its works arrive as its folders are read."
+    "unsupported": "This server can't scan this kind of library yet.",
+    "admin": "Choose Scan now if you've just added files.",
+    "member": "Titles appear as Bosh scans this library."
   }
 }

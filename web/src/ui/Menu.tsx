@@ -101,6 +101,7 @@ export function Menu(props: {
   return (
     <div
       ref={panel}
+      data-tv="panel"
       role="dialog"
       aria-label={props.label}
       className={cx(

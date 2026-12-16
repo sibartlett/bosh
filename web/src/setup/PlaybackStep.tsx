@@ -6,6 +6,7 @@
 // holds the same later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { andList, count } from "../format";
@@ -81,6 +82,8 @@ export function PlaybackStep(props: StepProps) {
       {settings.isPending && <Skeleton className="mt-8 h-80 w-full" />}
       {settings.data && (
         <PlaybackForm
+          // What Try again finds starts the form over: its limits and whether they show.
+          key={String(!!settings.data.transcoder)}
           {...props}
           view={settings.data}
           retrying={settings.isFetching}
@@ -121,6 +124,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
     save.mutate(change);
   };
   const hardware = transcoder ? encoderNames(transcoder.hardware) : [];
+  const limits = useOpened(fewer || aboutFields(save.error), !hardware.length);
   return (
     <>
       {!transcoder && (
@@ -152,37 +156,48 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
           </p>
         </Notice>
       )}
-      {transcoder && <Found transcoder={transcoder} hardware={hardware} />}
+
       {transcoder?.rockchip_chip_unknown && <ChipUnknown hidden={transcoder.rockchip_chip_hidden} className="mt-6" />}
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
-          <fieldset className="mt-8 min-w-0 border-0 p-0">
-            <legend className="p-0 font-sans text-md font-semibold">{t("playback.atOnce")}</legend>
-            <div className="mt-4 flex flex-col gap-4">
-              <LimitStepper
-                label={t("playback.conversions")}
-                limit={view.video_conversions}
-                value={conversions}
-                hint={() => (hardware.length > 0 ? t("playback.conversionsHardware") : t("playback.conversionsCores"))}
-                error={fieldError(save.error, "video_conversions")}
-                onChange={(n) => {
-                  setConversions(n);
-                  setFewer(false);
-                }}
-              />
-              <LimitStepper
-                label={t("playback.streams")}
-                limit={view.streams}
-                value={streams}
-                hint={() => t("playback.streamsHint")}
-                error={fewer ? t("playback.fewer") : fieldError(save.error, "streams")}
-                onChange={(n) => {
-                  setStreams(n);
-                  setFewer(false);
-                }}
-              />
-            </div>
-          </fieldset>
+          <details className="mt-6 rounded-lg bg-sunken p-5" {...limits}>
+            <summary className="cursor-pointer font-semibold">
+              {t("playback.limits")} ·{" "}
+              <span className="font-normal">
+                {t("playback.conversionCount", { count: conversions })}, {t("playback.streamCount", { count: streams })}
+              </span>
+            </summary>
+            <Found transcoder={transcoder} hardware={hardware} />
+            <fieldset className="mt-6 min-w-0 border-0 p-0">
+              <legend className="p-0 font-sans text-md font-semibold">{t("playback.atOnce")}</legend>
+              <div className="mt-4 flex flex-col gap-4">
+                <LimitStepper
+                  label={t("playback.conversions")}
+                  limit={view.video_conversions}
+                  value={conversions}
+                  hint={() =>
+                    hardware.length > 0 ? t("playback.conversionsHardware") : t("playback.conversionsCores")
+                  }
+                  error={fieldError(save.error, "video_conversions")}
+                  onChange={(n) => {
+                    setConversions(n);
+                    setFewer(false);
+                  }}
+                />
+                <LimitStepper
+                  label={t("playback.streams")}
+                  limit={view.streams}
+                  value={streams}
+                  hint={() => t("playback.streamsHint")}
+                  error={fewer ? t("playback.fewer") : fieldError(save.error, "streams")}
+                  onChange={(n) => {
+                    setStreams(n);
+                    setFewer(false);
+                  }}
+                />
+              </div>
+            </fieldset>
+          </details>
         )}
         {save.error && !aboutFields(save.error) && <Problem className="mt-6" error={asError(save.error)} />}
         {props.skippedLine && <p className="mt-6 text-sm text-muted">{props.skippedLine}</p>}

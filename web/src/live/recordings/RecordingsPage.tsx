@@ -8,7 +8,7 @@
 // all again (shell/events.tsx).
 import { RecordingDownload } from "../../downloads/Control";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -233,7 +233,7 @@ function byDay(items: readonly Recording[]): [number, Recording[]][] {
 function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | null }) {
   const { t } = useTranslation("live");
   const { query, context } = props;
-  // The conflict opened on a phone (where each is one row until opened), and
+  // The conflict opened (where each is one row until opened), and
   // the one to show when its airing's "See above" is pressed.
   const [opened, setOpened] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string } | null>(null);
@@ -450,11 +450,23 @@ function ClashCard(props: {
   const { missed, context } = props;
   const byId = new Map(props.schedule.map((r) => [r.id, r]));
   const rule = missed.rule ? context.rulesById.get(missed.rule) : undefined;
-  const higher = rule ? raised(rule.priority) : null;
+  const noFeed = missed.reason === "no_feed";
+  const higher = rule && !noFeed ? raised(rule.priority) : null;
+  const [asking, setAsking] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = () => {
+    setAsking(false);
+    requestAnimationFrame(() => {
+      const button = trigger.current;
+      if (button?.isConnected) button.focus();
+      else document.querySelector<HTMLButtonElement>(".lv-clash-sum")?.focus();
+    });
+  };
   const raise = useMutation({
     mutationFn: () =>
       call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } }, body: { priority: higher } })),
     onSuccess: async (changed) => {
+      setAsking(false);
       const words = t("rec.raisedSaid", {
         title: changed.title,
         priority: priorityWords(changed.priority).toLowerCase(),
@@ -505,7 +517,16 @@ function ClashCard(props: {
     const owner = context.whose(of);
     return owner ? t("rec.theirs", { name: owner }) : t("rec.yours");
   };
+  const shortage = missed.shortage;
+  const when = upFirst(whenWords(shortage?.at ?? missed.start));
   const reason = reasonWords(missed.reason);
+  const capacity =
+    shortage &&
+    [
+      t("rec.recordingCount", { count: rows.length }),
+      ...(shortage.required !== rows.length ? [t("rec.needed", { count: shortage.required })] : []),
+      t("rec.connections", { count: shortage.available }),
+    ].join(", ");
   return (
     <section
       id={`lv-clash-card-${missed.id}`}
@@ -513,9 +534,9 @@ function ClashCard(props: {
       className={props.open ? "lv-clash is-open" : "lv-clash"}
       aria-labelledby={`lv-clash-${missed.id}`}
     >
-      {/* On a phone, one row until it's opened. */}
       <button
         type="button"
+        id={`lv-clash-${missed.id}`}
         className="lv-clash-sum"
         aria-expanded={props.open}
         aria-controls={`lv-clash-body-${missed.id}`}
@@ -523,22 +544,15 @@ function ClashCard(props: {
       >
         <Icon name="alert" className="lv-icon" />
         <span className="lv-grow">
-          {t("rec.clashSummary", { title: missed.title, count: (rule && higher ? 1 : 0) + (rule ? 2 : 0) })}
+          {t("rec.clashSummary", { title: missed.title })}
+          <small>
+            {when} · {capacity ?? (rows.length > 1 ? t("rec.overlap", { count: rows.length }) : reason)}
+          </small>
         </span>
         <Icon name={props.open ? "up" : "down"} className="lv-icon" />
       </button>
       <div className="lv-clash-body" id={`lv-clash-body-${missed.id}`}>
-        <div className="lv-clash-head">
-          <Icon name="alert" className="lv-icon" />
-          <div>
-            <h2 id={`lv-clash-${missed.id}`}>
-              {t("rec.clashTitle", { when: upFirst(whenWords(missed.start)), title: missed.title, count: rows.length })}
-            </h2>
-            <p>
-              {reason} {t("rec.clashLine", { title: missed.title })}
-            </p>
-          </div>
-        </div>
+        {!noFeed && <p className="lv-clash-reason">{t("rec.noAlternative")}</p>}
         <ol className="lv-clash-list">
           {rows.map((row) => (
             <li key={row.key} className={row.out ? "is-out" : undefined}>
@@ -582,7 +596,16 @@ function ClashCard(props: {
           <div className="lv-clash-fixes">
             <p className="lv-clash-label">{t("rec.fixes")}</p>
             {higher && (
-              <button type="button" className="lv-fix" disabled={raise.isPending} onClick={() => raise.mutate()}>
+              <button
+                type="button"
+                className="lv-fix"
+                ref={trigger}
+                disabled={raise.isPending}
+                onClick={() => {
+                  raise.reset();
+                  setAsking(true);
+                }}
+              >
                 <strong>{t("rec.raise", { title: rule.title })}</strong>
                 <small>{t("rec.raiseLine", { priority: priorityWords(higher).toLowerCase() })}</small>
               </button>
@@ -597,21 +620,32 @@ function ClashCard(props: {
                     : t("rec.changeRuleLine")}
               </small>
             </button>
-            {context.admin ? (
-              <Link className="lv-fix" to="/settings/live-tv">
-                <strong>{t("rec.addConnection")}</strong>
-                <small>{t("rec.addConnectionLine")}</small>
-              </Link>
-            ) : (
-              <p className="lv-fix" role="note">
-                <strong>{t("rec.askConnection")}</strong>
-                <small>{t("rec.askConnectionLine")}</small>
-              </p>
-            )}
-            {raise.error != null && (
-              <span className="col-span-full">
-                <Problem error={asError(raise.error)} />
-              </span>
+            {!noFeed &&
+              (context.admin ? (
+                <Link className="lv-fix" to="/settings/live-tv">
+                  <strong>{t("rec.addConnection")}</strong>
+                  <small>{t("rec.addConnectionLine")}</small>
+                </Link>
+              ) : (
+                <p className="lv-fix" role="note">
+                  <strong>{t("rec.askConnection")}</strong>
+                  <small>{t("rec.askConnectionLine")}</small>
+                </p>
+              ))}
+            {asking && higher && (
+              <RaisePriority
+                missed={missed}
+                higher={higher}
+                rule={rule}
+                busy={raise.isPending}
+                error={raise.error}
+                onConfirm={() => raise.mutate()}
+                onCancel={dismiss}
+                onChangeRule={() => {
+                  setAsking(false);
+                  context.onRule(rule);
+                }}
+              />
             )}
           </div>
         ) : (
@@ -619,6 +653,72 @@ function ClashCard(props: {
         )}
       </div>
     </section>
+  );
+}
+
+/** Only simulate a rule when the viewer asks. Reopening checks the latest plan. */
+function RaisePriority(props: {
+  missed: Recording;
+  higher: Rule["priority"];
+  rule: Rule;
+  busy: boolean;
+  error: unknown;
+  onChangeRule: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation("live");
+  const { missed, higher } = props;
+  const detail = useQuery({
+    queryKey: [...recordingsKey, "preview", missed.id, higher],
+    queryFn: () => call(api.GET("/api/v1/live/recordings/{id}", { params: { path: { id: missed.id } } })),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const preview = detail.data?.priority_preview;
+  const changed =
+    detail.data &&
+    (detail.data.rule !== missed.rule ||
+      detail.data.state !== "conflict" ||
+      detail.data.reason !== missed.reason ||
+      detail.data.start !== missed.start ||
+      (preview && preview.priority !== higher));
+  return (
+    <AskFirst
+      title={t("rec.previewTitle", { title: props.rule.title, priority: priorityWords(higher).toLowerCase() })}
+      kind="primary"
+      preferred={preview && !preview.records ? { label: t("rec.changeRule"), run: props.onChangeRule } : undefined}
+      confirm={t("rec.confirmRaise")}
+      over={detail.isPending || detail.isFetching || !!changed || !!detail.error}
+      busy={props.busy && t("rec.raising")}
+      error={props.error}
+      onConfirm={props.onConfirm}
+      onCancel={props.onCancel}
+    >
+      {detail.isPending || detail.isFetching ? (
+        <p role="status">{t("rec.checking")}</p>
+      ) : detail.error ? (
+        <Problem error={asError(detail.error)} retry={() => void detail.refetch()} />
+      ) : changed ? (
+        <p>{t("rec.planChanged")}</p>
+      ) : preview ? (
+        <>
+          <p>
+            {preview.records
+              ? t("rec.willRecordTitle", { title: missed.title })
+              : t("rec.stillMissed", { title: missed.title })}
+          </p>
+          {preview.displaced.map((title, i) => (
+            <p key={i}>{t("rec.displaced", { title })}</p>
+          ))}
+          {preview.anonymous > 0 && <p>{t("rec.displacedOther", { count: preview.anonymous })}</p>}
+          {!preview.displaced.length && !preview.anonymous && <p>{t("rec.noLoss")}</p>}
+        </>
+      ) : (
+        <p>{t("rec.unknownImpact")}</p>
+      )}
+    </AskFirst>
   );
 }
 

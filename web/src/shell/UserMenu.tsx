@@ -9,6 +9,7 @@ import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
+import { setTvMode, useTvMode } from "./tv";
 import { leaveThen } from "../collections/leaving";
 
 type Role = keyof (typeof en)["common"]["roles"];
@@ -16,11 +17,12 @@ type Role = keyof (typeof en)["common"]["roles"];
 /**
  * The user menu (DESIGN.md#menus-and-dialogs), always last in the top bar:
  * who is watching, with the account's other profiles under
- * it to switch to; Account, Settings (on phones), then Sign out.
+ * it to switch to; Account, Settings (on phones), TV mode, then Sign out.
  */
 export function UserMenu({ me }: { me: Me }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const tv = useTvMode();
   const { t, i18n } = useTranslation(["shell", "common", "profiles"]);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -50,7 +52,7 @@ export function UserMenu({ me }: { me: Me }) {
       <button
         ref={trigger}
         type="button"
-        className="grid cursor-pointer place-items-center rounded-full hover:opacity-90"
+        className="grid cursor-pointer place-items-center rounded-full hover:opacity-90 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
         aria-label={t("userMenuFor", { name })}
         title={name}
         aria-expanded={open}
@@ -98,6 +100,31 @@ export function UserMenu({ me }: { me: Me }) {
           {t("settings")}
           <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
+        {isAdmin(me) && (
+          <Link className={cx(menuItemClass, "wide:hidden")} to="/activity" onClick={() => setOpen(false)}>
+            {t("activity")}
+            <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
+          </Link>
+        )}
+        <button
+          type="button"
+          className={cx(menuItemClass, !tv && "max-wide:hidden")}
+          onClick={() => {
+            setOpen(false);
+            setTvMode(!tv);
+            setSaid(t(tv ? "tvModeOff" : "tvModeOn"));
+            // A reload must not undo the choice when the page opened with ?tv.
+            const params = new URLSearchParams(search);
+            if (params.has("tv")) {
+              params.delete("tv");
+              navigate({ pathname, search: params.toString(), hash }, { replace: true, state });
+            }
+            trigger.current?.focus();
+          }}
+        >
+          {t(tv ? "exitTvMode" : "tvMode")}
+          <Icon name="tv" className="ml-auto size-5 shrink-0 text-muted" />
+        </button>
         <hr className="my-1 border-line" />
         <button
           type="button"

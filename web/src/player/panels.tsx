@@ -12,7 +12,7 @@ import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
 import { offsetLabel, speedLabel, SPEEDS, SUB_BACKS, SUB_COLORS, SUB_SIZES, type SubtitleStyle } from "./prefs";
 import { reasonWords } from "./problems";
-import { outWords, playsAs } from "./playbackWords";
+import { modeWords, outWords, playsAs } from "./playbackWords";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -355,7 +355,7 @@ export function SettingsPanel(props: {
             {t("panels.chapters")}
           </Row>
         )}
-        <Row icon="info" value={t("panels.details")} onOpen={props.onDetails}>
+        <Row icon="info" value={modeWords(props.decision) || t("panels.details")} onOpen={props.onDetails}>
           {t("panels.howItPlays")}
         </Row>
       </div>

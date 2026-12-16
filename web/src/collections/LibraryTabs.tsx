@@ -12,16 +12,27 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { isAdmin, type Library, type Me } from "../api";
-import { GridSkeleton, PosterCard, POSTER_ROW, Shelf, ShelfSkeleton } from "../browse";
+import {
+  GridSkeleton,
+  PosterCard,
+  POSTER_ROW,
+  Shelf,
+  PendingShelf,
+  ShelfSkeleton,
+  ResumeSkeleton,
+  useResumeLayout,
+} from "../browse";
 import { count } from "../format";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
 import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, VirtualList } from "../ui";
 import { LIBRARY_SORTS, libraryCollectionsPages, libraryHomeQuery } from "./data";
+import { useActiveTab } from "../ui/useActiveTab";
 import { CollectionCard } from "./covers";
 
 /** The section links under a library's name. */
 export function LibrarySections({ library }: { library: Pick<Library, "id" | "name" | "kind"> }) {
   const { t } = useTranslation("collections");
+  const tabs = useActiveTab();
   const sections = [
     { to: `/libraries/${library.id}/recommended`, label: t("sections.recommended") },
     { to: `/libraries/${library.id}`, label: t("sections.library"), end: true },
@@ -29,9 +40,9 @@ export function LibrarySections({ library }: { library: Pick<Library, "id" | "na
     ...(library.kind === "movies" ? [{ to: `/libraries/${library.id}/box-sets`, label: t("sections.boxSets") }] : []),
   ];
   return (
-    <nav className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
+    <nav ref={tabs} className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
       {sections.map((section) => (
-        <NavLink key={section.to} to={section.to} end={section.end}>
+        <NavLink data-section-link="" key={section.to} to={section.to} end={section.end}>
           {section.label}
         </NavLink>
       ))}
@@ -43,8 +54,10 @@ export function LibrarySections({ library }: { library: Pick<Library, "id" | "na
 export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
   const { t } = useTranslation("collections");
   const home = useQuery(libraryHomeQuery(library.id));
+  const resumeLayout = useResumeLayout(me.profile.id + ":" + library.id, home.data?.rows, library.resume_layout);
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
-  if (!home.data) return <ShelfSkeleton />;
+  if (!home.data && (resumeLayout === undefined || library.works === 0)) return <PendingShelf />;
+  if (!home.data) return resumeLayout ? <ResumeSkeleton /> : <ShelfSkeleton />;
   const rows = home.data.rows.filter(
     (row) => ["continue_watching", "collection", "recently_added"].includes(row.kind) && row.items.length > 0,
   );
@@ -70,7 +83,7 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
                 if (!episode && !continuing) return <PosterCard key={work.id} work={work} />;
                 // One cell, with the card's "can't play" line under it.
                 return (
-                  <div key={work.id} className="resume-item">
+                  <div key={work.id} data-work={work.id} className="resume-item">
                     {episode ? <EpisodeCard work={work} show={episode} /> : <MovieResumeCard work={work} />}
                   </div>
                 );

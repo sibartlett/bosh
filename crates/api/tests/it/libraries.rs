@@ -122,6 +122,8 @@ async fn json(response: Response) -> Value {
 #[tokio::test]
 async fn an_administrator_adds_reads_and_removes_a_library() {
     let s = server(Some(OWNER)).await;
+    let empty = json(s.send(Method::GET, "/api/v1/libraries", None).await).await;
+    assert_eq!(empty["scan_kinds"], json!(["movies", "shows"]));
     let root = s.root("Movies");
     let added = s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": root }] })).await;
     assert_eq!(added.status(), StatusCode::CREATED);

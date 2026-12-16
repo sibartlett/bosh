@@ -111,6 +111,31 @@ test("where this browser can't keep downloads, the page is the other devices': t
   expect(screen.getByText("Riley")).toBeTruthy();
 });
 
+test("retry sends a failed download back to the same permitted device", async () => {
+  const sent = signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: [download("x4", IPAD, "Charge", "failed")],
+        others: [{ profile: RILEY, profile_name: "Riley", download: download("x5", IPAD, "Other", "failed") }],
+      },
+    }),
+    "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    "DELETE /api/v1/conversions/x4": () => ({ status: 204 }),
+  });
+  start("/downloads");
+  await userEvent.click(await screen.findByLabelText("Everyone"));
+  const retries = await screen.findAllByRole("button", { name: /Try again/i });
+  expect(retries).toHaveLength(1);
+  await userEvent.click(retries[0]!);
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
+      device: IPAD,
+      size: "720p",
+    }),
+  );
+});
+
 test("removing a device says whose downloads end and where a profile's chosen devices are left", async () => {
   const sent = signedIn(alexMe, { [`DELETE /api/v1/devices/${IPAD}`]: () => ({ status: 204 }) });
   start("/downloads");

@@ -1,5 +1,5 @@
 // Activity, for administrators (specs/web.md#activity, DESIGN.md#activity):
-// opened from Settings, watched rather than changed. The head
+// opened from the sidebar, watched rather than changed. The head
 // says it's live while the event stream is open; under it the tabs, in
 // the mockup's order: Now playing, Tasks, the Dashboard and History.
 // Loaded on demand, as Settings are.
@@ -7,9 +7,10 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-route
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isAdmin, type Me } from "../api";
+import { useActiveTab } from "../ui/useActiveTab";
 import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
-import { buttonClass, Button, EmptyState, Icon, Notice, usePageTitle } from "../ui";
+import { buttonClass, Button, EmptyState, Notice, usePageTitle } from "../ui";
 import { Dashboard } from "./Dashboard";
 import { DownloadQueue, downloadCountQuery } from "./DownloadQueue";
 import { sessionsQuery } from "./data";
@@ -68,7 +69,8 @@ export default function ActivityPage({ me }: { me: Me }) {
 
 /** "Activity", what it holds, Live, and the tabs; a trouble notice while live updates are lost. */
 function Head() {
-  const { t } = useTranslation(["activity", "shell"]);
+  const tabs = useActiveTab();
+  const { t } = useTranslation("activity");
   const live = useLive();
   // The count beside Now playing: what the page shows, from the same query.
   const sessions = useQuery(sessionsQuery);
@@ -78,17 +80,9 @@ function Head() {
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>
-      <Link
-        to="/settings"
-        className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft hover:text-ink"
-      >
-        <Icon name="left" className="size-4" />
-        {t("shell:settings")}
-      </Link>
       <div className="act-head">
         <div>
           <h1 tabIndex={-1}>{t("title")}</h1>
-          <p className="area-line">{t("line")}</p>
         </div>
         {lostAt === null ? (
           <span className="live">{t("live")}</span>
@@ -96,7 +90,7 @@ function Head() {
           <span className="live is-stale">{t("updatedAt", { time: timeOfDay(lostAt) })}</span>
         )}
       </div>
-      <nav className="section-links act-tabs" aria-label={t("tabs.label")}>
+      <nav ref={tabs} className="section-links act-tabs" aria-label={t("tabs.label")}>
         <NavLink to="/activity" end>
           {t("tabs.now")}
           {playing !== undefined && <span className="count"> {playing}</span>}

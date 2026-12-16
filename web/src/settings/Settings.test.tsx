@@ -72,20 +72,27 @@ test("a member is told who runs the server by name, where the server says", asyn
   ).toBeTruthy();
 });
 
+test("Activity's old addresses under Settings go to Activity", async () => {
+  signedIn();
+  start("/settings/activity/tasks");
+  await waitFor(() => expect(at.current).toBe("/activity/tasks"));
+  cleanup();
+  signedIn();
+  start("/settings/activity");
+  await waitFor(() => expect(at.current).toBe("/activity"));
+});
+
 test("every built area's entry shows, in four groups", async () => {
-  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [{}] } }) });
+  signedIn();
   start("/settings");
   // A wide screen opens the first area.
   await waitFor(() => expect(at.current).toBe("/settings/libraries"));
   const nav = await screen.findByRole("navigation", { name: "Settings" });
   for (const group of ["Media", "People", "This server", "Upkeep"]) expect(within(nav).getByText(group)).toBeTruthy();
-  expect(within(nav).getAllByRole("link")).toHaveLength(12);
-  for (const later of ["Sharing", "Servers", "Automation", "Notifications"])
+  expect(within(nav).getAllByRole("link")).toHaveLength(11);
+  // Activity is the sidebar's, not an area.
+  for (const later of ["Activity", "Sharing", "Servers", "Automation", "Notifications"])
     expect(within(nav).queryByRole("link", { name: later })).toBeNull();
-  const upkeep = within(nav).getByRole("list", { name: "Upkeep" });
-  const activity = within(upkeep).getByRole("link", { name: /Activity/ });
-  expect(activity.getAttribute("href")).toBe("/activity");
-  expect(await within(activity).findByText("1 playing")).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Libraries" }).getAttribute("aria-current")).toBe("page");
   await userEvent.click(within(nav).getByRole("link", { name: "Logs" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Logs" })).toBeTruthy();
@@ -779,7 +786,30 @@ test("a country nothing follows is just said, and library names keep their case"
   expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
 });
 
-test("only movie libraries offer Scan now", async () => {
+test("the creation form follows the server's scan capabilities", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [], scan_kinds: ["shows"] } }),
+  });
+  start("/settings/libraries/new");
+  const field = (await screen.findByLabelText("Kind")) as HTMLSelectElement;
+  expect(Array.from(field.options, (option) => option.value)).toEqual(["shows"]);
+  expect(field.value).toBe("shows");
+});
+
+test("existing unsupported libraries remain editable without scan controls", async () => {
+  const music = { id: "l3", name: "Albums", kind: "music" };
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [music], scan_kinds: ["movies", "shows"] } }),
+    "GET /api/v1/libraries/l3": () => ({ status: 200, body: detail(music, "/media/Albums") }),
+  });
+  start("/settings/libraries");
+  await screen.findByText("/media/Albums");
+  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: /Edit Albums/ }));
+  expect(await screen.findByDisplayValue("Albums")).toBeTruthy();
+});
+
+test("movie and show libraries offer Scan now", async () => {
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
@@ -787,7 +817,7 @@ test("only movie libraries offer Scan now", async () => {
   });
   start("/settings/libraries");
   expect(await screen.findByText("/media/Shows")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(2);
 });
 
 test("an order the server refuses goes back, and the list is read again", async () => {

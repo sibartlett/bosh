@@ -320,7 +320,7 @@ pub(crate) async fn get_recording(
 ) -> Response {
     let (recordings, asker, _) = take!(recording(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    answer(recordings.recording(&asker, id).await)
+    answer(recordings.recording_detail(&asker, id).await)
 }
 
 /// Deletes a recording the profile sees: one scheduled comes off the

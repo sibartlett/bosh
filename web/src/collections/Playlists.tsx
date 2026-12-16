@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me } from "../api";
+import { SearchBack } from "../SearchBack";
 import { PlayMark } from "../browse";
 import { NothingHere } from "../nothingHere";
 import {
@@ -96,42 +97,58 @@ export function PlaylistsPage(_props: { me: Me }) {
           {t("playlists.emptyBody")}
         </EmptyState>
       ) : (
-        <ul className="pl-list">
-          {list.data.items.map((playlist) => {
-            const line = lineOf(playlist, t);
-            return (
-              <li key={playlist.id}>
-                <CardWithMenu
-                  className="card pl-card"
-                  label={playlist.title}
-                  menu={(props) => <PlaylistCardMenu playlist={playlist} {...props} />}
-                >
-                  {(handlers) => (
-                    <Link
-                      className="pl-row"
-                      to={`/playlists/${playlist.id}`}
-                      aria-label={t("playlists.label", { title: playlist.title, line })}
-                      {...handlers}
-                    >
-                      <PlaylistCover playlist={playlist} />
-                      <span className="pl-row-text">
-                        <strong>
-                          <bdi>{playlist.title}</bdi>
-                        </strong>
-                        <small>
-                          {playlist.smart && <Icon name="rule" />}
-                          {line}
-                        </small>
-                      </span>
-                    </Link>
-                  )}
-                </CardWithMenu>
-              </li>
-            );
-          })}
-        </ul>
+        <PlaylistRows items={list.data.items} />
       )}
     </div>
+  );
+}
+
+export function PlaylistRows({
+  items,
+  searchFrom,
+  onSelect,
+}: {
+  items: Playlist[];
+  searchFrom?: string;
+  onSelect?: () => void;
+}) {
+  const { t } = useTranslation("collections");
+  return (
+    <ul className="pl-list">
+      {items.map((playlist) => {
+        const line = lineOf(playlist, t);
+        return (
+          <li key={playlist.id} onClickCapture={onSelect}>
+            <CardWithMenu
+              className="card pl-card"
+              label={playlist.title}
+              menu={(props) => <PlaylistCardMenu playlist={playlist} {...props} />}
+            >
+              {(handlers) => (
+                <Link
+                  className="pl-row"
+                  state={searchFrom ? { searchFrom } : null}
+                  to={`/playlists/${playlist.id}`}
+                  aria-label={t("playlists.label", { title: playlist.title, line })}
+                  {...handlers}
+                >
+                  <PlaylistCover playlist={playlist} />
+                  <span className="pl-row-text">
+                    <strong>
+                      <bdi>{playlist.title}</bdi>
+                    </strong>
+                    <small>
+                      {playlist.smart && <Icon name="rule" />}
+                      {line}
+                    </small>
+                  </span>
+                </Link>
+              )}
+            </CardWithMenu>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -200,10 +217,12 @@ function Playlist_({ id }: { id: string; me: Me }) {
   return (
     <div className="cl-page pl-page-one">
       {live}
-      <Link className="cl-back" to="/playlists">
-        <Icon name="left" />
-        {t("playlist.back")}
-      </Link>
+      <SearchBack plainClass="cl-back">
+        <Link className="cl-back" to="/playlists">
+          <Icon name="left" />
+          {t("playlist.back")}
+        </Link>
+      </SearchBack>
       <Stale
         className="cl-stale"
         error={info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null}

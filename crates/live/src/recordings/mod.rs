@@ -317,6 +317,45 @@ pub struct ConflictView {
     pub yours: bool,
 }
 
+/// The connections reachable at the first instant the airing won't fit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Shortage {
+    /// Milliseconds since 1970, including recording padding.
+    pub at: i64,
+    /// Distinct channels needing a connection in this bottleneck.
+    pub required: usize,
+    /// Connections shared by those channels, excluding unrelated providers.
+    pub available: usize,
+}
+
+/// Result of raising the entire rule one step in the current schedule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PriorityPreview {
+    pub priority: Priority,
+    pub records: bool,
+    /// Newly missed recordings visible to the viewer.
+    pub displaced: Vec<String>,
+    /// Only the count for other profiles.
+    pub anonymous: usize,
+}
+
+// Older schedules stored just the array of recording IDs in this JSON column.
+#[derive(Default, Serialize, Deserialize)]
+struct ConflictInfo {
+    ids: Vec<Uuid>,
+    shortage: Option<Shortage>,
+}
+
+impl ConflictInfo {
+    fn read(json: &str) -> Self {
+        if json.starts_with('[') {
+            Self { ids: serde_json::from_str(json).unwrap_or_default(), shortage: None }
+        } else {
+            serde_json::from_str(json).unwrap_or_default()
+        }
+    }
+}
+
 /// A recording: scheduled, under way, or what it became.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RecordingView {
@@ -351,6 +390,11 @@ pub struct RecordingView {
     pub reason: Option<String>,
     /// What took its connections, for a conflict or a miss by one.
     pub conflicts: Vec<ConflictView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortage: Option<Shortage>,
+    /// On a single recording when the current plan can preview a raise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority_preview: Option<PriorityPreview>,
     /// Another recording records its work, for both.
     pub shares: Option<Uuid>,
     /// The airing it was moved from by a conflict, in ms since 1970.
@@ -434,6 +478,7 @@ pub(crate) struct Inner {
     deleting: Mutex<HashMap<Uuid, usize>>,
     /// One working out of the schedule at a time.
     scheduling: tokio::sync::Mutex<()>,
+    preview: Mutex<Option<Arc<schedule::PreviewPlan>>>,
     /// One import names and moves its file at a time.
     importing: tokio::sync::Mutex<()>,
     /// Held by each import while it writes its recording recorded; tests
@@ -517,6 +562,7 @@ impl Recordings {
             removing: Mutex::new(HashMap::new()),
             deleting: Mutex::new(HashMap::new()),
             scheduling: tokio::sync::Mutex::new(()),
+            preview: Mutex::new(None),
             importing: tokio::sync::Mutex::new(()),
             final_writes: tokio::sync::RwLock::new(()),
             dirty: AtomicBool::new(true),
@@ -1010,6 +1056,23 @@ impl Recordings {
         views.into_iter().next().filter(|v| v.state != RecordingState::Deleted).ok_or(LiveError::NotFound("recording"))
     }
 
+    /// Only the detail page requests a simulation. Listing a schedule or
+    /// changing a rule never causes a replan per conflicting recording.
+    pub async fn recording_detail(&self, asker: &Asker, id: Uuid) -> Result<RecordingView, LiveError> {
+        let mut view = self.recording(asker, id).await?;
+        if view.state == RecordingState::Conflict && view.reason.as_deref() == Some("conflict") {
+            let plan = self.0.preview.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if let Some(plan) = plan {
+                let asker = *asker;
+                let rule = view.rule;
+                let start = view.start;
+                view.priority_preview =
+                    tokio::task::spawn_blocking(move || plan.preview(asker, id, rule, start)).await.ok().flatten();
+            }
+        }
+        Ok(view)
+    }
+
     /// Deletes a recording `asker` sees: one scheduled is taken off the
     /// schedule, one under way is stopped and what it wrote goes, one
     /// recorded loses its file and its copy. Its rule doesn't record the
@@ -1479,8 +1542,8 @@ impl Inner {
         let mut named: Vec<Uuid> = Vec::new();
         let mut conflicts_of = Vec::with_capacity(rows.len());
         for r in &rows {
-            let others: Vec<Uuid> = serde_json::from_str(&r.conflicts).unwrap_or_default();
-            named.extend(&others);
+            let others = ConflictInfo::read(&r.conflicts);
+            named.extend(&others.ids);
             named.extend(r.shares);
             conflicts_of.push(others);
         }
@@ -1503,6 +1566,7 @@ impl Inner {
         let mut out = Vec::with_capacity(rows.len());
         for (r, others_of) in rows.into_iter().zip(conflicts_of) {
             let conflicts = others_of
+                .ids
                 .into_iter()
                 .filter_map(|other| {
                     let (profile, title, channel) = others.get(&other)?;
@@ -1544,6 +1608,8 @@ impl Inner {
                 state: RecordingState::parse(&r.state),
                 reason: r.reason,
                 conflicts,
+                shortage: others_of.shortage,
+                priority_preview: None,
                 shares,
                 moved_from: r.moved_from,
                 incomplete: r.incomplete != 0,

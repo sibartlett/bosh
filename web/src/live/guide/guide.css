@@ -1601,6 +1601,7 @@ dialog [tabindex="-1"]:focus {
 }
 @media (min-width: 681px) {
   .lv-where-at .lv-where {
+    max-height: var(--menu-room, calc(100dvh - 80px));
     right: 0;
     left: auto;
     width: auto;
@@ -2294,4 +2295,21 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   html:not(.tv) .lv-times .lv-corner {
     font-size: 0;
   }
+}
+
+.lv-focused {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  min-height: calc(1lh + 20px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lv-focused span {
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
 }

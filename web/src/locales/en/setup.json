@@ -18,6 +18,11 @@
     "noTranscoderMore": "Bosh starts it again by itself, and its log says why it stopped. Files a device can play as they are still play.",
     "slow": "Converting 4K is slow without a hardware encoder.",
     "passIn": "If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <device/> (Intel and AMD) or <gpus/> (NVIDIA).",
+    "limits": "Playback limits",
+    "conversionCount_one": "1 conversion",
+    "conversionCount_other": "{{count, number}} conversions",
+    "streamCount_one": "1 stream",
+    "streamCount_other": "{{count, number}} streams",
     "atOnce": "At once",
     "conversions": "Video conversions",
     "conversionsHardware": "4 with a hardware encoder. Each one plays to one device.",
@@ -37,30 +42,28 @@
     }
   },
   "ready": {
-    "reading": "{{reading}} Films arrive on Home as they're found, and each plays as soon as it's there.",
-    "readingAll_one": "It's reading your library now.",
-    "readingAll_other": "It's reading your {{shown}} libraries now.",
-    "readingMovies_one": "It's reading your movie library now.",
-    "readingMovies_other": "It's reading your {{shown}} movie libraries now.",
     "pageTitle": "Ready · {{name}}",
     "title": "{{name}} is ready",
     "goHome": "Go to Home",
     "add": "Add a library",
-    "notYet": "Bosh reads movie libraries for now. Add a movie library, and Home fills as Bosh reads it.",
+    "notYet": "Add a library this server can scan to see titles on Home.",
     "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it.",
     "plex": "Bosh has finished looking through {{name}}. Choose what to bring over.",
-    "choose": "Choose what comes over"
+    "choose": "Choose what comes over",
+    "reading_one": "It's reading your library now. Titles appear on Home as they're found.",
+    "reading_other": "It's reading your {{shown}} libraries now. Titles appear on Home as they're found."
   },
   "libraries": {
     "titleSome": "Your libraries",
     "titleNone": "Add a library",
-    "ledeSome": "Bosh starts reading these as soon as they're added. You can add more now, or later in Settings.",
-    "ledeNone": "A library is a kind of media and the folders it's in. Start with one: you can add more now, or later in Settings.",
+    "ledeSome": "Bosh starts scanning each library as soon as you add it.",
+    "ledeNone": "Choose the folders Bosh should scan for this library.",
     "added": "Libraries added",
     "emptyHome": "Home stays empty until you add a library in Settings.",
     "continue": "Continue",
     "another": "Add another library",
     "docker": {
+      "help": "Can't find your folder?",
       "title": "Bosh runs in Docker, so it sees only the folders you mount into its container.",
       "mount": "If your media isn't listed, stop the container, add your media folder as a volume, then start it again and choose <media/> here. For example:",
       "compose": "In Docker Compose, the same goes under <volumes/>."
@@ -159,7 +162,6 @@
   "plex": {
     "title": "Your Plex server",
     "lede": "Sign in with the Plex account that owns the server. Bosh only reads from Plex. It never changes your Plex account or libraries.",
-    "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
     "signIn": "Sign in with Plex",
     "opening": "Opening Plex…",
     "useToken": "Use an address and token",

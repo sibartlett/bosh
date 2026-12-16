@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
@@ -57,6 +57,52 @@ test("the shell leads to Home, the libraries and Settings, and the page takes fo
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
 });
 
+test("an administrator's sidebar has Activity above Settings, with what's playing; a member's doesn't", async () => {
+  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [{}, {}] } }) });
+  const user = userEvent.setup();
+  start("/");
+  const activity = await screen.findByRole("link", { name: /^Activity/ });
+  expect(activity.getAttribute("href")).toBe("/activity");
+  expect(await within(activity).findByText("2 playing")).toBeTruthy();
+  expect(activity.compareDocumentPosition(screen.getByRole("link", { name: "Settings" }))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  await user.click(activity);
+  expect(at.current).toBe("/activity");
+  expect(activity.getAttribute("aria-current")).toBe("page");
+  cleanup();
+
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "member" } } }),
+  });
+  start("/");
+  await screen.findByRole("link", { name: "Settings" });
+  expect(screen.queryByRole("link", { name: /^Activity/ })).toBeNull();
+});
+
+test("selecting a sidebar destination with the remote keeps focus on its link", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  document.documentElement.classList.add("tv");
+  try {
+    start("/");
+    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+    const movies = await within(nav).findByRole("link", { name: "Movies" });
+    movies.focus();
+    await user.keyboard("{Enter}");
+    expect(at.current).toBe("/libraries/l1/recommended");
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(document.activeElement).toBe(movies);
+    // A click without native focus, as in WebKit.
+    const home = within(nav).getByRole("link", { name: "Home" });
+    fireEvent.click(home);
+    expect(at.current).toBe("/");
+    expect(document.activeElement).toBe(home);
+  } finally {
+    document.documentElement.classList.remove("tv");
+  }
+});
+
 test("/ goes to search from anywhere but a field", async () => {
   signedIn();
   const user = userEvent.setup();
@@ -80,6 +126,22 @@ test("the search field keeps what's typed, and follows the address when it chang
   // Going Home clears it.
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
   await user.click(within(nav).getByRole("link", { name: "Home" }));
+  expect(field.value).toBe("");
+  act(() => at.go(-1));
+  await vi.waitFor(() => expect(field.value).toBe("heat "));
+});
+
+test("burst typing creates one search history entry and Back clears the field", async () => {
+  signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [] } }) });
+  start();
+  const field = (await screen.findByLabelText("Search")) as HTMLInputElement;
+  act(() => {
+    for (const value of ["s", "si", "sin", "sintel"]) fireEvent.change(field, { target: { value } });
+  });
+  await vi.waitFor(() => expect(at.current).toBe("/search?q=sintel"));
+  expect(field.value).toBe("sintel");
+  act(() => at.go(-1));
+  await vi.waitFor(() => expect(at.current).toBe("/"));
   expect(field.value).toBe("");
 });
 

@@ -128,12 +128,12 @@ Three choices shape how Bosh looks, kept in two places:
 | Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
 | Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket |
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
-| Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
+| Focus | `focus` | The same focus ring on every surface, burnt orange in light mode and coral in dark mode |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
 | Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
-| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
+| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
 
@@ -365,9 +365,12 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
   sticky, `sunken`. The logo; Home; My List; Downloads and Live TV where
   the profile has them ([Downloads](#downloads)); Libraries, listing the
-  profile's libraries and Playlists; Settings at the foot, marked like the
-  rest when current (`tint`), and under it the control that collapses
-  the sidebar.
+  profile's libraries and Playlists; at the foot Activity, for
+  administrators, then Settings, each marked like the rest when current
+  (`tint`), and under them the control that collapses the sidebar.
+  Activity says what's playing while something is ("2 playing", `xs`,
+  `muted`, at the row's end) and carries a 7px `primary-strong` dot on
+  its icon, which is what shows when the sidebar is closed to its icons.
 - **Collapsing the sidebar** (desk widths only, from 681px): the sidebar
   folds to its icons, 72px wide, and the page takes the room (Live TV's
   guide shows more of the evening; Settings keeps its own side list,
@@ -414,8 +417,10 @@ and balance; numbers that change in place (times, counts) are tabular.
   remote control, then the user menu, always last.
 - **Search** (`index.html#search`): with nothing typed (or the field
   cleared), the page is **Search**: Recent searches, newest first, each a
-  48px row (a clock, the words, × to remove it) with Clear all, and
+  48px row (a clock, the words, × to remove it) with Clear all and Undo, and
   Browse, the profile's libraries as `well` pills with their icons.
+  On TV, focus starts on the first recent search when there is one.
+  A library opens on its selected section tab.
   Results lead with the posters: the query is one compact line ("Results
   for “the”" in `lg` sans, the count beside it in `muted`, "12 of 16
   matches" while a kind is chosen), the kinds
@@ -444,7 +449,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users), This server (Server,
-  Network, Connections, Other apps), Upkeep (Activity, Backups, Logs). An
+  Network, Connections, Other apps), Upkeep (Backups, Logs). An
   area joins the list when it's built, not before: Sharing (People),
   Servers (This server), Automation and Notifications (Upkeep) come with
   their phases. People holds Users alone until Sharing joins it; a group
@@ -453,6 +458,11 @@ and balance; numbers that change in place (times, counts) are tabular.
   data join it when they're built. An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
+- **Settings → Libraries** gives the library name and folder count their
+  own row above the actions on phones. In setup and Settings, Add a library
+  offers the kinds the server scans. Existing libraries stay editable.
+- **Activity** leads with its tabs and live status. Keep the selected
+  tab in view when the strip scrolls or the window changes width.
 - **Who's watching?** is the warmest screen: the title at `title` size,
   the server's name beneath, the faces (112px) centered under a soft
   `profile-sand` light, rising in one after another (none with reduced
@@ -477,7 +487,11 @@ and balance; numbers that change in place (times, counts) are tabular.
   panels are centered; setup's start level with the sidebar's step list, and
   restoring's at first start at the same height, so the title stays put
   from step to step. On phones the sidebar becomes a band at the
-  top.
+  top. Both setup paths have six steps. The code field and Continue
+  precede **Where to find the code**, which opens after a wrong code.
+  **Playback limits** summarizes the detected limits and opens to show
+  the hardware and steppers. Software-only conversion starts expanded.
+  A failed check always shows its warning and retry action.
 - **Fields side by side** share their rows, so the controls line up
   however their labels wrap; they stack on phones.
 - **The window's title** is the page's heading, then Bosh: "Zoolander ·
@@ -494,7 +508,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and browsers after the first game controller input (for the tab, unless TV mode is disabled): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
@@ -503,7 +517,11 @@ and balance; numbers that change in place (times, counts) are tabular.
 The player is a layer over the whole window, not a page in `main`: it
 covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
-bar on phones. Live TV's does too, with its own state in words ([Live
+bar on phones. If the small player covers focus or a restored card, it
+moves to the opposite side when there is room, otherwise to the other
+vertical corner. It stays there until it gets in the way again. Back leaves playback for the page that opened it. The
+next Back continues through the browsing history, even after playing
+several items in a queue. Live TV's small player moves too, with its own state in words ([Live
 TV](#live-tv)).
 
 ## Components
@@ -547,9 +565,25 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   appear on wider screens when it overflows and are hidden on phones.
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
-- Home opens with recent arrivals, then **Continue Watching** with Undo,
+  On TV and with a controller, 20px on each side leaves room for the
+  enlarged card and its ring. Coming back restores the selected card and
+  the shelf’s scroll position when the card still exists. Right stops on the last card. An unavailable
+  poster is a stop like any other: its page says why it can't play. Down from
+  library tabs enters the first playable row and Up returns to the selected tab,
+  by way of the row's own link (All, View collection) from the card under it.
+- Home opens with **Continue Watching** with Undo, then recent arrivals,
   **My List**, and the rows administrators pin. Empty rows are left out.
-  Home's `h1` is for screen readers.
+  Home's `h1` is for screen readers. Shelf posters reserve one caption
+  block for up to two title lines and two lines of facts. Continue
+  Watching reserves two title lines, one episode or year line and one
+  playback line. Details follow the title directly. Spare space goes
+  below the caption so cards and loading placeholders stay the same
+  height. The poster menu sits beside the first lines. Longer text ends
+  in an ellipsis. The full name stays in the link's accessible name and
+  on the work page.
+- Library tabs stay on one line. On phones they share the width. If the
+  labels need more room, the strip scrolls sideways and brings the
+  selected tab into view.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
 
@@ -560,15 +594,28 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Each show appears once, for its newest eligible episode. The slide
   has a backdrop on night, the library label at the top left, previous
   and next with a count at the top right, the title, a short synopsis,
-  and **Details**. Swipe can also change slides on phones.
+  and **Details**. Swipe can also change slides on phones. TV shows
+  the count alone and hides the paging buttons on shelves.
+  After Continue Watching the carousel is compact, with a smaller title
+  and no synopsis. Without that row it leads Home at full size
+  (`?fresh=1#home` in the mockup). The tallest slide sets the height
+  for the whole carousel at the current width and text size. The copy
+  sits at the bottom so **Details** and the shelf below stay in place
+  as the person swipes or uses the arrows. The compact carousel and its loading
+  placeholder reserve three title lines on phones and two on larger screens.
 - A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
   desktop the banner and detail sheet share a width of at most 1120px,
   narrowed on short windows so the banner takes at most 40% of their
   height. Available backdrops can be scaled up to fit. The backdrop sits
   on `forest`, with the back link on art (on a
   `night` pill there, so it reads over any picture; without a backdrop
-  it's the plain "← Movies" every other page uses), the
-  poster overlapping it, then the sheet: `title`, facts, actions, story and
+  it's a plain link). From a search, "← Search results" returns to the
+  query, filter, scroll position and selected result, even after playback.
+  The link names the library when the viewer opens a work from there.
+  Leaving Search clears the visible field and keeps the query in history.
+  People, collections, box sets and playlists also link back to the search
+  that opened them. On TV the action row scrolls just far enough to keep
+  Play and its focus ring visible when a title wraps. The poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`). The side facts
   don't repeat the actions: no copy (the playback line has it) and
   Watch status only once it's watched (the bar under Resume says the
@@ -600,7 +647,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   E4", "on Kitchen TV" added while Play goes there), never the time
   left. The place hangs from it, no wider than the button (▾
   included): a film's bar and "42 min left" on one line; a show's bar
-  alone, with the episode and time beneath; on a TV, where Play has no ▾,
+  alone, with the episode and time beneath; on a TV,
   the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "More ways to
@@ -613,8 +660,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   ("Play and Resume go to **This browser**", and **Change**, which opens
   Casting from its own button in the top bar, focus on the chosen
   device). Choosing one plays this title there at once and
-  changes nothing else. On a TV, which has no ▾, From the start is a
-  quiet button of its own after Play.
+  changes nothing else. On a TV, From the start is a quiet button of its own after Play.
+  Show ▾ there when a remote destination or a local download offers another way to play.
   **A download kept here** (`?state=offline#title/film-1538251548`, with
   Heat downloaded to this device in the mockup's Downloads; States →
   Away from home for away): while Bosh can't be reached, and away from
@@ -632,7 +679,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   **The playback line**, under the actions: one quiet button saying how
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
-  administrators; a copy that's offline adds "(4K offline)" in
+  administrators; a copy that's offline adds "(4K unavailable)" in
   `caution`, for administrators: a watcher can't fix it, and finds why in
   How it plays). It opens **How it plays**, always below its line (the
   page moves up to make room, never over the top bar), its groups side
@@ -651,7 +698,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   work's page doesn't open the cast menu. While the device Play goes to
   is already playing this title (the same episode), Play is its pause:
   "Pause on Kitchen TV" with the pause mark, then "Continue on Kitchen
-  TV"; it never starts it over, which is From the start's, in the ▾. The server casts, not the
+  TV". To restart, choose From the start. The server casts, not the
   browser: each cast is its own session on its device, so two films can
   play on two TVs at once. The top bar's cast menu, **Casting**, opens on
   **Now playing** when anything casts, then **Play and Resume go to**, which sets
@@ -666,8 +713,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   button is `tint-soft` with its icon in `primary-strong` and, from
   900px, the device's name beside it ("Kitchen TV"); its name says so to
   screen readers ("Casting and remote control, Play goes to Kitchen
-  TV"). The cast icon carries an `accent` dot while anything casts. A Live TV channel in Now playing has its logo, Live, channel up and down and Stop, and Open the remote where a film's queue line goes ([Live TV → Casting a channel](#live-tv)). On a TV's browser there's no ▾ and no cast
-  menu. More holds Mark as watched or unwatched (for a show, Mark all as
+  TV"). The cast icon carries an `accent` dot while anything casts. A Live TV channel in Now playing has its logo, Live, channel up and down and Stop, and Open the remote where a film's queue line goes ([Live TV → Casting a channel](#live-tv)). TV layout keeps
+  the cast menu and shows Play’s ▾ when another playback option is available.
+  More holds Mark as watched or unwatched (for a show, Mark all as
   watched or unwatched: its aired episodes here at once) and, for a show, Follow or Stop following (a bell,
   "An alert when new episodes arrive"), said under the actions with
   **Undo**. A followed show says so after its facts: a bell and
@@ -855,8 +903,13 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   title, year, and remaining time. An episode uses its still (else the show's backdrop, else the missing art with the show's icon: `?still=none#home`) with its bar, then the show's name, then "S5 E4 ·
   Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
   left", or "Next episode" for one not begun. "Up next" is the queue's
-  word, so the card doesn't use it. Pressing either card plays it, a film
-  from where it was left.
+  word, so the card doesn't use it. If the duration is unknown, show
+  "Resume" without a progress bar. Movies without a saved position show
+  "Play". Pressing a card resumes from any saved position, even without
+  a duration. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
+  aligns with the top of the title, clear of the still.
+- The season count beside a show's title takes focus to the selected season
+  or to Episodes on a single-season show.
 - **The show library** has Sort and Filters as Movies has: Watch status
   (Not started, Started, Watched), Genre and Availability, the chosen
   filters shown as removable chips.
@@ -1501,8 +1554,13 @@ where it is and the target growing around it.
      with a lock where a PIN is needed. With more than four alternatives,
      **More** takes the fourth row and opens "Who's watching?"
      (`signin.html#profiles`).
-  2. **Account** and **Settings** (on phones). Account → Appearance
+  2. **Account**, and on phones **Settings** and, for administrators,
+     **Activity**. Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
+     **TV mode** follows Account from 681px up. In TV mode the same row
+     says **Exit TV mode** at every width. Both keep the current page and
+     return focus to the profile button. The browser remembers the choice
+     across profiles and visits, ahead of automatic detection.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -1585,7 +1643,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   stripes slanted (−55°), one family, told apart by their angle; then play, ±10 s, volume, the
   time; at the right, the play-mode badge, audio and
   subtitles, settings (quality, speed, how it plays), **the queue**,
-  picture in picture, full screen. Previous where there's a show or
+  picture in picture, full screen. A muted stream keeps Unmute on phones,
+  with the volume slider hidden. Previous where there's a show or
   playlist; Next wherever the queue has something next, named for it
   ("Next: Project Hail Mary").
 - **The seek bar's preview** (`index.html#play/show-slow-horses/5/4/resume/state-seeking`):
@@ -1626,11 +1685,12 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   `on-night-soft` with a 38 % `on-night` border, `spring` while How it
   plays is open. It's a quiet status, not a warning: no color says a
   conversion is bad. The whole 44px row height is its target; the words
-  end in an ellipsis past 42 % of the width (260px at most; on phones,
-  where the left group is empty, past the room the bar has), its focus
+  end in an ellipsis past 42 % of the width (260px at most), its focus
   ring follows the pill, and its
   accessible name says them whole ("How it plays: Video Transcoding"). It
-  opens How it plays, as Settings does.
+  opens How it plays, as Settings does. On phones the streaming status
+  appears only in Settings, beside How it plays. A downloaded copy still
+  shows its quality in the bar.
 - **Center**: the big play button, and the starting, buffering and error
   cards.
 - Controls hide after 3 s of playing with nothing touched, and come back
@@ -1732,7 +1792,7 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 - **Account → Profile → Playing**: the Autoplay switch, with the same
   line beneath, between Languages and PIN.
 - **On a TV**: the panel is reached with the arrows from the control bar;
-  Move and Remove show only on the row holding focus, as Continue
+  Focus stays in the open queue. Move and Remove show only on the row holding focus, as Continue
   Watching's × does, the row tinted; the grip is gone, as nothing drags.
   Play next and Add to queue are in More, as elsewhere.
 
@@ -1957,16 +2017,15 @@ keep downloads, **Mine** unless chosen, kept for the visit. Everyone
 shows every profile's downloads, titles and all; each row's line then
 starts with whose it is, an 18px face (the profile's initial on its tone)
 and the name, "You" for the profile's own ("Alex · 1080p · 4.9 GB").
-Nobody else has the control: they see their own.
+Nobody else has the control: they see their own. With directional navigation,
+Left from Mine returns to Downloads in the sidebar without changing the choice.
 
 **This device**:
 
-- **Its name**, at the head of the storage panel, semibold, with
-  **Rename** (quiet, small) at the end for a profile that manages
-  (Renaming a device, below). Offline, and for anyone else, the name alone.
-
-- **Storage**: a `sunken` panel, "18 GB used by Bosh · 41 GB free" and an
-  8px meter of Bosh's part against what the browser says is free. Free
+- **Storage** opens from a single row with the device name and free
+  space. It starts open below 2 GB free. Inside are the amount used by
+  Bosh, **Rename** for managers while connected, the meter and device
+  settings. The 8px meter shows usage against available space. Free space
   turns `caution` under 2 GB. The device keeps every profile's downloads
   for it (each sees only its own), so Bosh's part counts them all, split
   where another profile's are here: the meter in parts, 2px of the
@@ -1987,7 +2046,7 @@ Nobody else has the control: they see their own.
   size ("720p · 1.0 GB"). Downloads don't expire: one stays until it's
   removed, here, from another device, or by a change in what the
   profile may see, carried out at the next check-in. The row plays it, its still showing the play mark
-  on hover or focus, and the trash can at its end removes it at once
+  on hover or focus and always on touch screens. The trash can removes it at once
   ("Remove S5 E1 · Bad Dates from this device"). Another profile's row,
   in Everyone, doesn't play (it may be a title this profile doesn't
   see); its trash can removes it, named whose ("Remove Alex’s Project
@@ -2018,7 +2077,9 @@ Nobody else has the control: they see their own.
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
   server." or how far converting has got. The section runs by stage: the
-  one coming in, those waiting behind it, converting, queued. One whose
+  one coming in, those waiting behind it, converting, queued. Only the
+  file blocked by storage asks for room. Smaller files behind it that fit
+  show Waiting. One whose
   file was cleared before it came is queued again as this device opens
   Bosh: "Queued", "Its file was cleared, so it's being made again."
   Offline it says "Cleared", "Made again when Bosh is reached." An
@@ -2032,8 +2093,9 @@ Nobody else has the control: they see their own.
   the storage panel turns `caution` (`?dl=room`).
 - **Failed**, kept 30 days: the still in gray, the reason in the row in
   `danger`, then **Try again** (secondary, small) and ×; another
-  profile's, in Everyone, × alone, as asking again is its own. On phones the button goes and the row opens
-  its menu, which holds it.
+  profile's, in Everyone, × alone, as asking again is its own. On Other
+  devices, **Try again** stays in the row while the profile can still
+  send to that device. It keeps the destination and quality.
 - **Remove downloads once watched**: a switch in the storage panel,
   under Notify me, off unless turned on (`?watched=remove`), for a
   profile that manages. It's this device's, kept by the server with the
@@ -2842,9 +2904,12 @@ Portugal), `/590317/check` (a private network that isn't the home's),
 `index.html#activity` (Now playing), `#activity/tasks`,
 `#activity/downloads`, `#activity/dashboard`, `#activity/history`; for
 administrators, after Confirm it's you, as Settings. It's reached from
-Settings → Upkeep but isn't a Settings area: it's watched rather than
-changed, it moves on its own, and its cards and charts want the width
-Settings' side list takes. The mock's **Activity** group switches a new
+the sidebar, above Settings (on phones from the user menu, under
+Settings), and isn't a Settings area: it's watched rather than changed,
+it moves on its own, and its cards and charts want the width Settings'
+side list takes. It was listed under Settings → Upkeep until #614: a
+link in that list that left the list, with nothing in the sidebar marked
+current. The mock's **Activity** group switches a new
 server (nothing playing or waiting), lost live updates, Jordan (an
 administrator who isn't the owner, who sees fewer sessions), a stop that
 fails, and someone starting to play.
@@ -3314,10 +3379,8 @@ Built from Settings' pieces (switch rows, notices, facts, pills, the
 hairline rows); the mock's **Moving in (phase 1c)** group reaches
 every state below.
 
-- **Before anything**: the area's line, then "From Plex, without starting
-  again" at `subheading` with two sentences (everyone keeps their place;
-  Bosh only reads Plex), three numbered `sunken` tiles (Sign in with Plex,
-  Check what was found, Move in: one line each on what happens), **Sign
+- **Before anything**: **Move from Plex** explains that the server owner
+  can review the move without changing Plex. **Sign
   in with Plex** (primary, the move icon) and "Use a server address and
   token instead" (quiet), then two lists side by side: **Comes over**
   (filled dots) and **Stays behind** (hollow dots, `ink-soft`). One list on
@@ -3350,7 +3413,8 @@ every state below.
   what each watched), `aria-busy`.
 - **Libraries** (`…/plan/libraries`): a line naming how the two see the
   files ("Plex `/data/media`, Bosh `/volume1/media`") and what needs a
-  look, then a card per Plex library: its kind's icon, name and count, a
+  look. Missing folders come first, then split libraries, new ones, matches
+  and unsupported libraries. Each card shows its kind's icon, name and count, a
   pill, and **Bring it** (a switch). A library **already here** is one line:
   "Into Movies, which has its files", with Plex's paths and the check
   (20 of 20 by name and size) small and `muted`. **New**: the Plex and
@@ -3391,7 +3455,13 @@ every state below.
   and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
   behind** as icon lists built from the choices (the libraries and people
-  coming by name, the first three and "N more" past four), then a
+  coming by name, with every name visible). **Needs your attention**
+  precedes both when there are missing folders or PINs. **Choose folder**
+  and **Enter PIN** lead straight to the existing picker or PIN field.
+  Success focuses the next issue or **Move in now**, which shows how
+  many issues remain. **Back to review** returns
+  without changing the selection. Unsupported and deliberately excluded
+  items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;
   Plex not changed; that it can take a while, and the page can be left.
   **Move in now**. If Bosh restarted
@@ -3688,13 +3758,17 @@ up** (by day, each day headed with its date), **Recorded**
   shared time scale with the one that will be missed hatched and marked
   "Will be missed", why, and **Ways to fix it**: Record another airing
   (Friday at 11:05 PM); Raise Ted Lasso's priority (the rule's owner, an
-  administrator); Add a connection (administrators, to the provider). A fixed conflict leaves a `done` notice that says what
+  administrator); Add a connection (administrators, to the provider).
+  Before a raise, show whether the program would record and what would be
+  missed instead. If the program would still be missed, **Change the rule**
+  is primary and **Raise priority** stays available. Cancel has focus and
+  returns focus to the original action. A fixed conflict leaves a `done` notice that says what
   changed, with **Undo** where it's simple (a raised priority goes back).
-  Another profile's recording is "Another recording" to a member. On a
-  phone the card is one row until it's opened, "⚠ The Night Desk will be
-  missed · 3 ways to fix ⌄", so the schedule stays on the first screen;
-  its airing in the day below says "Will be missed · see above", which
-  opens the card and moves to it.
+  Another profile's recording is "Another recording" to a member.
+  The card opens from a single row naming what will be missed, when,
+  and the number of recordings and connections. Today's schedule stays
+  in view. Recording a program already underway names the time missed
+  before confirming. Recording status stays visible beside the title.
 - **A scheduled row**: the work's still (or the channel's plate), the
   title and episode, the channel and time, the rule; Recording now has the
   filled mark, one to come a ring.
@@ -3879,7 +3953,8 @@ channels) or every group.
 
 **TV mode** (`html.tv`): rows 92px and a 300px channel column, an 80px
 logo plate; the cell with focus lifts with a `tint` fill and the 4px ring;
-the arrows move through the guide as on a keyboard (tv.js takes over at
+Up and Down keep the selected time across channels. The arrows move
+through the guide as on a keyboard (tv.js takes over at
 its edges, to the toolbar and the sidebar); the player's guide band
 reaches 70% with 72px rows. Groups is the same picker, with 56px rows,
 and a remote's number keys jump as a keyboard's do.
@@ -4014,8 +4089,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
   the dialog's ▾ opens as a sheet; the device's name leaves the remote's
   cast button (it's in the middle already) and the guide's channel cell
   keeps only the cast icon (its name still says the device).
-- **A TV's browser** has no casting: no cast button in the player, no ▾
-  on Watch, and Watch always plays there.
+- **TV layout** keeps the same casting choices. Show Watch’s ▾ and the
+  live player’s cast button when a reachable device can play a channel.
+  With no compatible destination selected, Watch plays here.
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
   This player is its remote now."), playing, changing channel, stopping
   ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.
@@ -4409,7 +4485,9 @@ cloudflared or your NAS's own, and through no others."
   is the page's `h1` and it's said once: no count above it.
 - **Loading**: skeletons in the shape of what's coming (shelves, the grid, a
   work's page), and posters' dominant colors; no spinners for pages
-  (`?state=loading#home`).
+  (`?state=loading#home`). Shelf skeletons reserve the same space for
+  titles and facts as the cards. Home matches the compact or full
+  carousel and the shape of the first row in the mockup. While the row shape is unknown, show only a heading placeholder.
 - **Filling**: real content arriving into the final layout, never a
   separate progress page (`?state=filling#home`).
 - **Errors**: the server's message, never a code, with Try again where it
@@ -4636,10 +4714,13 @@ What the mockup uses, and the rules for the client:
 
 ## Focus and keyboard
 
-- **The focus ring**: 3px solid `focus` with 2px offset on paper; `spring`
-  on night. Shown on `:focus-visible` only; never removed without a
-  replacement. A card rings its picture (rounded like it) and underlines
-  its title, rather than ringing the whole card square.
+- **The focus ring**: 3px solid `focus` with 2px offset on paper, on night and
+  over artwork. A dark surround separates the ring from the picture on
+  hero and banner links and on player controls. Use `:focus-visible` on
+  desktop and show focus throughout TV and controller navigation. Section
+  tabs draw the ring inside the focused tab so the strip and neighboring
+  tabs cannot clip it. A card rings its picture and underlines its title.
+  Never remove a focus indicator without a replacement.
 - **Skip to content** comes first: hidden until focused, then a filled
   pill at the top left that takes focus to the page.
 - **`/` goes to search** from anywhere but a field or the player; the
@@ -4650,37 +4731,103 @@ What the mockup uses, and the rules for the client:
   was, and an icon in the sidebar with keyboard focus shows its label. The
   control's label shows the key.
 - **Order through the shell**: the sidebar (logo, Home, libraries,
-  Settings, the collapse control), then the top bar (search, the indicator, casting, the user
+  Activity, Settings, the collapse control), then the top bar (search, the indicator, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a
   route change, focus goes to `main` (or the page's `h1`), without
-  scrolling.
+  scrolling. With directional navigation, selecting a sidebar link keeps
+  focus on that link so Up and Down continue through the menu.
+- **Recovering focus**: with a remote, desktop arrows or a controller,
+  honor a restored position or a choice the viewer made while loading.
+  Otherwise start on the preferred action when ready, such as Play or
+  Resume on a title. If the focused action disappears, look for another
+  action on the page. An empty page with no action returns focus to its
+  sidebar link, or to the top bar when the sidebar is hidden. Left can
+  reach the sidebar while the page loads. A dialog keeps focus inside it.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
   handle.
+- **Shelves and Home arrivals** share the same arrow behavior on desktop
+  and TV. Left and Right step between titles. On **Details** they change
+  slides and keep focus on **Details**. Left from the first title reaches
+  the sidebar. Right from the last stays put. Up and Down skip paging
+  buttons and return to the last card visited in each row. Up from a card
+  directly below a shelf link reaches that link. On a short row, Up from
+  the last card reaches it. Desktop keeps
+  the paging buttons available by pointer and Tab.
+- **Desktop arrows** (681px and up) move between cards and controls on
+  browsing pages using the remote's directions and the desktop focus ring.
+  Desktop opens without a directional focus ring. With no control focused,
+  the first arrow reveals the last visible stop on this page or focuses
+  the first action. Further arrows move from there.
+  Enter opens the selected title with focus on Play or Resume. Tab and
+  Shift+Tab resume normal focus order with visible keyboard focus.
+  Moving or clicking the pointer hides the desktop arrow ring. TV and
+  controller navigation show the ring even after a mouse click.
+  In a single-line text field reached by arrow, Up and Down leave the field.
+  Left leaves at the start and Right at the end. Down from Search goes
+  back to the last focused result, or the first available result after a
+  query or filter change. Selected text, open suggestions,
+  multiline fields and fields reached by click, Tab or `/` keep their keys.
+  Selection controls, playback, the guide, other form controls and scrolling
+  text keep their keys. The layout stays the same.
 - **A TV's remote** (TV browsers only): the arrows move focus to the
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the
   page scrolls: the sidebar is reached with Left, the top bar with Up from
-  the top of the page. Up from a card reaches a button in its corner
-  (Remove from Continue Watching), Down goes back to the card. A text
-  field keeps Left and Right until its caret reaches the end; radios and
-  tabs keep Left and Right; a closed select keeps none (OK opens it).
+  the top of the page. Left and Right never land in the top bar.
+  Skip to content stays in Tab order only.
+  Settings and Account keep their list of areas as a part of its own,
+  as the sidebar is: Left from the page lands on the area you're in,
+  Right returns to the control Left came from (else the page's first, or
+  its current tab),
+  Up and Down stay in the list, and choosing an area keeps focus on it.
+  Such a page opens on its area in the list, never in its first field
+  (one that scrolls itself to a section, as Appearance does, opens on
+  what shows there);
+  a tab or a choice that changes the page keeps focus on itself.
+  Their forms, and every dialog's, move by the rows they're drawn in
+  instead of by distance: Up and Down go to the row above or below (the
+  control most in line; Up after Down returns where Down began), Left
+  and Right along the row and no further, so every control can be
+  reached. Into tabs or a set of choices, focus lands on the current
+  one. OK ticks a checkbox and chooses a radio; radios one above
+  another are left with Left and Right, as any control is.
+  A sideways move never lands on a part of the page out of sight.
+  A control that disables itself while its change saves takes focus
+  back once it can, or its neighbor does. Closing a dialog returns
+  focus to what opened it. Nothing scrolled out of a list's or a
+  shelf's view is a target from outside it.
+  Up from a card reaches a button in its corner
+  (Remove from Continue Watching), Down goes back to the card; where
+  touch puts Remove beside the title, Down reaches it and Up goes back.
+  A text
+  field keeps Left and Right until its caret reaches the end; a date
+  or a time keeps Right for its parts and gives up Left, and a number
+  gives up both; radios and
+  tabs keep Left and Right. OK on a dropdown opens the choices with the
+  current one checked and focused. Up and Down move through available
+  choices. OK applies the choice and Back cancels. Both return to the field.
   Back closes a menu or dialog (one with changes asks "Discard changes?"
   first), else goes back a page; in the player it
   does what Escape does, and from any of the player's buttons the arrows
   move between them (Left and Right on the seek bar still seek). A page
   opens with focus on its first action.
-  The focus ring is 4px with 4px offset; a focused poster or card also
-  lifts (scale 1.06, none with reduced motion) and its title turns
-  `primary-strong`.
+  The focus ring is 4px with a 4px offset. In the sidebar and menus it
+  sits inside each row. On artwork the Back link has a dark surround.
+  A poster's ring sits 3px outside the frame. The picture zooms within it
+  (scale 1.06, none with reduced motion) and the title turns `primary-strong`.
+  In every layout a shelf stops snapping while focus is inside it to keep
+  the ring visible. Moving Left or Right reveals each card immediately.
 - **A game controller**, in any browser (the Gamepad API's standard
-  layout): connecting one turns the TV layout on for the tab, as `?tv`
-  does (not after `?tv=0`), and focus goes to the page's first action. The D-pad or left
+  layout) leaves the layout and focus alone until the first input.
+  That input turns TV mode on for the tab unless the user menu or
+  `?tv=0` turned it off. With no selection, the first direction or A
+  highlights the page's first action. The D-pad or left
   stick are the remote's arrows, repeating when held, as a remote's do;
-  A is OK (presses what has focus); B is Back. Left and Right change a
-  select's choice and move a text field's caret; a radio is chosen with
-  A. In the player: A plays and pauses with nothing focused (or on the
+  A is OK (presses what has focus); B is Back. Left and Right move a
+  text field's caret and pass over a dropdown without changing it, as a
+  remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
   while one plays (as S), and Start shows the controls with focus on Play.
@@ -4693,7 +4840,14 @@ What the mockup uses, and the rules for the client:
 - **Live TV's keys**: the guide is one stop in the tab order (a roving
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
-  it; numbers typed go to that channel. In the live player, Page Up and
+  it; numbers typed go to that channel. On TV, Down into today's guide
+  starts on the current program, and Left from a channel's cell returns
+  to the sidebar. With desktop arrow navigation, Up from
+  the first channel returns to the toolbar. Arrows in program details move
+  from the heading to the actions within the dialog. Returning to the grid keeps the chosen
+  time until the viewer selects Now. A line above the time
+  scale shows the focused program’s full name and time, even for a
+  narrow cell. In the live player, Page Up and
   Page Down change channel, E goes back to live, G opens the guide, R
   record; Esc leaves it for the small player, which takes no player keys.
 
@@ -4781,7 +4935,7 @@ What the mockup uses, and the rules for the client:
 
 ## Settled with the owner
 
-- **Activity** (approved with #238): its own area, reached from Settings → Upkeep. It opens on Now playing. The server's
+- **Activity** (approved with #238): its own area, reached from the sidebar (from Settings → Upkeep until #614). It opens on Now playing. The server's
   totals count every session, as `/metrics` does, even ones the viewer
   can't see. Stop stays quiet, not danger-colored, and the ready-made stop
   messages stay. History is kept a year by default (3 months, 1 year, 2

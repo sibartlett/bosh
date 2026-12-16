@@ -465,8 +465,9 @@
       outline: 3px solid var(--color-focus);
       outline-offset: 3px;
     }
-    .hero :focus-visible {
-      outline-color: var(--color-spring);
+    .hero .detail-link:focus-visible,
+    .film-banner .back:focus-visible {
+      box-shadow: 0 0 0 7px var(--color-night);
     }
     @media (max-width: 680px) {
       .hero .summary {
@@ -715,6 +716,12 @@
       width: 38px;
       height: 38px;
     }
+    @media (pointer: coarse) {
+      .toolbar :is(.catalog-search input, .device-trigger, .profile) {
+        min-height: 44px;
+        min-width: 44px;
+      }
+    }
     .device-trigger {
       display: grid;
       place-items: center;
@@ -767,6 +774,32 @@
       color: var(--color-ink-soft);
       font-size: var(--text-base);
       font-weight: 500;
+    }
+    /* Activity sits above Settings at the sidebar's foot, for administrators. */
+    .activity-link + .settings-link {
+      margin-top: 4px;
+    }
+    .activity-count {
+      margin-inline-start: auto;
+      color: var(--color-muted);
+      font-size: var(--text-xs);
+      font-weight: 400;
+    }
+    .activity-count:empty {
+      display: none;
+    }
+    .activity-link {
+      position: relative;
+    }
+    .activity-link[data-playing]::before {
+      content: "";
+      position: absolute;
+      inset-block-start: 8px;
+      inset-inline-start: 27px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--color-primary-strong);
     }
     .settings-link:hover {
       background: var(--color-well);
@@ -826,7 +859,14 @@
     .flyout .um-look.mobile-settings {
       display: none;
     }
+    html:not(.tv) .um-exit,
+    html.tv .um-enter {
+      display: none;
+    }
     @media (max-width: 680px) {
+      html:not(.tv) .flyout .um-tv {
+        display: none;
+      }
       .settings-link {
         display: none;
       }
@@ -863,6 +903,10 @@
       padding: 8px 12px;
       border-radius: var(--radius-sm);
       color: var(--color-ink-soft);
+    }
+    /* Keep the ring clear of adjacent tabs and the scrolling strip's edges. */
+    .section-links a:focus-visible {
+      outline-offset: -3px;
     }
     .section-links a[aria-current] {
       background: var(--color-raised);
@@ -1178,6 +1222,7 @@
     } /* A shelf's title is a label for its row, a step under a page's sections
    (Cast & crew, Episodes, Extras), so the posters lead. */
     .movie-shelf h2 {
+      text-wrap: balance;
       font-size: var(--text-subheading);
       line-height: var(--text-subheading--line-height);
       letter-spacing: calc(-0.01em * var(--font-display-tracking));
@@ -1213,6 +1258,64 @@
     }
     .poster-row .entry {
       scroll-snap-align: start;
+    }
+    /* Reserve the whole caption, leaving any unused space after its last line.
+       The empty final track takes the slack, including on loading cards. */
+    .movie-shelf .poster-row .entry,
+    .resume-row .resume-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto repeat(3, max-content) minmax(0, 1fr);
+    }
+    .movie-shelf .poster-row .entry::after,
+    .resume-row .resume-card::after {
+      content: "";
+      grid-area: 2 / 1 / -1;
+      pointer-events: none;
+    }
+    .movie-shelf .poster-row {
+      /* Two title lines, two facts lines and their margins. */
+      --poster-caption: calc(12px + 2 * 1.35 * var(--text-md) + 2 * 1.5 * var(--text-xs));
+    }
+    .movie-shelf .poster-row .entry::after {
+      block-size: var(--poster-caption);
+    }
+    .movie-shelf .poster-row .card-more {
+      /* Keep the menu beside the first lines even when the caption is short. */
+      bottom: calc(var(--poster-caption) - 44px);
+    }
+    .resume-row {
+      /* Two title lines, one episode or year and one playback status. */
+      --resume-lines: calc(2lh + 1.5 * (var(--text-sm) + var(--text-xs)));
+    }
+    .resume-row .resume-card::after {
+      block-size: calc(8px + var(--resume-lines));
+    }
+    .movie-shelf .poster-row .entry > strong,
+    .resume-row .resume-card > strong {
+      grid-area: 2 / 1;
+    }
+    .movie-shelf .poster-row .entry > small,
+    .resume-row .resume-episode {
+      grid-area: 3 / 1;
+    }
+    .resume-row .resume-card > small {
+      grid-area: 4 / 1;
+    }
+    .movie-shelf .poster-row .entry > :is(strong, small),
+    .resume-row .resume-card > strong {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+    }
+    .resume-row .resume-card > :is(img, .missing-art, .bone-still, progress) {
+      grid-area: 1 / 1;
+    }
+    .resume-row .resume-card progress {
+      align-self: end;
+      margin-top: 0;
     }
     .collection-cover .lettering {
       font-size: 17cqw;
@@ -1329,7 +1432,7 @@
       outline: none;
     }
     .catalog-search:focus-within {
-      outline: 2px solid var(--color-accent);
+      outline: 2px solid var(--color-focus);
       outline-offset: 2px;
     }
     /* "/" goes to search: shown in the field while it's empty and unfocused, for keyboards only. */
@@ -1757,6 +1860,9 @@
     .split-play .action:first-child {
       border-start-end-radius: 0;
       border-end-end-radius: 0;
+    }
+    .split-play .action:focus-visible {
+      z-index: 1;
     }
     .split-play .play-where {
       display: grid;
@@ -2475,7 +2581,7 @@
       background: transparent;
     }
     .credit-search:focus-within {
-      outline: 2px solid var(--color-accent);
+      outline: 2px solid var(--color-focus);
       outline-offset: 2px;
     }
     .no-credit {
@@ -2821,6 +2927,28 @@
       }
     }
 
+    /* Keep the entire label on one line, even at larger text sizes. */
+    .library-sections {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .library-sections::-webkit-scrollbar {
+      display: none;
+    }
+    .library-sections a {
+      flex: none;
+      white-space: nowrap;
+    }
+    @media (max-width: 680px) {
+      .library-sections {
+        width: 100%;
+      }
+      .library-sections a {
+        flex: 1 0 auto;
+        padding-inline: 4px;
+      }
+    }
+
     .feature-top {
       position: absolute;
       z-index: 1;
@@ -2873,7 +3001,19 @@
       min-height: clamp(290px, 27vw, 390px);
       touch-action: pan-y pinch-zoom;
     }
+    /* Stack the slides so the tallest sets the height at any text size. */
+    .feature-slide {
+      display: grid;
+      align-items: end;
+      min-width: 0;
+    }
+    .feature-hero .hero-copy[inert] {
+      visibility: hidden;
+    }
     .feature-hero .hero-copy {
+      grid-area: 1 / 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
       padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
     }
     .feature-hero .summary {
@@ -3017,8 +3157,60 @@
       text-underline-offset: 0.2em;
       cursor: pointer;
     }
-    .home .hero + .movie-shelf {
-      margin-top: var(--space-section);
+    .home-continue {
+      margin-block: 0 24px;
+    }
+    .home-continue h2 {
+      font-size: var(--text-heading);
+    }
+    .home-continue:has(.resume-item) + .home-feature .feature-hero {
+      --arrival-lines: 2;
+      min-height: clamp(230px, 19vw, 300px);
+    }
+    .home-continue:has(.resume-item) + .home-feature .feature-hero::before {
+      content: "";
+      grid-area: 1 / 1;
+      font-size: clamp(36px, 4vw, 64px);
+      line-height: 1.04;
+      height: calc(var(--arrival-lines) * 1lh + 167px + 1.5 * var(--text-sm));
+    }
+    @media (max-width: 680px) {
+      .home-continue:has(.resume-item) + .home-feature .feature-hero {
+        --arrival-lines: 3;
+      }
+    }
+    .home-continue:has(.resume-item) + .home-feature .hero-copy {
+      padding-block: 62px 22px;
+    }
+    .home-continue:has(.resume-item) + .home-feature .hero-title {
+      font-size: clamp(36px, 4vw, 64px);
+      text-wrap: balance;
+    }
+    .home-continue:has(.resume-item) + .home-feature .summary {
+      display: none;
+    }
+    .resume-row .resume-card small {
+      font-size: var(--text-xs);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .resume-row .resume-card small::before {
+      content: "";
+      border-block: 5px solid transparent;
+      border-left: 8px solid var(--color-ink);
+    }
+    @media (hover: none) {
+      html:not(.tv, .pad) .resume-item .resume-hide {
+        inset: calc(100% - var(--resume-lines)) 0 auto auto;
+        width: 44px;
+        height: 44px;
+        color: var(--color-muted);
+        background: var(--color-well);
+      }
+      html:not(.tv, .pad) .resume-item .resume-card > :is(strong, span.resume-episode, small) {
+        margin-right: 50px;
+      }
     }
     .resume-card img {
       background: var(--color-forest);
@@ -3054,6 +3246,9 @@
     }
     .episodes-head h2 {
       margin: 0;
+    }
+    .episodes {
+      scroll-margin-top: 80px;
     }
     .season-tabs {
       display: flex;
@@ -3856,6 +4051,10 @@
       <h2 id="mobile-libraries-title">Libraries</h2>
       <div class="mobile-library-links"></div>
     </div>
+    <a class="settings-link activity-link" href="#activity"
+      ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg
+      ><span class="rail-name">Activity</span><small class="rail-name activity-count"></small
+    ></a>
     <a class="settings-link" href="#settings"
       ><svg aria-hidden="true" viewBox="0 0 24 24">
         <path
@@ -3904,8 +4103,17 @@
           ><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg></a
         ><a class="um-look mobile-settings" href="#settings"
           ><span>Settings</span><span class="um-look-now"></span
+          ><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg></a
+        ><a class="um-look mobile-settings" href="#activity"
+          ><span>Activity</span><span class="um-look-now"></span
           ><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg
         ></a>
+        <button type="button" class="um-look um-tv">
+          <span class="um-enter">TV mode</span><span class="um-exit">Exit TV mode</span>
+          <svg class="icon um-look-now" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h18v13H3z M8 2l4 5 4-5" />
+          </svg>
+        </button>
       </div>
       <a href="signin.html" class="sign-out">Sign out</a>
     </div>
@@ -6295,11 +6503,19 @@
         devicePicker.style.cssText = "";
         return;
       }
-      const anchor = deviceAnchor.getBoundingClientRect();
+      // The TV layout zooms the page, including the popover.
+      const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const rect = deviceAnchor.getBoundingClientRect();
+      const anchor = {
+        top: rect.top / zoom,
+        bottom: rect.bottom / zoom,
+        left: rect.left / zoom,
+        right: rect.right / zoom,
+      };
       const gap = 8,
         edge = 12;
-      const height = document.documentElement.clientHeight,
-        width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight / zoom,
+        width = document.documentElement.clientWidth / zoom;
       const above = anchor.top - gap - edge,
         below = height - anchor.bottom - gap - edge;
       const openAbove = below < devicePicker.scrollHeight + 2 && above > below;
@@ -6577,6 +6793,7 @@
     const searchForm = document.querySelector(".catalog-search");
     const searchBox = searchForm.querySelector("input");
     function runSearch() {
+      searchOrigin = null;
       const query = searchBox.value.trim();
       const isSearch = location.hash.startsWith("#search/");
       if (!query && !isSearch) return;
@@ -6714,7 +6931,15 @@
       controls.firstElementChild.disabled = row.scrollLeft <= 1;
       controls.lastElementChild.disabled = row.scrollLeft >= end - 1;
     }
-    const shelfObserver = new ResizeObserver((entries) => entries.forEach(({ target }) => syncShelfControls(target)));
+    const shelfObserver = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        syncShelfControls(target);
+        const active = document.activeElement;
+        if (target.contains(active) && active.matches(":focus-visible, .pad *")) {
+          active.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        }
+      }
+    });
     view.addEventListener(
       "scroll",
       (e) => {
@@ -8163,8 +8388,7 @@
     // then on every Play and Resume says so and plays there. A work's main button
     // is split: its ▾ chooses where for this one title (here, or a device).
     const castIcon = "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1";
-    const playsOn = () =>
-      selectedDevice === null || document.documentElement.classList.contains("tv") ? null : devices[selectedDevice][0];
+    const playsOn = () => (selectedDevice === null ? null : devices[selectedDevice][0]);
     // Play and its place, as one: the place no wider than the button.
     const playGroup = (play, place) => (place ? `<div class="play-group">${play}${place}</div>` : play);
     function splitPlay(spec, label, name = "") {
@@ -8206,6 +8430,7 @@
       const where = view.querySelector(".play-where"),
         menu = document.getElementById("play-where");
       if (!where || !menu) return;
+      where.parentElement.toggleAttribute("data-alternatives", !!on || !!keptHere(where.dataset.spec));
       const verb = where.dataset.verb,
         symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       const playing = (i) =>
@@ -8265,7 +8490,7 @@
     // play on. The work's page says so under its Play; elsewhere the cast menu
     // opens on what's now playing.
     function castPlay(spec, device = selectedDevice, open = true) {
-      if (device === null || document.documentElement.classList.contains("tv")) return false;
+      if (device === null) return false;
       const title = titleOf(spec);
       casts.delete(device);
       casts.set(device, { title, spec, paused: false });
@@ -8356,7 +8581,7 @@
         copy = window.boshCopies?.(id);
       // A copy that's offline is the administrators' to fix: watchers find why in How it plays.
       const q = copy
-        ? `${escapeText(copy.summary)}${copy.offline && mock.admin ? ` <span class="off">(${escapeText(copy.offline)} offline)</span>` : ""}`
+        ? `${escapeText(copy.summary)}${copy.offline && mock.admin ? ` <span class="off">(${escapeText(copy.offline)} unavailable)</span>` : ""}`
         : escapeText(quality);
       const subs = p.subs === "off" ? "Subtitles off" : `${trackName("subs", p.subs)} subtitles`;
       return `${q} · ${escapeText(trackName("audio", p.audio))} · ${escapeText(subs)}`;
@@ -9115,7 +9340,7 @@
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(seasonOrder(show)[0].episodes[0][3], { dateStyle: "long" })}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd>${sum.missing ? `<dt>In the library</dt><dd>${sum.aired.length} of ${sum.aired.length + sum.missing} aired episodes</dd>` : ""}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0, 2).map(escapeText).join(", ")}</span>${following.has(show.id) ? `<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>` : ""}</div></div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><button type="button" class="link-button" data-episodes aria-label="${seasons}, jump to episodes">${seasons}</button><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0, 2).map(escapeText).join(", ")}</span>${following.has(show.id) ? `<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>` : ""}</div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next ? `${show.id}/${next.season}/${next.ep[0]}/${next.state.kind === "playing" ? "resume" : "start"}` : `${show.id}/${seasonOrder(show)[0].number}/${seasonOrder(show)[0].episodes[0][0]}/start`, primary), next ? `<p class="next-note">${note}</p>` : "")}${playing ? `<button class="sheet-secondary tv-start" data-play="${show.id}/${next.season}/${next.ep[0]}/start" aria-label="Play ${epCode(show, next.season, next.ep)} from the start">${icon("restart")}From the start</button>` : ""}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  ${ratingChip(show.id, show.title)}${moreMenu({ id: show.id, name: show.title, watched: sum.aired.length > 0 && sum.watched === sum.aired.length, what: "show", aired: sum.aired.length, follows: following.has(show.id), queue: next ? `${show.id}/${next.season}/${next.ep[0]}` : "" })}${playLine(show.id, show.title, "show", plainCopy(showCopies[show.id] || "1080p · SDR"))}
@@ -9223,12 +9448,24 @@
         .sort((a, b) => a.order - b.order)
         .slice(0, 6);
     }
-    function featureSlide(item) {
-      return `${item.art ? `<img class="backdrop" src="${item.art}" alt="">` : ""}
-   <div class="hero-copy">
+    function featureBackdrop(item) {
+      return item.art ? `<img class="backdrop" src="${item.art}" alt="">` : "";
+    }
+    function featureCopy(item, index) {
+      // Short sample synopses for the six arrivals. Full stories stay on the work pages.
+      const excerpt =
+        {
+          "film-6821732138": "After the Trojan War, Odysseus faces gods and monsters on his voyage home.",
+          "show-stick": "A former golf pro bets his comeback on a teenage prodigy.",
+          "film-6808370288": "A veteran and his dog must survive the wilderness after a plane crash.",
+          "show-dark-matter": "Jason Dessen wakes up in a life he could have lived.",
+          "film-6793590242": "Peter Parker fights crime in a city that has forgotten him.",
+          "show-slow-horses": "A team of MI5 misfits works under the exasperating Jackson Lamb.",
+        }[item.id] || item.summary;
+      return `<div class="hero-copy"${index ? " inert" : ""}>
      <h2 class="hero-title"><a href="${item.href}">${escapeText(item.title)}</a></h2>
      <p class="film-meta">${escapeText(item.meta)}</p>
-     ${item.summary ? `<p class="summary" dir="auto">${escapeText(item.summary)}</p>` : ""}
+     ${excerpt ? `<p class="summary" dir="auto">${escapeText(excerpt)}</p>` : ""}
      <div class="hero-actions"><a class="detail-link" href="${item.href}">Details</a></div>
    </div>`;
     }
@@ -9237,12 +9474,13 @@
       return `<section class="home-feature" aria-label="Recently added"><div class="hero feature-hero">
  <div class="feature-top"><p class="feature-library">New in ${escapeText(items[0].library)}</p>
    ${items.length > 1 ? `<div class="feature-controls"><button type="button" data-feature-step="-1" aria-label="Previous title" aria-disabled="true">${icon("left")}</button><span class="feature-position">1 / ${items.length}</span><button type="button" data-feature-step="1" aria-label="Next title">${icon("right")}</button></div>` : ""}
- </div><div class="feature-slide">${featureSlide(items[0])}</div></div><p class="sr-only feature-status" aria-live="polite"></p></section>`;
+ </div>${featureBackdrop(items[0])}<div class="feature-slide">${items.map(featureCopy).join("")}</div></div><p class="sr-only feature-status" aria-live="polite"></p></section>`;
     }
     function mountFeatureCarousel(items) {
       const carousel = view.querySelector(".home-feature");
       if (!carousel || items.length < 2) return;
       const hero = carousel.querySelector(".feature-hero");
+      const copies = hero.querySelectorAll(".hero-copy");
       const previous = carousel.querySelector('[data-feature-step="-1"]'),
         next = carousel.querySelector('[data-feature-step="1"]');
       let current = 0,
@@ -9250,8 +9488,11 @@
       function move(step) {
         const index = current + step;
         if (index < 0 || index >= items.length) return;
+        copies[current].setAttribute("inert", "");
         current = index;
-        hero.querySelector(".feature-slide").innerHTML = featureSlide(items[current]);
+        copies[current].removeAttribute("inert");
+        hero.querySelector(".backdrop")?.remove();
+        hero.insertAdjacentHTML("afterbegin", featureBackdrop(items[current]));
         hero.querySelector(".feature-library").textContent = `New in ${items[current].library}`;
         carousel.querySelector(".feature-position").textContent = `${current + 1} / ${items.length}`;
         carousel.querySelector(".feature-status").textContent =
@@ -9259,6 +9500,12 @@
         previous.setAttribute("aria-disabled", String(current === 0));
         next.setAttribute("aria-disabled", String(current === items.length - 1));
       }
+      carousel.addEventListener("bosh-slide", (event) => {
+        if (!items[current + event.detail]) return;
+        event.preventDefault();
+        move(event.detail);
+        copies[current].querySelector(".detail-link")?.focus({ preventScroll: true });
+      });
       previous.onclick = () => move(-1);
       next.onclick = () => move(1);
       hero.addEventListener(
@@ -9285,20 +9532,20 @@
       );
     }
     function homePage(features) {
-      const rest = continueItems();
+      const rest = new URLSearchParams(location.search).has("fresh") ? "" : continueItems();
       const list = myListItems();
       // The rows administrators put on Home, in their order (collections.js).
       const pinned = window.boshHomeRows
         ? window.boshHomeRows()
         : collections.filter((c) => c.category === "Spotlight");
       return `<h1 class="sr-only">Home</h1>
- ${featureCarousel(features)}
  ${
    rest.length
      ? `<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls("Continue Watching")}</div><p class="row-note" role="status"></p>
    <div class="poster-row resume-row">${rest}</div></section>`
      : ""
  }
+ ${featureCarousel(features)}
  ${list.length ? shelf("My List", list.join(""), '<a href="#my-list">All of My List</a>') : ""}
  ${pinned.map((c) => `<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join("")}`;
     }
@@ -9327,6 +9574,27 @@
 
     // The address the page was last drawn for, so a redraw in place is told from arriving.
     let shownHash = "";
+    let searchOrigin;
+    function setSearchBackLink() {
+      if (!searchOrigin || !onSearchResult()) return;
+      const back = view.querySelector("a.back");
+      if (!back) return;
+      back.href = searchOrigin.query;
+      back.textContent = "← Search results";
+      back.onclick = (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || shownHash !== searchOrigin?.result)
+          return;
+        event.preventDefault();
+        history.back();
+      };
+    }
+    function onSearchResult() {
+      // A show keeps its origin while the viewer chooses seasons and episodes.
+      return (
+        location.hash === searchOrigin.result ||
+        (searchOrigin.result.startsWith("#show/") && location.hash.startsWith(searchOrigin.result + "/"))
+      );
+    }
     function render() {
       const arriving = location.hash !== shownHash;
       shownHash = location.hash;
@@ -9365,12 +9633,20 @@
           a.setAttribute("aria-current", page === active && !selectedPlaylist ? "page" : "location");
       });
       document.querySelectorAll("[popover]:popover-open").forEach((panel) => panel.hidePopover());
-      document.querySelectorAll('a[href="#settings"]').forEach((link) => {
-        if (active === "settings") link.setAttribute("aria-current", "page");
-        else link.removeAttribute("aria-current");
-      });
+      document
+        .querySelectorAll('a[href="#settings"], a[href="#activity"]:is(.settings-link, .mobile-settings)')
+        .forEach((link) => {
+          if (active === link.getAttribute("href").slice(1)) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        });
+      // What's playing, beside Activity: its words when the sidebar is open, a dot on its icon always.
+      const playing = window.boshActivityPlaying?.() || 0;
+      const activity = document.querySelector(".activity-link");
+      activity.toggleAttribute("data-playing", playing > 0);
+      activity.querySelector(".activity-count").textContent = playing ? `${playing} playing` : "";
       view.className =
         page === "search" || page === "shows" || lib?.items ? "library" : page === "show" ? "title show" : page;
+      if (page !== "search") searchBox.value = "";
       if (extra) {
         view.onchange = null;
         extra.render(location.hash.slice(1).split("/"));
@@ -9388,7 +9664,6 @@
         searchResults(query, collectionId);
         return;
       }
-      if (searchBox.value.trim() || document.activeElement !== searchBox) searchBox.value = "";
       if (page === "settings")
         view.innerHTML = `<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p><p>Address: ${escapeText(location.host || "192.168.1.20:8096")}</p></section>`;
       if (page === "account")
@@ -9430,7 +9705,7 @@
             return `<a href="#${href}" ${section === key ? 'aria-current="page"' : ""}>${label}</a>`;
           })
           .join("");
-        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
+        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${lib.name} sections">${sections}</nav></div>`;
         if (section === "recommended") {
           if (page === movieHome()) {
             view.insertAdjacentHTML("beforeend", recommendedMovies());
@@ -9558,6 +9833,14 @@
         input.value = "";
         filterCredits(input);
         input.focus();
+        return;
+      }
+      if (e.target.closest("[data-episodes]")) {
+        const episodes = view.querySelector(".episodes");
+        const target = episodes.querySelector('[role="tab"][aria-selected="true"]') || episodes.querySelector("h2");
+        if (target.tagName === "H2") target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        episodes.scrollIntoView({ block: "start" });
         return;
       }
       const seasonTab = e.target.closest("[data-season]");
@@ -9778,13 +10061,29 @@
         return;
       }
       if (e.target.closest("[data-clear-recent]")) {
+        const previous = recent;
         recent = [];
         try {
-          localStorage.removeItem(recentKey);
+          localStorage.setItem(recentKey, "[]");
         } catch {}
         searchStart();
-        view.querySelector(".search-browse a")?.focus();
+        const message = view.querySelector(".search-hint");
+        message.innerHTML = 'Recent searches cleared. <button type="button" class="link-button">Undo</button>';
+        const undo = message.querySelector("button");
+        undo.onclick = () => {
+          recent = previous;
+          try {
+            localStorage.setItem(recentKey, JSON.stringify(recent));
+          } catch {}
+          searchStart();
+          view.querySelector(".recent-list a")?.focus();
+        };
+        undo.focus();
         return;
+      }
+      const result = e.target.closest('.movie-shelf a[href^="#"]');
+      if (result && location.hash.startsWith("#search/") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        searchOrigin = { query: location.hash, result: result.hash, y: scrollY };
       }
       // Opening a result keeps its search among the recent ones.
       if (location.hash.startsWith("#search/") && e.target.closest(".movie-shelf a, .movie-shelf button")) {
@@ -9804,11 +10103,24 @@
       }
       if (e.target.closest("[data-play]")) openPlayer(e.target.closest("[data-play]").dataset.play);
     });
+    function revealLibraryTab() {
+      const tabs = view.querySelector(".library-sections");
+      const active = tabs?.querySelector("[aria-current]");
+      if (!active || tabs.scrollWidth <= tabs.clientWidth) return;
+      const box = tabs.getBoundingClientRect(),
+        link = active.getBoundingClientRect();
+      tabs.scrollLeft += (link.left + link.right - box.left - box.right) / 2;
+    }
+    window.addEventListener("resize", revealLibraryTab);
+    document.fonts.ready.then(revealLibraryTab);
     function route() {
       if (!location.hash.startsWith("#person/")) personFrom = null;
       render();
       paintWhere();
       renderHooks.forEach((hook) => hook(location.hash.slice(1).split("/")));
+      // Collections and box sets finish drawing their pages in render hooks.
+      setSearchBackLink();
+      revealLibraryTab();
     }
     // Redraw a work's page in place after a change to it, keeping the scroll and focus.
     let undoMark = null,
@@ -9955,9 +10267,51 @@
       const stars = e.target.closest?.("[data-stars]");
       if (stars && !stars.contains(e.relatedTarget)) stars.classList.remove("is-hover");
     });
+    // Keep the card on the history entry we are leaving, including its shelf offset.
+    const cardSelector = "a.entry, .resume-card[data-play], .person-card, .pl-row";
+    window.addEventListener(
+      "click",
+      (event) => {
+        const card = event.target.closest(cardSelector);
+        if (!card || !view.contains(card) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const place = {
+          href: card.hash || card.dataset.play,
+          shelf: [...view.querySelectorAll(".poster-row")].indexOf(card.closest(".poster-row")),
+          x: card.closest(".poster-row")?.scrollLeft,
+          y: scrollY,
+        };
+        history.replaceState({ ...history.state, place }, "");
+      },
+      true,
+    );
+    function restoreCard(place) {
+      const row = view.querySelectorAll(".poster-row")[place.shelf];
+      const card = [...(row || view).querySelectorAll(cardSelector)].find(
+        (el) => (el.hash || el.dataset.play) === place.href,
+      );
+      if (!card) return false;
+      if (row) row.scrollLeft = place.x;
+      scrollTo(0, place.y);
+      card.focus({ preventScroll: true });
+      return true;
+    }
     addEventListener("hashchange", () => {
+      const returning = searchOrigin?.query === location.hash;
+      if (searchOrigin && !returning && !location.hash.startsWith("#play/") && !onSearchResult()) searchOrigin = null;
       route();
+      if (history.state?.place && restoreCard(history.state.place)) return;
+      if (returning) {
+        const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.result);
+        scrollTo(0, searchOrigin.y);
+        (card || view).focus({ preventScroll: true });
+        return;
+      }
       scrollTo(0, 0);
+      if (
+        window.boshTV?.directional &&
+        document.activeElement?.matches(":is(#destinations a, .settings-link)[aria-current=page]")
+      )
+        return;
       view.focus({ preventScroll: true });
     });
     // "/" goes to search from anywhere but a field or the player.

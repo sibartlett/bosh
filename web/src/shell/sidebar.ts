@@ -56,7 +56,7 @@ function watch(changed: () => void) {
   query?.addEventListener?.("change", changed);
   const short = globalThis.matchMedia?.(shortQuery);
   short?.addEventListener?.("change", changed);
-  // A controller connecting turns TV mode on, whose sidebar keeps to its icons.
+  // Using a controller turns TV mode on, whose sidebar keeps to its icons.
   const unwatchTv = watchTv(changed);
   return () => {
     watchers.delete(changed);

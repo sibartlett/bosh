@@ -43,14 +43,18 @@ or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles,
-people and box sets, with the recent searches (kept in the browser for now) and
-the libraries to browse; the event stream, for libraries changed, their
+people, box sets, collections and playlists, with the recent searches (kept in the browser for now) and
+the libraries to browse. Search adds the first page of matching collections
+from each accessible library and filters the current profile’s playlists by
+name. A failed lookup can be retried without hiding the other results.
+The event stream, for libraries changed, their
 works changed after a scan (`works_changed`: matched, their pictures
 fetched or refreshed in another language, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
-minute), and scans' starts and ends, told apart by each scan's number
+minute, with an immediate refresh when the player’s stop report succeeds),
+and scans' starts and ends, told apart by each scan's number
 (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
@@ -113,8 +117,8 @@ quiet hours; and places beside addresses.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`); why a session ended, but for an administrator's Stop; a
-Docker server with nothing mounted told apart (the Libraries step's note
-shows whenever the server runs in Docker), and the transcoder's address
+Docker server with nothing mounted told apart (Libraries offers mount help
+in Docker, but an empty folder list alone can't identify the cause), and the transcoder's address
 in its error; collections and
 playlists changed elsewhere (they show on the next refresh, but Home's
 rows, which follow `home_changed`); "Starring"
@@ -160,15 +164,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 
 ## Stack
 
-| Part | Choice |
-|---|---|
-| Language, framework | TypeScript, React, built with Vite |
+| Part                  | Choice                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Language, framework   | TypeScript, React, built with Vite                                                                                                         |
 | Talking to the server | The TypeScript client library generated from the OpenAPI document ([api.md](api.md#the-openapi-document)), with TanStack Query for caching |
-| Routes | React Router; every screen has an address that can be bookmarked and shared within the household |
-| Styles | Tailwind, with the design pass's tokens |
-| Words | i18next, in English until version 1, then more ([Languages](#languages)) |
-| Video | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>` |
-| Lists | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly |
+| Routes                | React Router; every screen has an address that can be bookmarked and shared within the household                                           |
+| Styles                | Tailwind, with the design pass's tokens                                                                                                    |
+| Words                 | i18next, in English until version 1, then more ([Languages](#languages))                                                                   |
+| Video                 | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>`                    |
+| Lists                 | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly                  |
 
 - The built app is embedded in the server binary (GEN-3) and served at
   `/`; debug builds read it from disk so a change shows without
@@ -190,7 +194,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   shows three and a fourth button, "More" with the count left over, which
   opens the "Who's watching?" picker; administrators
   also see Settings from the menu on phones. Settings sits at the bottom of the desktop sidebar
-  and opens from the user menu on phones.
+  and opens from the user menu on phones; for administrators Activity sits above it in both.
 - **Library sidebar**: on wide screens, list every library visible to the active
   profile. Playlists is one entry alongside the media libraries. Opening
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
@@ -341,9 +345,15 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   own profile. A profile that manages the account's downloads gets
   **Mine** and **Everyone** on both tabs (each row in Everyone naming its
   profile, and removable), and is the only one with Rename, Remove
-  device and Remove downloads once watched. The storage panel splits
+  device and Remove downloads once watched. With directional navigation,
+  Left from Mine returns to the Downloads sidebar link when visible.
+  Segmented controls that opt into this exit use the leftmost enabled
+  choice. Desktop Tab and pointer entry keep native radio behavior.
+  The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
-  "Other profiles" for anyone else.
+  "Other profiles" for anyone else. Open the panel from the device name and
+  free space. Start expanded under 2 GB free. On touch screens show a play
+  mark on every playable download.
 - **Two tabs**: This device (`#downloads`, the default) and Other
   devices (`#downloads/other`), also in Safari on an iPhone or iPad
   outside the Home Screen app where the profile may download on it, This
@@ -365,7 +375,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
-  so); offline, none of it, as it's the server's.
+  so); offline, none of it, as it's the server's. A failed download offers
+  **Try again** for the current profile when it can still send to that
+  device. It keeps the destination and quality.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
@@ -475,6 +487,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   longer knows (removed elsewhere) says so again, as a new one.
 - **Coming in**, one at a time, oldest asked first: the one being
   collected shows how much has come, the rest "Waiting" until it's done.
+  If the first file needs more space, a later file that fits still says
+  "Waiting" and does not ask the viewer to remove a download.
   An episode outside its show's group, and the dialog that removes one,
   name it by its show and code ("Slow Horses S5 E1").
 - **Collecting**: in `Range` requests of the check-in's chunk size at the
@@ -655,9 +669,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     an administrator to reset it."
   - Fields carry `username` and `current-password` for password managers,
     and the password can be shown. If passkeys are taken on, a passkey where the browser
-  and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
-  message when passkeys can't work at this address, saying to open the
-  server at its HTTPS address.
+    and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
+    message when passkeys can't work at this address, saying to open the
+    server at its HTTPS address.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
@@ -685,8 +699,8 @@ question about casting (it comes with casting), and the first scan's
 time left on the end's status.
 
 1. **Setup code**, from the server's log
-   ([accounts.md](accounts.md#first-start)). Above the field, where to
-   find it: one way of running at a time, chosen from Docker
+   ([accounts.md](accounts.md#first-start)). Below Continue, **Where to
+   find the code** opens on request or after a wrong code. Show one way of running at a time, chosen from Docker
    (`docker logs bosh`), a service (`logs/bosh.log` in the data folder)
    and a start by hand (the terminal), Docker first when the server says
    it runs in a container and the service otherwise, until one is chosen
@@ -722,20 +736,25 @@ time left on the end's status.
    Start fresh instead.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer with the folder picker (closed until **Choose
-   folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with a plain note when the server runs in Docker
-   (it sees only what's mounted). More can be added later.
-6. **Playback**: what the transcoder found (hardware encoder or not, its
-   cores) and the conversion limits that follow
-   ([playback.md](playback.md#the-transcoder)), to confirm or change;
-   whether to look for TVs and speakers to cast to, saying what that means
+   folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with **Can't find your folder?** beside the picker in Docker.
+   This explains mounts and opens automatically if the top level is empty. More can be added later.
+   Here and in Settings, offer only the server's `scan_kinds` when adding a
+   library. For older servers that omit the field, offer Movies and TV shows.
+   Existing libraries of other kinds stay visible and editable without scan
+   controls. On phones, give the name and folder count a row above the controls.
+6. **Playback**: show the limits first. Expand them to change them and
+   see the hardware encoder and core count
+   ([playback.md](playback.md#the-transcoder)). Show failures immediately.
+   Ask whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)).
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
    progress and, for a move from Plex, the move's; or, when no library
-   was added, Add a library first and the empty Home second.
+   was added, Add a library first and the empty Home second. Count only
+   scannable libraries. If the library list fails to load, offer Try again.
 
 - **Progress**: the steps are listed in the sidebar under the logo, each
-  marked done, skipped or current; on phones, "Step 3 of 5" with the
+  marked done, skipped or current; on phones, "Step 3 of 6" with the
   step's name. Once the owner's account exists, the later steps can be
   visited in any order, and "Finish setup later" goes Home for the rest
   of the visit (the tab).
@@ -758,6 +777,29 @@ time left on the end's status.
 
 ## Home
 
+- **Arrivals** follow Continue Watching in a compact carousel without a
+  synopsis. When there is nothing to continue, the full carousel leads.
+  Changing slides keeps the carousel height and the shelves below it
+  stable. While loading, use the optional `resume_layout` hints on the libraries
+  response and its items, then the last row shape saved on this device
+  for that profile and library. Only the presence of a row is saved.
+  With neither, or with an empty library, show just a heading placeholder. Only the current slide is available to focus and screen readers.
+  On TV and desktop, directional navigation skips paging controls.
+  Left and Right step through shelf cards or change slides from Details,
+  keeping focus on the new slide’s Details link. Left at the start goes to
+  the sidebar and Right at the end stops. Up and Down restore the last
+  focused card in each mounted row. TV hides the paging buttons and keeps
+  the slide count. Desktop retains pointer and Tab access to the buttons.
+  Shelf poster titles and facts each use up to two lines. Continue Watching
+  has up to two title lines followed by the episode or year and playback
+  status. Keep these lines together, with unused space below the caption.
+  The whole block keeps the same height across short titles, long titles
+  and skeletons. Clip longer text visually and keep the full name
+  available to assistive technology.
+  On TV the first playable card in Continue Watching gets focus, falling
+  back to Details on the featured arrival. If loading fails, focus goes
+  to Try again. After a successful retry, restore the usual Home focus.
+  Leave focus alone if the viewer already moved elsewhere.
 - **Rows** as the server composes them
   ([api.md](api.md#screens-the-server-composes)): in
   [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
@@ -778,7 +820,16 @@ time left on the end's status.
 ## Libraries
 
 - Media libraries have three sections, and movie libraries a fourth,
-  **Box sets**. A library opens on Recommended, from the sidebar, search
+  **Box sets**. Section names stay on one line. When they overflow, the
+  strip scrolls horizontally and keeps the selected section in view.
+  On touch screens, each tab has a target at least 44 px tall, extending
+  into the strip's padding without shifting the label.
+  On a remote, Down from the tabs enters the first shelf with a card to
+  stop on; an unavailable poster is a stop, as its page says why.
+  Up from that shelf returns to the active tab. Right at the end of a
+  shelf keeps focus on its last card.
+  Recommended uses the same two-line title and facts areas as Home,
+  including while poster shelves load. A library opens on Recommended, from the sidebar, search
   and a work's way back. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
   one row per featured collection. **Library** browses all items in a grid, and **Collections**
@@ -789,7 +840,9 @@ time left on the end's status.
   collections and box sets, a collection's works, a playlist's entries, My
   List, recordings, History, Needs a match and Files with problems each
   load a page and the next as the end comes into view, with Show more for
-  a keyboard or when it can't tell ([api.md](api.md#listings)). A new
+  a keyboard or when it can't tell ([api.md](api.md#listings)). If the
+  next page of a library fails, keep the loaded titles and show the error
+  immediately above Show more. Only pressing it retries that page. A new
   search or sort starts again from the top. Except in Needs a match and
   Files with problems, whose rows hold what's being typed, only the rows
   near the window are drawn; the list is as tall as what's loaded, so the scrollbar grows
@@ -822,7 +875,7 @@ time left on the end's status.
   surface with the kind's icon, and no title on it.
 - **Collections** and their pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
-  with a rule builder (conditions, *all* and *any* groups, the viewer's
+  with a rule builder (conditions, _all_ and _any_ groups, the viewer's
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
@@ -853,8 +906,8 @@ What it shows and in what order comes with the work from the server:
   the cast button sends Play to a device ("Resume on Kitchen TV"), and
   its ▾ holds the other ways to play it: from the start, and just this
   time here or on a device from the cast list, without changing where
-  Play goes ([Casting](#casting-and-remote-control)). A TV's browser has
-  no ▾, so from the start is a button of its own there. While the title plays
+  Play goes ([Casting](#casting-and-remote-control)). TV layout gives From the start its own button and keeps ▾
+  for a chosen remote destination or a download. While the title plays
   on a device, the page says so under Play, with Stop, and while that's
   the device Play goes to, Play pauses and continues it there rather
   than starting it again; for a
@@ -916,7 +969,10 @@ What it shows and in what order comes with the work from the server:
   episode order (aired, DVD, absolute) where it has more than one
   ([catalog.md](catalog.md#show-orders)).
 - **Continue Watching** names an episode by its show, then its code and
-  title ("S5 E4 · Missiles"), then the time left or "Next episode".
+  title ("S5 E4 · Missiles"). Movies and unfinished episodes show the
+  time left and a progress bar when duration is known. Otherwise show
+  "Resume" and keep the saved position. Without progress, show "Play"
+  for a movie or "Next episode" for the next episode.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).
@@ -941,7 +997,7 @@ What it shows and in what order comes with the work from the server:
   there. Edit details and Choose artwork hold a draft and write nothing
   until Save (DESIGN.md#saving-in-a-dialog): Save is grayed out until
   something changes, sends every change in one request (`PATCH
-  /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
+/works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
   genres."). An empty title, or a value the server refuses, is said by its
@@ -992,6 +1048,15 @@ value when it showed.
 
 ## Search
 
+- Films, shows, people, collections, box sets and playlists opened from
+  results link back to Search results, keeping the query, filter, scroll
+  position and focus on the result. Leaving Search clears the visible
+  query without removing it from history. Playing the selected work and leaving
+  playback keeps that return path. On TV the initial Play or Resume
+  action stays visible even when the title wraps.
+- Typing from another page adds one history entry. Further edits replace it.
+  Older results or address changes from typing never overwrite newer input.
+  Back and Forward restore the query in the address.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
@@ -1000,6 +1065,7 @@ value when it showed.
 - Recent searches per profile, each removable and all clearable: with
   nothing typed, the search page shows them, then the libraries to browse.
   A search is kept when it's sent or one of its results is opened.
+  Clearing all offers Undo. On TV start on the first recent search if present.
 - People are matched from the start of any word of their name, and
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
@@ -1132,8 +1198,8 @@ reports what it sees and does what the server answers.
   is), "Direct Stream" (video and audio copied into HLS), "Streamed · Audio
   converted", "Video Transcoding", "Video and Audio Transcoding". Each new
   stream (a step of Automatic, a quality or track changed) says its own.
-  On phones it shows too, cut short with an ellipsis where it doesn't
-  fit; its name says it whole.
+  On phones, Settings shows the streaming status beside How it plays
+  and the control bar leaves it out.
 - **Picture in picture**: subtitles are sized from the picture-in-picture
   window's height while it's open (the person's size as a share of it:
   5.5 % for Medium, at least 12 px), following it as it's resized, and
@@ -1146,7 +1212,13 @@ reports what it sees and does what the server answers.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
-  browsing, until closed.
+  browsing, until closed. All four corners are available to keep focus
+  and restored cards visible. Back returns to the page that opened playback,
+  restoring the initiating card and shelf position when available.
+  When Continue Watching advances to another episode, focus returns to
+  the same show's card.
+  Another Back continues through the browsing history. Queue advances
+  share one player history entry.
 
 ## Music
 
@@ -1179,8 +1251,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - A channel with no guide shows "No guide" across its row and still
     plays; where a guide runs out, its rows say so from there on.
   - The keyboard: the guide is one stop in the tab order; the arrows move
-    by program and channel, Home and End to a row's ends, Enter opens a
-    program; a TV's remote moves the same way.
+    by program and channel. Up and Down keep the selected time. Home and
+    End move to the ends of the row. Enter opens a program. A TV remote
+    moves the same way. On TV, entering today's grid starts on what is
+    airing now. Re-entering preserves a deliberate choice until Now is
+    selected. On TV the full title and time of the focused
+    program appear above the grid.
   - Choosing a program opens its detail; choosing a channel watches it.
 - **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
   pills holds a dozen groups. A lineup with more has **Groups** instead,
@@ -1196,6 +1272,7 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
     Choosing a group shows it, as a pill while it's chosen. A pin keeps a
     group in the row, up to 8.
+
   - **Your channels** is where the guide and Channels open. It's the
     profile's Favorites, Recently watched and pinned groups, or its
     administrators' Start here groups until it pins one.
@@ -1327,7 +1404,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel under Now playing with channel up and down and Stop. A cast
   refused for no free connection shows the player's card for that
   device, whose Take over takes the connection and casts again; a cast
-  that stops says why. A TV's browser doesn't cast.
+  that stops says why. Show channel casting controls when the server lists a reachable
+  Google Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
@@ -1343,11 +1421,14 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     recordings' own answers: the guide, Recordings and the player's Record
     never read the accounts, so they never ask for administration's
     password.
-  - A conflict says which recordings need more connections than there
-    are, which will be missed and why, and offers its fixes: another
-    airing where the guide has one, raising a priority (for the rule's
-    owner or an administrator), and for administrators adding a
-    connection (a provider's limit).
+  - Each conflict starts collapsed, with the time connections run out,
+    the competing recordings and the connection limit when known. Show the
+    channel count too when recordings share channels. The scheduler has
+    already tried eligible alternatives. The rule owner or administrator
+    can check the effect of a priority change before confirming it. Show
+    lost recordings, respecting profile privacy, and warn if the preview
+    is unavailable. Administrators can change provider settings and members
+    can ask them for another connection. Missing feeds have no capacity fixes.
   - A series rule skips episodes already in the library; a new-only rule
     takes the guide's New mark.
   - Coming up's Don't record, Skip this one and Stop say so at its top
@@ -1434,8 +1515,8 @@ the device name and playback protocol.
   own ([casting.md](casting.md#the-cast-session)), so several devices
   can play different things at once. While Play goes to a device, the
   cast button names it; a Play button's ▾ says where Play goes, with
-  Change, which opens the cast button's list. A TV's browser has no cast
-  button.
+  Change, which opens the cast button's list. The menu stays available for discovery and remote control in TV layout.
+  Changing layout never changes where Play goes.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).
@@ -1549,23 +1630,23 @@ connection's settings from its integration's schema;
 [integrations.md](integrations.md#the-traits)). The areas are listed in
 four groups: Media (Libraries, Moving in, Playback, Live TV), People
 (Users), This server (Server, Network, Connections, Other apps) and Upkeep
-(Activity, Backups, Logs). An area is added to Settings when it's built,
+(Backups, Logs). An area is added to Settings when it's built,
 not shown early: Sharing joins People, Servers This server, and
 Automation and Notifications Upkeep, with their phases.
 
-| Area | Holds |
-|---|---|
-| Server | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
-| Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list |
-| Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
-| Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
-| Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
-| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)) |
-| Network | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
-| Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting; not built yet: requiring two-step sign-in and single sign-on ([accounts.md](accounts.md#two-step-sign-in), [accounts.md](accounts.md#single-sign-on)), and home accounts ([casting.md](casting.md#who-may-cast)) |
-| Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
-| Backups | When they run, where, restoring, the passphrase for the keys |
-| Logs | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
+| Area                 | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Server               | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Libraries            | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Connections          | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Live TV              | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Network              | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
+| Users                | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting; not built yet: requiring two-step sign-in and single sign-on ([accounts.md](accounts.md#two-step-sign-in), [accounts.md](accounts.md#single-sign-on)), and home accounts ([casting.md](casting.md#who-may-cast))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Other apps           | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Backups              | When they run, where, restoring, the passphrase for the keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Logs                 | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
@@ -1609,8 +1690,10 @@ Automation and Notifications Upkeep, with their phases.
 What's playing, what the server is doing, and what was watched, for
 administrators, confirmed as for [Administration](#administration). Its
 own area at `/activity` updates live and gives its cards and charts the
-full page width. Settings → Upkeep has an **Activity** row with what's
-playing ("5 playing").
+full page width. The sidebar has **Activity** above Settings for
+administrators, with what's playing ("5 playing", and a dot on its icon
+that stays when the sidebar is closed to its icons); on phones it's in
+the user menu, under Settings. `/settings/activity` goes to it.
 Settings → Playback links to it for what's converting now. Five tabs, in
 the address: **Now playing** (the first, with its count), **Tasks**,
 **Downloads** (with its count), the **Dashboard** and **History**. A quiet
@@ -1672,6 +1755,7 @@ as an unknown one does.
   Storage, so what needs a look isn't at the foot of The server. With
   nothing playing, "Nothing's playing" and a link to History (none on a
   server that has no plays yet).
+
 - **Stopping**: Stop… on a card asks first, naming the person, title and
   device, with an optional message: none, a few ready ones ("The server
   is restarting in a few minutes.", "Someone else needs the stream.",
@@ -1919,8 +2003,9 @@ confirmed web-client session:
   "reduce motion".
 - The player's controls are buttons with names, its progress is a slider,
   and captions are always reachable.
-- Checked with axe in the end-to-end tests, and by hand with VoiceOver and
-  NVDA before each release.
+- Checked with axe in the browser journeys and the end-to-end tests
+  ([Testing](#testing)), and by hand with VoiceOver and NVDA before each
+  release.
 
 ## Languages
 
@@ -2007,18 +2092,108 @@ confirmed web-client session:
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that.
+  that. Up from the top of the page reaches the top bar. Skip to content
+  stays in the keyboard Tab order, outside directional navigation.
+- **Sidebar**: with a remote, desktop arrows or a controller, opening a
+  destination keeps focus on its sidebar link. Up and Down continue through
+  the menu, and Right moves into the page: to the control the sidebar
+  was reached from, else the list of areas beside the page, else where
+  the page starts. Down from the top bar beside such a list lands on the
+  area you're in (on the server's bar under it first, while one shows: a
+  newer version, or the server out of reach).
+- **Settings and Account** (their list of areas beside the page): the
+  list is a part of its own, as the sidebar is. Choosing an area keeps
+  focus on its link; Up and Down stay in the list; Right goes to the
+  control Left came from, else the page's first (the current tab, where
+  tabs come first); Left from the page
+  lands on the current area, and Left from the list on the sidebar.
+  The areas' forms and every dialog move by rows: Up and Down to the
+  row above or below, Left and Right along it and no further, so no
+  control depends on distances to be reached. Left and Right never land
+  in the top bar, nor on a part of the page out of sight. A question over
+  a dialog (Discard changes?) moves among its own buttons. Past a
+  dialog's first or last row, Up and Down scroll it while there's more
+  of it to read. From the page's heading (where focus goes when what it
+  was on is gone), Left and Right find where the page starts. With a
+  remote, OK ticks a checkbox and chooses a radio.
+  A page with the list opens on its area's link, not in its first field;
+  one that scrolls itself to a section (Appearance) opens on what shows
+  there, following the page's scroll until the first key, click, wheel
+  or touch, for 10 s at most.
+  A card whose controls sit at different heights is marked as one row
+  (`data-nav-row`); a part with columns of its own (a profile's limits)
+  keeps the distance rules (`data-nav-rows="off"`).
+  A tab or a choice that is still there once the address changed keeps
+  focus. A focused control that disables itself while saving takes focus
+  back when it can; after 0.7 s still disabled, the nearest control does.
+- **Directional focus recovery** waits for history restoration and for the
+  page to finish loading. Opening a title with a controller starts on Play or
+  Resume even with TV mode off. If a focused action disappears, such as
+  Try again after a successful retry, use the page's preferred action or
+  another available control. With no page action, use the current visible
+  sidebar link, then a top bar control if the sidebar is hidden. Left can
+  reach the sidebar during loading. A late response leaves a choice the
+  viewer has already made alone. An open dialog keeps focus inside it.
+  Dismissing a program returns focus to the guide cell that opened it
+  when that cell is still available.
+- **Shelves** suspend scroll snapping while focused in every layout.
+  Horizontal directions reveal the selected card immediately. When a
+  shelf changes width, keep the focused card in view.
+- **Poster grids** keep horizontal moves on the current row. Up and Down
+  visit the adjacent row before leaving the grid, including a short last
+  row before Show more. Left at the edge can return to the sidebar.
+- **Desktop arrows** work automatically from 681px on media browsing pages.
+  Desktop opens without a directional focus ring. Moving or clicking the
+  pointer hides it. The ring stays visible when rows scroll under a stationary
+  pointer. The first unmodified arrow starts from a focused control.
+  With no control focused it restores the previous stop if still visible on
+  this page, otherwise it focuses the first action. Subsequent arrows use
+  the remote's directional navigation. TV and controller focus stays visible
+  even when the browser last received pointer input. In desktop layout
+  the first controller press after pointer movement resumes the same
+  visible stop as a keyboard arrow, without activating it.
+  Enter activates the focused item. Opening a title this way focuses Play or
+  Resume. Pointer use or Tab ends directional navigation.
+  In a single-line text field reached by keyboard or controller arrows,
+  Up and Down move focus. Left leaves at the beginning and Right at the end. Down from Search
+  returns to the last focused result, skipping the filters. A new query,
+  changed filter or missing result starts at the first result. With selected
+  text, open suggestions, composition or a modifier key, preserve native
+  editing. Mouse movement alone preserves how the field was entered.
+  Fields reached by click, Tab or `/` keep their arrows. Keep the desktop
+  layout, normal Tab order, Escape behavior and existing keys for fields,
+  forms, selection controls, scrolling text, the guide and playback.
+  When entered by arrow, Up from the first guide channel returns to the
+  toolbar. In a program dialog arrows move from its heading to its actions
+  and stay in the dialog.
+- **TV mode** in the user menu switches layouts in place from 681px up.
+  **Exit TV mode** is available at any width. Return focus to the profile
+  button. A choice applies across profiles in this browser and overrides
+  automatic detection. `?tv` and `?tv=0` override it for one tab until
+  the next menu choice. Neither layout change requests fullscreen.
+  OK on a single-choice dropdown opens a list at the current choice.
+  Up and Down skip disabled and hidden choices. OK applies once and
+  Back or Escape cancels. Either returns focus to the field. The same
+  applies to a controller's A and B, whose Left and Right pass over a
+  dropdown without changing it. Desktop selects keep native behavior.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.
-  Connecting one turns the TV layout on for the tab, as `?tv` does,
-  unless `?tv=0` turned it off. The D-pad and the left stick are the remote's arrows, repeating
+  Connecting a controller, loading the page with one attached, or returning
+  to the tab leaves the layout and focus unchanged. The first mapped button
+  press or left-stick movement past the deadzone turns TV mode on for the
+  tab unless the user menu or `?tv=0` turned it off. With it off, the
+  controller still gets a shelf's room at its ends (no more than the page's
+  edge) and, where there's a pointer to hover with, Continue Watching's
+  Remove on the focused card alone; nothing on the page moves. While browsing with
+  nothing selected, the first direction or A highlights the first action.
+  The D-pad and the left stick are the remote's arrows, repeating
   when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the
   player, A plays and pauses with nothing focused, LB and RB go back and
   forward 10 seconds, LT and RT go to the previous and next item, Y skips
   an intro, and Start shows the controls; in the live player, LT and RT
-  change channel. The press that connects a
-  controller does nothing else
+  change channel. Ignore inputs already held when polling starts
+  or another controller connects until released
   ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision
@@ -2126,7 +2301,14 @@ confirmed web-client session:
 
 - **Unit**: Vitest with Testing Library for components and rules (the
   device profile's corrections, the player's reports, the rule builder).
-- **End to end** (not built yet: only Vitest runs): Playwright in Chrome, Firefox and WebKit, against a real
+- **Browser journeys**: Playwright in Chromium and WebKit against the
+  built client and the demo's data (`site/capture/navigation.mjs`), in
+  CI with the web checks: arrows, a controller and Tab through shelves,
+  the guide, search, dropdowns, a large library, the player's queue,
+  settings and offline Downloads. Each journey ends with axe's WCAG A
+  and AA rules on the state it reached; the rules left out are named
+  there with their issue.
+- **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and, if passkeys are taken on, a
   passkey with a virtual authenticator), browsing, playing direct and converted, a step

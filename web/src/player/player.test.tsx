@@ -203,6 +203,40 @@ test("a work plays from its page, and its player reports where it is", async () 
   });
 });
 
+test("a successful stop refreshes a fresh Home card without waiting for a progress event", async () => {
+  let position = 125_000;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [{ ...heat, copies: 1, resume: { position_ms: position, duration_ms: 600_000 } }],
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/playback/s1/report": (body) => {
+      const report = body as { state: string; position_ms: number };
+      if (report.state === "stopped") position = report.position_ms;
+      return { status: 200, body: {} };
+    },
+  });
+  const { client } = start("/");
+  client.setQueryDefaults(["home"], { staleTime: Infinity });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Resume Heat,/ }));
+  await streaming();
+  video().currentTime = 480;
+  fireEvent.playing(video());
+  await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
+  expect(await screen.findByRole("button", { name: "Resume Heat, 2 min left" })).toBeTruthy();
+});
+
 test("leaving the player keeps it playing in a corner, until it's closed", async () => {
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
@@ -221,12 +255,26 @@ test("leaving the player keeps it playing in a corner, until it's closed", async
   expect(document.body.classList.contains("has-mini")).toBe(true);
   expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(false);
 
+  // A poster under the player moves it sideways. A full-width row needs the other edge.
+  const mini = playing.closest(".player.mini")!;
+  const card = render(<button className="entry">Another film</button>).getByText("Another film");
+  const x = window.innerWidth - 320;
+  const y = window.innerHeight - 200;
+  vi.spyOn(mini, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, 300, 180));
+  const box = vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, 120, 160));
+  card.focus();
+  expect(document.body.classList.contains("mini-left")).toBe(true);
+  box.mockReturnValue(new DOMRect(0, y, window.innerWidth, 80));
+  fireEvent.scroll(document);
+  expect(document.body.classList.contains("mini-top")).toBe(true);
+
   // Opened again, it's the same playing, not a new one.
   await user.click(screen.getByRole("button", { name: "Open the player" }));
   expect(at.current).toBe("/play/w1");
   expect(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" })).toBeTruthy();
   expect(screen.getByLabelText("Video")).toBe(playing);
   expect(plays(sent)).toHaveLength(1);
+  expect(document.body.matches(".mini-left, .mini-top")).toBe(false);
 
   // Escape leaves too; the corner's × stops it.
   await user.keyboard("{Escape}");

@@ -197,7 +197,7 @@
   --color-night-raised: #1a3229; /* the player's menus and panels, over the picture */
   --color-plate-light: #fbfcf5; /* the light plate under a channel's dark logo: the theme's lightest surface, light in both */
   --color-on-night-soft: #c3d0c8; /* secondary text on night: the player's times, lines and hints */
-  --color-spring: #c3e2a4; /* progress, and accents and focus on dark */
+  --color-spring: #c3e2a4; /* progress and accents on dark */
   --color-spring-soft: #eef5df; /* the light button on art, count badges */
   --color-on-spring: #183829; /* text on spring and spring-soft */
 }
@@ -226,7 +226,7 @@
   --color-profile-heather: light-dark(#e5d6e6, #3d2c42);
 
   /* Focus */
-  --color-focus: light-dark(#b4510b, #ff8a57); /* dark: coral, clear of caution's sand */
+  --color-focus: light-dark(#bf5b10, #ff8a57); /* dark: coral, clear of caution's sand */
 
   /* Problems: errors and refusals, as text and as a field's border, and
      a soft fill behind a message */

@@ -7,22 +7,13 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import iconUrl from "../brand/icon.svg";
 import { count } from "../format";
-import { t } from "../i18n";
-import { scanned } from "../settings/LibrariesArea";
+import { scanKinds } from "../scanKinds";
 import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { signInQuery } from "../movingIn/data";
-import { buttonClass, Skeleton, WindowTitle } from "../ui";
+import { buttonClass, Problem, Skeleton, WindowTitle } from "../ui";
 import { plexPath, setupProgressQuery } from "./progress";
-
-/** What's read now: movie libraries, named so when there are others. */
-function reading(found: number, others: number): string {
-  const shown = { count: found, shown: count(found) };
-  return t("setup:ready.reading", {
-    reading: others > 0 ? t("setup:ready.readingMovies", shown) : t("setup:ready.readingAll", shown),
-  });
-}
 
 export function Ready() {
   const { t } = useTranslation("setup");
@@ -30,8 +21,8 @@ export function Ready() {
   const libraries = useQuery(librariesQuery);
   const name = server.data?.name || "Bosh";
   const items = libraries.data?.items ?? [];
-  // Only what's read now: movie libraries, for this version.
-  const found = items.filter((library) => scanned(library.kind)).length;
+  const kinds = scanKinds(libraries.data);
+  const found = items.filter((library) => kinds.includes(library.kind)).length;
   const button = "min-h-12 rounded-full px-6 text-base max-wide:w-full";
   // Bringing a Plex server over: choosing what comes over leads.
   const plex = plexPath(useQuery(setupProgressQuery).data ?? null);
@@ -77,9 +68,11 @@ export function Ready() {
         <Title className="text-title">{t("ready.title", { name })}</Title>
         {libraries.isPending ? (
           <Skeleton className="mx-auto mt-3 h-14 w-full max-w-[34rem]" />
+        ) : libraries.error && !libraries.data ? (
+          <Problem error={libraries.error} retry={() => void libraries.refetch()} />
         ) : found > 0 ? (
           <>
-            <Lede className="mx-auto max-w-[34rem]">{reading(found, items.length - found)}</Lede>
+            <Lede className="mx-auto max-w-[34rem]">{t("ready.reading", { count: found, shown: count(found) })}</Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/" className={buttonClass("primary", button)}>
                 {t("ready.goHome")}

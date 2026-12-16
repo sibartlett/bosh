@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "rea
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { pages } from "../ahead";
 import { withWords } from "../i18n";
-import { castOf, casts, handOver, watchGoesTo } from "../live/cast";
+import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
 import {
@@ -47,10 +47,9 @@ export function PlayerRoute() {
  * "Casting a channel"): on the device `?on=` names (just this time), here
  * with `?here`, here when it plays here already (the small player's Open),
  * on the device already playing it for this profile (its remote opens),
- * else where Play goes. A TV's browser never casts.
+ * else where Play goes.
  */
 export function whereToWatch(channel: string, search: URLSearchParams, watching: Watching | null): string | null {
-  if (!casts()) return null;
   const on = search.get("on");
   if (on && /^[\w-]{1,64}$/.test(on)) return on;
   if (search.has("here")) return null;
@@ -74,7 +73,7 @@ let waited = false;
  * just loaded: a socket down later doesn't hold up each channel opened.
  */
 function waitsForList(channel: string, search: URLSearchParams, watching: Watching | null): boolean {
-  if (waited || !casts() || search.has("on") || search.has("here")) return false;
+  if (waited || search.has("on") || search.has("here")) return false;
   if (watching?.channel === channel && watching.on === null) return false;
   if (currentRemote().listed) {
     waited = true;
@@ -206,6 +205,31 @@ export function PlayerLayer() {
   );
 }
 
+// Keep the current corner until it would obscure a focused control.
+// A full-width phone player can only move vertically.
+function clearFocus() {
+  const target = document.activeElement;
+  if (!target?.matches(":focus-visible, .entry, .resume-card, .person-card, .pl-row") || target.matches("body, main"))
+    return;
+  const mini = document.querySelector(".player.mini:not([hidden])");
+  if (!mini || mini.contains(target)) return;
+  const box = target.getBoundingClientRect();
+  const player = mini.getBoundingClientRect();
+  if (
+    !player.width ||
+    box.right + 12 < player.left ||
+    box.left - 12 > player.right ||
+    box.bottom + 12 < player.top ||
+    box.top - 12 > player.bottom
+  )
+    return;
+  const left = box.left + box.right > window.innerWidth;
+  const clearance = Math.min(player.left, window.innerWidth - player.right) + player.width + 12;
+  if (left ? box.left > clearance : box.right < window.innerWidth - clearance)
+    document.body.classList.toggle("mini-left", left);
+  else document.body.classList.toggle("mini-top", box.top + box.bottom > window.innerHeight);
+}
+
 /** The small players up now: a film's and a remote can both be. */
 let smallUp = 0;
 
@@ -217,10 +241,21 @@ function useSmall(small: boolean) {
   useEffect(() => {
     if (!small) return;
     smallUp += 1;
-    document.body.classList.add("has-mini");
+    if (smallUp === 1) {
+      document.body.classList.add("has-mini");
+      document.addEventListener("focusin", clearFocus);
+      document.addEventListener("scroll", clearFocus, true);
+      window.addEventListener("resize", clearFocus);
+      clearFocus();
+    }
     return () => {
       smallUp -= 1;
-      if (smallUp === 0) document.body.classList.remove("has-mini");
+      if (smallUp === 0) {
+        document.body.classList.remove("has-mini", "mini-top", "mini-left");
+        document.removeEventListener("focusin", clearFocus);
+        document.removeEventListener("scroll", clearFocus, true);
+        window.removeEventListener("resize", clearFocus);
+      }
     };
   }, [small]);
 }

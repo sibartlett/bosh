@@ -16,6 +16,13 @@
   --logo-w: 56px;
 }
 .lv-player .p-titles h2 {
+  display: flex;
+  align-items: center;
+}
+.lv-player .lv-prec {
+  flex: none;
+}
+.lv-player .lv-program-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

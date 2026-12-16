@@ -9,6 +9,7 @@ import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { Library } from "../api";
 import { useSay } from "../settings/common";
+import { scanKinds } from "../scanKinds";
 import { libraryQuery, NewLibrary } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Lede, Panel, Title } from "../signin/Door";
@@ -59,8 +60,9 @@ export function LibrariesStep(props: StepProps) {
       )}
       {libraries.data && adding && (
         <div className="mt-8 flex flex-col gap-5">
-          {docker && <DockerNote />}
           <NewLibrary
+            choices={scanKinds(libraries.data)}
+            folderHelp={docker ? { label: t("libraries.docker.help"), content: <DockerNote /> } : undefined}
             onAdded={(library, said) => {
               // In the list at once, so the form that added it closes
               // rather than waiting, filled in, to be sent again.
@@ -80,7 +82,7 @@ export function LibrariesStep(props: StepProps) {
             <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-muted">
               <button
                 type="button"
-                className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent"
+                className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent pointer-coarse:min-h-[44px]"
                 onClick={props.skip}
               >
                 {t("skipForNow")}

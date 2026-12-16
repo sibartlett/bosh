@@ -34,7 +34,7 @@ export function StartStep(props: StepProps) {
       </div>
       <button
         type="button"
-        className="mt-6 cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
+        className="mt-6 cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center pointer-coarse:min-h-[44px]"
         onClick={props.skip}
       >
         {t("skipForNow")}

@@ -17,6 +17,7 @@ import { api, call, Failure, isAdmin, type Me } from "./api";
 import { count } from "./format";
 import { librariesQuery, useScanning } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { scanKinds } from "./scanKinds";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
@@ -107,7 +108,7 @@ function LibrarySection({
   const library = libraries.data?.items.find((l) => l.id === id);
   if (libraries.data && (!library || (section === "box-sets" && library.kind !== "movies"))) return <NothingHere />;
   return (
-    <div className="library">
+    <div className="library" aria-busy={libraries.isPending || undefined}>
       <LibraryHead library={library} />
       {library &&
         (section === "recommended" ? (
@@ -198,12 +199,12 @@ function Library({ id, me }: { id: string; me: Me }) {
     setNextFailed(null);
     return fetchNextPage();
   }, [fetchNextPage]);
-  // What failed is said above the grid, kept as a scan's refresh clears it.
+  // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError: isFetchNextPageError || !!nextFailed,
-    error: null,
+    error: nextFailed,
     fetchNextPage: showMore,
   };
 
@@ -221,15 +222,15 @@ function Library({ id, me }: { id: string; me: Me }) {
   const filterable = library?.kind === "movies" || library?.kind === "shows";
   const noun = (n: number) =>
     library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
-  // Only films are read for now. At the bar's end, so the head and its
-  // sections stay put from tab to tab.
-  const scanNow = isAdmin(me) && library?.kind === "movies" && (
+  // At the bar's end, so the head and its sections stay put from tab to tab.
+  const canScan = library && scanKinds(libraries.data).includes(library.kind);
+  const scanNow = isAdmin(me) && canScan && (
     <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
       {t("scanNow")}
     </Button>
   );
   return (
-    <div className="library">
+    <div className="library" aria-busy={libraries.isPending || undefined}>
       <LibraryHead library={library} />
       <Stale
         className="mb-4"
@@ -254,7 +255,6 @@ function Library({ id, me }: { id: string; me: Me }) {
         </div>
       )}
       {scan.error && <Problem error={scan.error} />}
-      {nextFailed && <Problem error={nextFailed} />}
       {/* A failure after they're shown leaves them shown, and says so above. */}
       {works.error && !works.isFetchNextPageError && !works.data && (
         <Problem error={works.error} retry={() => void works.refetch()} />
@@ -275,7 +275,7 @@ function Library({ id, me }: { id: string; me: Me }) {
           </EmptyState>
         ) : items.length === 0 ? (
           <EmptyState icon={kindIcon(library?.kind ?? "")} title={t("empty.title")}>
-            {isAdmin(me) ? t("empty.admin") : t("empty.member")}
+            {canScan === false ? t("empty.unsupported") : isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
         ) : (
           <PosterGrid works={items} place={`library:${id}:${listed}`} />

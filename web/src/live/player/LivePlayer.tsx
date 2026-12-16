@@ -16,7 +16,7 @@ import { useFullScreen, useVolume } from "../../player/hooks";
 import type { WatchOpened } from "../../player/store";
 import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
-import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
+import { castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
 import { RegionTag, twinRegion } from "../region";
 import {
@@ -522,7 +522,7 @@ export default function LivePlayer(props: {
   useEffect(() => {
     const was = wasChosen.current;
     wasChosen.current = chosen;
-    if (chosen === was || !chosen || !casts()) return;
+    if (chosen === was || !chosen) return;
     const target = playsOn(remote);
     // Only a device that takes a channel, while it plays here (a card has nothing to move).
     if (!target || !castsChannels(target) || card) return;
@@ -782,7 +782,7 @@ export default function LivePlayer(props: {
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
                 <h2 id="lv-p-title">
-                  {programTitle ?? name}
+                  <span className="lv-program-title">{programTitle ?? name}</span>
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
                 <p>
@@ -797,7 +797,7 @@ export default function LivePlayer(props: {
                 </p>
               </div>
             </div>
-            {casts() && !showing && (
+            {(devices.length > 0 || panel === "cast") && !showing && (
               <CastButton
                 ref={castButton}
                 device={null}

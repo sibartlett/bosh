@@ -36,6 +36,16 @@ function aField(selector: string) {
   });
 }
 
+test("focus outlines keep the same color on paper, artwork and player surfaces", () => {
+  for (const [file, rules] of sheets) {
+    for (const { property, value, within } of rules) {
+      if (property !== "outline" && property !== "outline-color") continue;
+      if (!within.some((selector) => selector.includes(":focus")) || !value.includes("var(--color-")) continue;
+      expect(value, file + " " + within.join(" ")).toContain("var(--color-focus");
+    }
+  }
+});
+
 test("the viewport lets people zoom", () => {
   const viewport = /<meta name="viewport" content="([^"]*)"/.exec(html)?.[1];
   expect(viewport).toContain("width=device-width");

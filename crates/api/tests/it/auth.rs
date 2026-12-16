@@ -244,7 +244,7 @@ async fn the_libraries_need_a_session() {
     let cookie = set_up(&api, &accounts).await;
     let list = send(&api, Method::GET, "/api/v1/libraries", Some(&cookie), None).await;
     assert_eq!(list.status(), StatusCode::OK);
-    assert_eq!(json(list).await, json!({ "items": [] }), "a new server has none");
+    assert_eq!(json(list).await["items"], json!([]), "a new server has none");
     let anyone = send(&api, Method::GET, "/api/v1/libraries", None, None).await;
     assert_eq!(anyone.status(), StatusCode::UNAUTHORIZED);
 }

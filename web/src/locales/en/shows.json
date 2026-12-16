@@ -25,6 +25,7 @@
     }
   },
   "facts": {
+    "jump": "{{seasons}}, jump to episodes",
     "seasons_one": "{{count, number}} season",
     "seasons_other": "{{count, number}} seasons"
   },
@@ -42,8 +43,6 @@
     "episodeCount_other": "{{count, number}} episodes"
   },
   "next": {
-    "going": "“{{title}}” · {{left}}",
-    "notBegun": "“{{title}}” · {{length}}",
     "titleOnly": "“{{title}}”",
     "caughtUp": "You’re caught up. {{code}}, “{{title}}”, {{when}}.",
     "soon": "arrives soon",
@@ -57,6 +56,7 @@
   },
   "card": {
     "next": "Next episode",
+    "resumeWithoutTime": "Resume {{show}}, {{line}}",
     "resume": "Resume {{show}}, {{line}}, {{detail}}",
     "play": "Play {{show}}, {{line}}, {{detail}}"
   },
@@ -98,6 +98,7 @@
     "notInLibrary": "Not in the library",
     "watched": "Watched",
     "play": "Play {{code}}, {{title}}",
+    "resumeWithoutTime": "Resume {{code}}, {{title}}",
     "resume": "Resume {{code}}, {{title}}, {{left}}",
     "watchedToggle": "Watched: {{code}}, {{title}}",
     "markedWatched": "{{code}}, {{title}}: watched.",

@@ -1,17 +1,21 @@
 // Search (specs/web.md#search, DESIGN.md#the-shell): what the words in the
 // top bar find as they're typed, best first, the posters leading; with
 // nothing typed, the recent searches and the libraries to browse. Titles,
-// then people credited in them, then box sets; channels and collections
+// then people credited in them, then box sets; collections and playlists
 // join them, each under its own heading.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
+import { useActiveTab } from "./ui/useActiveTab";
 import { caseless } from "./caseless";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, Picture, PosterCard } from "./browse";
+import { PlaylistRows } from "./collections/Playlists";
+import { CollectionCard } from "./collections/covers";
+import { libraryCollectionsPage, playlistsQuery } from "./collections/data";
 import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
@@ -56,6 +60,7 @@ function useRecent(profile: string) {
     },
     remove: (q: string) => save(read().filter((r) => r !== q)),
     clear: () => save([]),
+    restore: save,
   };
 }
 
@@ -65,9 +70,12 @@ export function SearchPage({ me }: { me: Me }) {
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
   const asked = params.get("kind");
+  const tabs = useActiveTab();
   usePageTitle(typed === "" ? t("title") : t("window", { query: typed }));
   // Sent once typing pauses, the first letters too.
-  const [query, setQuery] = useState("");
+  const client = useQueryClient();
+  // A cached search can restore its selected result immediately on Back.
+  const [query, setQuery] = useState(() => (client.getQueryData(["search", typed]) ? typed : ""));
   const recent = useRecent(me.profile.id);
   useEffect(() => {
     const wait = setTimeout(() => setQuery(typed), SEARCH_PAUSE_MS);
@@ -85,6 +93,19 @@ export function SearchPage({ me }: { me: Me }) {
     enabled: query !== "",
   });
 
+  // Share the library filters and the current profile's playlist cache.
+  const enabled = query !== "" && typed === query;
+  const libraries = useQuery({ ...librariesQuery, enabled });
+  const lists = useQuery({ ...playlistsQuery, enabled, retry: false });
+  const pages = useQueries({
+    queries: enabled
+      ? (libraries.data?.items ?? []).map((library) => ({
+          queryKey: ["collections", "library", library.id, "search", query],
+          queryFn: () => libraryCollectionsPage(library.id, "title", query, ""),
+          retry: false,
+        }))
+      : [],
+  });
   if (typed === "") return <Start recent={recent} />;
   if (found.error && !found.data) return <Problem error={found.error} retry={() => void found.refetch()} />;
   if (!found.data || query !== typed) {
@@ -100,7 +121,26 @@ export function SearchPage({ me }: { me: Me }) {
   const episodes = found.data.titles.filter((work) => work.kind === "episode" && work.show);
   const { people } = found.data;
   const boxSets = found.data.box_sets ?? [];
-  const total = titles.length + episodes.length + people.length + boxSets.length;
+  const collections = pages.flatMap((page) => page.data?.items ?? []);
+  const playlists = (lists.data?.items ?? []).filter((item) => caseless(item.title).includes(caseless(query)));
+  const total =
+    titles.length + episodes.length + people.length + boxSets.length + collections.length + playlists.length;
+  const extras = [lists, libraries, ...pages];
+  // Never replace a deep-linked filter with unrelated results while its own request is pending.
+  const selected = asked === "playlists" ? [lists] : asked === "collections" ? [libraries, ...pages] : [];
+  const failed = selected.find((result) => result.error && !result.data);
+  if (failed?.error) return <Problem error={failed.error} retry={() => void failed.refetch()} />;
+  if (selected.some((result) => result.isPending) || (!total && extras.some((result) => result.isPending)))
+    return (
+      <div className="search" aria-busy="true">
+        <h1 className="sr-only">{t("searching", { query: typed })}</h1>
+        <GridSkeleton count={6} />
+      </div>
+    );
+  const problem = extras.find((result) => result.error);
+  // One lookup's Try again asks every failed one again.
+  const retryExtras = () => extras.forEach((result) => result.error && void result.refetch());
+  if (!total && problem?.error) return <Problem error={problem.error} retry={retryExtras} />;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = (
     <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />
@@ -140,11 +180,14 @@ export function SearchPage({ me }: { me: Me }) {
       ["episodes", t("kinds.episodes"), episodes.length],
       ["people", t("kinds.people"), people.length],
       ["box-sets", t("kinds.boxSets"), boxSets.length],
+      ["collections", t("kinds.collections"), collections.length],
+      ["playlists", t("kinds.playlists"), playlists.length],
     ] as const
   ).filter(([, , n]) => n > 0);
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
   const shows = (key: string) => kind === "all" || kind === key;
   const shown = kind === "all" ? total : (kinds.find(([key]) => key === kind)?.[2] ?? total);
+  const searchFrom = location.pathname + location.search;
   const base = `/search?q=${encodeURIComponent(query)}`;
   const matches = (n: number) => t("matches", { count: n, shown: count(n) });
   return (
@@ -160,7 +203,7 @@ export function SearchPage({ me }: { me: Me }) {
           </p>
         </div>
         {kinds.length > 1 && (
-          <nav className="section-links search-kinds" aria-label={t("show")}>
+          <nav ref={tabs} className="section-links search-kinds" aria-label={t("show")}>
             {[["all", t("kinds.all"), total] as const, ...kinds].map(([key, label, n]) => (
               <Link
                 key={key}
@@ -181,7 +224,7 @@ export function SearchPage({ me }: { me: Me }) {
             {titles.map((work) => (
               // Opening a result keeps the search.
               <li key={work.id} onClickCapture={() => recent.keep(query)}>
-                <PosterCard work={work} />
+                <PosterCard work={work} searchFrom={searchFrom} />
               </li>
             ))}
           </ul>
@@ -199,6 +242,7 @@ export function SearchPage({ me }: { me: Me }) {
                 <li key={work.id} onClickCapture={() => recent.keep(query)}>
                   <Link
                     className="episode-hit"
+                    state={{ searchFrom }}
                     to={episodePath(place.id, place.season ?? 1, place.number)}
                     aria-label={t("episode.label", { show: place.title, line })}
                   >
@@ -236,7 +280,10 @@ export function SearchPage({ me }: { me: Me }) {
                   <Link
                     className="person-card"
                     to={`/people/${person.id}`}
-                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: t("title") } }}
+                    state={{
+                      searchFrom,
+                      from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: t("title") },
+                    }}
                     aria-label={t("person.label", { name: person.name, known, works })}
                   >
                     <Portrait name={person.name} photo={person.photo} className="person-card-photo" />
@@ -255,12 +302,35 @@ export function SearchPage({ me }: { me: Me }) {
           <ul className="poster-grid" role="list">
             {boxSets.map((set) => (
               <li key={set.id} onClickCapture={() => recent.keep(query)}>
-                <BoxSetCard set={set} />
+                <BoxSetCard set={set} searchFrom={searchFrom} />
               </li>
             ))}
           </ul>
         </section>
       )}
+      {shows("collections") && collections.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.collections")}>
+          <h2>{t("kinds.collections")}</h2>
+          <ul className="poster-grid" role="list">
+            {collections.map((collection) => (
+              <li key={collection.id} onClickCapture={() => recent.keep(query)}>
+                <CollectionCard
+                  collection={collection}
+                  libraryKind={libraries.data?.items.find((l) => l.id === collection.library)?.kind}
+                  searchFrom={searchFrom}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {shows("playlists") && playlists.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.playlists")}>
+          <h2>{t("kinds.playlists")}</h2>
+          <PlaylistRows items={playlists} searchFrom={searchFrom} onSelect={() => recent.keep(query)} />
+        </section>
+      )}
+      {problem?.error && <Stale error={problem.error} retry={retryExtras} />}
     </div>
   );
 }
@@ -278,16 +348,29 @@ function editSearch() {
 function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
   const { t } = useTranslation("search");
   const libraries = useQuery(librariesQuery);
+  const [cleared, setCleared] = useState<string[]>([]);
   return (
     <div className="search">
       <h1>{t("title")}</h1>
       <p className="search-hint">{t("start.hint")}</p>
-      {recent.recent.length > 0 && (
+      {(recent.recent.length > 0 || cleared.length > 0) && (
         <section className="search-recent" aria-labelledby="recent-heading">
           <div className="heading">
             <h2 id="recent-heading">{t("start.recent")}</h2>
-            <button type="button" className="recent-clear" onClick={recent.clear}>
-              {t("start.clearAll")}
+            <button
+              type="button"
+              className="recent-clear"
+              onClick={() => {
+                if (cleared.length) {
+                  recent.restore(cleared);
+                  setCleared([]);
+                } else {
+                  setCleared(recent.recent);
+                  recent.clear();
+                }
+              }}
+            >
+              {cleared.length ? t("start.undo") : t("start.clearAll")}
             </button>
           </div>
           <ul className="recent-list">

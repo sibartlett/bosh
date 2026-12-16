@@ -103,10 +103,12 @@ export function PosterCard({
   work,
   arriving = false,
   menu = true,
+  searchFrom,
 }: {
   work: WorkSummary;
   arriving?: boolean;
   menu?: boolean;
+  searchFrom?: string;
 }) {
   const { t } = useTranslation("browse");
   const me = useQueryClient().getQueryData<Me>(["me"]);
@@ -142,7 +144,13 @@ export function PosterCard({
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
   const card = (handlers: CardHandlers = {}) => (
-    <Link className={look} to={`/works/${work.id}`} aria-label={label} {...handlers}>
+    <Link
+      className={look}
+      state={searchFrom ? { searchFrom } : null}
+      to={`/works/${work.id}`}
+      aria-label={label}
+      {...handlers}
+    >
       <span className="cover">
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
@@ -220,7 +228,19 @@ export function Shelf(props: {
       setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
     look();
     element.addEventListener("scroll", look, { passive: true });
-    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
+    // Resizing a shelf can move its focused card beyond either edge,
+    // especially when a TV switches zoom. Never reset a manually scrolled row.
+    let width = element.clientWidth;
+    const resize = () => {
+      look();
+      if (width === element.clientWidth) return;
+      width = element.clientWidth;
+      const active = document.activeElement;
+      if (active && element.contains(active) && active.matches(":focus-visible, [data-pad-focus] *")) {
+        active.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      }
+    };
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
     resized?.observe(element);
     return () => {
       element.removeEventListener("scroll", look);
@@ -287,6 +307,71 @@ export function PosterGrid({ works, place }: { works: WorkSummary[]; place: stri
 /** A row of posters' height before it's measured: a poster and its two lines. */
 export const POSTER_ROW = 320;
 
+/** Only remember the shape, never titles or playback positions. */
+export function useResumeLayout(
+  key: string,
+  rows?: readonly { kind: string; items: readonly unknown[] }[],
+  hint?: boolean | null,
+) {
+  const storageKey = "bosh-resume-layout:" + key;
+  const resume = rows?.some((row) => row.kind === "continue_watching" && row.items.length > 0);
+  useEffect(() => {
+    if (resume === undefined) return;
+    try {
+      localStorage.setItem(storageKey, resume ? "1" : "0");
+    } catch {
+      /* Storage may be unavailable. */
+    }
+  }, [resume, storageKey]);
+  if (resume !== undefined) return resume;
+  if (hint != null) return hint;
+  try {
+    const stored = localStorage.getItem(storageKey);
+    return stored === "1" ? true : stored === "0" ? false : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A heading while neither the server nor this device knows the first row. */
+export function PendingShelf() {
+  return (
+    <div className="shelf" aria-busy="true">
+      <div className="heading">
+        <Skeleton className="title-bone" />
+      </div>
+    </div>
+  );
+}
+
+export function ResumeSkeleton() {
+  return (
+    <div className="shelf skeleton" aria-hidden="true">
+      <div className="heading">
+        <h2 className="flex h-[1lh] items-center">
+          <Skeleton className="title-bone" />
+        </h2>
+      </div>
+      <div className="poster-row resume-row">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <span key={i} className="resume-card">
+            <Skeleton className="aspect-video w-full rounded-sm" />
+            <strong>
+              <Skeleton className="shelf-title-bone" />
+            </strong>
+            <span className="resume-episode">
+              <Skeleton className="shelf-facts-bone" />
+            </span>
+            <small className="resume-time">
+              <Skeleton className="shelf-facts-bone" />
+            </small>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Skeletons in the shape of a shelf of posters, while it loads. */
 export function ShelfSkeleton({ count = 6 }: { count?: number }) {
   return (
@@ -298,7 +383,12 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
         {Array.from({ length: count }, (_, i) => (
           <span key={i} className="entry">
             <Skeleton className="cover" />
-            <Skeleton className="line-bone" />
+            <strong>
+              <Skeleton className="shelf-title-bone" />
+            </strong>
+            <small>
+              <Skeleton className="shelf-facts-bone" />
+            </small>
           </span>
         ))}
       </div>
@@ -309,7 +399,7 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
 /** Skeletons in the shape of a grid of posters. */
 export function GridSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <div className="poster-grid skeleton" aria-hidden="true">
+    <div className="poster-grid skeleton" data-nav-wait aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <span key={i} className="entry">
           <Skeleton className="cover" />

@@ -97,3 +97,22 @@ Live TV, following program changes, moving playback between devices, and
 stopping. Choose This browser or Watch here to play the actual media. Admin
 actions that would change a server, contact a service, or manage accounts
 return a demo-only message.
+
+## Navigation regression tests
+
+With the root and web dependencies installed, run these commands from the repository root.
+The suite loads the built demo and the offline web client directly in Chromium and WebKit.
+It uses local media fixtures, a simulated controller and a fixed clock. No server or
+film downloads are needed.
+
+```sh
+(cd web && bun run build)
+(cd demo && bun run build:app)
+(cd site && bun install --frozen-lockfile)
+node site/node_modules/playwright-core/cli.js install chromium webkit
+node site/capture/navigation.mjs
+```
+
+On Linux, add `--with-deps` after `install` if browser system packages are missing.
+The Web workflow runs the same journeys. On failure, the test prints the journey name
+and the element that held focus.

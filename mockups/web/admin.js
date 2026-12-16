@@ -390,7 +390,6 @@
     ["network", "Network", "The proxies in front of Bosh, casting, and places for addresses."],
     ["users", "Users", "Accounts and profiles, invitations, and who lives here."],
     ["other-apps", "Other apps", "Jellyfin apps' Quick Connect, and answering apps looking for servers."],
-    ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],
     ["backups", "Backups", "When backups run, where they go, and restoring one."],
     ["logs", "Logs", "What the server and the transcoder write, with secrets already removed."],
   ];
@@ -402,7 +401,7 @@
     ["Media", ["libraries", "moving-in", "playback", "live-tv"]],
     ["People", ["users"]],
     ["This server", ["server", "network", "connections", "other-apps"]],
-    ["Upkeep", ["activity", "backups", "logs"]],
+    ["Upkeep", ["backups", "logs"]],
   ];
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
 
@@ -458,7 +457,6 @@
   }
 
   function settingsNav(current) {
-    const playing = window.boshActivityPlaying?.();
     return `<nav class="settings-nav" aria-label="Settings">
       ${groups
         .map(
@@ -467,7 +465,7 @@
         .map(areaOf)
         .map(
           ([id, name, line]) =>
-            `<li><a href="${id === "activity" ? "#activity" : `#settings/${id}`}"${id === current ? ' aria-current="page"' : ""}><span class="nav-name">${name}${id === "activity" && playing ? ` <small class="media-meta">${playing} playing</small>` : ""}</span><span class="nav-line">${line}</span>${svg("right", "nav-go")}</a></li>`,
+            `<li><a href="#settings/${id}"${id === current ? ' aria-current="page"' : ""}><span class="nav-name">${name}</span><span class="nav-line">${line}</span>${svg("right", "nav-go")}</a></li>`,
         )
         .join("")}</ul>`,
         )

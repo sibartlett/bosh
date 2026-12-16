@@ -53,9 +53,6 @@ const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// After a watch ends, how long before it's tried again.
 const WATCH_AGAIN: Duration = Duration::from_secs(10 * 60);
 
-/// The library kinds scanned so far.
-const SCANNED_KINDS: &[&str] = &["movies", "shows"];
-
 /// Watches locations, and runs [`WALKS`] jobs.
 pub struct Watcher {
     context: Context,
@@ -126,7 +123,7 @@ impl Watcher {
 
     async fn targets(&self) -> Result<Vec<WatchTarget>, catalog::CatalogError> {
         let mut targets = Vec::new();
-        for kind in SCANNED_KINDS {
+        for kind in crate::scanned_kinds() {
             targets.extend(self.catalog.locations_of_kind(kind).await?);
         }
         Ok(targets)

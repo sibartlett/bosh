@@ -8,6 +8,7 @@
 // administrators find their tools there too (fix the match, edit details,
 // choose artwork, scan its folder) and each copy's files folded at the
 // foot. My List and the profile's rating sit between Play and More.
+import { SearchBack } from "./SearchBack";
 import { PartOf } from "./boxSets/BoxSets";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
@@ -383,7 +384,7 @@ export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | 
           onError={() => setFailed(art.address)}
         />
       )}
-      {library && <BackLink library={library} plain={!art} />}
+      <SearchBack art={!!art}>{library && <BackLink library={library} plain={!art} />}</SearchBack>
     </div>
   );
 }

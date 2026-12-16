@@ -323,6 +323,7 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
     rule: "r2",
     state: "conflict",
     reason: "conflict",
+    shortage: { at: tonight + HOUR / 4, required: 3, available: 2 },
     conflicts: [
       { recording: "rec1", title: "Silo", channel_name: "Seven", yours: true },
       { recording: null, title: null, channel_name: null, yours: false },
@@ -338,6 +339,10 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
         },
       }),
       "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), missed] } }),
+      "GET /api/v1/live/recordings/rec2": () => ({
+        status: 200,
+        body: { ...missed, priority_preview: { priority: "high", records: true, displaced: ["Silo"], anonymous: 1 } },
+      }),
       "PATCH /api/v1/live/rules/r2": (body) => {
         priority = (body as { priority: string }).priority;
         return { status: 200, body: rule({ id: "r2", title: "The Night Desk", kind: "series", priority }) };
@@ -347,13 +352,23 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   );
   start("/live/recordings");
   const clash = await screen.findByRole("region", { name: /The Night Desk will be missed/ });
+  const summary = within(clash).getByRole("button", { name: /The Night Desk will be missed/ });
+  expect(summary.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(summary);
+  expect(summary.getAttribute("aria-expanded")).toBe("true");
   expect(within(clash).getByText("Another recording")).toBeTruthy();
   expect(within(clash).getByText(/Another profile’s recording/)).toBeTruthy();
-  expect(within(clash).getByText(/Another recording took the connection it needed/)).toBeTruthy();
+  expect(summary.textContent).toContain("3 recordings, 2 connections");
   // A member can't add a connection: they ask.
   expect(within(clash).queryByRole("link", { name: /Add a connection/ })).toBeNull();
   expect(within(clash).getByText("Ask for another connection")).toBeTruthy();
   await userEvent.click(within(clash).getByRole("button", { name: /Raise The Night Desk’s priority/ }));
+  const preview = await screen.findByRole("dialog", { name: /Raise The Night Desk/ });
+  expect(await within(preview).findByText("The Night Desk will record.")).toBeTruthy();
+  expect(within(preview).getByText("Silo will be missed.")).toBeTruthy();
+  expect(within(preview).getByText("Another profile’s recording will be missed.")).toBeTruthy();
+  expect(sent.some((s) => s.route.startsWith("PATCH"))).toBe(false);
+  await userEvent.click(within(preview).getByRole("button", { name: "Raise priority" }));
   await waitFor(() =>
     expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r2")?.body).toEqual({ priority: "high" }),
   );
@@ -382,9 +397,56 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   await waitFor(() => expect(document.activeElement).toBe(clash));
   expect(
     within(clash)
-      .getByRole("button", { name: /The Night Desk will be missed · 3 ways to fix/ })
+      .getByRole("button", { name: /The Night Desk will be missed/ })
       .getAttribute("aria-expanded"),
   ).toBe("true");
+});
+
+test("a shared channel counts once and a raise that won't help can be canceled", async () => {
+  const missed = recording({
+    state: "conflict",
+    reason: "conflict",
+    shortage: { at: tonight, required: 2, available: 1 },
+    conflicts: [{ yours: false }, { yours: false }],
+  });
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ priority: "normal" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [missed] } }),
+    "GET /api/v1/live/recordings/rec1": () => ({
+      status: 200,
+      body: { ...missed, priority_preview: { priority: "high", records: false, anonymous: 0, displaced: [] } },
+    }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: /3 recordings, 2 channels, 1 connection/ }));
+  const trigger = screen.getByRole("button", { name: /Raise Silo’s priority/ });
+  await userEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", { name: /Raise Silo/ });
+  expect(await within(dialog).findByText("Silo will still be missed.")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Change the rule" })).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await userEvent.click(trigger);
+  const again = await screen.findByRole("dialog", { name: /Raise Silo/ });
+  await userEvent.click(await within(again).findByRole("button", { name: "Change the rule" }));
+  expect(await screen.findByRole("dialog", { name: "Recording rule" })).toBeTruthy();
+  expect(sent.some((s) => s.route.startsWith("PATCH"))).toBe(false);
+});
+
+test("a channel with no feed doesn't suggest raising priority or buying connections", async () => {
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: { items: [recording({ state: "conflict", reason: "no_feed" })] },
+    }),
+  });
+  start("/live/recordings");
+  const clash = await screen.findByRole("region", { name: /Silo will be missed/ });
+  await userEvent.click(within(clash).getByRole("button", { name: /Silo will be missed/ }));
+  expect(within(clash).queryByRole("button", { name: /Raise/ })).toBeNull();
+  expect(within(clash).queryByRole("link", { name: /Add a connection/ })).toBeNull();
+  expect(within(clash).getByRole("button", { name: /Change the rule/ })).toBeTruthy();
 });
 
 test("an administrator's guide, with the confirmation lapsed, asks for no password and reads no accounts", async () => {

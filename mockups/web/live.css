@@ -1245,20 +1245,34 @@ dialog.lv-dialog p {
   border-radius: var(--radius-lg);
   background: var(--color-caution-soft);
 }
-.lv-clash-head {
+.lv-clash summary {
   display: flex;
   gap: 12px;
-  align-items: flex-start;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
 }
-.lv-clash-head > .lv-icon {
+.lv-clash summary::-webkit-details-marker {
+  display: none;
+}
+.lv-clash summary > .lv-icon {
   color: var(--color-caution);
-  margin-top: 3px;
 }
-.lv-clash-head h2 {
-  font: 600 var(--text-md)/1.35 var(--font-sans);
-  letter-spacing: 0;
+.lv-clash summary::after {
+  content: "";
+  margin-inline-start: auto;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
-.lv-clash-head p {
+.lv-clash[open] summary::after {
+  transform: rotate(225deg);
+}
+.lv-clash summary small {
+  display: block;
   margin-top: 4px;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
@@ -1410,7 +1424,18 @@ dialog.lv-dialog p {
   align-items: center;
   gap: 12px;
 }
+.lv-program-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: none) and (pointer: coarse) {
+  html:not(.tv) .lv-player [data-lv-p="help"] {
+    display: none;
+  }
+}
 .lv-prec {
+  flex: none;
   display: inline-flex;
   padding: 2px 10px;
   border-radius: var(--radius-full);
@@ -2512,6 +2537,20 @@ html.tv .lv-guide {
   --chw: 300px;
   --rowh: 92px;
 }
+.lv-selection {
+  display: none;
+}
+html.tv .lv-selection {
+  display: block;
+  padding: 12px 16px;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  border-bottom: 1px solid var(--color-line);
+}
+html.tv .lv-guide-scroll {
+  max-height: calc(100dvh / var(--tv-zoom, 1) - 152px);
+  scroll-padding-block: 60px 12px;
+}
 html.tv .lv-times {
   height: 52px;
 }
@@ -3218,15 +3257,6 @@ html.tv .lv-jump {
 }
 .lv-pin[aria-pressed="true"] .lv-icon {
   fill: currentColor;
-}
-/* The small player sits over the guide's foot: a focused cell scrolls clear of it */
-body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
-  scroll-margin-bottom: 300px;
-}
-@media (max-width: 700px) {
-  body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
-    scroll-margin-bottom: 200px;
-  }
 }
 .lv-groups-many {
   scroll-padding-inline: 8px;

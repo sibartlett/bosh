@@ -927,6 +927,16 @@ the routes in `crates/api/src/live_recordings.rs`.
   next airing that does (`moved_from`), else is a `conflict` with the
   recordings it lost to. A member sees another's recording in a conflict
   only as "another recording", with no title or channel.
+  - For a conflict the first eligible airing's earliest failed assignment
+    gives `shortage.at` including padding. The connections reachable by
+    reassigning channels give `available`. Their holders and the unmatched
+    channel give `required`. Only recordings on those channels at that
+    instant are blockers. Older schedules may only list recording IDs.
+  - The detail response can include `priority_preview`. Simulate a one-step
+    raise for the entire rule against the last plan, including alternative
+    airings, sharing and recordings already running. Return whether this
+    program would record, the newly displaced titles the caller can see
+    and only a count for the rest. A preview reserves nothing.
 - **States**: `scheduled`, `conflict`, `recording`, `recorded`, `missed`,
   `failed`, `canceled` and `deleted`, with a `reason` for the conflict,
   miss or failure: `conflict` (another recording took its connection),

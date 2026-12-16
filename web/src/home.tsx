@@ -1,25 +1,36 @@
 // Home (specs/web.md#home, DESIGN.md#shelf-and-grid): the rows the server
 // composes, in its order; a row kind the client doesn't know is skipped.
-// A carousel of recent arrivals leads, then Continue Watching, each
+// Continue Watching leads when present, then recent arrivals, each
 // removable with an Undo line under its
 // heading, then My List's newest, then each library's Recently Added. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { librariesQuery, useScanning } from "./shell";
-import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import {
+  fillEvery,
+  Picture,
+  PosterCard,
+  Shelf,
+  PendingShelf,
+  ShelfSkeleton,
+  ResumeSkeleton,
+  useResumeLayout,
+} from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
+import { scanKinds } from "./scanKinds";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
+import { bindDirection } from "./navigation/direction";
 import { onTv } from "./shell/tv";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -46,16 +57,36 @@ export function HomePage({ me }: { me: Me }) {
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
   );
+  const resumeLayout = useResumeLayout(me.profile.id, home.data?.rows, libraries.data?.resume_layout);
   // A failure after they're shown leaves them shown, and says so above.
-  if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
-  if (libraries.error && !libraries.data)
-    return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
+  const homeError = !home.data && home.error;
+  const libraryError = !libraries.data && libraries.error;
+  if (homeError) return <Problem error={homeError} retry={() => void home.refetch()} />;
+  if (libraryError) return <Problem error={libraryError} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
     return (
-      <div className="home" aria-busy="true">
-        <h1 className="sr-only">{t("title")}</h1>
-        <Skeleton className="hero" />
-        <ShelfSkeleton />
+      <div className="home relative">
+        <p role="status" className="absolute top-0 left-0 z-10 rounded-sm bg-paper text-base text-ink-soft">
+          {home.failureCount || libraries.failureCount ? t("retrying") : null}
+        </p>
+        <div aria-busy="true">
+          <h1 className="sr-only">{t("title")}</h1>
+          {resumeLayout === undefined || libraries.data?.items.length === 0 ? (
+            <PendingShelf />
+          ) : (
+            <>
+              {resumeLayout && (
+                <div className="home-continue">
+                  <ResumeSkeleton />
+                </div>
+              )}
+              <div className={resumeLayout ? "home-feature compact" : "home-feature"}>
+                <Skeleton className="hero feature-hero" />
+              </div>
+              <ShelfSkeleton />
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -98,7 +129,6 @@ export function HomePage({ me }: { me: Me }) {
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
       <HomeStatus me={me} line={home.data.moving_in} />
-      {features.length > 0 && <HomeCarousel items={features} libraries={libraries.data.items} />}
       <ContinueRow
         title={continuing?.title ?? t("continue.title")}
         items={continuing?.items ?? []}
@@ -106,6 +136,7 @@ export function HomePage({ me }: { me: Me }) {
         removed={removed}
         setRemoved={setRemoved}
       />
+      {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
       {rows
         .filter((row) => row.kind !== "continue_watching")
         .map((row) => (
@@ -118,7 +149,9 @@ export function HomePage({ me }: { me: Me }) {
         ))}
       {empty && (
         <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
-          {t("empty.body")}
+          {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+            ? t("empty.body")
+            : t("empty.unsupported")}
         </EmptyState>
       )}
       {!empty && isAdmin(me) && !onTv() && (
@@ -258,7 +291,7 @@ function ContinueRow({
     </p>
   );
   return (
-    <div ref={shelf}>
+    <div className="home-continue" ref={shelf}>
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
           <div key={work.id} className="resume-item" data-work={work.id}>
@@ -295,7 +328,15 @@ const backdropSizes = "100vw";
 // How long a backdrop, shown or fetched ahead, may keep the next waiting.
 const fetchAheadWait = 10_000;
 
-function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
+function HomeCarousel({
+  items,
+  libraries,
+  compact,
+}: {
+  compact: boolean;
+  items: HomeFeature[];
+  libraries: { id: string; name: string }[];
+}) {
   const { t } = useTranslation("home");
   // The work shown stays shown as arrivals come in during a scan.
   const [selected, setSelected] = useState(() => items[0]?.work.id);
@@ -306,7 +347,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     0,
     items.findIndex(({ work }) => work.id === selected),
   );
-  const { work, library, season } = items[index]!;
+  const { work, library } = items[index]!;
   // Every slide's backdrop is fetched once the one shown has come (or
   // failed, or there's none, or kept it waiting too long), one at a time
   // from the shown one on, so moving doesn't wait for it, nor does what's
@@ -368,11 +409,19 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     },
     [],
   );
+  // Each slide has its own link. Transfer focus before the next paint
+  // only when the person changed slides from Details.
+  const detailsLink = useRef<HTMLAnchorElement>(null);
+  const keepFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (keepFocus.current) detailsLink.current?.focus({ preventScroll: true });
+    keepFocus.current = false;
+  }, [work.id]);
   const name = libraries.find((entry) => entry.id === library)?.name;
-  const details = `/works/${work.id}`;
   const move = (step: number) => {
     const next = items[index + step];
     if (!next) return;
+    keepFocus.current = document.activeElement === detailsLink.current;
     setSelected(next.work.id);
     const at = index + step + 1;
     setSaid({
@@ -382,9 +431,22 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
       text: t("hero.slide", { title: next.work.title, at, total: items.length }),
     });
   };
-  const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
+  useLayoutEffect(() => {
+    const link = detailsLink.current;
+    if (!link) return;
+    return bindDirection(link, ({ key, rail }) => {
+      if (key === "ArrowLeft" && index === 0) return rail() ?? "handled";
+      if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+      move(key === "ArrowLeft" ? -1 : 1);
+      return "handled";
+    });
+  });
   return (
-    <section className="home-feature" aria-label={t("hero.recentlyAdded")}>
+    <section
+      data-nav-vertical=""
+      className={compact ? "home-feature compact" : "home-feature"}
+      aria-label={t("hero.recentlyAdded")}
+    >
       <div
         className="hero feature-hero"
         onTouchStart={(event) => {
@@ -440,24 +502,34 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             </div>
           )}
         </div>
-        <div className="hero-copy">
-          <h2 className="hero-title">
-            <Link to={details}>
-              <bdi>{work.title}</bdi>
-            </Link>
-          </h2>
-          {facts != null && <p className="film-meta">{facts}</p>}
-          {work.summary && (
-            <p className="summary" dir="auto">
-              {work.summary}
-            </p>
-          )}
-          <div className="hero-actions">
-            <Link className="detail-link" to={details}>
-              {t("hero.details")}
-            </Link>
-          </div>
-        </div>
+        {items.map(({ work, season }, i) => {
+          const details = `/works/${work.id}`;
+          const facts =
+            season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
+          return (
+            <div key={work.id} className="hero-copy" inert={i !== index} aria-hidden={i !== index || undefined}>
+              <h2 className="hero-title">
+                <bdi>{work.title}</bdi>
+              </h2>
+              {facts != null && <p className="film-meta">{facts}</p>}
+              {!compact && work.summary && (
+                <p className="summary" dir="auto">
+                  {work.summary}
+                </p>
+              )}
+              <div className="hero-actions">
+                <Link
+                  ref={i === index ? detailsLink : undefined}
+                  className="detail-link"
+                  to={details}
+                  aria-label={t("hero.detailsFor", { title: work.title })}
+                >
+                  {t("hero.details")}
+                </Link>
+              </div>
+            </div>
+          );
+        })}
       </div>
       <p className="sr-only" aria-live="polite">
         {said && said.work === work.id && said.at === index + 1 && said.total === items.length ? said.text : ""}

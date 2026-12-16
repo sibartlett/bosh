@@ -31,7 +31,7 @@ use crate::play::SubtitleTrackInfo;
 use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
-const CONTINUE_AT_MOST: u32 = 20;
+pub(crate) const CONTINUE_AT_MOST: u32 = 20;
 const FEATURED_AT_MOST: u32 = 6;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
 const MY_LIST_ON_HOME: u32 = 20;

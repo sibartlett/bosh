@@ -128,7 +128,10 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
         <Nav me={me} current={area} compact />
       </div>
       {/* The first section under a page's head has no rule above it (the mock's .pb-section). */}
-      <div className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0">
+      <div
+        className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0"
+        data-nav-rows=""
+      >
         {children}
       </div>
     </div>
@@ -138,7 +141,7 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
 function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact?: boolean }) {
   const { t } = useTranslation("account");
   return (
-    <nav aria-label={t("title")} className="flex flex-col gap-5">
+    <nav aria-label={t("title")} data-tv={compact ? "list" : undefined} className="flex flex-col gap-5">
       {groups
         .filter((group) => areasOf(me, group).length > 0)
         .map((group) => (

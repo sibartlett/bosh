@@ -20,14 +20,26 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
-import { api, call, Failure, type Library, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, prefersStill, ServerBar } from "../ui";
+import {
+  BrandIcon,
+  Icon,
+  kindIcon,
+  Logo,
+  Menu,
+  menuItemClass,
+  PHONE,
+  prefersStill,
+  ServerBar,
+  useMediaQuery,
+} from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
+import { playingQuery } from "./playing";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
-import { onTv } from "./tv";
+import { keepSidebarFocus, onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
@@ -119,6 +131,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   const { pathname, search, hash, key } = useLocation();
   const browsing = !matchPath("/playlists/new", pathname) && browsingPaths.some((path) => matchPath(path, pathname));
+  const directional =
+    browsing || ["/libraries/:id/box-sets", "/box-sets/:id", "/downloads/*"].some((path) => matchPath(path, pathname));
   // After a route change, the new page starts at its top, and focus goes
   // to it (DESIGN.md#focus-and-keyboard); Back and Forward go back to
   // where it was, the same page's other entries too (a library before and
@@ -144,7 +158,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       goBack();
       return;
     }
-    if (!goBack()) window.scrollTo(0, 0);
+    const restoring = goBack();
+    if (!restoring) window.scrollTo(0, 0);
+    if (!restoring && keepSidebarFocus()) return;
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
@@ -216,6 +232,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           libraries={items}
           live={live}
           downloads={downloads}
+          admin={isAdmin(me)}
           collapsed={collapsed}
           moving={moving}
           onToggle={toggle}
@@ -223,7 +240,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <div className="flex min-w-0 flex-col">
           <TopBar me={me} />
           {/* Always in the page, so what fills it is heard. */}
-          <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+          <div role="status" data-tv="bar" className="sticky top-[52px] z-10 wide:top-[60px]">
             {reach.state && (
               <ServerBar
                 state={reach.state}
@@ -236,6 +253,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           </div>
           <main
             id="content"
+            data-browse={directional ? "" : undefined}
             ref={main}
             tabIndex={-1}
             className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}
@@ -277,11 +295,16 @@ function Sidebar(props: {
   libraries: Library[];
   live: boolean;
   downloads: boolean;
+  admin: boolean;
   collapsed: boolean;
   moving: boolean;
   onToggle: () => void;
 }) {
-  const { libraries, live, downloads, collapsed, moving, onToggle } = props;
+  const { libraries, live, downloads, admin, collapsed, moving, onToggle } = props;
+  // What the server is doing is an administrator's to watch.
+  // Not on phones, where the sidebar isn't drawn.
+  const onPhone = useMediaQuery(PHONE);
+  const playing = useQuery({ ...playingQuery, enabled: admin && !onPhone }).data ?? 0;
   const { t } = useTranslation("shell");
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
@@ -304,6 +327,21 @@ function Sidebar(props: {
       aria-label={t("sidebar.name")}
       className="rail sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
       {...handlers}
+      onMouseDownCapture={(event) => {
+        // Keep the expanded rail under the pointer until the click in WebKit.
+        if (
+          tv &&
+          event.button === 0 &&
+          event.target instanceof Element &&
+          event.target.closest(".rail-nav a, .rail-foot a")
+        )
+          event.preventDefault();
+      }}
+      onClickCapture={(event) => {
+        // WebKit can activate a link without focusing it.
+        if (tv && event.target instanceof Element)
+          event.target.closest<HTMLElement>(".rail-nav a, .rail-foot a")?.focus({ preventScroll: true });
+      }}
     >
       <div className="rail-head">
         <Link to="/" aria-label={t("boshHome")} className="rail-brand">
@@ -355,7 +393,21 @@ function Sidebar(props: {
           <LibraryLink key={library.id} library={library} initial={shared(library)} />
         ))}
       </nav>
-      <div className="rail-foot">
+      <div className="rail-foot flex flex-col gap-1">
+        {admin && (
+          <NavLink to="/activity" className={navItem}>
+            <span className="relative flex">
+              <Icon name="activity" className="size-5" />
+              {playing > 0 && <span className="rail-dot" />}
+            </span>
+            <span className="rail-name">{t("activity")}</span>
+            {playing > 0 && (
+              <span className="rail-name rail-count text-xs font-normal text-muted">
+                {t("activityPlaying", { count: playing })}
+              </span>
+            )}
+          </NavLink>
+        )}
         <NavLink to="/settings" className={navItem}>
           <Icon name="settings" className="size-5" />
           <span className="rail-name">{t("settings")}</span>

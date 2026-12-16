@@ -79,7 +79,7 @@ export function Field({
           {password && (
             <button
               type="button"
-              className="absolute inset-y-1 right-1 cursor-pointer rounded-sm px-3 text-sm font-semibold text-ink-soft hover:text-ink"
+              className="absolute inset-y-1 right-1 cursor-pointer rounded-sm px-3 text-sm font-semibold text-ink-soft hover:text-ink pointer-coarse:inset-y-0 pointer-coarse:min-w-[44px]"
               aria-pressed={shown}
               aria-label={t(shown ? "field.hideLabel" : "field.showLabel", { label })}
               onClick={() => setShown(!shown)}

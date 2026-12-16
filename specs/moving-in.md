@@ -107,7 +107,12 @@ was found.
 5. **What to bring.** Watch history, collections and playlists, matches
    and edits, recording rules: each on at first.
 6. **Check, then move in.** What comes over and what stays behind, from
-   what was found, and what happens first: a backup of this server, made
+   what was found. **Needs your attention** lists each missing folder and
+   required PIN with a link to its picker or field. Validation errors stay
+   there. Success focuses the next issue or **Move in now**. The button
+   stays available with a count of unresolved issues. Unsupported items and
+   deliberate exclusions stay informational. The review explains what
+   happens first: a backup of this server, made
    before anything is written, so the move can be undone. Moving in shows
    its progress in Settings → Moving in, and Home shows it to
    administrators ([below](#progress-and-the-report)). Closing the page

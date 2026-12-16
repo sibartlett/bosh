@@ -431,8 +431,15 @@ export function createTransport(
         case "/api/v1/home":
           return json(data.home());
         case "/api/v1/libraries":
-        case "/api/v1/libraries/order":
-          return json({ items: data.libraries });
+        case "/api/v1/libraries/order": {
+          const resume = (id?: string) =>
+            data.home(id).rows.some((row) => row.kind === "continue_watching" && row.items.length > 0);
+          return json({
+            items: data.libraries.map((library) => ({ ...library, resume_layout: resume(library.id) })),
+            scan_kinds: ["movies", "shows"],
+            resume_layout: resume(),
+          });
+        }
         case "/api/v1/my-list": {
           const items = data.myList();
           return json({ items, total: items.length });
@@ -474,7 +481,12 @@ export function createTransport(
       if (library) {
         const id = library[1]!;
         if (library[2] === "home") return json(data.home(id));
-        if (library[2] === "collections") return json({ items: id === movies.id ? [collection] : [] });
+        if (library[2] === "collections") {
+          const query = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
+          return json({
+            items: id === movies.id && collection.title.toLowerCase().includes(query) ? [collection] : [],
+          });
+        }
         if (library[2] === "box-sets") return json({ items: [], total: 0 });
         const ids = id === movies.id ? data.movieIds : data.top.filter((work) => work === showId);
         if (library[2] === "genres") {
@@ -630,8 +642,10 @@ export function createTransport(
       if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;
       const previous = state.watch[film.id];
+      if (film.episode && state.watch[showId]?.hidden) state.watch[showId].hidden = false;
       state.watch[film.id] = {
         ...previous,
+        hidden: false,
         position: watched ? 0 : body.position_ms,
         watched: watched || !!previous?.watched,
       };
@@ -676,9 +690,12 @@ export function createTransport(
       }
       if (change[2] === "hidden") {
         if (typeof body.hidden !== "boolean") return badRequest("Say whether it's hidden.");
-        state.watch[id] = { position: 0, watched: false, ...previous, hidden: body.hidden };
+        // Removing an episode hides the show, including the next episode.
+        const target = data.filmById(id)?.episode ? showId : id;
+        const was = state.watch[target];
+        state.watch[target] = { position: 0, watched: false, ...was, hidden: body.hidden };
         save(state, profile);
-        return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
+        return json({ hidden: body.hidden, was_hidden: was?.hidden ?? false });
       }
       if (change[2] === "rating") {
         const { rating } = body as Partial<Schema["RatingChange"]>;

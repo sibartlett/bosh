@@ -159,6 +159,10 @@ fn titles(row: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
     let s = server().await;
+    let hints = s.json(SAM, "/api/v1/libraries").await;
+    assert_eq!(hints["resume_layout"], true);
+    assert_eq!(hints["items"][0]["resume_layout"], true);
+    assert_eq!(s.json(ALEX, "/api/v1/libraries").await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     let featured = home["featured"].as_array().unwrap();
     assert_eq!(featured.len(), 2, "{home}");

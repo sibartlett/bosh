@@ -99,7 +99,6 @@
 }
 
 /* Before anything */
-.mv-intro h2,
 .mv-lists h2,
 .mv-sum h2,
 .mv-r h2,
@@ -117,43 +116,6 @@
   font-size: var(--text-md);
   color: var(--color-ink-soft);
   max-width: 60ch;
-}
-.mv-how {
-  list-style: none;
-  margin: 24px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.mv-how li {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-sunken);
-}
-.mv-how-n {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  background: var(--color-tint);
-  color: var(--color-primary-strong);
-  font: 600 var(--text-sm)/1 var(--font-sans);
-}
-.mv-how strong {
-  display: block;
-  font-weight: 600;
-}
-.mv-how p {
-  margin-top: 4px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-  text-wrap: pretty;
 }
 .mv-start {
   margin-top: 24px;
@@ -520,7 +482,7 @@
   gap: 8px;
   flex: 1;
   min-width: 0;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .mv-chosen > p > .adm-icon {
   color: var(--color-muted);
@@ -750,6 +712,12 @@
   color: var(--color-primary-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.mv-sum-list .mv-correct {
+  display: block;
+  width: fit-content;
+  padding-block: 8px;
+  font-weight: 500;
 }
 .mv-sum-list strong {
   font-weight: 600;
@@ -1159,11 +1127,6 @@
   justify-content: flex-end;
 }
 
-@media (max-width: 900px) {
-  .mv-how {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 680px) {
   .mv-steps ol {
     display: none;

@@ -205,7 +205,10 @@ button.q-main {
     pointer-events: none;
     transition: opacity 0.15s;
   }
-  .q-row[data-entry]:is(:hover, :focus-within) .q-actions {
+  /* Keep :focus-within outside :is() and :not(). In WebKit the nested
+     selectors slow focus changes even on pages without a queue. */
+  .q-row[data-entry]:hover .q-actions,
+  .q-row[data-entry]:focus-within .q-actions {
     opacity: 1;
     pointer-events: auto;
   }
@@ -363,11 +366,11 @@ button.q-main {
   outline: none;
 }
 .q-night .q-switch:focus-visible .q-track {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .q-night :focus-visible {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 

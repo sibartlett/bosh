@@ -138,7 +138,22 @@ function Loaded({
   );
   const facts = [
     years(show),
-    count.seasons > 0 ? t("facts.seasons", { count: count.seasons }) : null,
+    count.seasons > 0 && shown !== null ? (
+      <button
+        type="button"
+        className="link-button"
+        aria-label={t("facts.jump", { seasons: t("facts.seasons", { count: count.seasons }) })}
+        onClick={() => {
+          const target = document.querySelector<HTMLElement>(
+            '.episodes [aria-selected="true"], .episodes:not(:has(.season-tabs)) .episodes-head h2',
+          );
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView?.({ block: "center" });
+        }}
+      >
+        {t("facts.seasons", { count: count.seasons })}
+      </button>
+    ) : null,
     show.original_title && show.original_title !== show.title ? show.original_title : null,
     admin && waiting ? t("work:namedFromFolder") : null,
   ].filter((fact) => fact != null);
@@ -150,13 +165,16 @@ function Loaded({
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
   const resume = plays?.why === "resume" ? (plays.resume ?? null) : null;
   const title = plays?.title ?? "";
-  const playNote = going
-    ? resume?.duration_ms
-      ? t("next.going", { title, left: timeLeft(resume.position_ms, resume.duration_ms) })
-      : plays?.duration_ms
-        ? t("next.notBegun", { title, length: duration(plays.duration_ms) })
-        : t("next.titleOnly", { title })
-    : undefined;
+  const playNote = going ? (
+    <>
+      <bdi>{t("next.titleOnly", { title })}</bdi>
+      {resume?.duration_ms
+        ? timeLeft(resume.position_ms, resume.duration_ms)
+        : plays?.duration_ms
+          ? duration(plays.duration_ms)
+          : null}
+    </>
+  ) : undefined;
   const caughtUp =
     !going && (plays?.why === "caught_up" || !plays)
       ? coming

@@ -193,11 +193,12 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
 
   expect(await screen.findByRole("heading", { level: 1, name: "Slow Horses" })).toBeTruthy();
   expect(screen.getByText("2022–2025")).toBeTruthy();
-  expect(screen.getByText("2 seasons")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "2 seasons, jump to episodes" }));
+  expect(document.activeElement === screen.getByRole("tab", { name: "Season 1" })).toBe(true);
   expect(screen.getByLabelText("Rated TV-MA")).toBeTruthy();
   // Play names the episode; its title and the time left hang under it.
   expect(await screen.findByRole("button", { name: "Resume S1 E2" })).toBeTruthy();
-  expect(screen.getByText("“Work Drinks” · 49 min left")).toBeTruthy();
+  expect(screen.getByText("“Work Drinks”").closest(".play-note")?.textContent).toContain("49 min left");
   // The side facts count the episodes here, and those the library lacks.
   expect(screen.getByText("Watched").nextElementSibling?.textContent).toBe("1 of 3 episodes");
   expect(screen.getByText("In the library").nextElementSibling?.textContent).toBe("3 of 4 aired episodes");
@@ -208,6 +209,18 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(tabs.map((tab) => tab.textContent)).toEqual(["Season 1", "Season 2", "Specials"]);
   expect(screen.getByRole("tab", { name: "Season 1" }).getAttribute("aria-selected")).toBe("true");
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
+});
+
+test("an episode with a saved position and unknown duration still offers Resume", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1/seasons/1": () => ({
+      status: 200,
+      body: { ...seasonOne, episodes: [episode("e2", 2, "Work Drinks", { resume: { position_ms: 90_000 } })] },
+    }),
+  });
+  start("/works/s1/season-1");
+  const button = await screen.findByRole("button", { name: "Resume S1 E2, Work Drinks" });
+  expect(button.querySelector("progress")).toBeNull();
 });
 
 test("an episode's row has its still, number, title, runtime, date and summary, and its states", async () => {

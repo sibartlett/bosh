@@ -1,83 +1,188 @@
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
 // nearest control that way, and Back closes a menu or goes back a page
 // (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
-// On: a TV's browser, `?tv` in the address, or a game controller
-// connecting (gamepad.ts); kept for the tab. Styles are tv.css, under
-// `html.tv`.
+// The profile menu sets a browser preference. URL overrides and controllers
+// apply to the tab. Styles are tv.css, under html.tv.
+import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
+import { guidePanel, enterGuide } from "../navigation/guide";
+import { controlDirection } from "../navigation/controls";
+import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
+import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
+import { navigate } from "../navigation";
+import { currentList, currentOf, rows, scrolledAway, scrollOverlay } from "../navigation/rows";
+import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
-import { prefersStill } from "../ui/media";
-import { isRestoring } from "./scrollPlace";
+import { matches, PHONE, prefersStill } from "../ui/media";
+import { afterRestore, isRestoring } from "./scrollPlace";
+import { activeMenu, dismissMenu, selectKey } from "../navigation/menus";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
-// `?tv=0` seen this page, should storage be refused.
+// Keep the current choice even when the browser refuses storage.
 let turnedOff = false;
 
-/** Whether this browser is a TV's: by its name, or as the address or the tab chose. */
-export function isTv(): boolean {
-  let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(globalThis.navigator?.userAgent ?? "");
-  // Remembered here too, for a controller (`turnOnTv`), should storage be refused.
-  if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") turnedOff = true;
-  try {
-    const saved = sessionStorage.getItem(TV_KEY);
-    if (saved !== null) on = saved === "1";
-    const asked = new URLSearchParams(globalThis.location?.search ?? "").get("tv");
-    if (asked !== null) {
-      on = asked !== "0";
-      sessionStorage.setItem(TV_KEY, on ? "1" : "0");
+function savedLayout() {
+  const asked = new URLSearchParams(globalThis.location?.search).get("tv");
+  if (asked !== null) {
+    const value = asked === "0" ? "0" : "1";
+    try {
+      sessionStorage.setItem(TV_KEY, value);
+    } catch {
+      // This page only.
     }
-  } catch {
-    // Storage refused: by the browser's name alone.
+    return value;
   }
-  return on;
+  try {
+    const tab = sessionStorage.getItem(TV_KEY);
+    if (tab !== null) return tab;
+  } catch {
+    // The browser preference may still be available.
+  }
+  try {
+    return localStorage.getItem(TV_KEY);
+  } catch {
+    return null;
+  }
 }
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
 function scope(): ParentNode {
-  return [...document.querySelectorAll("dialog[open], [role=dialog]")].pop() ?? document;
+  return activeMenu() ?? playerQueue() ?? document;
 }
 
 function candidates(from: Element | null): HTMLElement[] {
-  return [...scope().querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
+  // The skip link stays first in Tab order. Its clipped box would catch
+  // Up from the first row before the remote can reach the top bar.
+  return [...scope().querySelectorAll<HTMLElement>(focusable)].filter(
+    (el) =>
+      el !== from &&
+      !el.matches('a[href="#content"]') &&
+      !el.closest(".shelf-controls, .feature-controls") &&
+      shown(el),
+  );
 }
 
-type Part = "rail" | "bar" | "panel" | "page";
+type Part = "rail" | "bar" | "panel" | "list" | "page";
 
 /**
  * The sidebar and the top bar stay put while the page scrolls under them,
  * so Up and Down keep to the part focus is in: the sidebar is reached
  * with Left, the top bar with Up from the top of the page. A panel over
- * the page (the player's details) keeps Up and Down to itself, too.
+ * the page (the player's details) keeps Up and Down to itself, too. So
+ * does a list of a section's pages beside them (Settings' areas): Left
+ * reaches it from the page, on the page you're in, and Right returns.
  */
 function part(el: Element): Part {
-  const name = el.closest("[data-tv=rail], [data-tv=bar], [data-tv=panel]")?.getAttribute("data-tv");
+  const name = el.closest("[data-tv=rail], [data-tv=bar], [data-tv=panel], [data-tv=list]")?.getAttribute("data-tv");
   return (name as Part | undefined) ?? "page";
 }
 
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
-  if (key === "ArrowLeft" || key === "ArrowRight") return [all];
   const here = part(from);
-  if (here === "rail" || here === "panel") return [all.filter((el) => part(el) === here)];
-  if (here === "bar") return key === "ArrowUp" ? [] : [all.filter((el) => part(el) === "page")];
-  const page = all.filter((el) => part(el) === "page");
-  return key === "ArrowUp" ? [page, all.filter((el) => part(el) === "bar")] : [page];
+  const of = (...parts: Part[]) => all.filter((el) => parts.includes(part(el)));
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    // Sideways never climbs into the top bar: Up from the top of the page does.
+    // Along its own strip: the server's bar under the top bar never climbs into it.
+    if (here === "bar") {
+      const strip = from.closest("[data-tv=bar]");
+      return [all.filter((el) => strip?.contains(el)), key === "ArrowLeft" ? of("rail") : []];
+    }
+    if (here === "panel") return [all];
+    if (key === "ArrowLeft") return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
+    return here === "rail" ? [of("list", "page", "panel")] : [of("page", "panel")];
+  }
+  if (here === "rail" || here === "panel") return [of(here)];
+  // The server's own bar under the top bar (a newer version, out of reach) is the bar's too.
+  if (here === "bar") return key === "ArrowUp" ? [of("bar")] : [of("bar"), of("page"), of("list")];
+  if (key !== "ArrowUp") return [of(here)];
+  // Up meets the server's bar under the top bar first, while one shows.
+  const top = document.querySelector("[data-tv=bar]");
+  return [of(here), of("bar").filter((el) => !top?.contains(el)), of("bar")];
 }
 
+// Right from the expanded rail returns to the item it covered.
+let railReturn: HTMLElement | null = null;
+// And from a list of areas, to the control Left came from.
+let listReturn: HTMLElement | null = null;
+// Where focus last was, when choosing there changes the page under it: an
+// area in that list, a tab, one of a set of choices. Focus stays on it.
+let inList = false;
+let inPage = false;
+let inTabs = false;
+let inChoice = "";
+// The link focus was on: only the page a tab chose keeps focus on its tab, not one Back returned to.
+let inHref: string | null = null;
+
+/** The current link, if it's the one focus was on when it was chosen. */
+function chosen(link: HTMLElement | undefined) {
+  return link && link.getAttribute("href") === inHref ? link : undefined;
+}
+
+/** Forgets where focus was, as a new session of arrows would. */
+function forgetPlace() {
+  railReturn = listReturn = null;
+  inList = inPage = inTabs = false;
+  inChoice = "";
+  inHref = null;
+  following?.();
+}
 /**
  * The nearest target that way, preferring ones in line with focus. Into
  * the sidebar from the page, focus lands where you are, not on whatever
  * sits level with focus.
  */
-function nearest(from: Element, key: string): HTMLElement | null {
-  for (const set of reachable(from, key, candidates(from))) {
-    const found = closest(from, key, set);
-    if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
-      const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
-      return here && shown(here) ? here : found;
+function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
+  const all = candidates(from).filter(
+    (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more"),
+  );
+  if (key === "ArrowRight" && part(from) === "rail") {
+    // Back to the item the sidebar covered. Without one that can still take
+    // focus (a card's Remove hides with its card): the list beside the
+    // page, else where the page starts, never whatever is level.
+    const back = railReturn && all.includes(railReturn) ? currentOf(railReturn) : (currentList() ?? pageStart());
+    if (back && all.includes(back)) return back;
+  }
+  // Down from the top bar, beside a list of areas: the area you're in, not the page's first field.
+  if (key === "ArrowDown" && part(from) === "bar") {
+    const list = currentList();
+    const below = from.getBoundingClientRect().bottom;
+    const strip = all.some((el) => part(el) === "bar" && el.getBoundingClientRect().top >= below);
+    if (list && !strip && all.includes(list)) return list;
+  }
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  for (const set of reachable(from, key, all)) {
+    let found = closest(from, key, set);
+    // Never onto what a shelf or a list has scrolled out of view.
+    // Nor sideways onto a part of the page that isn't in sight.
+    const unseen = (el: HTMLElement) => {
+      if (vertical || part(el) !== "page") return false;
+      const r = el.getBoundingClientRect();
+      return r.bottom <= 0 || r.top >= window.innerHeight;
+    };
+    for (let rest = set; found && (scrolledAway(from, found) || unseen(found)); found = closest(from, key, rest)) {
+      const hidden = found;
+      rest = rest.filter((el) => el !== hidden);
     }
-    if (found) return found;
+    if (!found) continue;
+    if (vertical) {
+      const saved = enterShelf(from, found);
+      if (saved && set.includes(saved)) return saved;
+    }
+    const stop = enterGuide(from, found, key);
+    if (stop) return stop;
+    const to = part(found);
+    if (key === "ArrowLeft" && part(from) !== to && (to === "rail" || to === "list")) {
+      const here = document.querySelector<HTMLElement>(`[data-tv=${to}] [aria-current]`);
+      return here && all.includes(here) ? here : found;
+    }
+    // Right from the list goes to the page's start, not whatever is level.
+    if (key === "ArrowRight" && part(from) === "list" && to === "page") {
+      const start = listReturn && all.includes(listReturn) ? currentOf(listReturn) : pageStart();
+      return start && all.includes(start) ? start : found;
+    }
+    return found;
   }
   return null;
 }
@@ -86,18 +191,23 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
   const c = from.getBoundingClientRect();
   const cx = c.left + c.width / 2;
   const cy = c.top + c.height / 2;
-  // Down from a button set in a card's corner goes back to its card.
-  if (key === "ArrowDown") {
+  // A button set inside a card goes back to its card: with Down from the
+  // card's upper half, with Up from its lower half (touch screens put
+  // Continue Watching's Remove beside the title).
+  if (key === "ArrowDown" || key === "ArrowUp") {
     const card = set.find((el) => {
       const r = el.getBoundingClientRect();
-      return r.top <= c.top && r.left <= c.left && r.right >= c.right && r.bottom >= c.bottom;
+      if (r.top > c.top || r.left > c.left || r.right < c.right || r.bottom < c.bottom) return false;
+      return (key === "ArrowDown") === cy < r.top + r.height / 2;
     });
     if (card) return card;
   }
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
   for (const el of set) {
-    const r = el.getBoundingClientRect();
+    // The full-width carousel is one vertical stop, even from a far-right card.
+    const hero = (key === "ArrowUp" || key === "ArrowDown") && el.closest("[data-nav-vertical]");
+    const r = (hero || el).getBoundingClientRect();
     const rx = r.left + r.width / 2;
     const ry = r.top + r.height / 2;
     // Across, a target lies wholly past focus. Up and down, its middle
@@ -135,6 +245,9 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
         Math.min(r.right, c.right) - Math.max(r.left, c.left),
       ];
     }
+    const heading = shelfHeading(from, el, key, overlap, r.left >= c.right);
+    if (heading === "prefer") return el;
+    if (heading === "skip") continue;
     const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
     if (score < bestScore) {
       bestScore = score;
@@ -145,96 +258,45 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
 }
 
 function move(el: HTMLElement, key: string) {
+  const previous = document.activeElement;
+  rememberResult(previous);
+  rememberCard(previous);
   el.focus({ preventScroll: true });
+  rememberField(previous);
+  if (document.activeElement !== el) return;
+  const rail = el.closest<HTMLElement>("[data-tv=rail]");
+  if (rail) {
+    if (previous instanceof HTMLElement && !rail.contains(previous)) railReturn = previous;
+    // Scrolling the whole page moves the content behind this sticky rail.
+    const box = rail.getBoundingClientRect();
+    const item = el.getBoundingClientRect();
+    const scale = rail.offsetHeight ? box.height / rail.offsetHeight : 1;
+    const above = (item.top - box.top) / scale - 12;
+    const below = (item.bottom - box.bottom) / scale + 12;
+    rail.scrollTop += Math.min(0, above) || Math.max(0, below);
+    return;
+  }
+  railReturn = null;
+  if (part(el) === "list") {
+    if (previous instanceof HTMLElement && part(previous) === "page") listReturn = previous;
+  } else listReturn = null;
+  const panel = guidePanel(el);
+  if (panel) {
+    panel.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return;
+  }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
-  const smooth = !prefersStill();
+  // Remotes may send a fresh keydown for every step, even while held.
+  const skipAnimation = prefersStill() || (!vertical && el.closest(".poster-row"));
+  // Level with focus isn't always in sight: the top bar covers the page's top.
+  const box = el.getBoundingClientRect();
+  const bar = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+  const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
   el.scrollIntoView?.({
-    block: vertical ? "center" : "nearest",
+    block: vertical || (hidden && !el.closest(".poster-row")) ? "center" : "nearest",
     inline: "nearest",
-    behavior: smooth ? "smooth" : "auto",
+    behavior: skipAnimation ? "instant" : "smooth",
   });
-}
-
-/**
- * Keys a control keeps for itself: choices in a row take Left and Right;
- * a text field moves its caret until it reaches the end it's moving to; a
- * closed select keeps none (OK opens it). A controller's keys are made up
- * (`padPress`), so the browser does nothing with them by itself: a radio
- * leaves with them like a button (A chooses it), and a text field's caret,
- * a select's choice and a range's value are moved here (`padAdjusts`).
- */
-function owns(el: Element | null, key: string, pad = false): boolean {
-  if (!el || el === document.body) return false;
-  const across = key === "ArrowLeft" || key === "ArrowRight";
-  if (pad) return across && padAdjusts(el, key === "ArrowRight" ? 1 : -1);
-  if (el.matches("textarea")) return true;
-  if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
-  if (el instanceof HTMLInputElement && !["checkbox", "button", "submit"].includes(el.type) && across) {
-    try {
-      return key === "ArrowLeft" ? (el.selectionStart ?? 0) > 0 : (el.selectionEnd ?? 0) < el.value.length;
-    } catch {
-      // A field without a caret (a number's): it keeps them.
-      return true;
-    }
-  }
-  if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
-  // A list that moves its own focus (Settings → Logs' lines): all but Left, back to the menu.
-  if (el.closest("[data-tv-arrows]") && key !== "ArrowLeft") return true;
-  return false;
-}
-
-const typed = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
-
-/** A controller's Left or Right, done to a control that takes it: whether it did. */
-function padAdjusts(el: Element, across: 1 | -1): boolean {
-  // Right is a field's and a range's way back where they read right to left.
-  const rtl = getComputedStyle(el).direction === "rtl";
-  const step = (rtl && el.matches("input, textarea") ? -across : across) as 1 | -1;
-  // A slider of our own (the seek bar, a rating's stars) and tabs take
-  // the arrows as keys: theirs are handlers of ours, which made-up keys reach.
-  // Theirs say they took it by cancelling it. A slider at its end that
-  // way lets the controller leave it.
-  if (el.matches("[role=slider]:not(input)") || (el.closest("[role=tablist]") && !el.matches("input"))) {
-    if (el.matches("[role=slider]")) {
-      const value = (n: string) => Number(el.getAttribute(`aria-value${n}`) ?? NaN);
-      const [now, min, max] = [value("now"), value("min"), value("max")];
-      const up = rtl ? across < 0 : across > 0;
-      if ((up && now >= max) || (!up && now <= min)) return false;
-    }
-    const key = across > 0 ? "ArrowRight" : "ArrowLeft";
-    return !el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-  }
-  if (el instanceof HTMLSelectElement) {
-    // The next choice that way that may be chosen, as a keyboard's would be.
-    let i = el.selectedIndex + step;
-    while (el.options[i]?.disabled || el.options[i]?.hidden) i += step;
-    if (i < 0 || i >= el.options.length) return false;
-    el.selectedIndex = i;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
-  if (el instanceof HTMLInputElement && el.type === "range") {
-    const before = el.value;
-    if (step > 0) el.stepUp();
-    else el.stepDown();
-    if (el.value === before) return false;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
-  if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.matches(typed)) {
-    let at: number | null;
-    try {
-      at = step > 0 ? el.selectionEnd : el.selectionStart;
-    } catch {
-      return false;
-    }
-    if (at === null || (step < 0 && at === 0) || (step > 0 && at === el.value.length)) return false;
-    el.setSelectionRange(at + step, at + step);
-    return true;
-  }
-  return false;
 }
 
 /** Nowhere in particular: the page, or a title focus went to as the page changed. */
@@ -242,48 +304,196 @@ function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
 }
 
-let waiting: ReturnType<typeof setTimeout> | undefined;
+/** A controller is driving focus (gamepad.ts sets the attribute). */
+function padFocus() {
+  return document.documentElement.hasAttribute("data-pad-focus");
+}
 
-/**
- * A page opens with focus on its first action, so the remote has
- * somewhere to start: once what it's waiting for has come (for a couple
- * of seconds at most), so it isn't a page's foot.
- */
-function focusFirst(tries = 0, waited = 0) {
-  clearTimeout(waiting);
-  if (!nowhere(document.activeElement)) return;
-  // Back to a page's place: focus goes back to where it was, once it's there.
-  if (isRestoring() && waited < 40) {
-    waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
-    return;
-  }
-  // A title's sheet starts on Play (or Resume), not the link back above it.
-  const first = document.querySelector<HTMLElement>(
-    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
+export function directional() {
+  return onTv() || padFocus() || (desktopArrows && !!desktopPage());
+}
+
+let pending: MutationObserver | undefined;
+function cancelPending() {
+  pending?.disconnect();
+  pending = undefined;
+}
+
+// Only observe loading while a directional start is outstanding. A lazy route
+// can mount its main after the shell, and a retry can replace the whole list.
+function waitForContent(root: Element) {
+  pending = new MutationObserver(() => focusFirst());
+  pending.observe(root, { childList: true, subtree: true, attributeFilter: ["aria-busy"] });
+}
+
+function available(el: HTMLElement) {
+  return !el.matches(":disabled, [aria-disabled=true], .card-more") && shown(el);
+}
+
+function currentRail() {
+  const rail = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current]");
+  return rail && available(rail) ? rail : undefined;
+}
+
+const starts =
+  "#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, .home-feature .hero-copy:not([inert]) .detail-link, [data-page-start]";
+
+function pageControls(main: Element) {
+  return candidates(null).filter(
+    (el) => main.contains(el) && part(el) === "page" && available(el) && !el.closest("[aria-busy=true]"),
   );
-  // What's loading (not a list's next page, under it).
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
-    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
+}
+
+/** Where a page starts: its preferred action, else its first control. */
+function pageStart() {
+  const main = document.querySelector("main");
+  if (!main) return;
+  return currentOf([...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0]);
+}
+
+let following: (() => void) | undefined;
+
+/** A page that scrolls itself to a section after opening leaves a focused link behind: follow it. */
+function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, next: () => HTMLElement | undefined) {
+  following?.();
+  const moved = () => {
+    if (document.activeElement !== kept) return stop();
+    if (sight(kept)) return;
+    stop();
+    next()?.focus({ preventScroll: true });
+  };
+  // Until the person acts (a key, a click, a wheel or a touch), or for 10 s: a page can scroll itself once its data arrives.
+  const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+  const stop = () => {
+    window.removeEventListener("scroll", moved);
+    for (const type of acts) window.removeEventListener(type, stop, true);
+    clearTimeout(timer);
+    following = undefined;
+  };
+  window.addEventListener("scroll", moved, { passive: true });
+  for (const type of acts) window.addEventListener(type, stop, { capture: true, passive: true });
+  // A slow page's own scroll comes within seconds; a scroll much later isn't one.
+  const timer = setTimeout(stop, 10_000);
+  following = stop;
+}
+
+function shellStart() {
+  const rail = currentList() ?? currentRail();
+  if (rail) return rail;
+  const controls = candidates(null).filter(available);
+  return (
+    controls.find((el) => part(el) === "bar") ?? controls.find((el) => part(el) === "rail" && !el.closest(".rail-head"))
+  );
+}
+
+/** Resolve entry, recovery and first input without taking focus from a user or an overlay. */
+function focusFirst(key?: string) {
+  cancelPending();
+  following?.();
+  if (!nowhere(document.activeElement) || isRestoring()) return;
+  if (scope() !== document) {
+    candidates(null).find(available)?.focus({ preventScroll: true });
     return;
   }
+  const main = document.querySelector("main");
+  if (!main) {
+    if (!openPlayer()) waitForContent(document.body);
+    return;
+  }
+  // An area chosen from the list beside it: focus stays on the list.
+  const kept =
+    // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
+    (!inPage && currentList()) ||
+    (inTabs &&
+      chosen(
+        [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available),
+      )) ||
+    (inChoice &&
+      [...main.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].find(
+        (el) => el.name === inChoice && available(el),
+      ));
+  const sight = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight;
+  };
+  const page = () => pageControls(main);
   // A page scrolled down (come back to its place): the first thing in
   // sight, below the top bar.
   const inSight = () => {
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
-    const page = candidates(null).filter((el) => el.closest("main"));
+    // A horizontally scrolled shelf can have many cards at the same height.
+    const visible = page().filter((el) => {
+      const row = el.closest(".poster-row")?.getBoundingClientRect();
+      if (!row) return true;
+      const rect = el.getBoundingClientRect();
+      return rect.left >= row.left && rect.right <= row.right;
+    });
     const box = (el: HTMLElement) => el.getBoundingClientRect();
     return (
-      page.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
-      page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
+      visible.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
+      visible.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
     );
   };
-  const start = window.scrollY > 0 ? inSight() : undefined;
+  // A page opened part-way down (Appearance) starts on what's in sight instead.
+  if (kept && (sight(kept) || window.scrollY === 0)) {
+    kept.focus({ preventScroll: true });
+    // Clear of the window's edge, so the ring shows whole.
+    const box = kept.getBoundingClientRect();
+    const by = Math.max(box.bottom - (window.innerHeight - 24), 0) || Math.min(box.top - 24, 0);
+    if (by && (box.top < 12 || box.bottom > window.innerHeight - 12))
+      window.scrollBy?.({ top: by, behavior: "instant" });
+    followScroll(kept, sight, inSight);
+    return;
+  }
+  // A title's sheet starts on Play (or Resume), not the link back above it.
+  const first = [...main.querySelectorAll<HTMLElement>(starts)].find(available);
+  // Wait for earlier content (profiles above Sign out). A later busy
+  // region such as a guide row needn't hold up the page's first control.
+  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
+  const to = first ?? currentOf(page()[0]);
+  if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+    const exit = key === "ArrowLeft" && shellStart();
+    if (exit) move(exit, "ArrowLeft");
+    else waitForContent(main);
+    return;
+  }
+  // A shelf can still be settling when Enter opens a title. A few pixels
+  // of scroll there must not put focus on Back instead of Play.
+  const play =
+    (desktopArrows || padFocus()) && first?.closest(".sheet-actions") && first.getBoundingClientRect().bottom > 0;
+  const start = window.scrollY > 0 && !play ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
-  const to = first ?? candidates(null).find((el) => el.closest("main"));
-  to?.focus({ preventScroll: true });
+  if (!to) {
+    const fallback = shellStart();
+    if (fallback) move(fallback, "ArrowLeft");
+    // With nothing better than the top bar, the page takes focus once it has something.
+    if (fallback && part(fallback) === "bar") {
+      pending = new MutationObserver(() => {
+        if (document.activeElement !== fallback) return cancelPending();
+        // Cheap first: most changes while a page loads add nothing to land on.
+        const start = currentList() ?? (main.querySelector(focusable) ? pageStart() : undefined);
+        if (!start) return;
+        cancelPending();
+        start.focus({ preventScroll: true });
+      });
+      pending.observe(main, { childList: true, subtree: true });
+    }
+    return;
+  }
+  to.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
-  if (to && to === first && window.scrollY === 0 && document.activeElement === to)
-    to.scrollIntoView?.({ block: "nearest" });
+  if (to === first && (play || window.scrollY === 0)) {
+    const reveal = () => {
+      if (document.activeElement === to)
+        (to.closest(".sheet-actions") ?? to).scrollIntoView?.({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "instant",
+        });
+    };
+    reveal();
+    if (to.closest(".sheet-actions")) void document.fonts?.ready.then(reveal);
+  }
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);
@@ -295,30 +505,27 @@ function onKey(e: KeyboardEvent) {
   // Listening for a controller alone (the layout left off): its keys only.
   if (!pad && !onTv()) return;
   const here = document.activeElement;
+  if (selectKey(here, e)) return;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
   const escape = () =>
     (here ?? document.body).dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
-  const player = document.querySelector("section.player:not(.mini)");
-  if (player) {
+  const player = openPlayer();
+  if (player && !here?.closest(".tv-select")) {
     // Back does what Escape does there: closes a panel, then leaves.
     if (back) {
       e.preventDefault();
       escape();
       return;
     }
-    // The player keeps its own keys with nothing focused, and Left and
-    // Right on the seek bar; from its buttons, the arrows move between them.
-    const across = e.key === "ArrowLeft" || e.key === "ArrowRight";
-    if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across))
-      return;
+    if (!arrows.has(e.key) || !here) return;
+    const control = playerDirection(player, here, e.key, pad);
+    if (control === "native") return;
     e.stopImmediatePropagation();
-    // Moving shows the controls, as the pointer does.
-    player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    if (owns(here, e.key, pad)) {
-      if (pad) e.preventDefault();
+    if (control === "handled") {
+      e.preventDefault();
       return;
     }
     const next = nearest(here, e.key);
@@ -328,32 +535,210 @@ function onKey(e: KeyboardEvent) {
   }
   if (back) {
     e.preventDefault();
-    // A dialog closes as Escape closes it (a script's Escape doesn't
-    // cancel a modal dialog: its cancel is sent itself); a menu, too; else
-    // back a page.
-    const open = [...document.querySelectorAll("dialog[open], [role=dialog]")].pop();
-    if (open instanceof HTMLDialogElement) {
-      if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) open.close();
-    } else if (open) escape();
-    else history.back();
+    if (!dismissMenu(escape)) history.back();
+    return;
+  }
+  // A remote has no Space: OK ticks a checkbox and chooses a radio.
+  if (e.key === "Enter" && !pad && here instanceof HTMLInputElement && /^(checkbox|radio)$/.test(here.type)) {
+    e.preventDefault();
+    if (!e.repeat) here.click();
     return;
   }
   if (!arrows.has(e.key)) return;
-  if (owns(here, e.key, pad)) {
-    // A controller's arrow a control has taken (`padAdjusts`) goes no
-    // further: it would take it again.
-    if (pad) {
+  moveByArrow(e, here, pad);
+}
+
+function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
+  const overlay = scope() !== document;
+  if (here) {
+    // A dialog's form moves by rows, as a page's does. Nothing else of the page's applies in it.
+    const result =
+      (overlay ? rows : navigate)({
+        from: here,
+        key: e.key,
+        pad,
+        nearest: (within) => closest(here, e.key, within),
+        rail: currentRail,
+      }) ?? "exit";
+    if (result === "native") return;
+    if (result !== "exit") {
+      e.preventDefault();
+      if (result !== "handled") move(result, e.key);
+      return;
+    }
+  }
+  if (here) {
+    const control = controlDirection(here, e.key, pad);
+    if (control === "native") return;
+    if (control === "handled") {
       e.preventDefault();
       e.stopImmediatePropagation();
+      return;
     }
+  }
+  if (!here || nowhere(here)) {
+    e.preventDefault();
+    focusFirst(e.key);
     return;
   }
-  const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
+  const skipped = new Set<HTMLElement>();
+  let next = nearest(here, e.key, skipped);
+  // Nowhere to go: the page behind a dialog doesn't scroll, and a radio keeps its choice.
+  if (!next && overlay && scrollOverlay(here, e.key)) {
+    e.preventDefault();
+    return;
+  }
+  if (!next && (overlay || here.matches("input[type=radio]"))) e.preventDefault();
   if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
-  if (here?.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
-  move(next, e.key);
+  if (here.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
+  while (next) {
+    move(next, e.key);
+    if (document.activeElement !== here || skipped.has(next)) break;
+    skipped.add(next);
+    next = nearest(here, e.key, skipped);
+  }
+}
+
+// Desktop arrows share the remote's geometry, without changing the layout.
+// Listen on bubble so controls with their own keyboard handling go first.
+let desktopArrows = false;
+let desktopStop: HTMLElement | null = null;
+// A click since the stop was kept: Tab then starts from the click.
+let clicked = false;
+
+/** A directional selection leaves the sidebar ready for another move. */
+export function keepSidebarFocus() {
+  const here = document.activeElement;
+  if (!directional() || !(here instanceof HTMLElement)) return false;
+  if (here.matches("[data-tv=rail] a[aria-current=page]")) return true;
+  // So does a list of areas, a tab or a choice that's still there on the new page.
+  return !!here.closest("main") && here.matches("nav a, input[type=radio]") && available(here);
+}
+
+function desktopPage() {
+  return !matches(PHONE) && document.querySelector("main[data-browse]");
+}
+
+let pointerX: number | undefined;
+let pointerY: number | undefined;
+
+function leaveArrows(e?: PointerEvent) {
+  if (e) {
+    // The player sends a pointermove itself to reveal its controls.
+    if (e.type === "pointermove" && e.target instanceof Element && e.target.matches(".player") && !e.isTrusted) return;
+    // WebKit fires pointermove as rows scroll beneath a stationary mouse.
+    // Track the position even before the first arrow. A click always counts.
+    if (e.type === "pointermove" && e.clientX === pointerX && e.clientY === pointerY) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+  }
+  // Tab starts from a click, as the browser's would; the next arrow still starts from the stop.
+  if (!e) desktopStop = null;
+  else if (e.type === "pointerdown") clicked = true;
+  if (e?.type !== "pointermove") {
+    forgetField();
+    cancelPending();
+  }
+  const pad = padFocus();
+  if (!desktopArrows && !pad) return;
+  if (pad) document.documentElement.removeAttribute("data-pad-focus");
+  desktopArrows = false;
+  railReturn = listReturn = null;
+  if (onTv()) return;
+  cancelPending();
+  // Tab keeps native focus. A pointer hides the arrow ring without losing
+  // the starting point for the next arrow. Leave fields and dialogs alone.
+  const here = document.activeElement;
+  if (
+    e &&
+    here instanceof HTMLElement &&
+    here.matches("a, button, summary") &&
+    !here.closest(".player, form") &&
+    scope() === document
+  ) {
+    desktopStop = here;
+    // A click that hid it starts Tab from the click.
+    clicked = e.type === "pointerdown";
+    here.blur();
+  }
+}
+
+function resumeArrows(key?: string) {
+  const stop = desktopStop;
+  desktopStop = null;
+  if (scope() === document && stop?.isConnected && stop.matches(focusable) && available(stop)) {
+    const box = stop.getBoundingClientRect();
+    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    const row = stop.closest(".poster-row")?.getBoundingClientRect();
+    if (
+      box.bottom > (stop.closest("main") ? top : 0) &&
+      box.top < window.innerHeight &&
+      box.right > (row?.left ?? 0) &&
+      box.left < (row?.right ?? window.innerWidth)
+    ) {
+      stop.focus({ preventScroll: true });
+      if (row) stop.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+      if (document.activeElement === stop) return;
+    }
+  }
+  focusFirst(key);
+}
+
+function desktopKey(e: KeyboardEvent) {
+  if (e.key === "Tab") {
+    // The pointer hid the arrows' stop by blurring it. WebKit would start
+    // Tab over from the top of the page: start it from that stop instead.
+    const stop = clicked ? null : desktopStop;
+    leaveArrows();
+    if (
+      stop?.isConnected &&
+      nowhere(document.activeElement) &&
+      scope() === document &&
+      stop.matches(focusable) &&
+      available(stop)
+    )
+      stop.focus({ preventScroll: true });
+  }
+  if (
+    !arrows.has(e.key) ||
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    onTv() ||
+    fromPad.has(e) ||
+    !desktopPage()
+  )
+    return;
+  const here = document.activeElement;
+  const area = scope();
+  if (area !== document && !(area instanceof Element && area.matches('[data-tv=panel]:is(dialog, [role="dialog"])')))
+    return;
+  const exit = fieldExit(here) || (desktopArrows && here?.matches(segmentInput));
+  if (
+    (!exit && here?.closest("form, input")) ||
+    here?.closest(
+      "textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .player",
+    )
+  )
+    return;
+  if (nowhere(here) && area === document) {
+    desktopArrows = true;
+    e.preventDefault();
+    resumeArrows(e.key);
+    rememberField(here);
+    return;
+  }
+  // In particular, a focusable scroll region keeps native scrolling.
+  if (here && guidePanel(here) && !here.matches("[data-key]")) return;
+  const heading = area !== document && here?.matches('h2[tabindex="-1"]');
+  if (!exit && !heading && !here?.matches("a[href], button, summary, [aria-current]")) return;
+  moveByArrow(e, here, false);
+  if (e.defaultPrevented) desktopArrows = true;
 }
 
 let started = false;
@@ -363,8 +748,11 @@ function listen() {
   started = true;
   // Before the page's own listeners, React's among them, so the player's
   // keys (the seek bar's Up and Down) are kept from it where the arrows
-  // move between its buttons. What a control keeps, it gets (`owns`).
+  // move between its buttons. A control keeps what `controlDirection` calls native.
   document.addEventListener("keydown", onKey, true);
+  document.addEventListener("keydown", desktopKey);
+  document.addEventListener("pointermove", leaveArrows);
+  document.addEventListener("pointerdown", leaveArrows, true);
 }
 
 let firstFrame: number | undefined;
@@ -374,58 +762,85 @@ export function onTv(): boolean {
 }
 const tvWatchers = new Set<() => void>();
 
-/** Hears TV mode turn on: pages that read it as they draw draw again. */
+/** Notify subscribers when the layout changes. */
 export function watchTv(changed: () => void): () => void {
   tvWatchers.add(changed);
   return () => void tvWatchers.delete(changed);
 }
 
-/** Whether TV mode is on, drawn again when it turns on. */
+/** Subscribe to the current layout. */
 export function useTvMode(): boolean {
   return useSyncExternalStore(watchTv, onTv);
 }
 
 /** Turns TV mode on, where this is a TV's browser: before the page draws. */
 export function startTv() {
-  const on = isTv();
+  const saved = savedLayout();
+  turnedOff = saved === "0";
+  const on = saved === null ? /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent) : saved === "1";
   document.documentElement.classList.toggle("tv", on);
+  listen();
+}
+
+/** Apply a profile-menu choice immediately, keeping the current page and focus. */
+export function setTvMode(on: boolean) {
+  leaveArrows();
+  turnedOff = !on;
+  const value = on ? "1" : "0";
+  try {
+    localStorage.setItem(TV_KEY, value);
+    sessionStorage.removeItem(TV_KEY);
+  } catch {
+    try {
+      sessionStorage.setItem(TV_KEY, value);
+    } catch {
+      // This page only.
+    }
+  }
   if (on) listen();
+  else forgetPlace();
+  document.documentElement.classList.toggle("tv", on);
+  tvWatchers.forEach((changed) => changed());
 }
 
 /**
  * A game controller's (gamepad.ts): its keys are heard from now on, and
- * TV mode turns on for the tab, as `?tv` does, unless `?tv=0` turned it
- * off. Focus goes to the page's first action, if it's nowhere.
+ * TV mode turns on for the tab, as `?tv` does, unless explicitly disabled.
+ * Focus goes to the page's first action, if it's nowhere.
  */
 export function turnOnTv() {
   listen();
-  if (onTv() || turnedOff) return;
+  if (onTv() || turnedOff || savedLayout() === "0") return;
   try {
-    if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") return;
-    if (sessionStorage.getItem(TV_KEY) === "0") return;
     sessionStorage.setItem(TV_KEY, "1");
   } catch {
     // Storage refused: this page only.
   }
+  leaveArrows();
   document.documentElement.classList.add("tv");
   tvWatchers.forEach((changed) => changed());
   // Once the page has drawn again for TV mode.
   firstFrame = requestAnimationFrame(() => {
-    if (onTv() && !document.querySelector("section.player:not(.mini)")) focusFirst();
+    if (onTv() && !openPlayer()) focusFirst();
   });
 }
 
 /** Stops TV mode: for tests. */
 export function stopTv() {
+  pointerX = pointerY = undefined;
+  forgetPlace();
+  leaveArrows();
   document.removeEventListener("keydown", onKey, true);
+  document.removeEventListener("keydown", desktopKey);
+  document.removeEventListener("pointermove", leaveArrows);
+  document.removeEventListener("pointerdown", leaveArrows, true);
   document.documentElement.classList.remove("tv");
-  clearTimeout(waiting);
   if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
   started = false;
   turnedOff = false;
 }
 
-// Keys a game controller made up (gamepad.ts): see `owns`.
+// Keys a game controller made up (gamepad.ts).
 const fromPad = new WeakSet<Event>();
 
 /**
@@ -447,19 +862,83 @@ export function focusIsNowhere(): boolean {
 
 /** Focus to the page's first action, if it's nowhere (gamepad.ts's A). */
 export function focusPageStart() {
-  focusFirst();
+  resumeArrows();
 }
 
-/** On a TV, a page opens with focus on its first action. */
+/** During directional navigation, a page opens on its first action. */
 export function useTvFocus() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!onTv()) return;
-    // After the page has moved focus to its title.
-    const later = setTimeout(focusFirst, 60);
-    return () => {
-      clearTimeout(later);
+    desktopStop = null;
+    // Watch just the focused control's ancestors. Replacing Try again or
+    // deleting the last card can leave focus on the body without a blur.
+    const removed = new MutationObserver(() => {
+      if (tracked?.isConnected) return;
+      removed.disconnect();
+      if (document.activeElement === document.body && directional()) focusFirst();
+    });
+    let tracked: Element | null = null;
+    // A control that disables itself while its change saves drops focus
+    // without a blur. It takes focus back once it can, or a neighbor does.
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const lost = () => directional() && nowhere(document.activeElement) && scope() === document;
+    const disabled = new MutationObserver(() => {
+      const el = tracked;
+      if (!(el instanceof HTMLElement) || !el.isConnected) return;
       clearTimeout(waiting);
+      if (!el.matches(":disabled")) {
+        if (lost()) el.focus({ preventScroll: true });
+        return;
+      }
+      waiting = setTimeout(() => {
+        if (!lost() || !el.isConnected || !el.matches(":disabled")) return;
+        const c = el.getBoundingClientRect();
+        const far = (other: HTMLElement) => {
+          const r = other.getBoundingClientRect();
+          return Math.abs(r.top - c.top) * 4 + Math.abs(r.left - c.left);
+        };
+        const main = el.closest("main");
+        const near = main && pageControls(main).filter((other) => !scrolledAway(el, other));
+        near?.sort((a, b) => far(a) - far(b))[0]?.focus({ preventScroll: true });
+      }, 700);
+    });
+    function track() {
+      removed.disconnect();
+      disabled.disconnect();
+      const here = document.activeElement;
+      if (!here || nowhere(here)) return;
+      inList = !!here.closest("[data-tv=list]");
+      inPage = !inList && !!here.closest("main");
+      inTabs = !inList && !!here.closest("main nav");
+      inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
+      inHref = here.getAttribute("href");
+      cancelPending();
+      if (!directional() || !here.closest("main") || scope() !== document) return;
+      tracked = here;
+      disabled.observe(here, { attributeFilter: ["disabled"] });
+      // A form disables its controls through their fieldset while it saves.
+      for (let set = here.closest("fieldset"); set; set = set.parentElement?.closest("fieldset") ?? null)
+        disabled.observe(set, { attributeFilter: ["disabled"] });
+      for (let parent = here.parentElement; parent; parent = parent.parentElement) {
+        removed.observe(parent, { childList: true });
+        if (parent.localName === "main") break;
+      }
+    }
+    document.addEventListener("focusin", track);
+    track();
+    const enter = () => {
+      if (directional()) focusFirst();
+      else if (desktopArrows) leaveArrows();
+    };
+    const unsubscribe = afterRestore(enter);
+    enter();
+    return () => {
+      unsubscribe();
+      document.removeEventListener("focusin", track);
+      removed.disconnect();
+      disabled.disconnect();
+      clearTimeout(waiting);
+      cancelPending();
     };
   }, [pathname]);
 }

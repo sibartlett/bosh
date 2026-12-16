@@ -52,7 +52,13 @@ export const LIBRARY_SORTS = ["title", "added", "updated"] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
 /** A page of a library's collections, in an order (A to Z unless asked), those whose name holds `find` alone if asked. */
-function libraryCollectionsPage(library: string, sort: LibrarySort, find: string, after: string, limit?: number) {
+export function libraryCollectionsPage(
+  library: string,
+  sort: LibrarySort,
+  find: string,
+  after: string,
+  limit?: number,
+) {
   return call(
     api.GET("/api/v1/libraries/{id}/collections", {
       params: {

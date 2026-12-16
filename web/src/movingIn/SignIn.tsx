@@ -147,7 +147,6 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
         value={address}
         onChange={(event) => setAddress(event.target.value)}
         className="[&_input]:font-mono"
-        placeholder="192.168.1.20:32400"
         autoComplete="off"
         spellCheck={false}
         autoCapitalize="none"

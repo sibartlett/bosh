@@ -91,6 +91,69 @@
   font-size: var(--text-xs);
   color: var(--color-media-meta);
 }
+/* Reserve the whole caption, leaving any unused space after its last line.
+   The empty final track takes the slack, including on loading cards. */
+.shelf .entry,
+.resume-row .resume-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto repeat(3, max-content) minmax(0, 1fr);
+}
+.shelf .entry::after,
+.resume-row .resume-card::after {
+  content: "";
+  grid-area: 2 / 1 / -1;
+  pointer-events: none;
+}
+.shelf {
+  /* Two title lines, two facts lines and their margins. */
+  --poster-caption: calc(12px + 2 * 1.35 * var(--text-md) + 2 * 1.5 * var(--text-xs));
+}
+.shelf .entry::after {
+  block-size: var(--poster-caption);
+}
+.shelf .card-more {
+  /* Keep the menu beside the first lines even when the caption is short. */
+  bottom: calc(var(--poster-caption) - 44px);
+}
+.resume-row {
+  /* Two title lines, one episode or year and one playback status. */
+  --resume-lines: calc(2lh + 1.5 * (var(--text-sm) + var(--text-xs)));
+}
+.resume-row .resume-card::after {
+  block-size: calc(8px + var(--resume-lines));
+}
+.shelf .entry > strong,
+.resume-row .resume-card > strong {
+  grid-area: 2 / 1;
+}
+.shelf .entry > small,
+.resume-row .resume-episode {
+  grid-area: 3 / 1;
+}
+.resume-row .resume-card > small {
+  grid-area: 4 / 1;
+}
+.shelf .entry > :is(strong, small),
+.resume-row .resume-card > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.skeleton :is(.entry, .resume-card) > :is(strong, .resume-episode, small) {
+  min-block-size: 1lh;
+}
+.shelf-title-bone,
+.shelf-facts-bone {
+  height: 0.8em;
+  margin-top: 0.25em;
+  width: 75%;
+}
+.shelf-facts-bone {
+  width: 48%;
+}
 .entry:hover strong {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -235,6 +298,10 @@
   column-gap: 16px;
   margin-bottom: var(--space-stack);
 }
+.shelf .heading {
+  /* Match one line of heading text and leave room for desktop controls. */
+  min-height: max(var(--controls-height, 32px), calc(var(--text-subheading) * var(--text-subheading--line-height)));
+}
 .heading h2 {
   font-size: var(--text-subheading);
   line-height: var(--text-subheading--line-height);
@@ -278,6 +345,10 @@
   scroll-padding-inline: 8px;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
+}
+/* Snapping to a different card can push the focused card past the edge. */
+.poster-row:focus-within {
+  scroll-snap-type: none;
 }
 .poster-row::-webkit-scrollbar {
   display: none;
@@ -341,14 +412,11 @@
   margin: 12px 0 8px;
   text-wrap: balance;
 }
-.hero-title a {
-  color: inherit;
-  text-decoration: none;
-}
-.hero-title a:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 6px;
+/* One destination for the artwork, title and Details. Carousel controls sit above it. */
+.feature-hero .detail-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .film-meta {
   font-size: var(--text-sm);
@@ -376,8 +444,9 @@
 .detail-link:hover {
   text-decoration: underline;
 }
-.hero :focus-visible {
-  outline-color: var(--color-spring);
+.hero .detail-link:focus-visible,
+.film-banner .back.on-art:focus-visible {
+  box-shadow: 0 0 0 7px var(--color-night);
 }
 /* ---- Play ---- */
 .play-group {
@@ -417,6 +486,9 @@
 .split-play .action:first-child {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
+}
+.split-play .action:focus-visible {
+  z-index: 1;
 }
 .split-play .play-where {
   display: grid;
@@ -567,9 +639,6 @@ progress::-moz-progress-bar {
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-night) 87%, transparent);
   color: var(--color-on-night);
-}
-.film-banner .back.on-art:focus-visible {
-  outline-color: var(--color-spring);
 }
 .film-sheet {
   --inset: clamp(12px, 2vw, 30px);
@@ -796,6 +865,17 @@ progress::-moz-progress-bar {
 }
 
 /* ---- Search ---- */
+.search-kinds {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.search-kinds a {
+  flex: none;
+  white-space: nowrap;
+}
+.search-kinds a:focus-visible {
+  outline-offset: -4px;
+}
 .search-head {
   display: flex;
   flex-wrap: wrap;
@@ -939,6 +1019,9 @@ progress::-moz-progress-bar {
     -webkit-line-clamp: 3;
     overflow: hidden;
     font-size: var(--text-md);
+  }
+  .shelf .heading {
+    --controls-height: 0px;
   }
   .shelf-controls {
     display: none;
@@ -1257,10 +1340,17 @@ progress.home-strip-bar {
 
 /* Home's recent arrivals put their library and controls on the artwork. */
 .feature-hero {
-  min-height: clamp(290px, 27vw, 390px);
+  min-height: clamp(380px, 30vw, 410px);
   touch-action: pan-y pinch-zoom;
 }
+/* All slides size the same grid cell, including the tallest translation. */
+.feature-hero .hero-copy[inert] {
+  visibility: hidden;
+}
 .feature-hero .hero-copy {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
 }
 .feature-hero .summary {
@@ -1324,15 +1414,66 @@ progress.home-strip-bar {
   font-weight: 600;
 }
 @media (max-width: 680px) {
-  .feature-hero {
-    min-height: 340px;
-  }
   .feature-top {
     inset: 10px 10px auto;
   }
 }
 
 /* ---- Continue Watching ---- */
+.home-continue .shelf {
+  margin-block: 0 24px;
+}
+.home-continue h2 {
+  font-size: var(--text-heading);
+}
+/* Reserve the same title, facts and action space before data arrives.
+   Longer titles can still grow the shared grid cell for all slides. */
+.home-feature.compact .feature-hero {
+  --arrival-title: clamp(36px, 4vw, 64px);
+  --arrival-lines: 2;
+  --arrival-padding: 62px 22px;
+  min-height: clamp(230px, 19vw, 300px);
+}
+.home-feature.compact .feature-hero::before {
+  content: "";
+  grid-area: 1 / 1;
+  font-size: var(--arrival-title);
+  line-height: var(--text-display--line-height);
+  padding-block: var(--arrival-padding);
+  box-sizing: content-box;
+  /* Title margins, facts, action gap and Details. */
+  height: calc(var(--arrival-lines) * 1lh + 20px + 1.5 * var(--text-sm) + 20px + 43px);
+}
+@media (max-width: 680px) {
+  .home-feature.compact .feature-hero {
+    --arrival-lines: 3;
+  }
+}
+.home-feature.compact .hero-copy {
+  padding-block: var(--arrival-padding);
+}
+.home-feature.compact .hero-title {
+  font-size: var(--arrival-title);
+}
+.home-continue button.resume-card .resume-time::before {
+  content: "";
+  display: inline-block;
+  margin-inline-end: 6px;
+  border-block: 5px solid transparent;
+  border-left: 8px solid currentColor;
+}
+@media (hover: none) {
+  html:not(.tv) .home-continue .resume-hide {
+    inset: calc(100% - var(--resume-lines)) 0 auto auto;
+    width: 44px;
+    height: 44px;
+    color: var(--color-muted);
+    background: var(--color-well);
+  }
+  html:not(.tv) .home-continue .resume-card > :is(strong, .resume-episode, small) {
+    margin-right: 50px;
+  }
+}
 .resume-row {
   grid-auto-columns: clamp(240px, 24vw, 320px);
 }
@@ -1385,7 +1526,6 @@ progress.home-strip-bar {
 .resume-card strong {
   margin-top: 8px;
   font-weight: 500;
-  overflow-wrap: anywhere;
 }
 .resume-episode {
   font-size: var(--text-sm);
@@ -1628,4 +1768,15 @@ progress.home-strip-bar {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .shelf .heading > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .shelf .heading {
+    min-height: 44px;
+  }
 }

@@ -299,9 +299,6 @@ html.tv .pin-input:focus-visible {
 }
 
 /* On a TV the menu's names at the TV's size, and the menu within the window. */
-html.tv .sw-choice {
-  width: 68px;
-}
 html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
   max-height: calc(100vh - 80px);
   overflow-y: auto;

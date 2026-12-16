@@ -670,6 +670,9 @@ Kept per profile, on works, never on copies or files:
   the theatrical one. Continue Watching resumes the edition last watched;
   choosing another edition resumes where that one was left, or starts it.
   Watched state is the work's, whichever edition finished it.
+  A saved position works without a duration. Prefer the duration recorded
+  at playback. If missing, use a positive duration from the saved copy
+  only while it still belongs to the same work and edition.
 - **Resuming on another copy** of the same edition: when the copies'
   durations differ by less than 2 %, the same position; otherwise the same
   share of the duration, taken back by up to 10 seconds.

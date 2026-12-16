@@ -24,6 +24,12 @@ mod fingerprint;
 #[cfg(test)]
 mod fuzz;
 mod kinds;
+
+/// Library kinds the scanner can read, in catalog order.
+pub fn scanned_kinds() -> impl Iterator<Item = &'static str> {
+    catalog::KINDS.iter().copied().filter(|kind| kinds::Kind::of(kind).is_some())
+}
+
 mod languages;
 pub mod media;
 pub mod names;

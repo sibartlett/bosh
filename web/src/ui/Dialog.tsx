@@ -9,6 +9,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useId,
   useRef,
   type ReactNode,
@@ -48,7 +49,8 @@ export function useModal(options: { onClose?: () => void; opened?: (element: HTM
 } {
   const ref = useRef<HTMLDialogElement>(null);
   const opened = useEffectEvent((element: HTMLDialogElement) => options.opened?.(element));
-  useEffect(() => {
+  // Close before React detaches the dialog so the browser can restore its opener.
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     showModal(element);
@@ -108,16 +110,34 @@ export function Dialog(props: {
   const dirty = editing && (props.editor?.dirty ?? formChanged);
   const saving = editing && !!props.editor?.saving;
   const out = useBackOut(dialog, props.open && editing, { dirty, saving, onClose: props.onClose });
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (props.open && !element.open) showModal(element);
-    else if (!props.open && element.open) closeModal(element);
+    if (props.open && !element.open) {
+      opener.current = document.activeElement;
+      showModal(element);
+    } else if (!props.open && element.open) closeModal(element);
   }, [props.open]);
+  // Close before React detaches the dialog so the browser can restore its
+  // opener. A question asked over it ("Discard changes?") closes after it
+  // and would leave focus nowhere: the opener takes it then.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    return () => {
+      if (!element?.open) return;
+      closeModal(element);
+      const from = opener.current;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && from instanceof HTMLElement && from.isConnected) from.focus();
+      });
+    };
+  }, []);
   const backOut = editing ? out.backOut : props.onClose;
   return (
     <dialog
       ref={dialog}
+      data-nav-rows=""
       aria-labelledby={`${id}-title`}
       aria-describedby={
         [props.description && `${id}-description`, props.describedBy].filter(Boolean).join(" ") || undefined

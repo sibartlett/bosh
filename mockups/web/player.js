@@ -1035,6 +1035,8 @@
   function playNext(route) {
     if (!route) return;
     if (location.hash === route) open(route.slice(1).split("/"));
+    // Next, previous and queue items share the original player history entry.
+    else if (P.open) location.replace(route);
     else location.hash = route;
   }
   // ---- The queue (queue.js keeps it; specs/playback.md → The queue) ----------
@@ -1134,6 +1136,7 @@
   function focusPlayer() {
     if (P.mini) return;
     setTimeout(() => {
+      if (root.querySelector(".p-queue:not([hidden])")) return;
       const target =
         root.querySelector(".p-overlay:not([hidden]) .p-action, .p-overlay:not([hidden]) .p-quiet") ||
         root.querySelector(".p-play");
@@ -1379,6 +1382,36 @@
     P.time = at;
     fail(s);
   }
+  // Keep the current corner until it covers keyboard or remote focus.
+  // Scrolling can move a focused control under the player after focusin.
+  function clearFocus() {
+    const target = document.activeElement;
+    if (
+      !document.body.classList.contains("has-mini") ||
+      !target?.matches(":focus-visible, .entry, .resume-card, .person-card, .pl-row") ||
+      target.matches("body, main")
+    )
+      return;
+    const mini = document.querySelector(".player.mini:not([hidden])");
+    if (!mini || mini.contains(target)) return;
+    const box = target.getBoundingClientRect();
+    const player = mini.getBoundingClientRect();
+    if (
+      box.right + 12 < player.left ||
+      box.left - 12 > player.right ||
+      box.bottom + 12 < player.top ||
+      box.top - 12 > player.bottom
+    )
+      return;
+    // Prefer the opposite side for a poster. Phone players span both sides.
+    const left = box.left + box.right > innerWidth;
+    const clearance = Math.min(player.left, innerWidth - player.right) + player.width + 12;
+    if (left ? box.left > clearance : box.right < innerWidth - clearance) mini.classList.toggle("mini-left", left);
+    else mini.classList.toggle("mini-top", box.top + box.bottom > innerHeight);
+  }
+  document.addEventListener("focusin", clearFocus);
+  document.addEventListener("scroll", clearFocus, true);
+  window.addEventListener("resize", clearFocus);
   function minimize() {
     if (!P.open) return;
     closePanels();
@@ -1398,7 +1431,9 @@
     P.mini = true;
     P.idle = false;
     document.body.classList.add("has-mini");
+    root.classList.remove("mini-top", "mini-left");
     sync();
+    clearFocus();
   }
   function stop() {
     clearTimeout(startTimer);
@@ -1421,8 +1456,10 @@
       rerenderWork("", "[data-none]");
   }
   function leave(to) {
-    const target = to || P.returnTo || P.item?.back || "#home";
-    location.hash = target.startsWith("#play/") ? P.item.back : target;
+    // Pop the player so another Back continues through the browsing history.
+    // A direct player link has no originating page in this tab.
+    if (P.returnTo && (!to || to === P.returnTo)) history.back();
+    else location.replace(to || P.item?.back || "#home");
   }
   function mediaSession() {
     if (!("mediaSession" in navigator) || !window.MediaMetadata) return;
@@ -1508,6 +1545,7 @@
         : "Direct Play";
     if (b.firstElementChild.textContent !== words) {
       b.firstElementChild.textContent = words;
+      $('[data-p="details"] .p-value').textContent = words;
       b.setAttribute("aria-label", `How it plays: ${words}`);
     }
     b.setAttribute("aria-expanded", String(!$(".p-details").hidden));
@@ -1728,7 +1766,7 @@
       // A download played in the online app: its stream, from where it is.
       "stream-instead": () => {
         closePanels();
-        location.hash = `#play/${P.item.key}/resume`;
+        location.replace(`#play/${P.item.key}/resume`);
       },
       "panel-tracks": () => (P.panel === "tracks" ? closePanels() : openPanel("tracks")),
       "panel-settings": () => (P.panel === "settings" ? closePanels() : openPanel("settings")),
@@ -1785,7 +1823,7 @@
       leave: () => leave(),
       "leave-to-work": () => {
         stop();
-        location.hash = it.back;
+        leave(it.back);
       },
       "other-copy": () => {
         const q = b.dataset.copy;
@@ -1798,13 +1836,13 @@
       // Casting picks its device on the work's page, from its Play button's ▾.
       "play-on": () => {
         stop();
-        location.hash = it.back;
+        leave(it.back);
         setTimeout(() => document.querySelector("#view .play-where")?.click(), 120);
       },
       "to-settings": () => {
         const to = b.dataset.to;
         stop();
-        location.hash = to;
+        location.replace(to);
       },
       close: () => {
         const full = P.open;
@@ -1814,7 +1852,7 @@
           dropQueueActions();
           return;
         }
-        location.hash = P.returnTo && !P.returnTo.startsWith("#play/") ? P.returnTo : back;
+        leave(P.returnTo || back);
       },
       expand: () => {
         location.hash = "#play/" + P.item.key;
@@ -2052,7 +2090,7 @@
     const full = P.open,
       back = P.item?.back;
     stop();
-    if (full && back) location.hash = back;
+    if (full && back) leave(back);
   };
   // The play triggers: data-play="<id>[/<season>/<episode>][/resume|/start]".
   window.openPlayer = (value) => {

@@ -18,6 +18,7 @@ interface Place {
   focus?: string;
   /** Where in the window it was, to tell it from others named alike. */
   focusTop?: number;
+  shelfLeft?: number;
 }
 
 /** How many places are kept: the most recent, enough for any Back. */
@@ -71,16 +72,24 @@ const focusable = "main a[href], main button, main [tabindex]:not([tabindex='-1'
 
 /** A control, as it's found again once it's drawn anew: a link by its address, else by its name. */
 function nameOf(el: Element): string {
+  // Continue Watching has one card per show, even as the next episode changes.
+  const show = el.getAttribute("data-resume-show");
+  if (show) return `resume-show ${show}`;
+  const work = el.matches(".resume-card") && el.closest<HTMLElement>("[data-work]")?.dataset.work;
+  if (work) return `resume ${work}`;
   if (el instanceof HTMLAnchorElement) return `a ${el.getAttribute("href") ?? ""}`;
   const name = el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 100) ?? "";
   return `${el.localName} ${name}`;
 }
 
 /** What focus is on in the page, and where, if it's on something there. */
-function focused(): Pick<Place, "focus" | "focusTop"> | undefined {
-  const el = document.activeElement;
+function focused(el = document.activeElement): Pick<Place, "focus" | "focusTop" | "shelfLeft"> | undefined {
   return el?.matches(focusable)
-    ? { focus: nameOf(el), focusTop: Math.round(el.getBoundingClientRect().top) }
+    ? {
+        focus: nameOf(el),
+        focusTop: Math.round(el.getBoundingClientRect().top),
+        shelfLeft: el.closest(".poster-row")?.scrollLeft,
+      }
     : undefined;
 }
 
@@ -99,6 +108,13 @@ let current = "";
 let mounted = 0;
 let stopRestoring: () => void = () => undefined;
 let restoring = false;
+const restored = new Set<() => void>();
+
+/** Let directional navigation recover only after history has tried its saved control. */
+export function afterRestore(listener: () => void) {
+  restored.add(listener);
+  return () => restored.delete(listener);
+}
 
 /** Whether a page is being scrolled back to its place: a TV's first focus waits for it. */
 export function isRestoring(): boolean {
@@ -132,26 +148,31 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
   useEffect(() => {
     load();
     let frame = 0;
-    const note = () => {
+    const note = (target?: Element) => {
       frame = 0;
       if (current === key)
         remember(key, {
           y: Math.round(window.scrollY),
           anchor: listAnchor() ?? undefined,
-          ...(focused() ?? { focus: places.get(key)?.focus, focusTop: places.get(key)?.focusTop }),
+          ...(focused(target) ?? {
+            focus: places.get(key)?.focus,
+            focusTop: places.get(key)?.focusTop,
+            shelfLeft: places.get(key)?.shelfLeft,
+          }),
         });
     };
     const keep = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(note);
+      frame = requestAnimationFrame(() => note());
     };
     // A click or Back may leave the page before the next frame, or before
     // the browser says the page scrolled (the list nudged as its rows were
     // measured, just before): the place is noted now, else the one kept is
     // from before.
-    const now = () => {
+    const now = (event: Event) => {
       cancelAnimationFrame(frame);
-      note();
+      // A tap can activate a card without focusing it.
+      note(event.target instanceof Element ? (event.target.closest(focusable) ?? undefined) : undefined);
     };
     const leave = () => {
       note();
@@ -197,9 +218,11 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     const started = Date.now();
     const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
     const stop = () => {
+      if (!restoring) return;
       restoring = false;
       cancelAnimationFrame(frame);
       for (const type of inputs) window.removeEventListener(type, stop, true);
+      queueMicrotask(() => restored.forEach((listener) => listener()));
     };
     stopRestoring = stop;
     for (const type of inputs) window.addEventListener(type, stop, { passive: true, capture: true });
@@ -238,17 +261,21 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
 }
 
 /** Focus back on what it was on, where it's drawn and nothing else took it; says whether that's settled. */
-function refocus({ focus, focusTop }: Place): boolean {
+function refocus({ focus, focusTop, shelfLeft }: Place): boolean {
   if (!focus) return true;
   const here = document.activeElement;
   if (here && here !== document.body && !here.matches("main, h1")) return true;
   // Of those named alike, the one where it was in the window.
   const at = focusTop ?? window.innerHeight / 2;
   const distance = (el: HTMLElement) => Math.abs(el.getBoundingClientRect().top - at);
-  const named = [...document.querySelectorAll<HTMLElement>(focusable)].filter((el) => nameOf(el) === focus);
+  const named = [...document.querySelectorAll<HTMLElement>(focusable)].filter(
+    (el) => !el.closest("[inert]") && nameOf(el) === focus,
+  );
   // One hidden can't take focus: those shown first.
   const shown = named.filter((el) => el.getClientRects().length > 0);
   const found = (shown.length ? shown : named).sort((a, b) => distance(a) - distance(b))[0];
+  const shelf = found?.closest(".poster-row");
+  if (shelf && shelfLeft != null) shelf.scrollLeft = shelfLeft;
   found?.focus({ preventScroll: true });
   return !!found && document.activeElement === found;
 }

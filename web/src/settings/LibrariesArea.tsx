@@ -3,12 +3,13 @@
 // changes, its last scan and files, and what's offline, with Check again
 // and Forget), and Scan now; adding one; and a library's
 // page, where its name, language and country save as they change, folders
-// are added (a movie library's scanned at once) or taken away, and the
+// are added (a supported library is scanned at once) or taken away, and the
 // library removed.
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -17,6 +18,7 @@ import { libraryQuery } from "../folders";
 import { i18n, t as translate } from "../i18n";
 import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
+import { scanKinds } from "../scanKinds";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
 import {
   AskFirst,
@@ -60,11 +62,6 @@ export const sharedOrderQuery = {
 /** The kinds of library, named by `common:libraryKinds`. */
 const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
 
-/** Only movie libraries are read for now (specs/scanning.md). */
-export function scanned(kind: string): boolean {
-  return kind === "movies";
-}
-
 function kindLabel(kind: string): string {
   const key = `common:libraryKinds.${kind}`;
   return i18n.exists(key) ? translate(key as `common:libraryKinds.${(typeof kinds)[number]}`) : kind;
@@ -88,7 +85,7 @@ export function LibrariesArea() {
       await client.cancelQueries({ queryKey: sharedOrderQuery.queryKey });
       const before = client.getQueryData(sharedOrderQuery.queryKey);
       const moved = ids.map((id) => items.find((l) => l.id === id)).filter((l): l is Library => Boolean(l));
-      client.setQueryData(sharedOrderQuery.queryKey, { items: moved });
+      client.setQueryData(sharedOrderQuery.queryKey, { ...libraries.data, items: moved });
       return { before };
     },
     onError: (_error, _ids, context) => {
@@ -151,6 +148,7 @@ export function LibrariesArea() {
               <LibraryCard
                 key={library.id}
                 library={library}
+                canScan={scanKinds(libraries.data).includes(library.kind)}
                 detail={details[n]?.data}
                 first={n === 0}
                 last={n === items.length - 1}
@@ -166,6 +164,7 @@ export function LibrariesArea() {
 }
 
 function LibraryCard(props: {
+  canScan: boolean;
   library: Library;
   detail?: Detail;
   first: boolean;
@@ -188,15 +187,17 @@ function LibraryCard(props: {
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid size-10 place-items-center rounded-full bg-tint-soft text-primary-soft">
-          <Icon name={kindIcon(library.kind)} className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-subheading">{library.name}</h2>
-          <p className="text-sm text-muted">
-            {kindLabel(library.kind)}
-            {detail && ` · ${t("libraries.folderCount", { count: folders.length, shown: count(folders.length) })}`}
-          </p>
+        <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-tint-soft text-primary-soft">
+            <Icon name={kindIcon(library.kind)} className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-subheading wrap-anywhere">{library.name}</h2>
+            <p className="text-sm text-muted">
+              {kindLabel(library.kind)}
+              {detail && ` · ${t("libraries.folderCount", { count: folders.length, shown: count(folders.length) })}`}
+            </p>
+          </div>
         </div>
         <div role="group" aria-label={t("libraries.place", { name: library.name })} className="flex gap-1">
           <IconButton
@@ -213,7 +214,7 @@ function LibraryCard(props: {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {scanned(library.kind) && (
+          {props.canScan && (
             <Button
               kind="secondary"
               icon="refresh"
@@ -238,7 +239,7 @@ function LibraryCard(props: {
         </div>
       </div>
       {scan.error && <Problem error={scan.error} />}
-      {scanned(library.kind) && detail && <LibraryScan library={library} folders={folders} />}
+      {props.canScan && detail && <LibraryScan library={library} folders={folders} />}
       {folders.length > 0 && (
         <ul aria-label={t("libraries.foldersOf", { name: library.name })} className="flex flex-col gap-1">
           {folders.map((folder) => (
@@ -465,12 +466,20 @@ function FolderRow({ root, reachable, children }: { root: string; reachable?: bo
 export function LibraryPage({ id }: { id: string | null }) {
   const { t } = useTranslation("settings");
   const detail = useQuery({ ...libraryQuery(id ?? ""), enabled: id !== null });
+  const libraries = useQuery(librariesQuery);
+  const canScan = detail.data && scanKinds(libraries.data).includes(detail.data.kind);
   const back = { to: "/settings/libraries", label: t("libraries.back") };
   if (id === null) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead area="libraries" title={t("libraries.add")} back={back} line={t("libraries.addLine")} />
-        <NewLibrary />
+        <AreaHead area="libraries" title={t("libraries.add")} back={back} />
+        {libraries.data ? (
+          <NewLibrary choices={scanKinds(libraries.data)} />
+        ) : libraries.error ? (
+          <Problem error={libraries.error} retry={() => void libraries.refetch()} />
+        ) : (
+          <Skeleton className="h-40 w-full" />
+        )}
       </div>
     );
   }
@@ -487,11 +496,11 @@ export function LibraryPage({ id }: { id: string | null }) {
         area="libraries"
         title={detail.data?.name ?? t("libraries.library")}
         back={back}
-        line={detail.data && !scanned(detail.data.kind) ? t("libraries.lineLater") : t("libraries.line")}
+        line={detail.data && !canScan ? t("libraries.lineLater") : t("libraries.line")}
       />
       {detail.error && <Problem error={detail.error} retry={() => void detail.refetch()} />}
       {detail.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
-      {detail.data && <EditLibrary library={detail.data} />}
+      {detail.data && <EditLibrary library={detail.data} canScan={!!canScan} />}
     </div>
   );
 }
@@ -500,13 +509,20 @@ export function LibraryPage({ id }: { id: string | null }) {
  * Adding a library: Settings' page, and setup's Libraries step, which says
  * `onAdded` (instead of going back to the list) and `onCancel`.
  */
-export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => void; onCancel?: () => void } = {}) {
+export function NewLibrary(props: {
+  choices: string[];
+  folderHelp?: { label: string; content: ReactNode };
+  onAdded?: (added: Detail, said: string) => void;
+  onCancel?: () => void;
+}) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
   const server = useQuery(serverSettingsQuery);
   const [name, setName] = useState("");
-  const [kind, setKind] = useState("movies");
+  const { choices } = props;
+  const [selected, setKind] = useState("");
+  const kind = choices.includes(selected) ? selected : (choices[0] ?? "");
   const [language, setLanguage] = useState<string | null>(null);
   const [country, setCountry] = useState<string | null>(null);
   const [folders, setFolders] = useState<string[]>([]);
@@ -530,9 +546,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
       ),
     onSuccess: (added) => {
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-      const flash = scanned(added.kind)
-        ? t("libraries.addedScanning", { name: added.name })
-        : t("libraries.addedLater", { name: added.name });
+      const flash = t("libraries.addedScanning", { name: added.name });
       if (props.onAdded) return props.onAdded(added, flash);
       // The form isn't left in history to come back to.
       navigate("/settings/libraries", { replace: true, state: { flash } });
@@ -544,7 +558,10 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
     if (name.trim() && folders.length > 0 && serverLanguage && serverCountry && !add.isPending) add.mutate();
   };
   const nameError = tried && !name.trim() ? t("libraries.nameEmpty") : fieldError(add.error, "name");
+  const [emptyRoot, setEmptyRoot] = useState(false);
   const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
+  const help = useOpened(emptyRoot || !!foldersError);
+  if (!choices.length) return <p>{t("libraries.noKinds")}</p>;
   return (
     <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
       <Field
@@ -558,7 +575,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
       <Choose
         label={t("libraries.kind")}
         value={kind}
-        choices={kinds.map((k) => ({ value: k, label: kindLabel(k) }))}
+        choices={choices.map((k) => ({ value: k, label: kindLabel(k) }))}
         hint={t("libraries.kindHint")}
         onChange={setKind}
       />
@@ -610,8 +627,17 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
         )}
         <FolderPicker
           label={t("libraries.addFolder")}
+          onEmptyRoot={props.folderHelp && setEmptyRoot}
           onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
         />
+        {props.folderHelp && (
+          <details {...help}>
+            <summary className="cursor-pointer py-3 font-semibold pointer-coarse:min-h-[44px]">
+              {props.folderHelp.label}
+            </summary>
+            {props.folderHelp.content}
+          </details>
+        )}
       </fieldset>
       {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
       <div className="flex flex-wrap gap-3">
@@ -634,7 +660,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
   );
 }
 
-function EditLibrary({ library }: { library: Detail }) {
+function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -678,9 +704,7 @@ function EditLibrary({ library }: { library: Detail }) {
     },
     onSettled: () => setSending(undefined),
   });
-  const place = useMutation(
-    changeOf("place", scanned(library.kind) ? t("libraries.placeSaid") : t("libraries.saidSaved")),
-  );
+  const place = useMutation(changeOf("place", canScan ? t("libraries.placeSaid") : t("libraries.saidSaved")));
   const addFolder = useMutation({
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (root: string) =>
@@ -689,7 +713,7 @@ function EditLibrary({ library }: { library: Detail }) {
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
       say(
-        scanned(library.kind)
+        canScan
           ? t("libraries.folderAddedScanning", { root: added.root })
           : t("libraries.folderAdded", { root: added.root }),
       );

@@ -3,10 +3,9 @@
 // area open, or on phones the list as a page of its own. Loaded on demand.
 // Only areas that are built are listed: Settings → Logs reads the server's
 // and the transcoder's logs (settings/logs).
-import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
-import { isAdmin, fetchApi, type Me } from "../api";
+import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
 import { cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
@@ -95,6 +94,8 @@ export default function SettingsPage({ me }: { me: Me }) {
             </Beside>
           }
         />
+        {/* Activity was an area here once: its old addresses still find it. */}
+        <Route path="activity/*" element={<ActivityMoved />} />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
@@ -119,10 +120,15 @@ function Index() {
   );
 }
 
+function ActivityMoved() {
+  const rest = useParams()["*"];
+  const { search, hash } = useLocation();
+  return <Navigate to={`${rest ? `/activity/${rest}` : "/activity"}${search}${hash}`} replace />;
+}
+
 function AreaById() {
   const { area } = useParams();
   if (!isArea(area)) return <Navigate to="/settings" replace />;
-  if (area === "activity") return <Navigate to="/activity" replace />;
   return <Beside area={area}>{body(area)}</Beside>;
 }
 
@@ -166,16 +172,17 @@ function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
       <div className="max-wide:hidden">
         <Nav current={area} />
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0" data-nav-rows="">
+        {children}
+      </div>
     </div>
   );
 }
 
 function Nav({ current }: { current: AreaId | null }) {
-  const { t } = useTranslation(["settings", "shell"]);
-  const playing = useQuery(playingQuery);
+  const { t } = useTranslation("settings");
   return (
-    <nav aria-label={t("title")} className="flex flex-col gap-5">
+    <nav aria-label={t("title")} data-tv={current === null ? undefined : "list"} className="flex flex-col gap-5">
       {groups.map((group, n) => (
         <div key={group.id} className="flex flex-col gap-1">
           <p id={`settings-group-${n}`} className="px-3 text-sm text-muted">
@@ -185,7 +192,7 @@ function Nav({ current }: { current: AreaId | null }) {
             {group.areas.map((id) => (
               <li key={id}>
                 <NavLink
-                  to={id === "activity" ? "/activity" : `/settings/${id}`}
+                  to={`/settings/${id}`}
                   aria-current={id === current ? "page" : undefined}
                   className={cx(
                     "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-md no-underline",
@@ -197,11 +204,6 @@ function Nav({ current }: { current: AreaId | null }) {
                     {/* The line under each name only where the list is a page of its own. */}
                     {current === null && <span className="text-sm font-normal text-muted">{areaLine(id)}</span>}
                   </span>
-                  {id === "activity" && !!playing.data && (
-                    <span className="shrink-0 text-xs text-muted">
-                      {t("shell:activityPlaying", { count: playing.data })}
-                    </span>
-                  )}
                   {current === null && <Icon name="right" className="size-5 text-muted" />}
                 </NavLink>
               </li>
@@ -212,22 +214,3 @@ function Nav({ current }: { current: AreaId | null }) {
     </nav>
   );
 }
-
-/**
- * How many sessions Activity shows, for its row: asked without Confirm
- * it's you (straight through `fetch`, not `api`), so opening Settings
- * never asks for the password; unconfirmed, there's no count.
- */
-const playingQuery = {
-  queryKey: ["activity", "sessions", "count"],
-  queryFn: async (): Promise<number> => {
-    const request = new Request(new URL("/api/v1/activity/sessions", globalThis.location.origin), {
-      headers: { "X-Requested-With": "web" },
-      credentials: "same-origin",
-    });
-    const response = await fetchApi(request);
-    if (!response.ok) return 0;
-    const body = (await response.json()) as { items?: unknown[] };
-    return Array.isArray(body.items) ? body.items.length : 0;
-  },
-} as const;

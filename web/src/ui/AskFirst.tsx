@@ -12,6 +12,8 @@ export function AskFirst(props: {
   title: string;
   children: ReactNode;
   confirm: string;
+  /** Prefer another action when confirming would not solve the problem. */
+  preferred?: { label: string; run: () => void };
   busy?: string | false;
   error?: unknown;
   /**
@@ -59,9 +61,20 @@ export function AskFirst(props: {
         actions={
           <>
             {!props.over && (
-              <Button kind={props.kind ?? "danger"} busy={props.busy} onClick={props.onConfirm}>
-                {props.confirm}
-              </Button>
+              <>
+                {props.preferred && (
+                  <Button kind="primary" disabled={!!props.busy} onClick={props.preferred.run}>
+                    {props.preferred.label}
+                  </Button>
+                )}
+                <Button
+                  kind={props.preferred ? "secondary" : (props.kind ?? "danger")}
+                  busy={props.busy}
+                  onClick={props.onConfirm}
+                >
+                  {props.confirm}
+                </Button>
+              </>
             )}
             <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
               {props.over ? t("ask.close") : t("ask.cancel")}

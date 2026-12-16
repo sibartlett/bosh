@@ -28,7 +28,7 @@ import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon, matches, PHONE } from "../../ui";
-import { onTv } from "../../shell/tv";
+import { directional, onTv } from "../../shell/tv";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -55,6 +55,12 @@ import {
 const onPhone = () => !onTv() && matches(PHONE);
 /** A phone, or a short window (a phone on its side): the guide fills the window. */
 const filling = () => !onTv() && matches("(max-width: 680px), (max-height: 500px)");
+
+/** The flag can move away from the line only at the visible edges. */
+export function clockCenter(now: number, left: number, right: number, width: number): number | null {
+  if (now < left || now > right || right - left < width) return null;
+  return Math.max(left + width / 2, Math.min(now, right - width / 2));
+}
 
 /** Pixels a minute: 5.2 on a desktop, 5 on a phone (a half hour holds a two-line title), 6 on a TV. */
 function pixelsAMinute(): number {
@@ -172,8 +178,11 @@ export function Guide(props: {
   const casting = useChannelCasts();
   const watchTo = watchGoesTo(useRemote())?.name ?? null;
   const onFocusKey = useCallback((key: string) => {
+    if (wantFocus.current) return;
     const [r, w] = key.split(":");
-    setActive({ row: Number(r), at: w === "c" ? null : Number(w) });
+    const row = Number(r);
+    const at = w === "c" ? null : Number(w);
+    setActive((previous) => (previous?.row === row && previous.at === at ? previous : { row, at }));
   }, []);
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -213,7 +222,15 @@ export function Guide(props: {
       const players = smallPlayers();
       // Phones and short windows: the panel takes the rest of the window, down to the bottom bar, so the
       // page itself doesn't scroll and the controls above stay put.
-      if (filling()) {
+      if (onTv()) {
+        // TV zoom scales layout pixels. Keep the grid inside the visible screen
+        // so moving its internal scroll position also reveals the focused row.
+        const bounds = scroll.getBoundingClientRect();
+        const scale = scroll.offsetWidth ? bounds.width / scroll.offsetWidth : 1;
+        const available = globalThis.innerHeight - bounds.top - globalThis.scrollY;
+        scroll.style.height = `${Math.max(240, Math.floor(available / scale) - 8)}px`;
+        element.style.removeProperty("--mini-room");
+      } else if (filling()) {
         const bar = onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0;
         const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
         const height = Math.max(200, globalThis.innerHeight - top - bar);
@@ -251,6 +268,7 @@ export function Guide(props: {
     measure();
     globalThis.addEventListener("resize", soon);
     observer?.observe(scroll);
+    observer?.observe(element);
     // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
     const page = scroll.closest("main");
     if (page) observer?.observe(page);
@@ -390,6 +408,7 @@ export function Guide(props: {
         if (scroll.scrollLeft !== left) {
           left = scroll.scrollLeft;
           markEdge(true);
+          placeClock();
         }
       });
     };
@@ -462,6 +481,7 @@ export function Guide(props: {
     }
   }
 
+  const focused = active?.at != null && onTv() ? programAt(rowData(active.row)?.programs ?? [], active.at) : null;
   /** Scrolls row `row` into view (with `time`'s cell where there's one). */
   const reveal = (row: number, time: number | null, center = false) => {
     const scroll = scroller.current;
@@ -498,6 +518,7 @@ export function Guide(props: {
     const element = rowsBox.current?.querySelector<HTMLElement>(`[data-key="${stop}"]`);
     if (element && active && stop === keyIn(active.row, active.at)) {
       element.focus({ preventScroll: true });
+      if (onTv()) panel.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       wantFocus.current = false;
     }
   });
@@ -512,12 +533,21 @@ export function Guide(props: {
     if (!target || event.altKey || event.ctrlKey || event.metaKey) return;
     const [rowText, which] = (target.dataset.key ?? "").split(":");
     const row = Number(rowText);
+    // Let desktop directional navigation take Up to the toolbar. Tab entry
+    // keeps the guide's normal key handling. TV handles exits on capture.
+    if (row === 0 && event.key === "ArrowUp" && directional() && !event.shiftKey) return;
     const data = rowData(row);
     const programs = unitsIn(data?.programs ?? []);
     const here = which === "c" ? -1 : programs.findIndex((p) => String(p.start) === which);
     const current = here >= 0 ? programs[here]! : null;
-    // Up and down keep to the time of what's focused (as much of it as is in view).
-    const mid = current ? Math.max(current.start, Math.min(leftTime() + 20 * MINUTE, current.stop - 1)) : null;
+    // Keep the chosen instant across channels with different program lengths.
+    const mid = current
+      ? active?.at != null && active.at > current.start && active.at < current.stop
+        ? active.at
+        : current.start <= now && now < current.stop
+          ? now
+          : current.start
+      : null;
     const page = Math.max(1, Math.floor((view.height - timesH) / rowH) - 1);
     let next: Active | null = null;
     switch (event.key) {
@@ -559,21 +589,44 @@ export function Guide(props: {
   for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE)
     ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
 
-  // A half hour's label gives way to the now flag where they'd touch, as
-  // drawn: the label runs right of its mark and the flag is centered on now,
-  // and both widths change with the language and the TV's larger type. The
-  // mark itself stays.
+  // Keep the clock on the visible side of the sticky channel column.
+  // The line still marks the exact time. Don't pin a clock for an offscreen time.
   const ticksBox = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  function placeClock() {
     const box = ticksBox.current;
-    if (!box) return;
-    const flag = box.querySelector<HTMLElement>(".lv-now-flag")?.getBoundingClientRect();
+    const scroll = scroller.current;
+    if (!box || !scroll) return;
+    const flag = box.querySelector<HTMLElement>(".lv-now-flag");
+    if (flag) {
+      const now = Number(flag.dataset.x);
+      const left = scroll.scrollLeft;
+      const right = left + scroll.clientWidth - box.offsetLeft;
+      const center = clockCenter(now, left, right, flag.offsetWidth);
+      flag.style.visibility = center === null ? "hidden" : "";
+      if (center !== null) flag.style.left = center + "px";
+    }
+    // Measure in layout pixels, including on a zoomed TV.
+    const middle = flag?.offsetLeft ?? 0;
+    const radius = (flag?.offsetWidth ?? 0) / 2 + 6;
     for (const tick of box.querySelectorAll<HTMLElement>(".lv-tick")) {
-      const r = tick.getBoundingClientRect();
-      const covered = !!flag && flag.width > 0 && r.width > 0 && flag.left < r.right + 6 && flag.right > r.left - 6;
+      const covered =
+        !!flag &&
+        !flag.style.visibility &&
+        tick.offsetLeft < middle + radius &&
+        tick.offsetLeft + tick.offsetWidth > middle - radius;
       tick.classList.toggle("is-covered", covered);
     }
-  });
+  }
+  useLayoutEffect(placeClock);
+  useLayoutEffect(() => {
+    const scroll = scroller.current;
+    if (!scroll || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(placeClock);
+    observer.observe(scroll);
+    const flag = ticksBox.current?.querySelector(".lv-now-flag");
+    if (flag) observer.observe(flag);
+    return () => observer.disconnect();
+  }, [props.today]);
 
   return (
     <>
@@ -590,7 +643,24 @@ export function Guide(props: {
           </button>
         </p>
       )}
-      <div ref={panel} className="lv-guide" style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}>
+      <div
+        ref={panel}
+        className="lv-guide"
+        data-lv-guide=""
+        style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}
+      >
+        {onTv() && (
+          <div className="lv-focused">
+            {focused && (
+              <>
+                <bdi>{focused.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
+                <span>
+                  {timeOfDay(focused.start)} – {timeOfDay(focused.stop)}
+                </span>
+              </>
+            )}
+          </div>
+        )}
         <div ref={scroller} className="lv-guide-scroll" tabIndex={-1} onKeyDown={onKeyDown}>
           <div className="lv-times" aria-hidden="true">
             <span className="lv-corner">{props.label}</span>
@@ -601,7 +671,7 @@ export function Guide(props: {
                 </span>
               ))}
               {nowX !== null && nowX >= 0 && nowX <= width && (
-                <span className="lv-now-flag" style={{ left: nowX }}>
+                <span className="lv-now-flag" data-x={nowX}>
                   {timeOfDay(now)}
                 </span>
               )}

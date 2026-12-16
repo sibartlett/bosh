@@ -72,6 +72,8 @@ const paths = {
   hidden:
     "M3.5 3.5l17 17 M10.4 6.1A9 9 0 0 1 12 6c5 0 8.5 4 9.5 6-.5 1-1.4 2.3-2.7 3.4 M6.7 7.7C4.7 9 3.2 10.8 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-.9 M9.9 9.9a3 3 0 0 0 4.2 4.2",
   // A play gone by: a clock turned back, for Activity's History.
+  // Activity: a trace of what the server is doing.
+  activity: "M3 12h4l3-8 4 16 3-8h4",
   history: "M4.5 12a7.5 7.5 0 1 0 2.2-5.3 M4.5 4.5v4.6h4.6 M12 8v4l3 2",
   // Bosh's ticket mark, drawn as a line: a work a scan has just let in.
   ticket:

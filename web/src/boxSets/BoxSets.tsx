@@ -5,8 +5,9 @@
 // box set is drawn as a collection is: its cover the server's picture. The server has
 // applied the profile's limits: a limited profile reads only the films it
 // may watch, without the ones that aren't here or how many there are.
+import { SearchBack } from "../SearchBack";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, isAdmin, type Library, type Me, type WorkInfo } from "../api";
@@ -77,7 +78,7 @@ export function BoxSetCover({ set, className }: { set: Pick<Card, "poster" | "ha
 }
 
 /** A box set as a poster: its cover, its name and how many films, and its ⋯. */
-export function BoxSetCard({ set }: { set: Card }) {
+export function BoxSetCard({ set, searchFrom }: { set: Card; searchFrom?: string }) {
   const { t } = useTranslation("collections");
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
@@ -86,6 +87,7 @@ export function BoxSetCard({ set }: { set: Card }) {
     <Link
       className={set.hidden ? "entry bs-is-hidden" : "entry"}
       to={`/box-sets/${set.id}`}
+      state={searchFrom ? { searchFrom } : null}
       aria-label={t(set.hidden ? "boxSets.cardHidden" : "boxSets.card", {
         name: set.name,
         line,
@@ -305,10 +307,6 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const player = usePlayList();
   const [note, setNote] = useState<string | null>(null);
   const [failed, setFailed] = useState<string>();
-  const playRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (set && onTv()) playRef.current?.focus();
-  }, [!!set]);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error && !set) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!set)
@@ -349,11 +347,15 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
       setNote((error as Error).message);
     }
   };
-  const back = library && (
-    <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>
-      <Icon name="left" />
-      {t("boxSets.back", { name: library.name })}
-    </Link>
+  const back = (
+    <SearchBack art={!!backdrop}>
+      {library && (
+        <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>
+          <Icon name="left" />
+          {t("boxSets.back", { name: library.name })}
+        </Link>
+      )}
+    </SearchBack>
   );
   return (
     <div className="cl-page bs-page">
@@ -398,7 +400,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
           )}
           <div className="cl-actions">
             <button
-              ref={playRef}
+              data-page-start=""
               type="button"
               className="cl-play"
               aria-disabled={!next || undefined}

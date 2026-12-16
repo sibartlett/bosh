@@ -698,6 +698,34 @@ test("a profile changes its own look and autoplay, which show wherever its profi
   expect((await member.json()).details.reason).toBe("not_yours");
 });
 
+test("Continue Watching follows the next episode on Home and in TV Shows", async () => {
+  const fetch = transport();
+  const send = (path: string, method: string, body: object) => fetch(url(path), { method, body: JSON.stringify(body) });
+  const episodes = async (path = "/home") => {
+    const { rows } = await (await fetch(url(path))).json();
+    return rows.find(({ kind }) => kind === "continue_watching").items.filter((item) => item.episode);
+  };
+  const stop = async (work: string, position_ms: number) => {
+    const { session } = await (await send("/play", "POST", { work })).json();
+    expect((await send(`/playback/${session}/report`, "POST", { state: "stopped", position_ms })).ok).toBe(true);
+  };
+  await stop("gran-dillama", 100_000);
+  for (const path of ["/home", "/libraries/shows/home"]) {
+    expect(await episodes(path)).toMatchObject([{ id: "llamigos", episode: { next: true }, resume: null }]);
+  }
+  expect(await episodes("/libraries/movies/home")).toEqual([]);
+  await send("/works/llamigos/hidden", "PUT", { hidden: true });
+  expect(await episodes()).toEqual([]);
+  await send("/works/llamigos/hidden", "PUT", { hidden: false });
+  expect(await episodes()).toHaveLength(1);
+  await stop("llamigos", 20_000);
+  expect(await episodes()).toMatchObject([
+    { id: "llamigos", episode: { next: false }, resume: { position_ms: 20_000 } },
+  ]);
+  await stop("llamigos", 100_000);
+  expect(await episodes()).toEqual([]);
+});
+
 test("three titles autoplayed in a row ask whether anyone's still watching, until something is touched", async () => {
   const fetch = transport();
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });

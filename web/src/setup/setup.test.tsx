@@ -211,7 +211,11 @@ test("the code step says where to find the code, one way of running at a time", 
   const user = userEvent.setup();
   start("/setup");
   expect(await screen.findByRole("heading", { name: "Enter the setup code" })).toBeTruthy();
-  const where = screen.getByRole("region", { name: "Where to find the code" });
+  const summary = screen.getByText("Where to find the code");
+  const where = summary.closest("details")!;
+  expect(where.open).toBe(false);
+  await user.click(summary);
+  expect(where.open).toBe(true);
   expect(within(where).getByText("docker logs bosh")).toBeTruthy();
   expect(within(where).getByText("XXXX-XXXX-XXXX").tagName).toBe("MARK");
   expect(within(where).getByText(/Restarting the server makes a new code/)).toBeTruthy();
@@ -228,10 +232,21 @@ test("the code step says where to find the code, one way of running at a time", 
   expect(screen.queryByText("Finish setup later")).toBeNull();
 });
 
+test("an empty folder list opens Docker help", async () => {
+  docker = true;
+  midway(
+    { at: "libraries" },
+    { "GET /api/v1/folders": () => ({ status: 200, body: { path: null, parent: null, items: [], more: false } }) },
+  );
+  start("/setup/libraries");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Choose folder…" }));
+  await vi.waitFor(() => expect(screen.getByText("Can't find your folder?").closest("details")?.open).toBe(true));
+});
+
 test("outside Docker, the code step starts with the service's log", async () => {
   newServer();
   start("/setup");
-  const where = await screen.findByRole("region", { name: "Where to find the code" });
+  const where = (await screen.findByText("Where to find the code")).closest("details")!;
   expect((within(where).getByLabelText("Service") as HTMLInputElement).checked).toBe(true);
   expect(within(where).queryByText("docker logs bosh")).toBeNull();
 });
@@ -259,6 +274,7 @@ test("a wrong code is said beside the field", async () => {
   await user.type(await screen.findByLabelText("Setup code"), "ABCD-EFGH-JKLM");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
+  expect(screen.getByText("Where to find the code").closest("details")?.open).toBe(true);
   expect(screen.getByLabelText("Setup code").getAttribute("aria-invalid")).toBe("true");
 });
 
@@ -512,6 +528,11 @@ test("in Docker, Libraries says Bosh sees only the folders mounted into it", asy
   docker = true;
   midway({ at: "libraries" });
   start("/setup/libraries");
+  const user = userEvent.setup();
+  const help = await screen.findByText("Can't find your folder?");
+  expect(help.closest("details")?.open).toBe(false);
+  await user.click(help);
+  expect(help.closest("details")?.open).toBe(true);
   expect(await screen.findByText(/Bosh runs in Docker, so it sees only the folders you mount/)).toBeTruthy();
   expect(screen.getByText("-v /path/to/media:/media:ro")).toBeTruthy();
 });
@@ -528,6 +549,9 @@ test("Playback: what was found, limits changed, and Finish setup arrives", async
   const { sent } = midway({ at: "playback", done: ["server"], skipped: ["libraries"] });
   const user = userEvent.setup();
   start("/setup/playback");
+  const limits = await screen.findByText(/Playback limits/);
+  expect(limits.closest("details")?.open).toBe(false);
+  await user.click(limits);
   const found = await screen.findByRole("region", { name: "What Bosh found" });
   expect(within(found).getByText("Intel Quick Sync")).toBeTruthy();
   expect(within(found).getByText("4 cores")).toBeTruthy();
@@ -554,6 +578,7 @@ test("all streams can't be fewer than the video conversions", async () => {
   const { sent } = midway({ at: "playback" });
   const user = userEvent.setup();
   start("/setup/playback");
+  await user.click(await screen.findByText(/Playback limits/));
   for (let i = 0; i < 5; i++) await user.click(await screen.findByRole("button", { name: "More: Video conversions" }));
   await user.click(screen.getByRole("button", { name: "Fewer: All streams" }));
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
@@ -795,6 +820,7 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   docker = true;
   newServer();
   start("/setup");
+  await user.click(await screen.findByText("Where to find the code"));
   await user.click(await screen.findByRole("button", { name: "Copy" }));
   expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   expect(written).toEqual(["docker logs bosh"]);
@@ -855,24 +881,21 @@ test("a library added closes its form at once, so it isn't sent twice", async ()
   expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1);
 });
 
-test("a shows library added says it fills later, and the end doesn't say it's being read", async () => {
+test("setup offers only scannable kinds and starts reading shows", async () => {
   midway({ at: "libraries" });
   const user = userEvent.setup();
   start("/setup/libraries");
   await user.type(await screen.findByLabelText("Name"), "Shows");
-  await user.selectOptions(screen.getByLabelText("Kind"), "shows");
+  const kind = screen.getByLabelText("Kind") as HTMLSelectElement;
+  expect(Array.from(kind.options, (option) => option.value)).toEqual(["movies", "shows"]);
+  await user.selectOptions(kind, "shows");
   await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
-  expect(await within(screen.getByRole("main")).findByText(/Bosh reads movie libraries for now/)).toBeTruthy();
+  expect(await within(screen.getByRole("main")).findByText(/Added Shows. Its first scan has started/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  expect(
-    await screen.findByText(
-      "Bosh reads movie libraries for now. Add a movie library, and Home fills as Bosh reads it.",
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText(/It's reading/)).toBeNull();
+  expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
 });
 
 test("a server set up before setup's progress was kept goes Home from a step's address, and starts none", async () => {
@@ -977,7 +1000,26 @@ test("where the browser's storage is full, the steps taken still count", async (
   ).toBeTruthy();
 });
 
-test("the end of setup with movies and shows says only the films arrive now", async () => {
+test("Ready retries a failed library lookup instead of asking for another library", async () => {
+  let failed = true;
+  midway(
+    { at: "playback", finished: true },
+    {
+      "GET /api/v1/libraries": () =>
+        failed
+          ? { status: 500, body: { code: "internal", message: "Lookup failed." } }
+          : { status: 200, body: { items: [{ id: "l1", name: "Shows", kind: "shows" }] } },
+    },
+  );
+  start("/setup/ready");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("link", { name: "Add a library" })).toBeNull();
+  failed = false;
+  await userEvent.click(retry);
+  expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
+});
+
+test("the end of setup counts both movies and shows", async () => {
   midway(
     { at: "playback", finished: true },
     {
@@ -994,9 +1036,7 @@ test("the end of setup with movies and shows says only the films arrive now", as
   );
   start("/setup/ready");
   expect(
-    await screen.findByText(
-      "It's reading your movie library now. Films arrive on Home as they're found, and each plays as soon as it's there.",
-    ),
+    await screen.findByText("It's reading your 2 libraries now. Titles appear on Home as they're found."),
   ).toBeTruthy();
 });
 

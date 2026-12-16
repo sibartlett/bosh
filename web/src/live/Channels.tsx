@@ -521,7 +521,7 @@ function ChannelRow(props: {
   const spoken = regionedName(c.name, c.region);
   return (
     <li className={cx("live-row", props.picked && "bg-tint-soft")}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-1 pl-1">
+      <div data-nav-row="" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-1 pl-1">
         <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
           <input
             type="checkbox"
@@ -627,7 +627,7 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
   let previous = 0;
   const go = (n: number) => {
     onPage(n);
-    document.getElementById("main")?.scrollIntoView?.({ block: "start" });
+    window.scrollTo?.({ top: 0 });
   };
   return (
     <nav aria-label={t("channels.pages")} className="flex flex-wrap items-center justify-center gap-1 pt-2">

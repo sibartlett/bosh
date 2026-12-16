@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.profile_id AS \"profile!: Uuid\", p.work_id AS \"work!: Uuid\", p.position, p.duration,\n                      p.updated\n               FROM progress p JOIN works w ON w.id = p.work_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND p.profile_id IN (SELECT unhex(value) FROM json_each(?2))\n               ORDER BY p.updated",
+  "query": "SELECT p.profile_id AS \"profile!: Uuid\", p.work_id AS \"work!: Uuid\", p.position, p.updated,\n                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS \"duration?: i64\"\n               FROM progress p JOIN works w ON w.id = p.work_id\n               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND p.profile_id IN (SELECT unhex(value) FROM json_each(?2))\n               ORDER BY p.updated",
   "describe": {
     "columns": [
       {
@@ -37,19 +37,8 @@
         }
       },
       {
-        "name": "duration",
-        "ordinal": 3,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "progress",
-            "name": "duration"
-          }
-        }
-      },
-      {
         "name": "updated",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -57,6 +46,12 @@
             "name": "updated"
           }
         }
+      },
+      {
+        "name": "duration?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -66,9 +61,9 @@
       false,
       false,
       false,
-      true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "e86e82b445be2189f1974a9621df732ada5c311ae573818f387d50881185509b"
+  "hash": "da7ab71dc5813e4d816a01bfd4bbe40d869b7857414f190286ba98440d924722"
 }

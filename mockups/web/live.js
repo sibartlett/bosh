@@ -1594,6 +1594,7 @@
         empty
           ? `<div class="empty-state lv-empty">${icon("search")}<h2>No channel called “${esc(S.find)}”</h2><p>Try its number, or part of its name.</p><button type="button" data-lv-clear>Show every channel</button></div>`
           : `<div class="lv-guide" style="--ppm:${ppm}px;--w:${width}px" data-lv-guide>
+        <div class="lv-selection" aria-hidden="true"></div>
         <div class="lv-guide-scroll" tabindex="-1">
           <div class="lv-times" aria-hidden="true"><span class="lv-corner">${dayLabel(d)}</span><div class="lv-ticks" style="width:${width}px">${ticks.join("")}${d === 0 ? `<span class="lv-now-flag" style="left:${nowX}px">${clock(NOW)}</span>` : ""}</div></div>
           <div class="lv-rows" role="grid" aria-label="Guide, ${dayLong(d)}" aria-rowcount="${total}">${rows}
@@ -1864,7 +1865,19 @@
     const target = S.day === 0 ? nowLeft() : (18 * 60 - FROM) * PPM();
     sc.scrollLeft = keepX ?? target;
     // A section's heading spans what's in view, not the whole day.
-    const fit = () => g.style.setProperty("--scw", sc.clientWidth + "px");
+    const flag = g.querySelector(".lv-now-flag");
+    const placeClock = () => {
+      if (!flag) return;
+      const left = sc.scrollLeft,
+        right = left + sc.clientWidth - flag.parentElement.offsetLeft;
+      const half = flag.offsetWidth / 2;
+      flag.style.visibility = nowX < left || nowX > right ? "hidden" : "";
+      flag.style.left = Math.max(left + half, Math.min(right - half, nowX)) + "px";
+    };
+    const fit = () => {
+      g.style.setProperty("--scw", sc.clientWidth + "px");
+      placeClock();
+    };
     fit();
     new ResizeObserver(fit).observe(sc);
     // A long list draws its window: measured once, so phones' and TVs' row heights count.
@@ -1896,7 +1909,10 @@
       "scroll",
       () => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => fillWindow());
+        raf = requestAnimationFrame(() => {
+          placeClock();
+          fillWindow();
+        });
       },
       { passive: true },
     );
@@ -1912,11 +1928,26 @@
       x.tabIndex = -1;
     });
     if (first) first.tabIndex = 0;
+    if (isTV()) {
+      const selection = g.querySelector(".lv-selection");
+      const describe = (cell) => {
+        const program = cell.dataset.lvProgram && progById(cell.dataset.lvProgram);
+        selection.textContent = program
+          ? program.title + " · " + span(program.at, program.at + program.len)
+          : cell.getAttribute("aria-label");
+      };
+      if (first) describe(first);
+      g.addEventListener("focusin", (event) => {
+        if (event.target.matches(".lv-cell, .lv-chan-link")) describe(event.target);
+      });
+    }
     if (focusId && first) {
       first.focus({ preventScroll: true });
       first.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
+  // Keep a time on the guide, independent of scroll position and program length.
+  let guideAnchor;
   function moveInGuide(from, key) {
     const g = from.closest("[data-lv-guide]");
     let row = from.closest(".lv-row"),
@@ -1932,8 +1963,8 @@
       row = from.closest(".lv-row");
       rows = [...g.querySelectorAll(".lv-row")];
     }
-    const r = from.getBoundingClientRect(),
-      mid = r.left + Math.min(r.width, 160) / 2;
+    const time =
+      guideAnchor?.cell === from ? guideAnchor.time : from.matches(".is-now") ? NOW : FROM + from.offsetLeft / PPM();
     let to = null;
     if (key === "ArrowLeft" || key === "ArrowRight") {
       const here = [...row.querySelectorAll(".lv-chan-link, .lv-cell")];
@@ -1947,21 +1978,24 @@
       if (from.matches(".lv-chan-link")) to = next.querySelector(".lv-chan-link");
       else {
         const cs = [...next.querySelectorAll(".lv-cell")];
-        to =
-          cs.find((c) => {
-            const b = c.getBoundingClientRect();
-            return b.left <= mid && mid < b.right;
-          }) ||
-          cs.find((c) => c.getBoundingClientRect().right > mid) ||
-          next.querySelector(".lv-chan-link");
+        const x = (time - FROM) * PPM();
+        to = cs.find((c) => c.offsetLeft + c.offsetWidth + 2 > x) || cs.at(-1) || next.querySelector(".lv-chan-link");
       }
     }
     if (!to) return false;
     g.querySelectorAll('[tabindex="0"]').forEach((x) => {
       if (x.matches(".lv-cell, .lv-chan-link")) x.tabIndex = -1;
     });
+    guideAnchor = step ? { cell: to, time } : null;
     to.tabIndex = 0;
     to.focus({ preventScroll: true });
+    if (step) {
+      const sc = g.querySelector(".lv-guide-scroll");
+      const left = sc.scrollLeft;
+      to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      sc.scrollLeft = left;
+      return true;
+    }
     to.scrollIntoView({
       block: "nearest",
       inline: to.matches(".lv-chan-link") ? "nearest" : "center",
@@ -2287,9 +2321,10 @@
     const canFix = seesRule(missed.r);
     const who = (x) =>
       seesRule(x.r) ? (mock.admin && !mine(x.r) ? `${esc(nameOf(x.r.by))}’s` : "Your") : "Another profile’s";
-    return `<section class="lv-clash" aria-labelledby="clash-h">
-      <div class="lv-clash-head">${icon("alert")}<div><h2 id="clash-h">${dayLabel(k.day)} at ${clock(k.at)}: 3 recordings, 2 connections</h2>
-        <p>${esc(k.provider.name)} plays 2 channels at once. The lowest priority, <strong>${seesRule(missed.r) ? esc(missed.p.title) : "another recording"}</strong>, will be missed unless something changes.</p></div></div>
+    const title = seesRule(missed.r) ? esc(missed.p.title) : "Another recording";
+    return `<details class="lv-clash">
+      <summary>${icon("alert")}<span><strong>${title} will be missed</strong><small>${dayLabel(k.day)} at ${clock(k.at)} · 3 recordings, 2 connections</small></span></summary>
+      <p class="lv-clash-label">${esc(k.provider.name)} can record two channels at once. ${title} has the lowest priority.</p>
       <ol class="lv-clash-list">${k.list
         .map(
           (
@@ -2308,7 +2343,7 @@
       </div>`
           : `<p class="lv-clash-label">${mock.admin ? "" : "It isn’t yours to change: ask whoever made the rule."}</p>`
       }
-    </section>`;
+    </details>`;
   }
   // What ended: a row each with its time, the channel's plate, what it is (a link to its work once recorded), how it went, and Delete.
   function recordedList() {
@@ -2444,10 +2479,10 @@
     const sample = (parts.find((x) => x?.startsWith("state-")) || "").slice(6);
     // Where it plays: a device the address names (Watch on, just this time), else the
     // device already playing this channel for this profile (its remote opens), else
-    // where Play goes. "here" is this browser, just this time. A TV's browser never casts.
+    // where Play goes. "here" is this browser, just this time.
     const onArg = parts.find((x) => /^on-\d+$/.test(x || ""));
-    let to = isTV() || parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
-    if (to !== null && !devices[to]) to = null;
+    let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
+    if (to !== null && (!devices[to] || ownPlayer(to))) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && !LP.state) to = null;
     if ((sample && !sample.startsWith("cast-")) || sample.startsWith("cast-panel")) to = null;
@@ -2567,7 +2602,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : "Leave the player (it keeps playing)"}" title="${LP.state ? "Back to the guide" : "Leave the player"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
@@ -2705,7 +2740,7 @@
   }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() {
-    return isTV() ? null : selectedDevice;
+    return selectedDevice !== null && ownPlayer(selectedDevice) ? null : selectedDevice;
   }
   // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
   function staySuffix() {
@@ -2765,18 +2800,17 @@
     if (on !== null)
       return `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon("cast")}Open ${esc(devName(on))}’s remote</a>`;
     const main = `<a class="lv-btn primary" href="#live/watch/${c.id}${to !== null ? "/on-" + to : ""}" data-lv-go>${icon(to !== null ? "cast" : "play")}Watch${to !== null ? ` on ${esc(devName(to))}` : ""}</a>`;
-    if (isTV()) return main;
+    if (!devices.some((_, i) => !ownPlayer(i))) return main;
     return `<span class="lv-split">${main}<button type="button" class="lv-btn primary lv-split-more" popovertarget="lv-watch-where" aria-label="More ways to watch" title="More ways to watch">${icon("down")}</button></span>
       <div class="flyout more-menu where-menu lv-where" id="lv-watch-where" popover aria-label="Where to watch">
         <p class="menu-head">Just this time</p>
         <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind</small></span></a>
-        ${devices.map(([name, kind], i) => `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`).join("")}
+        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`)).join("")}
         <div class="where-default"><p>Play and Resume go to <strong>${to !== null ? esc(devName(to)) : "This browser"}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play and Resume go">Change</button></div>
       </div>`;
   }
   // The player's cast button: Watch on another device; on the remote, the device it plays on.
   function castButton() {
-    if (isTV()) return "";
     const open = `aria-expanded="${LP.panel === "cast"}" aria-controls="lv-cast"`;
     if (LP.cast === null)
       return `<button class="p-button lv-castbtn" data-lv-p="cast" aria-label="Watch on another device" title="Watch on another device" ${open}>${icon("cast")}</button>`;
@@ -2784,7 +2818,6 @@
     return `<button class="p-button lv-castbtn is-on" data-lv-p="cast" aria-label="Playing on ${d}: choose where it plays" title="Playing on ${d}" ${open}>${icon("cast")}<span>${d}</span></button>`;
   }
   function castPanel(c) {
-    if (isTV()) return "";
     const here = LP.cast === null;
     const hint = here
       ? LP.behind >= 2
@@ -2796,7 +2829,7 @@
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
         <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "lv-castcheck") : ""}</button>
-        ${devices.map(([name, kind], i) => `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "lv-castcheck") : ""}</button>`).join("")}
+        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "lv-castcheck") : ""}</button>`)).join("")}
       </div></div>`;
   }
   // Choosing where in the player's panel: like the top bar's choice, it moves the channel there and makes it where Play goes.
@@ -2948,7 +2981,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : `Leave the remote (${d} keeps playing)`}" title="${LP.state ? "Back to the guide" : "Leave the remote"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon("stop")}</button>`}
@@ -3202,7 +3235,7 @@
       const dev = b.closest("#device-list [data-device]");
       if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
         const i = Number(dev.dataset.device);
-        if (i === selectedDevice) return;
+        if (i === selectedDevice || ownPlayer(i)) return;
         e.stopPropagation();
         moveToDevice(i);
         updateDevices();
@@ -3249,11 +3282,13 @@
       const m = e.target,
         b = dlg.querySelector(".lv-split-more");
       if (!b) return;
-      const r = b.getBoundingClientRect(),
+      const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const rect = b.getBoundingClientRect(),
+        r = { top: rect.top / zoom, bottom: rect.bottom / zoom, right: rect.right / zoom },
         w = m.offsetWidth,
         h = m.offsetHeight,
-        vw = document.documentElement.clientWidth,
-        vh = document.documentElement.clientHeight;
+        vw = document.documentElement.clientWidth / zoom,
+        vh = document.documentElement.clientHeight / zoom;
       if (matchMedia("(max-width:680px)").matches) {
         m.style.cssText = "";
         return;
@@ -3283,7 +3318,7 @@
           ? `<p class="p-hint">${recMark(recNow(p) ? "Recording now" : "Will record")} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ""}, to ${clock(p.at + p.len + (ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).after : 2))}.</p>
         <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).id : "new-" + p.id}">${icon("pencil")}${ruleOf(p) && seesRule(ruleOf(p)) ? "Change the rule" : "Recording options"}${icon("right")}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon("close")}Stop recording this</button>` : ""}</div>`
           : `<div class="p-rows lv-recrows">
-          <button class="p-row" data-lv-p="rec-one">${icon("rec")}<span>This ${workOf(p)?.kind === "film" ? "movie" : "program"}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
+          <button class="p-row" data-lv-p="rec-one">${icon("rec")}<span>Record ${NOW > p.at ? "the rest of " : ""}${esc(p.title)}<small>${NOW > p.at ? `The first ${mins(NOW - p.at)} won’t be recorded.` : "Starts now."}</small></span></button>
           ${series ? `<button class="p-row" data-lv-p="rec-series">${icon("series")}<span>The series<small>Every episode of ${esc(p.title)} the guide shows, on any channel</small></span></button>` : ""}
           <a class="p-row" href="#live/rule/new-${p.id}">${icon("pencil")}<span>Options<small>Padding, how many to keep, priority</small></span>${icon("right")}</a>
         </div>`
@@ -3788,6 +3823,7 @@
       return;
     }
     if (t.closest("[data-lv-now]")) {
+      guideAnchor = null;
       if (S.day) {
         location.hash = "#live";
         return;
@@ -3797,7 +3833,13 @@
         left: Math.max(0, nowLeft()),
         behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       });
-      view.querySelector(".lv-cell.is-now")?.focus({ preventScroll: true });
+      const now = view.querySelector(".lv-cell.is-now");
+      if (now) {
+        const previous = sc.querySelector('[tabindex="0"]');
+        if (previous) previous.tabIndex = -1;
+        now.tabIndex = 0;
+        now.focus({ preventScroll: true });
+      }
       return;
     }
     if (t.closest("[data-lv-clear]")) {
@@ -3906,6 +3948,12 @@
     }
     const fix = t.closest("[data-lv-fix]");
     if (fix) {
+      const displaced = seesRule(ruleById("r-desk")) ? "The Night Desk" : "Another recording";
+      if (
+        fix.dataset.lvFix === "priority" &&
+        !confirm(`Raise Ted Lasso to high priority? Ted Lasso will record. ${displaced} will be missed.`)
+      )
+        return;
       S.fixed = fix.dataset.lvFix;
       if (S.fixed === "priority") {
         ruleById("r-lasso").priority = "high";
@@ -3914,7 +3962,7 @@
       S.flash =
         S.fixed === "airing"
           ? "Ted Lasso records on Friday at 11:05 PM instead. Thursday’s conflict is gone."
-          : "Ted Lasso is high priority now. The Night Desk will be missed on Thursday.";
+          : `Ted Lasso is high priority now. ${displaced} will be missed on Thursday.`;
       route();
       view.querySelector(".lv-notice.good")?.focus();
       return;

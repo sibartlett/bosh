@@ -19,6 +19,21 @@
 .rail-foot {
   margin-top: auto;
 }
+/* "2 playing", at the row's end; said again for the TV's open sidebar, which resets a name's margins. */
+.rail-count,
+html.tv .rail:focus-within .rail-name.rail-count {
+  margin-inline-start: auto;
+}
+/* Something is playing: a dot on Activity's icon, for a sidebar closed to its icons. */
+.rail-dot {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-primary-strong);
+}
 .rail-toggle {
   display: grid;
   place-items: center;
@@ -103,6 +118,39 @@
   .shell[data-rail="collapsed"] {
     --rail-width: 72px;
   }
+  /* TV opens over the content. The grid and the icon positions stay put. */
+  html.tv .shell {
+    --rail-width: 88px;
+  }
+  html.tv .rail {
+    z-index: 35;
+    width: var(--rail-width);
+    height: calc(100dvh / var(--tv-zoom, 1));
+    padding-inline: 12px;
+    scroll-padding-block: 12px;
+    scrollbar-width: none;
+  }
+  html.tv .rail:focus-within {
+    width: min(300px, 55vw);
+    box-shadow: var(--shadow-lg);
+  }
+  html.tv .rail-head {
+    height: 38px;
+    flex: none;
+    padding-inline-start: 15px;
+  }
+  html.tv .rail :is(.rail-nav, .rail-foot) a {
+    position: relative;
+    min-height: 48px;
+    padding-inline: 18px;
+    white-space: nowrap;
+  }
+  html.tv .rail svg:not(.brand-logo, .brand-icon) {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+
   /* Moving: the column eases between its widths; the names go at once
      when it closes and the widening sidebar uncovers them when it opens.
      Only after a press, never on the first draw. */
@@ -143,10 +191,12 @@
     flex-direction: column;
     padding-inline: 0;
   }
-  .shell[data-rail="collapsed"] .rail-head .brand-logo {
+  .shell[data-rail="collapsed"] .rail-head .brand-logo,
+  html.tv .rail .brand-logo {
     display: none;
   }
-  .shell[data-rail="collapsed"] .rail-head .brand-icon {
+  .shell[data-rail="collapsed"] .rail-head .brand-icon,
+  html.tv .rail .brand-icon {
     display: block;
     width: 34px;
     height: 34px;
@@ -166,11 +216,13 @@
     margin-inline-start: 0;
   }
   /* The names stay in the page for screen readers, out of sight. */
-  .shell[data-rail="collapsed"] .rail-name {
+  .shell[data-rail="collapsed"] .rail-name,
+  html.tv .rail .rail-name {
     @apply sr-only;
   }
   /* "Libraries" becomes a hairline, as on the TV. */
-  .shell[data-rail="collapsed"] .rail-label {
+  .shell[data-rail="collapsed"] .rail-label,
+  html.tv .rail .rail-label {
     height: 1px;
     margin: 16px 8px;
     padding: 0;
@@ -182,7 +234,8 @@
     padding-inline-start: 6px;
   }
   /* A library whose icon another shares carries its initial, as on the TV. */
-  .shell[data-rail="collapsed"] .rail-initial {
+  .shell[data-rail="collapsed"] .rail-initial,
+  html.tv .rail .rail-initial {
     display: block;
     position: absolute;
     right: 3px;
@@ -195,6 +248,19 @@
     color: var(--color-on-night);
     font: 700 10px / 15px var(--font-sans);
     text-align: center;
+  }
+
+  /* Make the closed state the default. Nested :not(:focus-within)
+     forces expensive style updates on every focus change in WebKit. */
+  html.tv .rail:focus-within .brand-logo {
+    display: block;
+  }
+  html.tv .rail:focus-within .brand-icon,
+  html.tv .rail:focus-within .rail-initial {
+    display: none;
+  }
+  html.tv .rail:focus-within .rail-name {
+    @apply not-sr-only truncate;
   }
 }
 

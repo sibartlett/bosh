@@ -8,7 +8,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, streamsEvents } from "../api";
 import { i18n } from "../i18n";
 import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
-import { onTv } from "../shell/tv";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */
@@ -27,20 +26,13 @@ export function hasVolume(target: Target): boolean {
   return target.kind === "google_cast" && target.can.includes("volume");
 }
 
-/** Whether this browser casts at all: a TV's doesn't. */
-export function casts(): boolean {
-  return !onTv();
-}
-
 /** The devices this profile may cast a channel to, as the cast menu lists them. */
 export function channelDevices(remote: Remote): Target[] {
-  if (!casts()) return [];
   return remote.targets.filter((t) => t.reachable && castsChannels(t));
 }
 
 /** Where Watch goes: the device Play goes to, when it takes a channel; else null (this browser). */
 export function watchGoesTo(remote: Remote): Target | null {
-  if (!casts()) return null;
   const on = playsOn(remote);
   return on && castsChannels(on) ? on : null;
 }
@@ -52,7 +44,6 @@ function playsAChannel(target: Target): boolean {
 
 /** The device playing `channel` for this profile, if any. */
 export function castOf(remote: Remote, channel: string): Target | null {
-  if (!casts()) return null;
   return (
     remote.targets.find(
       (t) => t.reachable && castsChannels(t) && playsAChannel(t) && t.state.channel?.id === channel,
@@ -64,7 +55,6 @@ export function castOf(remote: Remote, channel: string): Target | null {
 export function useChannelCasts(): ReadonlyMap<string, Target> {
   const remote = useRemote();
   const found = new Map<string, Target>();
-  if (!casts()) return found;
   for (const target of remote.targets) {
     const channel = target.state.channel;
     if (channel && target.reachable && castsChannels(target) && playsAChannel(target) && !found.has(channel.id))

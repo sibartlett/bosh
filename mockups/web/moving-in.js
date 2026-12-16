@@ -316,21 +316,15 @@
 
   function introPage() {
     const choosing = M.state === "planning";
-    return `${A.areaHead("moving-in")}${flash()}
+    return `${A.areaHead("moving-in", { title: "Move from Plex" })}${flash()}
       ${choosing ? `<div class="notice trouble mv-resume" role="status">${svg("mvMove")}<div><p><strong>You were choosing what comes over from ${esc(PLEX.name)}.</strong> Nothing has been brought yet.</p><a class="btn secondary" href="${at}/plan/libraries">Go on choosing</a></div></div>` : ""}
-      <section class="mv-intro" aria-labelledby="mv-intro-h">
-        <h2 id="mv-intro-h">From Plex, without starting again</h2>
-        <p class="area-sub">Everyone keeps their place in every show. Bosh only reads from Plex and never changes it, so Plex keeps working until you're ready to turn it off.</p>
-        <ol class="mv-how">
-          <li><span class="mv-how-n">1</span><div><strong>Sign in with Plex</strong><p>With the Plex account that owns the server. Bosh forgets the sign-in when the move ends.</p></div></li>
-          <li><span class="mv-how-n">2</span><div><strong>Check what was found</strong><p>Where each library goes, who becomes which profile, and what to bring. Nothing is written yet.</p></div></li>
-          <li><span class="mv-how-n">3</span><div><strong>Move in</strong><p>Bosh backs up first, then brings it over while Plex keeps playing. Run it again later to catch up.</p></div></li>
-        </ol>
+      <div class="mv-intro">
+        <p class="area-sub">Sign in as the server owner to review what to bring over without changing Plex.</p>
         <div class="row-actions mv-start">
           <button type="button" class="btn primary" data-mv-signin>${svg("mvMove")}Sign in with Plex</button>
           <a class="btn quiet" href="${at}/connect/token">Use a server address and token instead</a>
         </div>
-      </section>
+      </div>
       <section class="pb-section mv-lists" aria-label="What comes over and what stays behind">
         <div><h2>Comes over</h2><ul class="mv-bullets">
           <li>Movie and show libraries, into the ones here that have their files, or new ones</li>
@@ -437,7 +431,7 @@
         chosen = M.askChosen[l.id],
         dir = M.askOpen[l.id];
       const q = `Where is <span class="mono">${esc(l.plex[0])}</span> on this server?`;
-      const needs = !chosen && M.triedOn;
+      const needs = !fixing && !chosen && M.triedOn;
       const kids = dir !== undefined ? PICK[dir] || [] : [];
       const panel =
         dir === undefined
@@ -459,6 +453,9 @@
     return `<p class="mv-dest quiet">${svg("minus")}<span>Stays behind: Bosh has no photo libraries.</span></p>`;
   }
   function libsPage() {
+    // Keep rows stable as folders are confirmed.
+    const rank = { ask: 0, check: 1, new: 2, here: 3, behind: 4 };
+    const ordered = [...LIBS].sort((a, b) => rank[a.fate] - rank[b.fate]);
     const found = LIBS.filter((l) => l.fate === "new").length,
       ask = LIBS.filter((l) => fateOf(l) === "ask").length,
       check = LIBS.filter((l) => fateOf(l) === "check").length;
@@ -471,15 +468,17 @@
     };
     return `${A.areaHead("moving-in", { title: `What's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("libraries")}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">Plex and Bosh see the same files at different paths here (Plex <span class="mono">/data/media</span>, Bosh <span class="mono">/volume1/media</span>). Bosh found ${found === 1 ? "one new folder" : `${found} new folders`} by Plex's own files${ask || check ? `; ${and([check ? `${check} ${check === 1 ? "library needs" : "libraries need"} a look` : "", ask ? `${ask} ${ask === 1 ? "folder" : "folders"} it couldn't find` : ""].filter(Boolean))}.` : "."}</p>
-      <ul class="mv-libs">${LIBS.map((l) => {
-        const fate = fateOf(l),
-          off = !!M.off[l.id],
-          behind = fate === "behind";
-        return `<li class="mv-lib${off ? " is-off" : ""}${behind ? " is-behind" : ""}${fate === "ask" || fate === "check" ? " is-look" : ""}" id="${l.id}">
+      <ul class="mv-libs">${ordered
+        .map((l) => {
+          const fate = fateOf(l),
+            off = !!M.off[l.id],
+            behind = fate === "behind";
+          return `<li class="mv-lib${off ? " is-off" : ""}${behind ? " is-behind" : ""}${fate === "ask" || fate === "check" ? " is-look" : ""}" id="${l.id}">
           <div class="mv-lib-head"><span class="lib-kind">${svg(kindIcon(l.kind))}</span><div class="mv-lib-title"><h3>${esc(l.name)}</h3><p>${l.count}</p></div>${pills[fate]}
           ${behind ? "" : `<label class="switch mv-bring" for="mv-bring-${l.id}"><input type="checkbox" role="switch" id="mv-bring-${l.id}" data-mv-lib="${l.id}"${off ? "" : " checked"}><span class="track" aria-hidden="true"></span><span class="switch-label">Bring it<span class="adm-sr">: ${esc(l.name)}</span></span></label>`}</div>
           <div class="mv-lib-body">${off ? `<p class="mv-dest quiet">${svg("minus")}<span>Left out. Nothing in it comes over, and nobody's history of it.</span></p>` : folderLine(l)}</div></li>`;
-      }).join("")}</ul>
+        })
+        .join("")}</ul>
       ${libsFoot()}`;
   }
   // Continue doesn't go on while a library is brought without its folder.
@@ -490,6 +489,9 @@
 
   // What each Home user becomes. A member with their own Plex account may
   // also become an account of their own; a name already here can be joined.
+  function pinField(p) {
+    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
+  }
   function personRow(p) {
     const b = M.becomes[p.id],
       out = b === "out";
@@ -522,7 +524,7 @@
         : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
     const pin =
       p.pin && p.plex !== "owner" && !out
-        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`}</div>`
+        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : pinField(p)}</div>`
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
@@ -564,19 +566,21 @@
   }
 
   // The last look, the dry run's sum: what comes, what doesn't, and what happens first.
+  const review = at + "/plan/check";
+  const correction = (step, item, label) =>
+    `<a class="mv-correct" href="${at}/plan/${step}/${item.id}" aria-label="${label} for ${esc(item.name)}">${label}</a>`;
   function checkPage() {
     const c = counts(),
       libs = libsComing();
-    const some = (names) =>
-      names.length > 4 ? `${and([...names.slice(0, 3), `${names.length - 3} more`])}` : and(names);
     const left = [
       ...LIBS.filter((l) => M.off[l.id] || fateOf(l) === "ask").map(
         (l) =>
-          `${esc(l.name)}${fateOf(l) === "ask" && !M.off[l.id] ? ": Bosh doesn't know where its folder is" : ", left out"}`,
+          `${esc(l.name)}${M.off[l.id] ? ", left out" : `: Folder not found. ${correction("libraries", l, "Choose folder")}`}`,
       ),
       "Photos: Bosh has no photos",
       ...PEOPLE.filter((p) => !c.people.includes(p)).map(
-        (p) => `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(p.name)}'s PIN`}`,
+        (p) =>
+          `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(p.name)}'s PIN. ${correction("people", p, "Enter PIN")}`}`,
       ),
       `${and(FRIENDS)}: friends, not Home`,
     ];
@@ -608,9 +612,8 @@
             ["mvTag", "Nothing twice: what was brought before, and what changed here since, stays as it is"],
           ]
         : [
-            // Names, the first three and how many more past four.
-            libs.length ? ["film", some(libs.map((l) => esc(l.name)))] : null,
-            c.people.length ? ["mvPerson", some(c.people.map((p) => esc(p.name)))] : null,
+            libs.length ? ["film", and(libs.map((l) => esc(l.name)))] : null,
+            c.people.length ? ["mvPerson", and(c.people.map((p) => esc(p.name)))] : null,
             M.bring.history
               ? [
                   "mvPlayed",
@@ -925,7 +928,10 @@
 
   /* ---------- The area ---------- */
 
+  // Only the review's correction links bypass the remaining wizard steps.
+  let fixing;
   function page(parts) {
+    fixing = null;
     const [, , sub = "", sub2 = ""] = parts;
     if (sub === "connect") return connectPage(sub2);
     if (M.catching && sub === "plan" && sub2 === "check") return checkPage();
@@ -934,6 +940,20 @@
     if (sub === "plan") {
       if (M.state === "never") return introPage();
       if (!M.looked) return lookingPage();
+      const id = parts[4];
+      if (id && sub2 === "libraries") fixing = LIBS.find((l) => l.id === id && !M.off[id] && fateOf(l) === "ask");
+      if (id && sub2 === "people")
+        fixing = PEOPLE.find(
+          (p) => p.id === id && p.pin && !M.pins[id] && M.becomes[id] !== "out" && p.plex !== "owner",
+        );
+      if (fixing) {
+        const folder = sub2 === "libraries";
+        const title = folder ? "Choose a folder for " + fixing.name : "Enter " + fixing.name + "’s PIN";
+        return (
+          A.areaHead("moving-in", { title, back: [review, "Back to review"] }) +
+          (folder ? folderLine(fixing) : pinField(fixing))
+        );
+      }
       return (
         { libraries: libsPage, people: peoplePage, bring: bringPage, check: checkPage }[sub2 || "libraries"]?.() ||
         libsPage()
@@ -1034,6 +1054,33 @@
 
   /* ---------- What it does ---------- */
 
+  // Run after the page's normal hash navigation has focused main.
+  window.addEventListener("hashchange", (event) => {
+    if (!location.hash.startsWith(at + "/plan/")) return;
+    const previous = new URL(event.oldURL).hash;
+    if (
+      location.hash === review &&
+      (previous.startsWith(at + "/plan/libraries/") || previous.startsWith(at + "/plan/people/"))
+    ) {
+      const heading = view.querySelector(".settings-body .flash, #mv-stays-h");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+        heading.scrollIntoView({ block: "center" });
+      }
+    } else if (fixing && location.hash.endsWith("/" + fixing.id)) {
+      const field = document.getElementById("mv-pin-" + fixing.id);
+      const button = document.getElementById("mv-ask-" + fixing.id);
+      if (button?.getAttribute("aria-expanded") === "false") button.click();
+      const target = field || document.getElementById("mv-pick-" + fixing.id);
+      target?.focus();
+      target?.scrollIntoView({ block: "center" });
+    }
+  });
+  function finishCorrection() {
+    M.flash = esc(fixing.name) + " will come over.";
+    location.replace(review);
+  }
   const redraw = (focus) => {
     const y = scrollY;
     route();
@@ -1109,7 +1156,8 @@
         if (/anime/i.test(v)) {
           M.asked[id] = v;
           save();
-          redraw(`#${id} h3`);
+          if (fixing?.id === id) finishCorrection();
+          else redraw(`#${id} h3`);
           A.say(`Found: all 640 of Plex's Anime files are in ${v}.`);
         } else {
           M.askErr[id] = v;
@@ -1305,7 +1353,8 @@
         M.pins[id] = "checked";
         delete M.typed[`mv-pin-${id}`];
         save();
-        redraw(`[data-mv-pin-clear="${id}"]`);
+        if (fixing?.id === id) finishCorrection();
+        else redraw(`[data-mv-pin-clear="${id}"]`);
       }, 800);
     }
   });

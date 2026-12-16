@@ -139,7 +139,7 @@
   font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .credit-search:focus-within {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .credit-group {
@@ -816,6 +816,10 @@ html.tv .adm-dialog.wide {
 }
 .section-links a:hover {
   background: var(--color-sunken);
+}
+/* Keep the ring clear of adjacent tabs and the scrolling strip's edges. */
+.section-links a:focus-visible {
+  outline-offset: -3px;
 }
 .section-links a[aria-current] {
   background: var(--color-raised);

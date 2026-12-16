@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, isAdmin, type Me, type WorkInfo } from "../api";
+import { SearchBack } from "../SearchBack";
 import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
 import { wideWidths } from "../pictures";
 import { NothingHere } from "../nothingHere";
@@ -181,20 +182,24 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             eager
             onError={() => setFailed(backdrop.address)}
           />
+          <SearchBack art>
+            {library && (
+              <Link className="back on-art" to={`/libraries/${library.id}/collections`}>
+                <Icon name="left" />
+                {t("page.back", { name: library.name })}
+              </Link>
+            )}
+          </SearchBack>
+        </div>
+      ) : (
+        <SearchBack plainClass="cl-back">
           {library && (
-            <Link className="back on-art" to={`/libraries/${library.id}/collections`}>
+            <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
               <Icon name="left" />
               {t("page.back", { name: library.name })}
             </Link>
           )}
-        </div>
-      ) : (
-        library && (
-          <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
-            <Icon name="left" />
-            {t("page.back", { name: library.name })}
-          </Link>
-        )
+        </SearchBack>
       )}
       <Stale
         className="cl-stale"
