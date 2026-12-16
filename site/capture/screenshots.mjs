@@ -117,7 +117,10 @@ async function scheduleGuideRecording(page) {
   await dialog.getByRole("button", { name: "Recording options", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("gridcell", { name: /^Blender Open Movies,.*Records tonight at 8:30 PM/ }).waitFor();
+  const recorded = page.getByRole("gridcell", { name: /^Blender Open Movies,.*Records tonight at 8:30 PM/ });
+  await recorded.waitFor();
+  // Closing the dialog with Escape returns focus to the programme; leave it unmarked.
+  await recorded.first().blur();
 }
 
 const outputFile = ({ name, file }) => file ?? `preview-${name}.webp`;
@@ -278,6 +281,9 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     if (otherDevices) {
       await page.getByRole("link", { name: "Other devices", exact: true }).waitFor();
       await page.getByText("The Last Train · S1 E3", { exact: true }).waitFor();
+      // A mouse shows a row's buttons on hover; show the one that cancels the queued download.
+      await page.getByText("Tears of Steel", { exact: true }).hover();
+      await page.getByRole("button", { name: /^Cancel Tears of Steel for / }).waitFor();
     }
     if (offline) {
       await page.getByText("The server can’t be reached.", { exact: true }).waitFor();
