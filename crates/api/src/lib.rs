@@ -90,6 +90,7 @@ mod settings;
 mod setup;
 mod show_marks;
 mod shows;
+mod sso;
 mod task_runs;
 mod tasks;
 mod trusted_proxies;
@@ -909,6 +910,11 @@ fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::me))
         .routes(routes!(auth::confirm))
         .routes(routes!(auth::switch))
+        .routes(routes!(sso::ways))
+        .routes(routes!(sso::start_sign_in, sso::start))
+        .routes(routes!(sso::callback))
+        .routes(routes!(sso::joining, sso::join))
+        .routes(routes!(sso::tried))
         .routes(routes!(quick_connect::look_up))
         .routes(routes!(quick_connect::approve))
         .routes(routes!(quick_connect::undo))
@@ -928,6 +934,11 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(household::end_own_session))
         .routes(routes!(household::own_sign_out_everywhere))
         .routes(routes!(household::change_password))
+        .routes(routes!(sso::own_sign_in))
+        .routes(routes!(sso::unlink_own))
+        .routes(routes!(sso::account_links))
+        .routes(routes!(sso::unlink_account))
+        .routes(routes!(sso::get_provider, sso::save_provider, sso::change_provider, sso::remove_provider))
         .routes(routes!(household::get_profile, household::change_profile, household::delete_profile))
         .routes(routes!(household::set_role))
         .routes(routes!(household::get_libraries, household::set_libraries))

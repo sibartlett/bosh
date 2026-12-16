@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT i.id AS \"id: Uuid\", i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.expires, i.used, i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.code_hash = ?1",
+  "query": "SELECT i.id AS \"id: Uuid\", i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.expires, i.used, i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.id = ?1",
   "describe": {
     "columns": [
       {
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "6605f407c1cf22c8aed6a994dee2260635579d1b69847c1620b69eabc0fdce4d"
+  "hash": "400cf515d3352cf3b74acc67500056e8802c58c6ce2f8ec99a0ba5a68766d4dc"
 }

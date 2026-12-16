@@ -302,7 +302,7 @@
             }
           },
           "403": {
-            "description": "Not the account's main profile",
+            "description": "Not the account's main profile, or `confirmation_required` for an account with no password",
             "content": {
               "application/json": {
                 "schema": {
@@ -530,6 +530,120 @@
           },
           "404": {
             "description": "No such session of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/sign-in": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Account → Sign-in: whether the account has a password, and its links.",
+        "operationId": "get_own_sign_in",
+        "responses": {
+          "200": {
+            "description": "The account's ways in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnSignInView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/sign-in/links/{provider}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Unlinks the account's link through `provider`, its identity confirmed\nrecently (`confirmation_required`). The provider's link of an account\nwith no password stays until it has one (`only_way_in`).",
+        "operationId": "unlink_own",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sign_out",
+            "in": "query",
+            "description": "Also sign out the browsers the link signed in (this one stays).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unlinked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkedView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`, or not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`only_way_in`",
             "content": {
               "application/json": {
                 "schema": {
@@ -871,6 +985,143 @@
           },
           "422": {
             "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/links": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "An account's links, for an administrator who manages it.",
+        "operationId": "get_account_links",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkInfo"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator who manages it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/links/{provider}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Unlinks an account's link, for an administrator who manages it (a\nprovider account that's gone).",
+        "operationId": "unlink_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sign_out",
+            "in": "query",
+            "description": "Also sign out the browsers the link signed in (this one stays).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unlinked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkedView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator who manages it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account or link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`only_way_in`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2776,8 +3027,323 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Signed out; the browser goes on to sign out at the provider that signed it in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          },
           "204": {
             "description": "Signed out"
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/auth/sso": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The single sign-on providers that are on, for the sign-in page's\nbuttons, and Account → Sign-in's.",
+        "operationId": "sso_ways",
+        "responses": {
+          "200": {
+            "description": "The ways in besides a password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInWaysView"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sso/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Where a provider sends the browser back: the flow is finished, and the\nbrowser goes on to the page it's for, `sso` in its query saying how it\nwent (`linked`, `confirmed`, `tried`, `join`, or why it was refused:\n`expired`, `refused`, `denied`, `unreachable`, `off`, `not_linked`,\n`not_in_group`, `taken`, `already_linked`, `disabled`,\n`not_this_account`, `not_fresh`, `invitation_gone`). Signed in, the\nsession's cookie is set and it lands where the sign-in asked.",
+        "operationId": "sso_callback",
+        "responses": {
+          "303": {
+            "description": "On to the page the flow is for"
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sso/join": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The invitation this browser accepted through a provider, waiting for\na sign-in name (`sso=join`).",
+        "operationId": "sso_joining",
+        "responses": {
+          "200": {
+            "description": "Waiting for a sign-in name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoiningView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing waits: start again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Makes the account the invitation accepted through a provider waits\nfor: no password, linked to the provider's identity, with the role,\nhome and limits the invitation carries. Signs in. A name that can't be\nused leaves it waiting for another.",
+        "operationId": "sso_join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoJoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account is made, and signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing waits: start again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invitation_gone`, `linked_elsewhere`, `sso_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sso/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in through a provider, as a link the sign-in page's button\nfollows: the browser goes on to the provider, and comes back to the\ncallback. Started at another address than the saved one, it goes to the\nsaved one first, so the cookies land where the provider sends it back.\nWhat can't start goes back to the sign-in page, with `sso` saying why.",
+        "operationId": "sso_start_sign_in",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "description": "The provider, from `GET /auth/sso`.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Where to land once signed in: a path here. `/` if left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "again",
+            "in": "query",
+            "description": "Ask the provider to show its sign-in, to choose another account.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "moved",
+            "in": "query",
+            "description": "Sent to the saved address from another: go on whatever the `Host`\nsays (a proxy that rewrites it), rather than send it again.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the provider's sign-in, the saved address, or back to the sign-in page"
+          }
+        },
+        "x-access": "public"
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Starts a sign-in through a provider for any purpose: the browser goes\nto the address answered (the flow's cookie is set), and comes back to\nthe callback. Only from a page at the saved address\n(`sso_wrong_address`, with `details.address`). Linking needs the\naccount's identity confirmed recently (`confirmation_required`); a try\nis the owner's.",
+        "operationId": "sso_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Go on to the provider; the flow's cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoStartedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, for linking, confirming or a try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`, or not the owner's (a try)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such provider, or invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`sso_wrong_address`, `sso_off`, `already_linked`, `not_linked`, `invitation_gone`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provider can't be reached, or its settings can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong invitation codes, or starts from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sso/tried": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What the owner's last try in this session read (`sso=tried`), once.",
+        "operationId": "sso_tried",
+        "responses": {
+          "200": {
+            "description": "What the try read, and what it would mean here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No try waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -21607,6 +22173,245 @@
         "x-access": "session"
       }
     },
+    "/api/v1/sign-in/providers/{kind}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "The provider of `kind` (`oidc`), for administrators; only the owner\nchanges it.",
+        "operationId": "get_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The provider, if one is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaybeProvider"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Check and save: sets the provider up, or changes its settings, saving\nonly when its issuer answers as itself; then it's on. A new issuer\nunlinks every account linked to the old one: refused with\n`issuer_change` (`details.linked`, `details.without_password`) until\n`unlink` agrees. The owner's alone.",
+        "operationId": "save_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, and on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`issuer_change`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or the issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Removes the provider: it unlinks everyone linked through it. The\nowner's alone.",
+        "operationId": "remove_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Changes the provider's sign-in choices, each on its own: on or off,\nautomatic accounts, the administrators' group, signing out there too.\nThe owner's alone.",
+        "operationId": "change_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`anyone_unconfirmed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/streams/{key}/{file}": {
       "get": {
         "tags": [
@@ -23292,6 +24097,7 @@
           "name",
           "home",
           "password_change_needed",
+          "password",
           "two_step",
           "created",
           "profiles",
@@ -23326,6 +24132,10 @@
           "name": {
             "type": "string",
             "description": "The sign-in name."
+          },
+          "password": {
+            "type": "boolean",
+            "description": "It has a password. An account linked through single sign-on may\nhave none: it signs in only through its link, and its Jellyfin apps\nwith Quick Connect or an app password."
           },
           "password_change_needed": {
             "type": "boolean",
@@ -31663,6 +32473,30 @@
           }
         }
       },
+      "JoiningView": {
+        "type": "object",
+        "required": [
+          "provider",
+          "provider_name"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "The provider's name (\"Authentik\")."
+          },
+          "suggested_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's name for the person, to suggest as the sign-in name."
+          }
+        }
+      },
       "Keep": {
         "type": "string",
         "description": "How a rule's recordings are kept.",
@@ -32642,6 +33476,53 @@
           }
         }
       },
+      "LinkInfo": {
+        "type": "object",
+        "required": [
+          "provider",
+          "kind",
+          "provider_name",
+          "name",
+          "created",
+          "sessions",
+          "can_unlink"
+        ],
+        "properties": {
+          "can_unlink": {
+            "type": "boolean",
+            "description": "It can be unlinked: the account keeps another way in."
+          },
+          "created": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_used": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name for the person (\"Linked as priya\")."
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "The provider's name (\"Authentik\")."
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The browsers it signed in that are still signed in (but this one):\nunlinking can sign them out too."
+          }
+        }
+      },
       "ListChange": {
         "type": "object",
         "description": "Whether a work is in My List.",
@@ -33308,6 +34189,22 @@
           }
         }
       },
+      "MaybeProvider": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderSettingsView",
+                "description": "None until the owner sets one up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "MeInfo": {
         "type": "object",
         "description": "Who is signed in: the account, and the profile watching.",
@@ -33633,6 +34530,63 @@
           }
         },
         "additionalProperties": false
+      },
+      "NewAccountsName": {
+        "type": "string",
+        "description": "Who gets an account at a first sign-in.",
+        "enum": [
+          "nobody",
+          "anyone",
+          "group"
+        ]
+      },
+      "NewAccountsRequest": {
+        "type": "object",
+        "required": [
+          "who"
+        ],
+        "properties": {
+          "confirm_anyone": {
+            "type": "boolean",
+            "description": "The owner confirms the provider's own rules limit who reaches Bosh:\nneeded to turn on accounts for anyone (`anyone_unconfirmed`)."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group, for `group`; kept when another choice is made."
+          },
+          "starting": {
+            "$ref": "#/components/schemas/StartingView"
+          },
+          "who": {
+            "$ref": "#/components/schemas/NewAccountsName"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewAccountsView": {
+        "type": "object",
+        "required": [
+          "who",
+          "starting"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group accounts are made for, kept while another choice is made."
+          },
+          "starting": {
+            "$ref": "#/components/schemas/StartingView"
+          },
+          "who": {
+            "$ref": "#/components/schemas/NewAccountsName"
+          }
+        }
       },
       "NewAppPassword": {
         "type": "object",
@@ -34386,6 +35340,25 @@
           }
         }
       },
+      "OwnSignInView": {
+        "type": "object",
+        "required": [
+          "password",
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkInfo"
+            }
+          },
+          "password": {
+            "type": "boolean",
+            "description": "The account has a password."
+          }
+        }
+      },
       "OwnershipRequest": {
         "type": "object",
         "required": [
@@ -34525,12 +35498,12 @@
       "PasswordChange": {
         "type": "object",
         "required": [
-          "current",
           "new"
         ],
         "properties": {
           "current": {
-            "type": "string"
+            "type": "string",
+            "description": "The current password. An account with no password (linked through\nsingle sign-on) sends none: it sets one once its identity was\nconfirmed recently, through the provider (`confirmation_required`\nuntil it is)."
           },
           "new": {
             "type": "string"
@@ -37219,6 +38192,187 @@
             "items": {
               "$ref": "#/components/schemas/ProviderView"
             }
+          }
+        }
+      },
+      "ProviderPatch": {
+        "type": "object",
+        "properties": {
+          "admin_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The administrators' group; empty for none."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "On or off. Off keeps the settings and the links."
+          },
+          "new_accounts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewAccountsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sign_out_there": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Signing out of Bosh signs out at the provider too."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderSave": {
+        "type": "object",
+        "required": [
+          "name",
+          "address",
+          "issuer",
+          "client_id"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "This server's address, which the redirect address is made from."
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new client secret; left out (or empty) keeps the saved one."
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name, for its button."
+          },
+          "unlink": {
+            "type": "boolean",
+            "description": "Agree that a new issuer unlinks every account linked to the old one\n(`issuer_change` until it's sent)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderSettingsView": {
+        "type": "object",
+        "description": "The single sign-on provider, as Settings → Users → Sign-in shows it:\nnever its client secret.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "enabled",
+          "issuer",
+          "client_id",
+          "has_secret",
+          "address",
+          "redirect",
+          "new_accounts",
+          "sign_out_there",
+          "linked",
+          "without_password"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "This server's saved address."
+          },
+          "admin_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "People in this group are administrators while it says so."
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Off keeps the settings and the links, and signs nobody in."
+          },
+          "has_secret": {
+            "type": "boolean",
+            "description": "A client secret is saved: \"Kept with the server's keys\"."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "linked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many accounts are linked through it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, for its button."
+          },
+          "new_accounts": {
+            "$ref": "#/components/schemas/NewAccountsView"
+          },
+          "redirect": {
+            "type": "string",
+            "description": "The redirect address, to copy to the provider."
+          },
+          "sign_out_there": {
+            "type": "boolean",
+            "description": "Signing out of Bosh signs out at the provider too."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderStateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "without_password": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The accounts linked through it with no password, by name: they sign\nin only through it."
+          }
+        }
+      },
+      "ProviderStateView": {
+        "type": "object",
+        "description": "How the provider last answered.",
+        "required": [
+          "state",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "`working`, `unreachable` or `turned_down`."
           }
         }
       },
@@ -41478,6 +42632,53 @@
           }
         }
       },
+      "SignInWayView": {
+        "type": "object",
+        "description": "A way in the sign-in page offers.",
+        "required": [
+          "provider",
+          "kind",
+          "name",
+          "address",
+          "here"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "This server's saved address, where signing in through it starts\nand ends."
+          },
+          "here": {
+            "type": "boolean",
+            "description": "This page is at that address: linking and confirming work only\nthere; elsewhere the page says to open Bosh there instead."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`oidc`; more kinds may come."
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name, for its button (\"Sign in with Authentik\")."
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SignInWaysView": {
+        "type": "object",
+        "required": [
+          "ways"
+        ],
+        "properties": {
+          "ways": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignInWayView"
+            }
+          }
+        }
+      },
       "SignOutRequest": {
         "type": "object",
         "description": "What a sign-out may carry.",
@@ -41559,6 +42760,19 @@
           }
         ],
         "description": "How a Jellyfin app signed in."
+      },
+      "SignedOut": {
+        "type": "object",
+        "description": "Signed out here, and where to go to sign out at the single sign-on\nprovider that signed this session in, where the owner turned that on.",
+        "required": [
+          "sign_out_at"
+        ],
+        "properties": {
+          "sign_out_at": {
+            "type": "string",
+            "description": "The provider's end-session address: the web client goes there next."
+          }
+        }
       },
       "Smaller": {
         "type": "object",
@@ -41754,6 +42968,84 @@
           }
         }
       },
+      "SsoJoinRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The sign-in name they choose."
+          },
+          "profile_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The main profile's name; the sign-in name if left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SsoPurpose": {
+        "type": "string",
+        "description": "What a flow is for.",
+        "enum": [
+          "sign_in",
+          "invitation",
+          "link",
+          "confirm",
+          "try"
+        ]
+      },
+      "SsoStartRequest": {
+        "type": "object",
+        "required": [
+          "provider",
+          "purpose"
+        ],
+        "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "Ask the provider to show its sign-in, to choose another account\nafter one was refused."
+          },
+          "invitation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The invitation's code, accepting one."
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/SsoPurpose"
+          },
+          "return_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the browser lands after, a path here; `sso` is added to its\nquery to say how it went."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SsoStartedView": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The provider's sign-in: the browser goes there."
+          }
+        }
+      },
       "Start": {
         "type": "object",
         "description": "Where a profile's guide and channel list open.",
@@ -41842,6 +43134,39 @@
             "description": "The run's id."
           }
         }
+      },
+      "StartingView": {
+        "type": "object",
+        "description": "What an account made at a first sign-in starts with: always a member.",
+        "properties": {
+          "age_limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgeLimitView",
+                "description": "Null for no age limit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home": {
+            "type": "boolean",
+            "description": "It lives here."
+          },
+          "libraries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Its libraries; null for every library, and new ones."
+          }
+        },
+        "additionalProperties": false
       },
       "StatsBucketView": {
         "type": "object",
@@ -42617,6 +43942,57 @@
           }
         }
       },
+      "TriedView": {
+        "type": "object",
+        "required": [
+          "provider",
+          "subject",
+          "groups",
+          "second_factor",
+          "administrator",
+          "would_make_account"
+        ],
+        "properties": {
+          "administrator": {
+            "type": "boolean",
+            "description": "It's in the administrators' group."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linked_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account here it's linked to, by name."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "second_factor": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The provider's id for the person: what a link is made by."
+          },
+          "would_make_account": {
+            "type": "boolean",
+            "description": "Its first sign-in would make it an account."
+          }
+        }
+      },
       "TrustedProxies": {
         "type": "object",
         "description": "The reverse proxies.",
@@ -42752,6 +44128,20 @@
             "type": "integer",
             "format": "int64",
             "description": "When the run started (milliseconds since 1970)."
+          }
+        }
+      },
+      "UnlinkedView": {
+        "type": "object",
+        "required": [
+          "signed_out"
+        ],
+        "properties": {
+          "signed_out": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many browsers were signed out with it.",
+            "minimum": 0
           }
         }
       },

@@ -226,6 +226,10 @@ pub(crate) struct AccountView {
     /// An administrator set its password, which the person changes at
     /// their next sign-in.
     password_change_needed: bool,
+    /// It has a password. An account linked through single sign-on may
+    /// have none: it signs in only through its link, and its Jellyfin apps
+    /// with Quick Connect or an app password.
+    password: bool,
     /// Two-step sign-in is on (phase 1d: never yet).
     two_step: bool,
     created: String,
@@ -258,6 +262,7 @@ impl AccountView {
             home: a.home,
             disabled: a.disabled.map(rfc3339),
             password_change_needed: a.password_change_needed,
+            password: a.password,
             two_step: false,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
@@ -505,6 +510,11 @@ fn yes() -> bool {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PasswordChange {
+    /// The current password. An account with no password (linked through
+    /// single sign-on) sends none: it sets one once its identity was
+    /// confirmed recently, through the provider (`confirmation_required`
+    /// until it is).
+    #[serde(default)]
     current: String,
     new: String,
     /// Sign out everywhere else: other sessions and Jellyfin apps. True
@@ -524,7 +534,7 @@ pub(crate) struct PasswordChange {
     responses(
         (status = 204, description = "Changed"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the account's main profile", body = ApiError),
+        (status = 403, description = "Not the account's main profile, or `confirmation_required` for an account with no password", body = ApiError),
         (status = 422, description = "`wrong_password`, or the new one can't be used", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
     ),
@@ -1506,9 +1516,11 @@ mod tests {
             home: false,
             disabled: None,
             password_change_needed: false,
+            password: true,
             created: 0,
             last_seen: None,
             sessions_seen: true,
+            granted_admin: false,
             profiles: vec![profile(2), profile(3), profile(4)],
         };
         let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();

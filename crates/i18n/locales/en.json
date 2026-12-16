@@ -901,5 +901,28 @@
     "setInConfig": "The config file sets the list's file, so it's changed there.",
     "unavailable": "Places aren't available yet. Try again.",
     "unreadable": "The settings for places couldn't be read or written."
+  },
+  "signIn": {
+    "alreadyLinked": "Your account is linked through this provider already. Unlink it first to link another.",
+    "notLinked": "Your account isn't linked through this provider.",
+    "linkedElsewhere": "That identity is linked to another account here.",
+    "off": "Signing in through this provider is turned off.",
+    "issuerChange": "A new issuer is another provider: it unlinks the {{linked}} accounts linked now. Agree to that to save it.",
+    "anyoneUnconfirmed": "Confirm that the provider's own rules limit who reaches this server before making accounts for anyone it signs in.",
+    "onlyWayIn": "It's the account's only way to sign in. Set a password before unlinking it.",
+    "noPassword": "That account has no password. The owner always keeps one, so it can't be given ownership.",
+    "confirmThroughProvider": "Sign in again through your provider to use Settings: it's what makes you an administrator.",
+    "group": "A group's name needs 1 to {{most}} characters, none of them unprintable.",
+    "kind": "This server can't sign in through that kind of provider.",
+    "address": "Enter this server's address as people open it, starting with http:// or https://.",
+    "newIssuerSecret": "Enter the client secret for the new issuer. The old one is never sent to another provider.",
+    "unreachable": "The provider can't be reached. Check that its address opens from the server's computer, and that it's running.",
+    "wrongIssuer": "The provider answers as another issuer. Check the issuer's address.",
+    "notSecure": "The provider must be reached over HTTPS, or HTTP on a private address.",
+    "setting": "The {{field}} can't be used. Check it and try again.",
+    "turnedDown": "The provider turned this server down. Check the client id, the secret and the redirect address.",
+    "refused": "The provider's answer was refused. Try again.",
+    "wrongAddress": "Open this server at {{address}} to do that.",
+    "startAgain": "That sign-in took too long, or was used already. Start again."
   }
 }

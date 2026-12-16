@@ -193,6 +193,33 @@ questions](#open-questions)
   one), as Activity's places call home; the client's own behind a named
   proxy and never a forwarded header from anyone else), so the web
   client plays a download kept on the device away from home.
+- Single sign-on ([accounts.md](accounts.md#single-sign-on)): the ways
+  in, `GET /api/v1/auth/sso` (each with `here`, whether the page is at
+  the saved address); signing in, `GET /api/v1/auth/sso/start`; linking,
+  confirming, accepting an invitation and the owner's try,
+  `POST /api/v1/auth/sso/start` (`purpose`), answered with the provider's
+  address to go to (past 30 starts of signing in or accepting an
+  invitation from an address in 10 minutes, the `POST` answers `429`
+  with `Retry-After`, and the link goes back to the sign-in page with
+  `sso=too_many`); the callback, `/api/v1/auth/sso/callback`, which
+  sends the browser on with `sso` in its query (`linked`, `confirmed`,
+  `tried`, `join`, or why it was refused: `expired`, `refused`, `denied`,
+  `unreachable`, `off`, `not_linked`, `not_in_group`, `taken`,
+  `already_linked`, `disabled`, `not_this_account`, `not_fresh`,
+  `invitation_gone`); the sign-in name an invitation accepted through the
+  provider waits for, `GET`/`POST /api/v1/auth/sso/join`; and what a try
+  read, `GET /api/v1/auth/sso/tried`. Account → Sign-in is
+  `/account/sign-in` and `DELETE /account/sign-in/links/{provider}`
+  (`?sign_out=true` signs out the sessions it signed in);
+  administrators' are `/accounts/{id}/links/…`; the provider's settings,
+  the owner's to change, `/sign-in/providers/oidc` (`PUT` checks and
+  saves, `PATCH` changes its choices, `DELETE` removes it). Refusals'
+  `details.reason`: `sso_wrong_address` (with `address`), `sso_off`,
+  `already_linked`, `not_linked`, `linked_elsewhere`, `issuer_change`
+  (with `linked` and `without_password`), `anyone_unconfirmed`,
+  `only_way_in`, `no_password` (409), `confirm_through_provider` (403),
+  and, for the provider's settings, `unreachable`, `wrong_issuer` and
+  `not_secure` (422), or `turned_down` and `refused` (409).
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -960,8 +987,8 @@ not served yet.
 |---|---|---|
 | Server | `/server`, `/server/settings`, `/server/setup`, `/server/backups`, `/server/logs`, `/server/history` | This page; settings with each part; first-run setup in [web.md](web.md#first-run-setup); backups and logs in [ops.md](ops.md); how long plays are kept in [ops.md](ops.md#history-and-the-dashboards-numbers) |
 | Health | `/health/live`, `/health/ready`, outside `/api/v1` | [ops.md](ops.md#health) |
-| Signing in, account, profiles, sessions, apps | `/auth/…`, `/me`, `/account/…` (its sessions, app passwords, the apps signed in and Jellyfin apps), `/profiles/…` | [accounts.md](accounts.md) |
-| Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
+| Signing in, account, profiles, sessions, apps | `/auth/…` (single sign-on's `/auth/sso/…` among them), `/me`, `/account/…` (its sessions, sign-in and links, app passwords, the apps signed in and Jellyfin apps), `/profiles/…` | [accounts.md](accounts.md) |
+| Everyone's accounts, invitations, single sign-on's provider | `/accounts/…` (their links among them), `/invitations/…`, `/sign-in/providers/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
 | Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…` | [catalog.md](catalog.md) |

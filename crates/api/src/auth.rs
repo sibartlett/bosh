@@ -28,7 +28,7 @@ use crate::{AppState, Auth, Viewer};
 pub const SESSION_COOKIE: &str = "bosh_session";
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
-const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
+pub(crate) const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
 
 tokio::task_local! {
     /// The session a request's cookie opened, found once as the request
@@ -98,13 +98,18 @@ pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
     if headers.contains_key(header::AUTHORIZATION) {
         return None;
     }
+    cookie(headers, &[SESSION_COOKIE])
+}
+
+/// The value of the first cookie the request carries named one of `names`.
+pub(crate) fn cookie<'h>(headers: &'h HeaderMap, names: &[&str]) -> Option<&'h str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == SESSION_COOKIE).then_some(value))
+        .find_map(|(name, value)| names.contains(&name).then_some(value))
 }
 
 impl Auth for SessionAuth {
@@ -250,13 +255,31 @@ pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
 /// browser drops a `Secure` cookie sent over plain HTTP, which a server on
 /// the local network often is.
 fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue {
-    let https = headers
+    session_cookie_for(token, max_age, page_is_https(headers))
+}
+
+/// Whether the page that sent the request is on HTTPS, by its `Origin` or
+/// `Referer`.
+pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
+    headers
         .get(header::ORIGIN)
         .or_else(|| headers.get(header::REFERER))
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("https://"));
+        .is_some_and(|v| v.starts_with("https://"))
+}
+
+/// The session's cookie, `Secure` when `https`: for an answer whose request
+/// says nothing of the page (a provider sending the browser back).
+pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> HeaderValue {
+    set_cookie(SESSION_COOKIE, token, max_age, https)
+}
+
+/// A cookie the page's scripts can't read, for the whole site, that goes
+/// with top-level navigations from elsewhere (`SameSite=Lax`), `Secure`
+/// when `https`.
+pub(crate) fn set_cookie(name: &str, value: &str, max_age: u64, https: bool) -> HeaderValue {
     let secure = if https { "; Secure" } else { "" };
-    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
+    let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}");
     // Hex and fixed words only: always a valid header value.
     HeaderValue::from_str(&cookie).unwrap_or(HeaderValue::from_static(""))
 }
@@ -543,11 +566,21 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     "too_many_app_passwords",
                     Text::new("apps.tooManyAppPasswords").with("most", accounts::app_passwords::APP_PASSWORDS_AT_MOST),
                 ),
+                Clash::AlreadyLinked => ("already_linked", Text::new("signIn.alreadyLinked")),
+                Clash::NotLinked => ("not_linked", Text::new("signIn.notLinked")),
+                Clash::LinkedElsewhere => ("linked_elsewhere", Text::new("signIn.linkedElsewhere")),
+                Clash::ProviderOff => ("sso_off", Text::new("signIn.off")),
+                // Said with the counts by the route that saves a provider.
+                Clash::IssuerChange => ("issuer_change", Text::new("signIn.issuerChange").with("linked", "")),
+                Clash::AnyoneUnconfirmed => ("anyone_unconfirmed", Text::new("signIn.anyoneUnconfirmed")),
+                Clash::OnlyWayIn => ("only_way_in", Text::new("signIn.onlyWayIn")),
+                Clash::NoPassword => ("no_password", Text::new("signIn.noPassword")),
             };
             ApiError::new(ErrorCode::Conflict, words)
                 .with_details(serde_json::json!({ "reason": reason }))
                 .into_response()
         }
+        AccountsError::Provider(err) => crate::sso::provider_error(&err),
         err @ (AccountsError::Hash(HashError::Failed) | AccountsError::Db(_)) => {
             tracing::error!("the accounts failed: {err}");
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
@@ -583,6 +616,10 @@ fn refused(why: Refused) -> Text {
         Refused::Birthday => Text::new("limits.invalid.birthday"),
         Refused::Label => Text::new("limits.invalid.labels"),
         Refused::TooManyLabels => Text::new("limits.invalid.tooManyLabels"),
+        Refused::Group => Text::new("signIn.group").with("most", accounts::sso::GROUP_AT_MOST),
+        Refused::Kind => Text::new("signIn.kind"),
+        Refused::Address => Text::new("signIn.address"),
+        Refused::NewIssuerSecret => Text::new("signIn.newIssuerSecret"),
     }
 }
 
@@ -603,6 +640,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::QuickConnectOff => "quickConnect.off",
         Forbid::AppearanceNotYours => "household.appearanceNotYours",
         Forbid::PlayingNotYours => "household.playingNotYours",
+        Forbid::ConfirmThroughProvider => "signIn.confirmThroughProvider",
     })
 }
 
@@ -624,6 +662,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::QuickConnectOff => "quick_connect_off",
         Forbid::AppearanceNotYours => "appearance_not_yours",
         Forbid::PlayingNotYours => "playing_not_yours",
+        Forbid::ConfirmThroughProvider => "confirm_through_provider",
     }
 }
 
@@ -776,6 +815,9 @@ pub(crate) struct SignOutRequest {
     playback: Option<LastPosition>,
 }
 
+/// How long signing out waits to learn where to sign out at the provider.
+const SIGN_OUT_THERE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Ends this session, and clears its cookie.
 #[utoipa::path(
     post,
@@ -783,7 +825,10 @@ pub(crate) struct SignOutRequest {
     operation_id = "sign_out",
     tag = "auth",
     request_body(content = Option<SignOutRequest>, description = "Optional: what was playing, and where it stopped"),
-    responses((status = 204, description = "Signed out")),
+    responses(
+        (status = 200, description = "Signed out; the browser goes on to sign out at the provider that signed it in", body = SignedOut),
+        (status = 204, description = "Signed out"),
+    ),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
@@ -792,14 +837,41 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
     if let Some(viewer) = state.auth.viewer(&headers).await {
         crate::play::stop_at(&state, viewer.profile, request.playback).await;
     }
-    if let Some(token) = session_token(&headers)
-        && let Err(err) = state.accounts.sign_out(token).await
-    {
-        return error(err);
+    let mut at_provider = None;
+    if let Some(token) = session_token(&headers) {
+        // Asked before the session ends: what signed it in. Reading the
+        // provider's address for it may call the provider: signing out
+        // here waits on that a few seconds at most.
+        let asked = tokio::time::timeout(SIGN_OUT_THERE_WAIT, state.accounts.sso_sign_out_address(token)).await;
+        at_provider = match asked {
+            Ok(Ok(address)) => address,
+            Ok(Err(err)) => {
+                tracing::warn!("can't read where to sign out at the provider: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::info!("the provider took too long to say where to sign out there");
+                None
+            }
+        };
+        if let Err(err) = state.accounts.sign_out(token).await {
+            return error(err);
+        }
     }
-    let mut response = StatusCode::NO_CONTENT.into_response();
+    let mut response = match at_provider {
+        Some(address) => Json(SignedOut { sign_out_at: address }).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    };
     response.headers_mut().insert(header::SET_COOKIE, session_cookie(&headers, "", 0));
     response
+}
+
+/// Signed out here, and where to go to sign out at the single sign-on
+/// provider that signed this session in, where the owner turned that on.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SignedOut {
+    /// The provider's end-session address: the web client goes there next.
+    sign_out_at: String,
 }
 
 /// Who is signed in.
@@ -961,6 +1033,7 @@ mod tests {
             main: true,
             confirmed: false,
             password_change_needed: false,
+            granted: false,
         };
         assert_eq!(find(&accounts, &token).await.unwrap(), None, "the database has no such session");
         // Found as the request came in: the database isn't asked again.

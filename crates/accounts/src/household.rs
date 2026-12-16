@@ -211,6 +211,9 @@ pub struct Account {
     /// When it was disabled; none while it isn't.
     pub disabled: Option<i64>,
     pub password_change_needed: bool,
+    /// It has a password: one linked through single sign-on may have none,
+    /// and signs in only through its links (accounts.md#accounts-without-a-password).
+    pub password: bool,
     pub created: i64,
     /// When a session or token of it was last used.
     pub last_seen: Option<i64>,
@@ -218,6 +221,9 @@ pub struct Account {
     /// it's watching now. The owner's and administrators' accounts' are
     /// the owner's alone to see, and each account's own.
     pub sessions_seen: bool,
+    /// A provider's group makes its main profile an administrator now,
+    /// though its stored role may be less (accounts.md#single-sign-on).
+    pub granted_admin: bool,
     /// Its profiles, the main profile first, then by when they were added.
     pub profiles: Vec<Profile>,
 }
@@ -232,7 +238,7 @@ impl Account {
     }
 
     fn has_administrator(&self) -> bool {
-        self.profiles.iter().any(|p| p.role.is_admin())
+        self.granted_admin || self.profiles.iter().any(|p| p.role.is_admin())
     }
 }
 
@@ -439,14 +445,19 @@ impl Accounts {
     }
 
     async fn accounts_where(&self, id: Option<Uuid>) -> Result<Vec<Account>, AccountsError> {
+        let now = self.now();
         let rows = sqlx::query!(
             r#"SELECT a.id AS "id: Uuid", a.name, a.home AS "home: bool", a.disabled AS "disabled: bool",
                       a.disabled_at, a.password_change_needed AS "password_change_needed: bool", a.created,
+                      a.password_hash IS NOT NULL AS "password!: bool",
                       MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),
                           COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))
-                          AS "last_seen!: i64"
+                          AS "last_seen!: i64",
+                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)
+                          AS "granted_admin!: bool"
                FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id"#,
-            id
+            id,
+            now
         )
         .fetch_all(self.inner.db.read())
         .await?;
@@ -462,9 +473,11 @@ impl Accounts {
                     home: row.home,
                     disabled: row.disabled.then_some(row.disabled_at.unwrap_or_default()),
                     password_change_needed: row.password_change_needed,
+                    password: row.password,
                     created: row.created,
                     last_seen: (row.last_seen > 0).then_some(row.last_seen),
                     sessions_seen: true,
+                    granted_admin: row.granted_admin,
                     profiles: theirs,
                 }
             })
@@ -479,7 +492,7 @@ impl Accounts {
 
     /// Checks `viewer` may manage `account` as an administrator: accounts
     /// holding an administrator are the owner's to manage.
-    async fn manage(&self, viewer: &SessionViewer, account: &Account) -> Result<(), AccountsError> {
+    pub(crate) async fn manage(&self, viewer: &SessionViewer, account: &Account) -> Result<(), AccountsError> {
         self.administration(viewer).await?;
         if account.has_administrator() && viewer.role != Role::Owner {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
@@ -591,13 +604,16 @@ impl Accounts {
     pub async fn activity_audience(&self, profile: Uuid) -> Result<ActivityAudience, AccountsError> {
         // One small read: it's asked for at each session's and download's
         // change.
+        let now = self.now();
         let row = sqlx::query!(
             r#"SELECT p.account_id AS "account!: Uuid",
-                      EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))
+                      (EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))
+                       OR EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = p.account_id AND g.admin_until > ?2))
                           AS "guarded!: bool",
                       (SELECT o.id FROM profiles o WHERE o.role = 1 LIMIT 1) AS "owner?: Uuid"
                FROM profiles p WHERE p.id = ?1"#,
-            profile
+            profile,
+            now
         )
         .fetch_optional(self.inner.db.read())
         .await?
@@ -654,7 +670,8 @@ impl Accounts {
         check_password(password, &name)?;
         let hash = self.inner.passwords.hash(password, self.random()).await?;
         let mut tx = self.inner.db.write().await?;
-        let (account, _) = self.insert_account(&mut tx, &name, &hash, &profile_name, Role::Member, false, true).await?;
+        let (account, _) =
+            self.insert_account(&mut tx, &name, Some(&hash), &profile_name, Role::Member, false, true).await?;
         tx.commit().await?;
         tracing::info!(account = %account, by = %viewer.account, "an administrator made an account");
         self.account_row(account).await
@@ -666,7 +683,7 @@ impl Accounts {
         &self,
         tx: &mut Tx,
         name: &str,
-        hash: &str,
+        hash: Option<&str>,
         profile_name: &str,
         role: Role,
         home: bool,
@@ -827,8 +844,13 @@ impl Accounts {
         if target.role != Role::Administrator || !target.main || target.account == viewer.account {
             return Err(AccountsError::Conflict(Clash::NotAnAdministrator));
         }
-        if self.account_row(target.account).await?.disabled.is_some() {
+        let target_account = self.account_row(target.account).await?;
+        if target_account.disabled.is_some() {
             return Err(AccountsError::Conflict(Clash::Disabled));
+        }
+        // The owner keeps a password whatever the providers do.
+        if !target_account.password {
+            return Err(AccountsError::Conflict(Clash::NoPassword));
         }
         self.own_password(viewer.account, password, device).await?;
         let (owner, admin) = (Role::Owner.number(), Role::Administrator.number());
@@ -1203,7 +1225,11 @@ impl Accounts {
     }
 
     /// Changes the account's own password, with the current one, from its
-    /// main profile (accounts.md#passwords). With `sign_out_elsewhere`, its
+    /// main profile (accounts.md#passwords). An account with no password
+    /// (linked through single sign-on) sets one with its identity confirmed
+    /// recently: through the provider
+    /// again (accounts.md#accounts-without-a-password); `current` is then
+    /// ignored. With `sign_out_elsewhere`, its
     /// other sessions, its Jellyfin tokens and its app passwords end; this session stays
     /// either way, and administration confirmed elsewhere ends.
     pub async fn change_password(
@@ -1217,12 +1243,19 @@ impl Accounts {
         if !viewer.main {
             return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
         }
-        let name = sqlx::query_scalar!("SELECT name FROM accounts WHERE id = ?1", viewer.account)
-            .fetch_optional(self.inner.db.read())
-            .await?
-            .ok_or(AccountsError::NotFound)?;
-        check_password(new, &name)?;
-        self.own_password(viewer.account, current, device).await?;
+        let row = sqlx::query!(
+            r#"SELECT name, password_hash IS NOT NULL AS "password!: bool" FROM accounts WHERE id = ?1"#,
+            viewer.account
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        check_password(new, &row.name)?;
+        if row.password {
+            self.own_password(viewer.account, current, device).await?;
+        } else if !viewer.confirmed {
+            return Err(AccountsError::ConfirmationRequired);
+        }
         let hash = self.inner.passwords.hash(new, self.random()).await?;
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(

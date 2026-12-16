@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET secret_nonce = ?2, secret_sealed = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "322ed6f054db2bec57fe9ac4aa3b0992fef6c3406d44efe230981974c813541d"
+}

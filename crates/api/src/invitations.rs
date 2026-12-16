@@ -33,6 +33,26 @@ pub(crate) enum AgeLimitView {
     Birthday { month: u8, year: u16 },
 }
 
+impl From<AgeLimitView> for AgeLimit {
+    fn from(a: AgeLimitView) -> Self {
+        match a {
+            AgeLimitView::Rating { country, rating } => Self::Rating { country, rating },
+            AgeLimitView::Age { age } => Self::Age { age },
+            AgeLimitView::Birthday { month, year } => Self::Birthday { month, year },
+        }
+    }
+}
+
+impl From<AgeLimit> for AgeLimitView {
+    fn from(a: AgeLimit) -> Self {
+        match a {
+            AgeLimit::Rating { country, rating } => Self::Rating { country, rating },
+            AgeLimit::Age { age } => Self::Age { age },
+            AgeLimit::Birthday { month, year } => Self::Birthday { month, year },
+        }
+    }
+}
+
 /// What shown labels do.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, Default)]
 #[serde(rename_all = "snake_case")]
@@ -69,11 +89,7 @@ impl From<InvitationLimitsView> for InvitationLimits {
     fn from(v: InvitationLimitsView) -> Self {
         Self {
             libraries: v.libraries,
-            age_limit: v.age_limit.map(|a| match a {
-                AgeLimitView::Rating { country, rating } => AgeLimit::Rating { country, rating },
-                AgeLimitView::Age { age } => AgeLimit::Age { age },
-                AgeLimitView::Birthday { month, year } => AgeLimit::Birthday { month, year },
-            }),
+            age_limit: v.age_limit.map(Into::into),
             labels_hidden: v.labels_hidden,
             labels_shown: v.labels_shown,
             show_mode: match v.show_mode {
@@ -88,11 +104,7 @@ impl From<InvitationLimits> for InvitationLimitsView {
     fn from(l: InvitationLimits) -> Self {
         Self {
             libraries: l.libraries,
-            age_limit: l.age_limit.map(|a| match a {
-                AgeLimit::Rating { country, rating } => AgeLimitView::Rating { country, rating },
-                AgeLimit::Age { age } => AgeLimitView::Age { age },
-                AgeLimit::Birthday { month, year } => AgeLimitView::Birthday { month, year },
-            }),
+            age_limit: l.age_limit.map(Into::into),
             labels_hidden: l.labels_hidden,
             labels_shown: l.labels_shown,
             show_mode: match l.show_mode {

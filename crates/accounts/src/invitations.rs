@@ -241,7 +241,7 @@ impl Accounts {
 
     /// The waiting invitation with `code`, by the attempt limits: wrong
     /// codes from an address count, so codes can't be guessed.
-    async fn waiting_invitation(&self, code: &str, device: &Device) -> Result<Waiting, AccountsError> {
+    pub(crate) async fn waiting_invitation(&self, code: &str, device: &Device) -> Result<Waiting, AccountsError> {
         let address: Option<IpAddr> = device.address;
         let at = self.elapsed();
         // Counted before it's looked up, so many at once can't all pass
@@ -254,19 +254,29 @@ impl Accounts {
         )?;
         let plain = normalize_code(code);
         let hash = hash_token(&plain);
-        let row = sqlx::query!(
-            r#"SELECT i.id AS "id: Uuid", i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
-                      i.expires, i.used, i.withdrawn
-               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.code_hash = ?1"#,
-            hash
-        )
-        .fetch_optional(self.inner.db.read())
-        .await?;
-        let Some(row) = row.filter(|_| plain.len() == CODE_LEN) else {
+        let id = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM invitations WHERE code_hash = ?1"#, hash)
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        let Some(id) = id.filter(|_| plain.len() == CODE_LEN) else {
             counted.keep();
             return Err(AccountsError::NotFound);
         };
         drop(counted);
+        self.waiting_by_id(id).await
+    }
+
+    /// The invitation `id`, if it's still waiting: for one whose code was
+    /// checked already (accepted through a provider, after its sign-in).
+    pub(crate) async fn waiting_by_id(&self, id: Uuid) -> Result<Waiting, AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT i.id AS "id: Uuid", i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
+                      i.expires, i.used, i.withdrawn
+               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.id = ?1"#,
+            id
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .ok_or(AccountsError::NotFound)?;
         if let Some(gone) = gone(row.used, row.withdrawn, row.expires, self.now()) {
             return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
@@ -306,9 +316,25 @@ impl Accounts {
     ) -> Result<SignedIn, AccountsError> {
         let waiting = self.waiting_invitation(code, device).await?;
         let name = check_name("name", name)?;
-        let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
+        check_name("profile_name", profile_name.unwrap_or(&name))?;
         check_password(password, &name)?;
         let hash = self.inner.passwords.hash(password, self.random()).await?;
+        self.accept_waiting(&waiting, &name, Some(&hash), profile_name, device, None).await
+    }
+
+    /// Accepts `waiting`: makes its account, named `name` (checked), with
+    /// `hash` as its password, or none for an account that signs in through
+    /// `link`, the provider's identity it's linked to in the same step.
+    pub(crate) async fn accept_waiting(
+        &self,
+        waiting: &Waiting,
+        name: &str,
+        hash: Option<&str>,
+        profile_name: Option<&str>,
+        device: &Device,
+        link: Option<NewLink<'_>>,
+    ) -> Result<SignedIn, AccountsError> {
+        let profile_name = check_name("profile_name", profile_name.unwrap_or(name))?;
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         // Taken here, in the transaction, so a code used twice at once makes
@@ -332,22 +358,31 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
         let (account, profile) =
-            self.insert_account(&mut tx, &name, &hash, &profile_name, waiting.role, waiting.home, false).await?;
+            self.insert_account(&mut tx, name, hash, &profile_name, waiting.role, waiting.home, false).await?;
         sqlx::query!("UPDATE invitations SET account_id = ?2 WHERE id = ?1", waiting.id, account)
             .execute(&mut *tx)
             .await?;
         if waiting.role == Role::Member {
             self.limits().apply_invitation(&mut tx, profile, &waiting.limits).await?;
         }
-        let token = self.insert_session(&mut tx, account, profile, device).await?;
+        let mut role = waiting.role;
+        let token = match link {
+            Some(link) => {
+                let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
+                role = crate::sso::effective_role(waiting.role, true, made.admin_until);
+                let start = crate::sso::session_start_through(&made, role, link.identity, now);
+                self.insert_session_as(&mut tx, account, profile, device, start).await?
+            }
+            None => self.insert_session(&mut tx, account, profile, device).await?,
+        };
         tx.commit().await?;
         tracing::info!(account = %account, invitation = %waiting.id, "an invitation made an account");
         let me = crate::Me {
             account,
-            account_name: name,
+            account_name: name.to_owned(),
             profile,
             profile_name,
-            role: waiting.role,
+            role,
             main: true,
             password_change_needed: false,
             picture: None,
@@ -355,6 +390,13 @@ impl Accounts {
         };
         Ok(SignedIn { token, me })
     }
+}
+
+/// A provider's identity an account is linked to as it's made.
+#[derive(Clone, Copy)]
+pub(crate) struct NewLink<'a> {
+    pub(crate) provider: Uuid,
+    pub(crate) identity: &'a crate::sso::VerifiedIdentity,
 }
 
 /// How an invitation went, if it's no longer waiting at `now`. Used before
@@ -368,8 +410,8 @@ fn gone(used: Option<i64>, withdrawn: Option<i64>, expires: i64, now: i64) -> Op
     }
 }
 
-struct Waiting {
-    id: Uuid,
+pub(crate) struct Waiting {
+    pub(crate) id: Uuid,
     role: Role,
     home: bool,
     limits: InvitationLimits,

@@ -1,0 +1,60 @@
+name: Sign-in providers
+
+# Signing in through real OpenID Connect providers, Authelia and Authentik
+# in Docker (crates/oidc/tests/providers/run.sh), on Linux: on pull
+# requests and pushes to main that change single sign-on, and by hand
+# (Actions -> Sign-in providers -> Run workflow).
+on:
+  pull_request:
+    paths:
+      - crates/oidc/**
+      - crates/accounts/src/sso/**
+      - crates/integrations/src/outside.rs
+      - Cargo.lock
+      - .github/workflows/sign-in-providers.yml
+  push:
+    branches: [main]
+    paths:
+      - crates/oidc/**
+      - crates/accounts/src/sso/**
+      - crates/integrations/src/outside.rs
+      - Cargo.lock
+      - .github/workflows/sign-in-providers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-in-providers-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
+  RUST_BACKTRACE: 1
+
+jobs:
+  providers:
+    name: Authelia and Authentik
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      # Built before the providers start, so they wait less.
+      - run: cargo nextest run -p oidc --profile ci --locked --no-run
+      - run: crates/oidc/tests/providers/run.sh
+        env:
+          NEXTEST_PROFILE: ci

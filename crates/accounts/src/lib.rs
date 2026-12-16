@@ -27,6 +27,7 @@ pub mod quick_connect;
 mod server_name;
 mod server_zone;
 mod setup_progress;
+pub mod sso;
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
@@ -186,6 +187,10 @@ pub struct SessionViewer {
     /// An administrator set the account's password: the person changes it
     /// before anything else (accounts.md#passwords).
     pub password_change_needed: bool,
+    /// An administrator by a single sign-on provider's group, not by a
+    /// stored role (accounts.md#openid-connect): administration is
+    /// confirmed only through the provider, and its use never extends it.
+    pub granted: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -232,6 +237,9 @@ pub enum AccountsError {
     /// The action can't happen as things are.
     #[error("can't now: {0:?}")]
     Conflict(Clash),
+    /// A single sign-on provider couldn't be checked or used.
+    #[error(transparent)]
+    Provider(sso::KindError),
     #[error(transparent)]
     Hash(#[from] HashError),
     #[error(transparent)]
@@ -281,6 +289,14 @@ pub enum Refused {
     Label,
     #[error("a list of labels has at most {}", ::limits::LABELS_AT_MOST)]
     TooManyLabels,
+    #[error("a group's name needs 1 to {} characters, none of them unprintable", sso::GROUP_AT_MOST)]
+    Group,
+    #[error("not a kind of provider this server has")]
+    Kind,
+    #[error("an address is http:// or https:// and a host, with no query")]
+    Address,
+    #[error("another issuer needs its own client secret")]
+    NewIssuerSecret,
 }
 
 /// Why something isn't allowed, for the API to say.
@@ -318,6 +334,9 @@ pub enum Forbid {
     AppearanceNotYours,
     /// Only the profile itself turns its autoplay on or off.
     PlayingNotYours,
+    /// An administrator by a provider's group confirms through the
+    /// provider, never with a password.
+    ConfirmThroughProvider,
 }
 
 /// Why an action can't happen now.
@@ -338,6 +357,25 @@ pub enum Clash {
     /// A profile has at most [`app_passwords::APP_PASSWORDS_AT_MOST`] app
     /// passwords.
     TooManyAppPasswords,
+    /// The account has a link through this provider already.
+    AlreadyLinked,
+    /// The account has no link through this provider.
+    NotLinked,
+    /// The identity, or the account, is linked through this provider
+    /// already (meanwhile).
+    LinkedElsewhere,
+    /// The provider is off, or this server doesn't have its kind.
+    ProviderOff,
+    /// A new issuer is another provider: it unlinks the accounts linked to
+    /// the old one, which the owner agrees to first.
+    IssuerChange,
+    /// Accounts for anyone the provider signs in need the owner's word that
+    /// the provider limits who reaches Bosh.
+    AnyoneUnconfirmed,
+    /// The link is the account's only way in: it gets a password first.
+    OnlyWayIn,
+    /// The account has no password: it can't be given ownership.
+    NoPassword,
 }
 
 /// How an invitation went.
@@ -402,6 +440,10 @@ pub(crate) struct Attempts {
     quick_connect_codes: Lockout<Uuid>,
     /// Quick Connect codes started from each address.
     quick_connect_starts: Window<Option<IpAddr>>,
+    /// Sign-ins through a provider started, by address; and by everyone
+    /// the server can't tell apart.
+    sso_starts: Window<IpAddr>,
+    sso_starts_shared: Window<()>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -440,6 +482,8 @@ struct Inner {
     attempts: Mutex<Attempts>,
     /// The limits' part, once it's given ([`Accounts::with_limits`]).
     limits: OnceLock<Arc<dyn ProfileLimitsSink>>,
+    /// Single sign-on's kinds, secrets and flows ([`sso`]).
+    sso: sso::flows::Sso,
     /// Told when answering apps looking for servers is turned on or off.
     discovery_changed: tokio::sync::watch::Sender<()>,
     /// Told when the owner changes: the first account is made, or
@@ -513,6 +557,8 @@ impl Accounts {
                 quick_connect::LOCKED_FOR,
             ),
             quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
+            sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
+            sso_starts_shared: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_SHARED),
         };
         Self {
             inner: Arc::new(Inner {
@@ -522,6 +568,7 @@ impl Accounts {
                 setup: Mutex::new(setup),
                 attempts: Mutex::new(attempts),
                 limits: OnceLock::new(),
+                sso: sso::flows::Sso::default(),
                 discovery_changed: tokio::sync::watch::Sender::new(()),
                 owner_changed: tokio::sync::watch::Sender::new(()),
                 sign_ins_ended: tokio::sync::watch::Sender::new(()),
@@ -750,19 +797,15 @@ impl Accounts {
     pub async fn sign_in(&self, name: &str, password: &str, device: &Device) -> Result<SignedIn, AccountsError> {
         let (account, profile) = self.right_password(name, password, device).await?;
         let mut tx = self.inner.db.write().await?;
-        let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        // Every account's ended sessions go, not only this one's.
-        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
-            .execute(&mut *tx)
-            .await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
+        let granted = self.granted_until(account.id).await?;
         let me = Me {
             account: account.id,
             account_name: account.name,
             profile: profile.id,
             profile_name: profile.name,
-            role: profile.role,
+            role: sso::effective_role(profile.role, true, granted),
             main: true,
             password_change_needed: account.password_change_needed,
             picture: profile.picture,
@@ -888,34 +931,66 @@ impl Accounts {
         profile: Uuid,
         device: &Device,
     ) -> Result<SessionToken, AccountsError> {
+        self.insert_session_as(tx, account, profile, device, sso::SessionStart::password(self.now())).await
+    }
+
+    /// Starts a session as `start` says: signed in through a provider's
+    /// link, or with the password.
+    pub(crate) async fn insert_session_as(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        account: Uuid,
+        profile: Uuid,
+        device: &Device,
+        start: sso::SessionStart,
+    ) -> Result<SessionToken, AccountsError> {
         let bytes: [u8; TOKEN_LEN] = self.random();
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
-        // Signing in with the password counts as confirming.
-        let confirmed_until = now + ms(CONFIRMED_FOR);
-        // Why sessions ended is forgotten once they'd have ended anyway, at
-        // any sign-in.
+        // At any sign-in, every account's sessions that ended go, and why
+        // sessions ended is forgotten once they'd have ended anyway.
         let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
+        sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut **tx)
             .await?;
         let user_agent: String = device.user_agent.chars().take(256).collect();
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
         sqlx::query!(
-            "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent, address)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8)",
+            "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,
+                                   address, link_id, confirmed_by_link, sign_out_hint)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             id,
             hash,
             account,
             profile,
             now,
-            confirmed_until,
+            start.confirmed_until,
             user_agent,
-            address
+            address,
+            start.link,
+            start.confirmed_by_link,
+            start.sign_out_hint
         )
         .execute(&mut **tx)
         .await?;
         Ok(SessionToken(token))
+    }
+
+    /// Until when a provider's group makes `account`'s main profile an
+    /// administrator, if one does now.
+    async fn granted_until(&self, account: Uuid) -> Result<Option<i64>, AccountsError> {
+        let now = self.now();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT MAX(admin_until) AS "admin_until?: i64" FROM admin_grants
+               WHERE account_id = ?1 AND admin_until > ?2"#,
+            account,
+            now
+        )
+        .fetch_one(self.inner.db.read())
+        .await?)
     }
 
     /// Who the session with `token` is for, if it's still good: not ended,
@@ -935,18 +1010,22 @@ impl Accounts {
         let Some(hash) = session_hash(token) else { return Ok(None) };
         // Before the row: a use written meanwhile is in one or the other.
         let pending = self.touched().get(&hash).copied();
+        let now = self.now();
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
-                      s.created, s.last_used, s.confirmed_until, p.role, p.main AS "main: bool",
-                      a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool"
+                      s.created, s.last_used, s.confirmed_until, s.confirmed_by_link AS "confirmed_by_link: bool",
+                      p.role, p.main AS "main: bool",
+                      a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool",
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS "admin_until?: i64"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
-            hash
+            hash,
+            now
         )
         .fetch_optional(self.inner.db.read())
         .await?;
         let Some(row) = row else { return Ok(None) };
-        let now = self.now();
         let last_used = pending.map_or(row.last_used, |at| at.max(row.last_used));
         let ended = now - last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
         if ended || row.disabled {
@@ -982,14 +1061,20 @@ impl Accounts {
                 }
             });
         }
+        let stored = Role::from_number(row.role);
+        let role = sso::effective_role(stored, row.main, row.admin_until);
+        let granted = role != stored;
         Ok(Some(SessionViewer {
             session: row.id,
             account: row.account,
             profile: row.profile,
-            role: Role::from_number(row.role),
+            role,
             main: row.main,
-            confirmed: row.confirmed_until > now,
+            // An administrator by a provider's group confirms only through
+            // the provider: a password sign-in doesn't count.
+            confirmed: row.confirmed_until > now && (!granted || row.confirmed_by_link),
             password_change_needed: row.password_change_needed,
+            granted,
         }))
     }
 
@@ -1015,6 +1100,11 @@ impl Accounts {
         if !viewer.confirmed {
             return Err(AccountsError::ConfirmationRequired);
         }
+        // Confirmed through a provider for an administrator by its group:
+        // 4 hours from when it was given, not from its last use.
+        if viewer.granted {
+            return Ok(());
+        }
         let now = self.now();
         let until = now + ms(CONFIRMED_FOR);
         // Written at most once a minute, and only ever later.
@@ -1036,12 +1126,19 @@ impl Accounts {
     /// password (accounts.md#confirming-for-administration). Wrong ones
     /// count toward the account's sign-in limits.
     pub async fn confirm(&self, viewer: &SessionViewer, password: &str, device: &Device) -> Result<(), AccountsError> {
+        if viewer.granted {
+            return Err(AccountsError::Forbidden(Forbid::ConfirmThroughProvider));
+        }
         self.own_password(viewer.account, password, device).await?;
         let until = self.now() + ms(CONFIRMED_FOR);
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE sessions SET confirmed_until = ?2 WHERE id = ?1", viewer.session, until)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 0 WHERE id = ?1",
+            viewer.session,
+            until
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1131,15 +1228,19 @@ impl Accounts {
 
     /// Who `profile` of `account` is.
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
+        let now = self.now();
         let row = sqlx::query!(
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
                       a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64",
-                      p.theme, p.fonts, p.text_size
+                      p.theme, p.fonts, p.text_size,
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
             profile,
-            account
+            account,
+            now
         )
         .fetch_optional(self.inner.db.read())
         .await?;
@@ -1148,7 +1249,7 @@ impl Accounts {
             account_name: row.account_name,
             profile,
             profile_name: row.profile_name,
-            role: Role::from_number(row.role),
+            role: sso::effective_role(Role::from_number(row.role), row.main, row.admin_until),
             main: row.main,
             password_change_needed: row.password_change_needed,
             picture: row.picture,
@@ -1191,25 +1292,32 @@ impl Accounts {
     /// `profile` in its household: its account, role and name, and its
     /// account's main profile.
     pub async fn household_profile(&self, profile: Uuid) -> Result<Option<HouseholdProfile>, AccountsError> {
+        let now = self.now();
         let row = sqlx::query!(
             r#"SELECT p.id AS "id!: Uuid", p.account_id AS "account!: Uuid", p.name, p.role, p.main AS "main!: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool",
-                      m.id AS "main_id?: Uuid", m.role AS "main_role?: i64", m.name AS "main_name?: String"
+                      m.id AS "main_id?: Uuid", m.role AS "main_role?: i64", m.name AS "main_name?: String",
+                      (SELECT MAX(g.admin_until) FROM admin_grants g
+                       WHERE g.account_id = p.account_id AND g.admin_until > ?2) AS "admin_until?: i64"
                FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1
                WHERE p.id = ?1"#,
-            profile
+            profile,
+            now
         )
         .fetch_optional(self.inner.db.read())
         .await?;
+        // An administrator by a provider's group is one for its limits too.
         Ok(row.map(|r| HouseholdProfile {
             id: r.id,
             account: r.account,
             name: r.name,
-            role: Role::from_number(r.role),
+            role: sso::effective_role(Role::from_number(r.role), r.main, r.admin_until),
             main: r.main,
             has_pin: r.has_pin,
             main_profile: match (r.main_id, r.main_role, r.main_name) {
-                (Some(id), Some(role), Some(name)) => Some((id, Role::from_number(role), name)),
+                (Some(id), Some(role), Some(name)) => {
+                    Some((id, sso::effective_role(Role::from_number(role), true, r.admin_until), name))
+                }
                 _ => None,
             },
         }))

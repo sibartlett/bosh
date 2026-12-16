@@ -1,0 +1,43 @@
+[package]
+name = "oidc"
+description = "Signing in through an OpenID Connect provider: discovery, the authorization code flow with PKCE, and the ID token's checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+accounts.workspace = true
+# The ID token's encoding (base64url), and its signature, checked with
+# ring alone: jsonwebtoken's backends are aws-lc (the OpenSSL license,
+# deny.toml) or the rsa crate (RUSTSEC-2023-0071), and ring is already in
+# the tree through rustls.
+base64 = "0.22.1"
+context.workspace = true
+integrations.workspace = true
+ring = "0.17.14"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+base64 = "0.22.1"
+context = { workspace = true, features = ["test-util"] }
+integrations = { workspace = true, features = ["test-util"] }
+# The provider tests' browser: JSON, and the test's own certificate
+# authority trusted.
+reqwest = { workspace = true, features = ["json"] }
+ring = "0.17.14"
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+url.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

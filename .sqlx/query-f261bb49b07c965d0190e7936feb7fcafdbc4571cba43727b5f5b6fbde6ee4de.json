@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id AS \"account!: Uuid\", id AS \"link!: Uuid\" FROM sign_in_links\n               WHERE provider_id = ?1 AND subject = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_links",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "link!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sign_in_links",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f261bb49b07c965d0190e7936feb7fcafdbc4571cba43727b5f5b6fbde6ee4de"
+}

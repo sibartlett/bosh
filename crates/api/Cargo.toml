@@ -57,6 +57,7 @@ url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid = { workspace = true, features = ["serde"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 # A browser's side of web push, for the fake push service: its keys, and

@@ -144,6 +144,7 @@ export function createHousehold(
     created,
     last_seen: timeFrom(-hour),
     profiles_at_most: 5,
+    password: true,
     password_change_needed: false,
     two_step: false,
   });

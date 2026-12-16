@@ -98,7 +98,7 @@ enum RunError {
     Serve(#[source] io::Error),
     #[error(transparent)]
     Health(#[from] health::HealthError),
-    #[error("can't make the client that fetches pictures: {0}")]
+    #[error("can't make a client for requests outside the server: {0}")]
     Pictures(#[from] integrations::OutsideError),
     #[error("the restore prepared couldn't be put in place: {0} (it's tried again at the next start)")]
     Restore(#[source] io::Error),
@@ -233,6 +233,9 @@ fn run_once(
         }
         let keys = folder.keys(context.random())?;
         let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
+        // Signing in through an OpenID Connect provider: its client, made
+        // before the database is open too.
+        let oidc = Arc::new(oidc::Oidc::new(context.clone())?);
         // Made before the database is open, so failing leaves nothing to close.
         let picture_client = metadata::picture_client(context.clone())?;
         // DB-IP's country list, for places beside addresses: the public
@@ -262,7 +265,9 @@ fn run_once(
         };
         let listen = listener.local_addr().unwrap_or(config.listen);
         let context = context.clone();
-        let accounts = accounts::Accounts::new(context.clone(), db.clone());
+        let accounts = accounts::Accounts::new(context.clone(), db.clone())
+            .with_secret_key(keys.secret.bytes())
+            .with_sign_in_kind(oidc);
         // The server's time zone, before anything reads a date in it.
         if let Err(why) = database::use_server_zone(&context, &db).await {
             why.log();

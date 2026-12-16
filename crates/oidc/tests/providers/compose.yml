@@ -1,0 +1,50 @@
+# Real OpenID Connect providers for the oidc crate's provider tests
+# (tests/it/providers.rs), started by run.sh: Authelia over HTTPS with a
+# certificate the run makes, Authentik over plain HTTP on this computer.
+# Test values only: nothing here is a secret.
+name: bosh-oidc-providers
+
+services:
+  authelia:
+    image: docker.io/authelia/authelia:4.39.28
+    ports: ["127.0.0.1:9091:9091"]
+    environment:
+      X_AUTHELIA_CONFIG_FILTERS: template
+    volumes:
+      - ${BOSH_OIDC_WORK}/authelia:/config
+
+  postgresql:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: authentik-test
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    command: server
+    depends_on: [postgresql]
+    ports: ["127.0.0.1:9000:9000"]
+    environment: &authentik
+      AUTHENTIK_SECRET_KEY: bosh-test-secret-key-for-authentik-0123456789abcdef
+      AUTHENTIK_WEB__BASE_URL: http://127.0.0.1:9000
+      AUTHENTIK_POSTGRESQL__HOST: postgresql
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: authentik-test
+      AUTHENTIK_BOOTSTRAP_TOKEN: bosh-test-bootstrap-token
+      AUTHENTIK_BOOTSTRAP_PASSWORD: bosh-test-bootstrap-password
+      AUTHENTIK_BOOTSTRAP_EMAIL: admin@example.com
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    volumes:
+      - ./authentik:/blueprints/custom:ro
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    command: worker
+    depends_on: [postgresql]
+    environment: *authentik
+    volumes:
+      - ./authentik:/blueprints/custom:ro
