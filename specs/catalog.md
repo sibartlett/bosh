@@ -767,8 +767,9 @@ times watched and last watched, and the Jellyfin-compatible API's
 Under consideration ([PLAN.md](../PLAN.md#under-consideration)); the design
 is in [considered/no-spoilers.md](considered/no-spoilers.md). It hides
 unseen episodes' thumbnails and summaries, and for reality shows their
-titles and cast, by where a profile is with a show (above), so a change to
-this rule or to Next up is checked against it.
+titles and cast, by the furthest episode a profile has watched in the
+show's order and the places it keeps, so a change to watched marks, kept
+places or show orders is checked against it.
 
 ## Collections and playlists
 
