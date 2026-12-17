@@ -429,31 +429,14 @@ pub(crate) struct WorkDetail {
     original_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tagline: Option<String>,
     /// Its release, `YYYY-MM-DD`, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
     /// Its genres, in the provider's order.
     genres: Vec<String>,
-    /// Its studios, or a show's networks, in the provider's order.
-    studios: Vec<String>,
-    /// The countries it was made in, as ISO 3166 codes (`US`), in the
-    /// provider's order.
-    countries: Vec<String>,
-    /// The language it was made in, as a code (`en`, `ja`), once matched.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    original_language: Option<String>,
-    /// Its provider's audience rating, 0 to 10, once matched: what a page
-    /// shows as an outside score, naming `audience_provider`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_rating: Option<f64>,
-    /// How many votes `audience_rating` is from, when the provider says.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_votes: Option<i64>,
-    /// The provider the audience rating is from: `tmdb`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_provider: Option<String>,
+    /// What its page shows below its hero.
+    #[serde(flatten)]
+    page: PageFactsInfo,
     /// Its labels: for administrators and accounts' main profiles only,
     /// and empty for everyone else.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -513,6 +496,46 @@ pub(crate) struct WorkDetail {
     rating: Option<i64>,
     /// Its copies, newest first.
     copies: Vec<CopyInfo>,
+}
+
+/// What a work's or a show's page shows below its hero (catalog.md#fields).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PageFactsInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tagline: Option<String>,
+    /// Its studios, or a show's networks, in the provider's order.
+    studios: Vec<String>,
+    /// The countries it was made in, as ISO 3166 codes (`US`), in the
+    /// provider's order.
+    countries: Vec<String>,
+    /// The language it was made in, as a code (`en`, `ja`), once matched:
+    /// an episode's or extra's is its show's or film's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_language: Option<String>,
+    /// Its provider's audience rating, 0 to 10, once matched: what a page
+    /// shows as an outside score, naming `audience_provider`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience_rating: Option<f64>,
+    /// How many votes `audience_rating` is from, when the provider says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience_votes: Option<i64>,
+    /// The provider the audience rating is from: `tmdb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience_provider: Option<String>,
+}
+
+impl From<catalog::PageFacts> for PageFactsInfo {
+    fn from(facts: catalog::PageFacts) -> Self {
+        Self {
+            tagline: facts.tagline,
+            studios: facts.studios,
+            countries: facts.countries,
+            original_language: facts.original_language,
+            audience_rating: facts.audience_rating,
+            audience_votes: facts.audience_votes,
+            audience_provider: facts.audience_provider,
+        }
+    }
 }
 
 /// A library a work is in.
@@ -679,7 +702,7 @@ async fn detail(
     let Some(facts) = catalog.work_facts(&[id]).await?.remove(&id) else {
         return Ok(None);
     };
-    let details = catalog.work_details(&[id]).await?.remove(&id).unwrap_or_default();
+    let page = catalog.page_facts(id).await?.unwrap_or_default();
     let data = catalog.people_data(profile, &[id]).await?.remove(&id).unwrap_or_default();
     let settings = catalog.tracks_wanted(profile).await;
     let subtitles = playback::subtitles::wanted(catalog, profile, id, settings.subtitles).await;
@@ -735,15 +758,9 @@ async fn detail(
         year: work.year,
         original_title: facts.original_title,
         summary: facts.summary,
-        tagline: details.tagline,
         date: facts.date,
         genres: facts.genres,
-        studios: details.studios,
-        countries: details.countries,
-        original_language: work.original_language.clone(),
-        audience_rating: details.audience_rating,
-        audience_votes: details.audience_votes,
-        audience_provider: details.audience_provider,
+        page: page.into(),
         labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),

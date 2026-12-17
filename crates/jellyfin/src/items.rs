@@ -2206,6 +2206,11 @@ pub(crate) fn stream_title(s: &MediaStream) -> String {
             if s.forced {
                 parts.push("Forced".into());
             }
+            // Jellyfin's streams have no flag for it: a track the file
+            // marks as one, but titles otherwise, says so here.
+            if s.audio_description && !s.titled_audio_description() {
+                parts.push("Audio Description".into());
+            }
         }
     }
     let base = parts.join(" - ");
@@ -2405,6 +2410,22 @@ mod tests {
     use catalog::Resume;
 
     use super::*;
+
+    #[test]
+    fn a_track_marked_as_audio_description_says_so_once() {
+        let audio = |title: Option<&str>| MediaStream {
+            index: 1,
+            kind: StreamKind::Audio,
+            codec: "aac".into(),
+            language: Some("eng".into()),
+            title: title.map(str::to_owned),
+            channels: Some(2),
+            audio_description: true,
+            ..Default::default()
+        };
+        assert_eq!(stream_title(&audio(None)), "eng - AAC - Stereo - Audio Description");
+        assert_eq!(stream_title(&audio(Some("Audio Description"))), "Audio Description - eng - AAC - Stereo");
+    }
 
     #[test]
     fn apps_get_the_depth_the_server_decides_by() {

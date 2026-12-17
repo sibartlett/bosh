@@ -22,7 +22,7 @@ use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::libraries::{ProviderId, ResumeInfo};
 use crate::people::CreditInfo;
-use crate::works::{WorkLibrary, internal};
+use crate::works::{PageFactsInfo, WorkLibrary, internal};
 
 /// A show, as its page shows it.
 #[derive(Serialize, ToSchema)]
@@ -36,28 +36,11 @@ pub(crate) struct ShowDetail {
     original_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tagline: Option<String>,
     /// Its genres, in the provider's order.
     genres: Vec<String>,
-    /// Its networks, in the provider's order.
-    studios: Vec<String>,
-    /// The countries it was made in, as ISO 3166 codes (`US`), in the
-    /// provider's order.
-    countries: Vec<String>,
-    /// The language it was made in, as a code (`en`, `ja`), once matched.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    original_language: Option<String>,
-    /// Its provider's audience rating, 0 to 10, once matched: what a page
-    /// shows as an outside score, naming `audience_provider`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_rating: Option<f64>,
-    /// How many votes `audience_rating` is from, when the provider says.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_votes: Option<i64>,
-    /// The provider the audience rating is from: `tmdb`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    audience_provider: Option<String>,
+    /// What its page shows below its hero.
+    #[serde(flatten)]
+    page: PageFactsInfo,
     /// Its labels: for administrators and accounts' main profiles only,
     /// and empty for everyone else.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -330,7 +313,7 @@ async fn show(
     let (Some(facts), Some(own)) = (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(id).await?) else {
         return Ok(None);
     };
-    let details = catalog.work_details(&[id]).await?.remove(&id).unwrap_or_default();
+    let page = catalog.page_facts(id).await?.unwrap_or_default();
     let seasons = catalog.show_seasons(access, profile, id).await?;
     let season_ids: Vec<Uuid> = seasons.iter().map(|s| s.id).collect();
     let mut posters = catalog.chosen_pictures(&season_ids, "poster").await?;
@@ -370,14 +353,8 @@ async fn show(
         year: work.year,
         original_title: facts.original_title,
         summary: facts.summary,
-        tagline: own.tagline,
         genres: facts.genres,
-        studios: details.studios,
-        countries: details.countries,
-        original_language: details.original_language,
-        audience_rating: details.audience_rating,
-        audience_votes: details.audience_votes,
-        audience_provider: details.audience_provider,
+        page: page.into(),
         labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),

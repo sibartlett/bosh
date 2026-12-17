@@ -324,15 +324,21 @@ pub fn video_range_label(
 
 impl MediaStream {
     /// Whether it's an audio description: marked so
-    /// ([`MediaStream::audio_description`]), or titled so where a file only
-    /// names it ("Audio Description", "Descriptive audio").
+    /// ([`MediaStream::audio_description`]), or titled so. The title counts
+    /// for streams from any source: a file that only names it, a probe from
+    /// before the mark was read.
     pub fn is_audio_description(&self) -> bool {
+        self.kind == StreamKind::Audio && self.audio_description || self.titled_audio_description()
+    }
+
+    /// Whether its title names it an audio description ("Audio
+    /// Description", "Descriptive audio").
+    pub fn titled_audio_description(&self) -> bool {
         self.kind == StreamKind::Audio
-            && (self.audio_description
-                || self.title.as_deref().is_some_and(|t| {
-                    let t = t.to_lowercase();
-                    t.contains("description") || t.contains("descriptive")
-                }))
+            && self.title.as_deref().is_some_and(|t| {
+                let t = t.to_lowercase();
+                t.contains("description") || t.contains("descriptive")
+            })
     }
 
     /// [`MediaStream::rotation`] from 0 to 359 degrees; 0 when not turned.

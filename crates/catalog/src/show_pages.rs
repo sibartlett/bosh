@@ -15,7 +15,6 @@ use crate::{Access, Catalog, CatalogError};
 /// episodes aired.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShowOwnFacts {
-    pub tagline: Option<String>,
     /// `aired`, `dvd` or `absolute`; `aired` until the owner chooses.
     pub episode_order: String,
     /// `continuing`, `ended` or `canceled`, once matched.
@@ -92,7 +91,7 @@ impl Catalog {
     pub async fn show_facts(&self, show: Uuid) -> Result<Option<ShowOwnFacts>, CatalogError> {
         let today = self.context.now_ms() / 1000;
         let Some(row) = sqlx::query!(
-            r#"SELECT w.tagline, w.episode_order, w.status,
+            r#"SELECT w.episode_order, w.status,
                       (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
                          WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) AS "first_aired?: String",
                       (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id
@@ -120,7 +119,6 @@ impl Catalog {
         .await?;
         Ok(Some(ShowOwnFacts {
             episode_orders,
-            tagline: row.tagline,
             episode_order: row.episode_order.unwrap_or_else(|| "aired".to_owned()),
             status: row.status,
             first_aired: row.first_aired,

@@ -313,11 +313,10 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
 - **Audio description**: an audio track is marked as one by its
   disposition, as FFprobe reads it: `visual_impaired` (Matroska's
   FlagVisualImpaired, an MPEG-TS audio type) or `descriptions` (an MP4's
-  `kind` box). A file that only names it in the track's title ("Audio
-  Description", "Descriptive audio") counts too, read as it's described or
-  played, so a probe from before the flag was read needs nothing new. The
-  prober's version went up for it (2), so every file is probed again in
-  the background, as for any better prober
+  `kind` box). A track whose title names it ("Audio Description",
+  "Descriptive audio") counts too, whatever read it. The prober's version
+  went up for the mark (2), so files that only the mark names are found as
+  every file is probed again in the background, as for any better prober
   ([catalog.md](catalog.md#files)).
 - **Tags**: for music, title, artists, album, disc and track, and any
   MusicBrainz ids (as Picard writes them); for books, title, authors,

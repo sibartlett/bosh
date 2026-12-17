@@ -858,22 +858,15 @@ watch AS MATERIALIZED (
             .collect())
     }
 
-    /// What a work's page shows of `works` beyond their facts, by id: the
-    /// tagline, audience rating, studios (a show's networks) and countries,
-    /// and the original language. A work not there is left out.
+    /// The tagline, audience rating and studios of `works`, by id; a work
+    /// with none of them is left out.
     pub async fn work_details(&self, works: &[Uuid]) -> Result<HashMap<Uuid, WorkDetails>, CatalogError> {
         let wanted = ids_json(works);
         let mut read = self.db.read().begin().await?;
-        // A rating kept before its provider was is TMDB's, the only
-        // provider that has given one.
         let mut found: HashMap<Uuid, WorkDetails> = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", tagline, audience_rating, audience_votes,
-                      CASE WHEN audience_rating IS NOT NULL THEN coalesce(
-                        NULLIF(CASE WHEN json_valid(details) THEN json_extract(details, '$.audience_provider') END, ''),
-                        'tmdb') END AS "audience_provider?: String",
-                      NULLIF(CASE WHEN json_valid(details) THEN json_extract(details, '$.original_language') END, '')
-                        AS "original_language?: String"
-               FROM works WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            r#"SELECT id AS "id!: Uuid", tagline, audience_rating FROM works
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1))
+                 AND (tagline IS NOT NULL OR audience_rating IS NOT NULL)"#,
             wanted
         )
         .fetch_all(&mut *read)
@@ -883,40 +876,81 @@ watch AS MATERIALIZED (
             let details = WorkDetails {
                 tagline: r.tagline.filter(|t| !t.trim().is_empty()),
                 audience_rating: r.audience_rating,
-                audience_votes: r.audience_votes,
-                audience_provider: r.audience_provider,
-                original_language: r.original_language,
                 studios: Vec::new(),
-                countries: Vec::new(),
             };
             (r.id, details)
         })
         .collect();
-        let tags = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", kind, value FROM work_tags
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('studio', 'country')
-               ORDER BY work_id, kind, position, value"#,
+        let studios = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", value FROM work_tags
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'studio'
+               ORDER BY work_id, position, value"#,
             wanted
         )
         .fetch_all(&mut *read)
         .await?;
-        for row in tags {
-            if let Some(work) = found.get_mut(&row.work) {
-                match row.kind.as_str() {
-                    "studio" => work.studios.push(row.value),
-                    _ => work.countries.push(row.value),
-                }
-            }
+        for row in studios {
+            found.entry(row.work).or_default().studios.push(row.value);
         }
         Ok(found)
     }
 }
 
-/// What a work's page shows beyond its facts.
+impl Catalog {
+    /// What `work`'s page shows below its hero beyond its facts
+    /// (catalog.md#fields); `None` when there's no such work. The original
+    /// language is its show's or film's for an episode or extra.
+    pub async fn page_facts(&self, work: Uuid) -> Result<Option<PageFacts>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let Some(row) = sqlx::query!(
+            r#"SELECT w.tagline, w.audience_rating, w.audience_votes,
+                      CASE WHEN w.audience_rating IS NOT NULL AND json_valid(w.details)
+                        THEN NULLIF(json_extract(w.details, '$.audience_provider'), '') END
+                        AS "audience_provider?: String",
+                      coalesce(
+                        NULLIF(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END, ''),
+                        (SELECT NULLIF(CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END, '')
+                         FROM works r WHERE r.id = w.root_id)) AS "original_language?: String"
+               FROM works w WHERE w.id = ?1"#,
+            work
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let mut facts = PageFacts {
+            tagline: row.tagline.filter(|t| !t.trim().is_empty()),
+            audience_rating: row.audience_rating,
+            audience_votes: row.audience_votes,
+            audience_provider: row.audience_provider,
+            original_language: row.original_language,
+            studios: Vec::new(),
+            countries: Vec::new(),
+        };
+        let tags = sqlx::query!(
+            r#"SELECT kind, value FROM work_tags WHERE work_id = ?1 AND kind IN ('studio', 'country')
+               ORDER BY kind, position, value"#,
+            work
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for tag in tags {
+            if tag.kind == "studio" {
+                facts.studios.push(tag.value);
+            } else {
+                facts.countries.push(tag.value);
+            }
+        }
+        Ok(Some(facts))
+    }
+}
+
+/// What a work's page shows below its hero beyond its facts.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct WorkDetails {
+pub struct PageFacts {
     pub tagline: Option<String>,
-    /// The providers' audience rating, 0 to 10, from how many votes, and
+    /// The provider's audience rating, 0 to 10, from how many votes, and
     /// which provider gave it (`tmdb`).
     pub audience_rating: Option<f64>,
     pub audience_votes: Option<i64>,
@@ -925,6 +959,16 @@ pub struct WorkDetails {
     pub original_language: Option<String>,
     /// Its studios, or a show's networks, in the provider's order.
     pub studios: Vec<String>,
-    /// The countries it was made in, as ISO 3166 codes, in the provider's order.
+    /// The countries it was made in, as ISO 3166 codes, in the provider's
+    /// order.
     pub countries: Vec<String>,
+}
+
+/// What a work's page shows beyond its facts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorkDetails {
+    pub tagline: Option<String>,
+    /// The providers' audience rating, 0 to 10.
+    pub audience_rating: Option<f64>,
+    pub studios: Vec<String>,
 }
