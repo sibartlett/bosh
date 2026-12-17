@@ -745,7 +745,7 @@
 
 /* Touch: the menu's buttons and the Requests rows' controls at 44px. */
 @media (pointer: coarse) {
-  .btn-set :is(.rq-form-actions, .rq-row-actions, .rq-season) .btn {
+  :is(.btn-set .rq-form-actions, .btn-set .rq-row-actions, .rq-season.btn-set) .btn {
     min-height: 44px;
   }
 }

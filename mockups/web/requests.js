@@ -453,22 +453,25 @@
     const libs = targetsFor(kind);
     const lib = library || libs[0]?.id;
     // A want is one title, into one library, for one choice of what (a season, all of it…):
-    // asking for another season of a show makes a want of its own. Request again passes no
-    // choice, and takes up the failed want as it was.
-    const sameWhat = (r) => what === undefined || (r.what || "") === (what || "");
-    const had = R.list.find((r) => r.ref === ref && r.state === "failed" && sameWhat(r));
-    if (had) {
-      had.state = "requested";
-      had.why = had.plain = "";
-      if (!had.by.includes(me())) had.by.push(me());
-    } else {
-      const same = R.list.find((r) => r.ref === ref && r.library === lib && sameWhat(r) && r.state !== "available");
-      if (same) {
-        if (!same.by.includes(me())) same.by.push(me());
-      } else
-        R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
-    }
+    // asking for another season of a show makes a want of its own; asking for the same joins it.
+    const same = R.list.find(
+      (r) => r.ref === ref && r.library === lib && (r.what || "") === (what || "") && r.state !== "available",
+    );
+    if (same) {
+      if (same.state === "failed") return again(same.id);
+      if (!same.by.includes(me())) same.by.push(me());
+    } else
+      R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
     say(`Requested ${titleOf(ref).title}${libs.length > 1 ? ` for ${libName(lib)}` : ""}.`);
+  }
+  // Request again: the failed want itself, sent again as it was.
+  function again(id) {
+    const r = R.list.find((x) => x.id === id);
+    if (!r) return;
+    Object.assign(r, { state: "requested", why: "", plain: "" });
+    if (!r.by.includes(me())) r.by.push(me());
+    const many = targetsFor(titleOf(r.ref).kind).length > 1;
+    say(`Requested ${titleOf(r.ref).title} again${many ? ` for ${libName(r.library)}` : ""}.`);
   }
   function removeRequest(id) {
     const r = R.list.find((x) => x.id === id);
@@ -575,7 +578,7 @@
       <p class="rq-status-head">${ic(s.icon)}<span>${esc(s.head)}</span></p>
       ${bar}
       <p class="rq-status-sub">${[s.sub && esc(s.sub), (r.what ? esc(r.what) + " · " : "") + esc(whoAsked(r)) + where].filter(Boolean).join("<br>")}</p>
-      <div class="rq-status-actions">${r.state === "failed" && wanting() ? `<button class="action rq-ask" data-rq-ask="${r.ref}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
+      <div class="rq-status-actions">${r.state === "failed" && wanting() ? `<button class="action rq-ask" data-rq-again="${r.id}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
     </div>`;
   }
 
@@ -945,13 +948,13 @@
     const actions = [
       r.state === "available" ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
       r.state === "failed" && wanting()
-        ? `<button type="button" class="btn secondary small" data-rq-ask="${r.ref}">${ic("again")}Request again</button>`
+        ? `<button type="button" class="btn secondary small" data-rq-again="${r.id}">${ic("again")}Request again</button>`
         : "",
       canRemove(r) && r.state !== "available"
         ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">Remove</button>`
         : "",
     ].join("");
-    return `<li class="rq-row is-${s.tone}">
+    return `<li class="rq-row is-${s.tone}" data-rq-id="${r.id}">
       <a class="rq-row-art" href="${href}" tabindex="-1" aria-hidden="true">${pic}</a>
       <div class="rq-row-main"><a class="rq-row-title" href="${href}">${esc(t.title)} <span class="media-meta">${t.year}</span></a><span class="rq-row-what">${esc(what)}</span>${others}</div>
       <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(s.head)}</span></p>${bar}${s.sub ? `<p class="rq-row-sub">${esc(s.sub)}</p>` : ""}</div>
@@ -1198,6 +1201,12 @@
         ]
       : [["/tv", "4.2 TB free"]];
   const PROFILES = ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"];
+  // A new connection's id: its kind, or the kind and the first number not taken.
+  const freeId = (kind) => {
+    let id = kind;
+    for (let n = 2; conn(id); n++) id = `${kind}-${n}`;
+    return id;
+  };
   function connectionForm(c, kind) {
     kind = c?.kind || (kind === "sonarr" ? "sonarr" : "radarr");
     const name = kindName(kind);
@@ -1226,8 +1235,8 @@
         ${testLine}
         ${
           tested
-            ? `<div class="field"><label for="rq-profile">Quality</label><select id="rq-profile">${profiles.map((p) => `<option${p === (c?.profile || "HD-1080p") ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><p class="hint">${name}’s quality profile for what people request.</p></div>
-        <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
+            ? `<div class="field"><label for="rq-profile">Quality</label><select id="rq-profile">${profiles.map((p) => `<option${p === (draft.profile || c?.profile || "HD-1080p") ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><p class="hint">${name}’s quality profile for what people request.</p></div>
+        <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (draft.root || c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
             : ""
         }
         <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><a class="btn quiet" href="${connected() ? "#settings/automation" : "#settings/connections"}">Cancel</a>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
@@ -1313,10 +1322,21 @@
     }
     const row = el.closest(".rq-row");
     if (row) {
+      // The row again, wherever its group put it; once removed, the one now in its place.
       const i = [...view.querySelectorAll(".rq-row")].indexOf(row);
       return () => {
         const rows = [...view.querySelectorAll(".rq-row")];
-        return (rows[i] || rows[i - 1])?.querySelector(".rq-row-title") || headingOf(view.querySelector("h1"));
+        const same = view.querySelector(`.rq-row[data-rq-id="${row.dataset.rqId}"]`);
+        return (same || rows[i] || rows[i - 1])?.querySelector(".rq-row-title") || headingOf(view.querySelector("h1"));
+      };
+    }
+    const missing = el.closest(".bs-missing");
+    if (missing) {
+      // A box set's missing film: the same frame again, its state now where Request was.
+      const i = [...view.querySelectorAll(".bs-missing")].indexOf(missing);
+      return () => {
+        const li = view.querySelectorAll(".bs-missing")[i];
+        return li && ([...li.querySelectorAll(FOCUSABLE)].at(-1) || headingOf(li));
       };
     }
     if (el.closest(".rq-season"))
@@ -1343,12 +1363,15 @@
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(
-      "[data-rq-ask], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target]",
+      "[data-rq-ask], [data-rq-again], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target]",
     );
     if (!t) return;
     e.preventDefault();
     if (t.dataset.rqAsk) {
       ask(t.dataset.rqAsk);
+      redraw(t);
+    } else if (t.dataset.rqAgain) {
+      again(t.dataset.rqAgain);
       redraw(t);
     } else if (t.dataset.rqRemove) {
       removeRequest(t.dataset.rqRemove);
@@ -1372,6 +1395,8 @@
         name: view.querySelector("#rq-name")?.value.trim(),
         address,
         key,
+        profile: view.querySelector("#rq-profile")?.value,
+        root: view.querySelector("#rq-root")?.value,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
       };
       redraw();
@@ -1404,6 +1429,17 @@
     },
     true,
   );
+  // A changed address or key hasn't been tested: what was tested no longer counts.
+  document.addEventListener("input", (e) => {
+    const form = e.target.closest?.("[data-rq-conn]");
+    if (!form || !e.target.matches("#rq-address, #rq-key")) return;
+    RQ.adding = {
+      ...(RQ.adding?.form === form.dataset.rqConn ? RQ.adding : { form: form.dataset.rqConn }),
+      test: "untested",
+    };
+    form.querySelector(".rq-test")?.remove();
+    form.querySelector(".rq-form-end .primary").disabled = true;
+  });
   document.addEventListener("submit", (e) => {
     const form = e.target.closest?.("[data-rq-form], [data-rq-conn]");
     if (!form) return;
@@ -1434,7 +1470,7 @@
         const kind = id.slice(4);
         RQ.connections.push({
           // A second Radarr or Sonarr needs an id of its own.
-          id: RQ.connections.some((x) => x.id === kind) ? `${kind}-${RQ.connections.length + 1}` : kind,
+          id: freeId(kind),
           kind,
           name: name || kindName(kind),
           address: view.querySelector("#rq-address").value.trim(),
@@ -1453,7 +1489,7 @@
         const c = conn(id);
         Object.assign(c, {
           name: name || c.name,
-          address: view.querySelector("#rq-address").value.trim() || c.address,
+          address: view.querySelector("#rq-address").value.trim(),
           root: view.querySelector("#rq-root").value,
           profile: view.querySelector("#rq-profile").value,
         });
@@ -1504,6 +1540,13 @@
     if (r0 === "my-list") myListExtra();
     if (r0 === "search") searchEverywhere(parts);
     if (r0 === "settings" && id === "connections") connectionsExtra();
+    // Leaving Automation's forms drops an unsaved draft; Settings' list is drawn
+    // again without it (the first connection's Automation goes with it).
+    if (RQ.adding && !(r0 === "settings" && id === "automation")) {
+      RQ.adding = null;
+      listArea();
+      if (r0 === "settings") route();
+    }
   });
   listArea();
   // A phone turned wide, or a wide window narrowed, redraws the page of a title that isn't here.
