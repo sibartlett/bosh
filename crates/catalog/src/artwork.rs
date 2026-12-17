@@ -87,6 +87,7 @@ pub struct Later {
 }
 
 /// A work's chosen picture of a kind, and whether it's here to show.
+#[derive(PartialEq)]
 struct ChosenNow {
     id: Uuid,
     fetched: bool,
@@ -400,8 +401,7 @@ impl Catalog {
             // Another chosen: its listings are read again. Pages showing the
             // work are told when what shows changed with it (a logo fetched
             // before is chosen, say), as when a picture is fetched.
-            let id = |chosen: &Option<_>| chosen.as_ref().map(|r: &ChosenNow| r.id);
-            if id(&after) != id(&before) {
+            if after != before {
                 let seq = next_seq(&mut tx).await?;
                 sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
                 let shown = |chosen: Option<ChosenNow>| chosen.filter(|r| r.fetched).map(|r| r.id);
@@ -415,16 +415,17 @@ impl Catalog {
     /// The chosen picture of `kind` of each of `works` that's been fetched,
     /// by work.
     pub async fn chosen_pictures(&self, works: &[Uuid], kind: &str) -> Result<HashMap<Uuid, Picture>, CatalogError> {
-        Ok(self.chosen_pictures_of(works, &[kind]).await?.pop().unwrap_or_default())
+        let [pictures] = self.chosen_pictures_of(works, [kind]).await?;
+        Ok(pictures)
     }
 
     /// [`Catalog::chosen_pictures`] of each of `kinds`, in one query: by
     /// work, for each kind in the order given.
-    pub async fn chosen_pictures_of(
+    pub async fn chosen_pictures_of<const N: usize>(
         &self,
         works: &[Uuid],
-        kinds: &[&str],
-    ) -> Result<Vec<HashMap<Uuid, Picture>>, CatalogError> {
+        kinds: [&str; N],
+    ) -> Result<[HashMap<Uuid, Picture>; N], CatalogError> {
         let wanted = crate::ids_json(works);
         let kinds_json = serde_json::Value::from(kinds.to_vec()).to_string();
         let rows = sqlx::query!(
@@ -436,16 +437,14 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let mut by_kind: Vec<HashMap<Uuid, Picture>> = vec![HashMap::new(); kinds.len()];
+        let mut by_kind = std::array::from_fn(|_| HashMap::new());
         for r in rows {
             let (Some(hash), Some(at)) = (hash_of(&r.blob), kinds.iter().position(|k| *k == r.kind)) else {
                 continue;
             };
             let picture =
                 Picture { hash: hash.to_owned(), width: r.width, height: r.height, tone: r.tone, kind: r.kind };
-            if let Some(pictures) = by_kind.get_mut(at) {
-                pictures.insert(r.work, picture);
-            }
+            by_kind[at].insert(r.work, picture);
         }
         Ok(by_kind)
     }

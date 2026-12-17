@@ -381,7 +381,7 @@ impl MetadataProvider for Client {
                 return Ok(None);
             }
             let found: Option<TmdbRuntime> = self.get_json(&["movie", id], &[("language", language)]).await?;
-            Ok(found.and_then(|found| runtime(found.runtime)))
+            Ok(found.and_then(|found| found.runtime).and_then(runtime))
         })
     }
 
@@ -1065,7 +1065,7 @@ impl TmdbMovie {
             tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: date.as_deref().and_then(year_of),
             date,
-            runtime: runtime(self.runtime),
+            runtime: self.runtime.and_then(runtime),
             genres: names(self.genres),
             studios: names(self.production_companies),
             countries: {
@@ -1197,10 +1197,10 @@ fn year_of(date: &str) -> Option<i32> {
     year.parse().ok().filter(|y| (1870..=2200).contains(y))
 }
 
-/// A movie's runtime in minutes, as TMDB gives it: 0 for one it doesn't
-/// know, and none longer than 100 hours.
-fn runtime(minutes: Option<u32>) -> Option<u32> {
-    minutes.filter(|&m| m > 0 && m < 100 * 60)
+/// A runtime in minutes, as TMDB gives it: 0 for one it doesn't know,
+/// and none longer than 100 hours.
+fn runtime(minutes: u32) -> Option<u32> {
+    (minutes > 0 && minutes < 100 * 60).then_some(minutes)
 }
 
 /// A movie's details, for its runtime alone.

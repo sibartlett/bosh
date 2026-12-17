@@ -1647,10 +1647,9 @@ struct Pictures {
 
 impl Pictures {
     async fn of(jellyfin: &Jellyfin, works: &[Uuid]) -> JfResult<Self> {
-        let kinds = ["poster", "backdrop", "logo", "thumb"];
-        let mut pictures = jellyfin.inner.catalog.chosen_pictures_of(works, &kinds).await?.into_iter();
-        let mut next = || pictures.next().unwrap_or_default();
-        Ok(Self { posters: next(), backdrops: next(), logos: next(), thumbs: next() })
+        let [posters, backdrops, logos, thumbs] =
+            jellyfin.inner.catalog.chosen_pictures_of(works, ["poster", "backdrop", "logo", "thumb"]).await?;
+        Ok(Self { posters, backdrops, logos, thumbs })
     }
 
     fn tag(map: &HashMap<Uuid, catalog::Picture>, work: Uuid) -> Option<String> {

@@ -212,9 +212,8 @@ struct State {
     people: Mutex<Vec<FakePerson>>,
     requests: AtomicUsize,
     down: AtomicBool,
-    paths: Mutex<Vec<String>>,
-    /// The queries asked with them, in the same order.
-    queries: Mutex<Vec<String>>,
+    /// The paths asked for, each with its query.
+    asked: Mutex<Vec<(String, String)>>,
     /// Ids whose `movie/{id}` answers can't be read.
     garbled: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` fails, as a server in trouble does.
@@ -254,8 +253,7 @@ impl FakeTmdb {
             people: Mutex::new(Vec::new()),
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
-            paths: Mutex::new(Vec::new()),
-            queries: Mutex::new(Vec::new()),
+            asked: Mutex::new(Vec::new()),
             garbled: Mutex::new(Vec::new()),
             failing: Mutex::new(Vec::new()),
             failing_images: Mutex::new(Vec::new()),
@@ -322,15 +320,13 @@ impl FakeTmdb {
 
     /// The paths asked for, in order, without their queries.
     pub fn paths(&self) -> Vec<String> {
-        self.state.paths.lock().unwrap().clone()
+        self.state.asked.lock().unwrap().iter().map(|(p, _)| p.clone()).collect()
     }
 
     /// The queries `path` was asked for with, in order, each as it came
     /// (`language=en-US&append_to_response=…`), the key left out.
     pub fn queries(&self, path: &str) -> Vec<String> {
-        let paths = self.state.paths.lock().unwrap();
-        let queries = self.state.queries.lock().unwrap();
-        paths.iter().zip(queries.iter()).filter(|(p, _)| *p == path).map(|(_, q)| q.clone()).collect()
+        self.state.asked.lock().unwrap().iter().filter(|(p, _)| p == path).map(|(_, q)| q.clone()).collect()
     }
 
     /// From now on, `movie/{id}` answers for `id` in a shape that can't
@@ -401,10 +397,9 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     state.requests.fetch_add(1, Ordering::SeqCst);
     let target = head.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://fake{target}")).unwrap();
-    state.paths.lock().unwrap().push(url.path().to_owned());
-    let asked: Vec<String> =
+    let query: Vec<String> =
         url.query_pairs().filter(|(k, _)| k != "api_key").map(|(k, v)| format!("{k}={v}")).collect();
-    state.queries.lock().unwrap().push(asked.join("&"));
+    state.asked.lock().unwrap().push((url.path().to_owned(), query.join("&")));
     if state.down.load(Ordering::SeqCst) {
         return (500, json!({"status_code": 11, "status_message": "Internal error."}));
     }
