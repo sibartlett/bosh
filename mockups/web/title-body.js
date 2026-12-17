@@ -194,10 +194,11 @@
     const making = new Set(makers.map(([person]) => person));
     const shown = [...actors.filter(([person]) => !making.has(person)).slice(0, ROW - makers.length), ...makers];
     const row = shown.length ? shown : crew.slice(0, ROW);
-    // No cast, and only people the bylines name: the bylines are the way to them.
-    const bylined = route === "show" ? /Creator/ : /Director|Writer/;
-    if (!actors.length && row.every(([, roles]) => bylined.test(roles))) return "";
     const faced = new Set(row.map(([person]) => person));
+    // No cast, and only the people the bylines name: See all would add no one.
+    const bylined = route === "show" ? /Creator/ : /Director|Writer/;
+    const everyone = [...actors, ...crew].every(([person]) => faced.has(person));
+    if (!actors.length && everyone && row.every(([, roles]) => bylined.test(roles))) return "";
     const more = [...actors, ...crew].some(([person]) => !faced.has(person))
       ? `<a href="#${route}/${id}/cast" aria-label="See all ${total} cast and crew">See all ${total}</a>`
       : "";

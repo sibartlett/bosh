@@ -973,8 +973,9 @@ is. The hero is unchanged ([Title logos](#title-logos)).
   directors, writers and creators (at most four), 20 in all, each person
   once (who acts in what they made shows their part); producers and the
   rest wait in See all, and lead the row only when there's no one else.
-  A row with no cast that only repeats the bylines (a film with only its
-  director) is left out, See all with it: the byline is the way to them.
+  A row with no cast whose bylines already name everyone See all would
+  list (a film with only its director) is left out: the byline is the
+  way to them. With producers or others besides, the row stays.
   Each face is round (people are round in
   Bosh, works are rectangular), 100 to 132px wide (92px on phones), with
   the name in `md` and the character or jobs in `sm` `media-meta`, each

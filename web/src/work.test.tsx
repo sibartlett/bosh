@@ -266,6 +266,24 @@ test("a film whose only people are its bylines' has no Cast & crew row, its dire
   expect(screen.queryByRole("link", { name: /See all/ })).toBeNull();
 });
 
+test("with no cast but others besides its bylines' people, the row stays with See all", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        credits: [
+          { person: "p3", name: "Christopher Nolan", role: "director", photo: photo("p3") },
+          { person: "p4", name: "Emma Thomas", role: "producer" },
+        ],
+      },
+    }),
+  });
+  start("/works/w1");
+  const row = await screen.findByRole("region", { name: "Cast & crew" });
+  expect(within(row).getByRole("link", { name: "See all 2" }).getAttribute("href")).toBe("/works/w1/cast");
+});
+
 test("How it plays doesn't say a track is the original, which its menu does", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({

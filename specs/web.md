@@ -1017,8 +1017,8 @@ What it shows and in what order comes with the work from the server:
     directors, writers and creators, 20 at most, each person once (who
     acts in what they made shows their part), or with neither, the crew;
     each a face (or initials) with the name and the character or jobs,
-    opening the person's page; left out, See all with it, when it has
-    no cast and only people the bylines already name (a film with only
+    opening the person's page; left out when it has no cast and the
+    bylines already name everyone See all would list (a film with only
     its director); **See all**, when it lists someone the row doesn't,
     opens the full list, searchable past 24,
     as a page of its own (`/works/{id}/cast`), which Back from a person

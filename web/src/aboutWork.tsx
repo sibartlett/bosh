@@ -322,8 +322,8 @@ export function faces(credits: readonly Credit[]): { row: Entry[]; total: number
 
 /**
  * Cast & crew: a row of faces, each opening the person; See all opens the
- * full list. Left out, See all with it, when it has no cast and only
- * faces the bylines already name.
+ * full list. Left out when it has no cast and only the people the
+ * bylines already name: See all would add no one.
  */
 export function CastRow({
   work,
@@ -335,7 +335,7 @@ export function CastRow({
   const { t } = useTranslation("work");
   if (work.credits.length === 0) return null;
   const { row, total, more } = faces(work.credits);
-  if (onlyBylines(work.credits, row, kind)) return null;
+  if (!more && onlyBylines(work.credits, row, kind)) return null;
   return (
     <Shelf
       title={t("credits.title")}

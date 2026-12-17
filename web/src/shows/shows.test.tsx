@@ -211,6 +211,19 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
 });
 
+test("a show with only its creators has them in the byline and no Cast & crew row", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, credits: [{ person: "p9", name: "Will Smith", role: "creator" }] },
+    }),
+  });
+  start("/works/s1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  expect(within(details).getByRole("link", { name: "Will Smith" }).getAttribute("href")).toBe("/people/p9");
+  expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
+});
+
 test("a show's details: its tagline, first aired, status, network and score, then its rows in order", async () => {
   signedIn({
     "GET /api/v1/shows/s1": () => ({
