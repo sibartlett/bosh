@@ -221,6 +221,7 @@ stays unless there's a reason to remove it.
 | DLNA | DLNA TVs as cast targets, then TVs browsing the server ([considered/dlna.md](specs/considered/dlna.md)) | TVs with no app | The plain-HTTP question; the transcoder's single-stream output |
 | Ad breaks | Ad breaks in recordings, marked to skip, never cut ([considered/ad-breaks.md](specs/considered/ad-breaks.md)) | Recordings from commercial channels | The transcoder's measurements; a hand-marked test set |
 | Passkeys | Signing in with passkeys, and as the second step ([considered/passkeys.md](specs/considered/passkeys.md)) | Phishing-resistant sign-in for servers on the internet | A `deny.toml` exception for webauthn-rs (MPL-2.0), or another library |
+| No spoilers | Unseen episodes' thumbnails and summaries hidden, and for reality shows their titles and cast, as a profile chooses ([considered/no-spoilers.md](specs/considered/no-spoilers.md)) | Competitions and dramas watched later than they air | Reading TMDB's show type; a design for the setting and hidden episodes |
 | Other media servers as sources | Libraries on a Jellyfin, Emby, Pley or Plex server read as a source, signed in as a user there, streamed as they play ([considered/media-server-sources.md](specs/considered/media-server-sources.md)) | A friend's server that shares with you, and the household's own old server during a gradual move | Phase 2's `server` backend (remote reads, the start-of-file cache, health); for Plex, two hand checks (PLX-2, PLX-3) |
 
 ## Version 1
