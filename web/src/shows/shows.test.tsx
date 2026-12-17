@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const tv = { id: "l2", name: "TV Shows", kind: "shows" };
+const tv = { id: "l2", name: "TV Shows", kind: "shows", language: "en" };
 const member = { ...me, profile: { ...me.profile, role: "member" } };
 const still = (id: string) => ({
   address: `/api/v1/works/${id}/artwork/still?v=1`,
@@ -85,6 +85,7 @@ const show = {
   ],
   episodes: 3,
   watched_episodes: 1,
+  formats: { pictures: [], audio: [], audio_description: false },
   next: {
     id: "e2",
     season: 1,
@@ -236,6 +237,18 @@ test("a show's details: its tagline, first aired, status, network and score, the
         audience_rating: 8.3,
         audience_votes: 1_204,
         audience_provider: "tmdb",
+        // Its episodes differ: a season in 4K HDR, one heard in French too, one described.
+        formats: {
+          pictures: [
+            { width: 1920, height: 1080, dynamic_range: "sdr" },
+            { width: 3840, height: 2160, dynamic_range: "hdr10" },
+          ],
+          audio: [
+            { language: "eng", channels: 6 },
+            { language: "fre", channels: 2 },
+          ],
+          audio_description: true,
+        },
       },
     }),
     "GET /api/v1/works/e2": () => ({
@@ -288,8 +301,8 @@ test("a show's details: its tagline, first aired, status, network and score, the
   expect(fact("Network")).toBe("Apple TV+");
   expect(fact("Country")).toBe("United Kingdom");
   expect(fact("TMDB score")).toBe("8.3 out of 10 · 1.2K votes");
-  expect(await within(details).findByText("Picture and sound")).toBeTruthy();
-  expect(fact("Picture and sound")).toBe("1080p · English 5.1");
+  // Every episode's copies here, not only the one Play plays.
+  expect(fact("Picture and sound")).toBe("4K HDR, 1080p · English and French 5.1 · Audio description");
   // Episodes first, then the faces, then what's like it.
   const like = await screen.findByRole("region", { name: "More like this" });
   const headings = [...document.querySelectorAll("article h2")].map((h) => h.textContent);

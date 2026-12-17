@@ -368,14 +368,12 @@ impl MediaStream {
     /// Whether its title names it for the hearing impaired: the word `SDH`,
     /// "hearing impaired" (or hyphenated), or "hard of hearing".
     pub fn titled_hearing_impaired(&self) -> bool {
-        self.kind != StreamKind::Video
-            && self.title.as_deref().is_some_and(|t| {
-                let t = t.to_lowercase();
-                let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-                words.contains(&"sdh")
-                    || words.windows(2).any(|w| w == ["hearing", "impaired"])
-                    || words.windows(3).any(|w| w == ["hard", "of", "hearing"])
-            })
+        self.kind != StreamKind::Video && {
+            let words = self.title_words();
+            words.iter().any(|w| w == "sdh")
+                || words.windows(2).any(|w| w == ["hearing", "impaired"])
+                || words.windows(3).any(|w| w == ["hard", "of", "hearing"])
+        }
     }
 
     /// Whether its title names it an audio description ("Audio
@@ -386,6 +384,31 @@ impl MediaStream {
                 let t = t.to_lowercase();
                 t.contains("description") || t.contains("descriptive")
             })
+    }
+
+    /// Whether its title has the word "original" ("Original mix"): a
+    /// label doesn't say the mark again. Not read as the mark itself
+    /// ([`MediaStream::original`]).
+    pub fn titled_original(&self) -> bool {
+        self.title_words().iter().any(|w| w == "original")
+    }
+
+    /// Its title's words, in lower case: split at anything not a letter or
+    /// a digit ("English_SDH" is two).
+    fn title_words(&self) -> Vec<String> {
+        self.title.as_deref().map_or_else(Vec::new, |t| {
+            t.to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+    }
+
+    /// Whether its title says it's forced ("English (Forced)"): a label
+    /// doesn't say the mark again.
+    pub fn titled_forced(&self) -> bool {
+        self.title.as_deref().is_some_and(|t| t.to_lowercase().contains("forced"))
     }
 
     /// [`MediaStream::rotation`] from 0 to 359 degrees; 0 when not turned.

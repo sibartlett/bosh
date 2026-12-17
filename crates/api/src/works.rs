@@ -545,11 +545,14 @@ pub(crate) struct WorkLibrary {
     id: Uuid,
     name: String,
     kind: String,
+    /// The language its metadata is fetched in, BCP 47 (`en`, `pt-BR`):
+    /// a page's Original language is said when the work's isn't this.
+    language: String,
 }
 
-impl From<catalog::Library> for WorkLibrary {
-    fn from(library: catalog::Library) -> Self {
-        Self { id: library.id, name: library.name, kind: library.kind }
+impl From<catalog::LibraryOf> for WorkLibrary {
+    fn from(library: catalog::LibraryOf) -> Self {
+        Self { id: library.id, name: library.name, kind: library.kind, language: library.language }
     }
 }
 
@@ -649,6 +652,11 @@ pub(crate) struct AudioTrackInfo {
     hearing_impaired: bool,
     /// The file marks it as in the work's original language.
     original: bool,
+    /// The marks its label names after its language and title, in order:
+    /// `audio_description`, `commentary`, `hearing_impaired`, `original`,
+    /// each it has that its title doesn't already say ("Commentary with
+    /// the director" names no `commentary`; web.md#the-player).
+    label_marks: Vec<crate::play::TrackMark>,
 }
 
 /// A work with its copies, and the profile's place in it.
@@ -746,6 +754,7 @@ async fn detail(
                         commentary: a.commentary,
                         hearing_impaired: a.hearing_impaired,
                         original: a.original,
+                        label_marks: a.label_marks.into_iter().map(Into::into).collect(),
                     })
                     .collect(),
                 subtitle_tracks: offer.subtitles.iter().map(SubtitleTrackInfo::from).collect(),

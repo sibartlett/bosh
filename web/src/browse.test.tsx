@@ -761,6 +761,7 @@ const heatDetail = {
           hearing_impaired: false,
           picture: false,
           external: false,
+          label_marks: ["forced"],
         },
         {
           id: 4,

@@ -11,7 +11,6 @@ import { api, call, type CopyInfo, Failure, type WorkDetail, workQuery } from ".
 import { PosterCard, Shelf } from "./browse";
 import { caseless } from "./caseless";
 import { andList, channels, compact, decimal, isHdr, resolution } from "./format";
-import { libraryQuery } from "./folders";
 import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
 import { NothingHere } from "./nothingHere";
@@ -174,10 +173,10 @@ export function bylines(work: { id: string; title: string; credits: readonly Cre
  * outside score with its votes, named by where it's from.
  */
 export function sharedFacts(
-  work: PageFacts & { title: string; original_title?: string | null; library?: { id: string } | null },
+  work: PageFacts & { title: string; original_title?: string | null; library?: { language?: string } | null },
   kind: "movie" | "show",
-  libraryLanguage: string | null | undefined,
 ): Fact[] {
+  const libraryLanguage = work.library?.language;
   const several = (n: number) => n > 1;
   // A page kept from an older server (offline, or a kept screen) has neither.
   const studios = (work.studios as string[] | undefined) ?? [];
@@ -206,7 +205,7 @@ export function sharedFacts(
           </span>
         ),
       },
-    // Only once the library's language is known, so it isn't said and then taken back.
+    // Only when the library's language is known: a page kept from an older server hasn't it.
     !!language &&
       !!libraryCode &&
       language !== libraryCode && {
@@ -240,20 +239,29 @@ export function providerName(provider?: string | null): string {
     : provider.toLocaleUpperCase(locale());
 }
 
-/** The library's language, for Original language: unknown until asked. */
-export function useLibraryLanguage(library: string | null | undefined): string | null {
-  const detail = useQuery({ ...libraryQuery(library ?? ""), enabled: !!library, staleTime: 60_000 });
-  return detail.data?.language ?? null;
+/** What copies hold, each different picture and sound once: a show's from the server, a film's from its copies. */
+export type Formats = components["schemas"]["ShowFormatsInfo"];
+
+/** What a film's copies hold, as the server sums up a show's. */
+export function formatsOf(copies: readonly CopyInfo[]): Formats {
+  const tracks = copies.flatMap((c) => c.audio_tracks);
+  return {
+    pictures: copies.map((c) => ({ width: c.width, height: c.height, dynamic_range: c.dynamic_range })),
+    audio: tracks
+      .filter((track) => !track.commentary && !track.audio_description)
+      .map((track) => ({ language: track.language, channels: track.channels })),
+    audio_description: tracks.some((track) => track.audio_description),
+  };
 }
 
 /**
- * What the library holds, in plain words (Picture and sound): each copy's
+ * What the library holds, in plain words (Picture and sound): each
  * picture, best first, then the languages its main audio can be heard in
  * with the most channels any has, then audio description where there is
  * one. "4K HDR, 1080p · English and French 5.1 · Audio description".
  */
-export function pictureAndSound(copies: readonly CopyInfo[]): string | null {
-  const ranked = [...copies].sort(
+export function pictureAndSound(formats: Formats): string | null {
+  const ranked = [...formats.pictures].sort(
     (a, b) => pixels(b) - pixels(a) || Number(isHdr(b.dynamic_range)) - Number(isHdr(a.dynamic_range)),
   );
   const pictures = [
@@ -266,11 +274,9 @@ export function pictureAndSound(copies: readonly CopyInfo[]): string | null {
         .filter((name): name is string => !!name),
     ),
   ];
-  const tracks = copies.flatMap((c) => c.audio_tracks);
-  const main = tracks.filter((track) => !track.commentary && !track.audio_description);
   const languages = [
     ...new Set(
-      main
+      formats.audio
         .map((track) => track.language)
         .filter((code): code is string => !!code)
         .map(languageCode),
@@ -278,15 +284,15 @@ export function pictureAndSound(copies: readonly CopyInfo[]): string | null {
   ]
     .filter((code) => code !== "und" && code !== "zxx" && code !== "mul")
     .map(languageName);
-  const most = channels(Math.max(0, ...main.map((track) => track.channels ?? 0)));
+  const most = channels(Math.max(0, ...formats.audio.map((track) => track.channels ?? 0)));
   const sound = [languages.length > 0 ? andList(languages) : null, most].filter(Boolean).join(" ");
-  const described = tracks.some((track) => track.audio_description) ? tAll("common:audio.description") : null;
+  const described = formats.audio_description ? tAll("common:audio.description") : null;
   const parts = [pictures.join(tAll("common:list.separator")), sound, described].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function pixels(copy: CopyInfo): number {
-  return (copy.width ?? 0) * (copy.height ?? 0);
+function pixels(picture: { width?: number | null; height?: number | null }): number {
+  return (picture.width ?? 0) * (picture.height ?? 0);
 }
 
 /* ---- Cast & crew ---- */

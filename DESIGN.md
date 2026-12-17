@@ -695,7 +695,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   each screen. Here, 1080p."), then each copy as a watcher needs it, its
   resolution (and edition, when they differ) and what it's like ("Best
   picture, in HDR", "Plays on every device"); formats, size and library
-  are for administrators. An offline copy can't be chosen and says why in
+  are for administrators, a long folder kept to its column, broken after
+  its slashes (on phones and TVs too). An offline copy can't be chosen and says why in
   `caution` ("Offline: its folder can't be reached"). Then Audio and
   Subtitles as radio groups, and "Bosh remembers these for this film."
   Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title

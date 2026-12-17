@@ -60,6 +60,44 @@ pub struct AudioTrack {
     pub hearing_impaired: bool,
     /// Whether the file marks it as in the work's original language.
     pub original: bool,
+    /// The marks its label names ([`label_marks`]).
+    pub label_marks: Vec<Mark>,
+}
+
+/// A mark a track's label names after its language and title
+/// (web.md#the-player): "English 5.1 · Audio description".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    AudioDescription,
+    Commentary,
+    HearingImpaired,
+    Original,
+    Forced,
+}
+
+/// The marks a track's label names, in the order it names them: those it
+/// has that its title doesn't already say ("Commentary with the director"
+/// isn't followed by "Commentary"). An audio track's audio description,
+/// commentary, hearing impaired and original; a subtitle track's forced,
+/// hearing impaired (SDH) and commentary.
+pub fn label_marks(stream: &MediaStream) -> Vec<Mark> {
+    let hearing_impaired = stream.is_hearing_impaired() && !stream.titled_hearing_impaired();
+    let commentary = stream.is_commentary() && !stream.titled_commentary();
+    let marks: &[(Mark, bool)] = if stream.kind == StreamKind::Audio {
+        &[
+            (Mark::AudioDescription, stream.is_audio_description() && !stream.titled_audio_description()),
+            (Mark::Commentary, commentary),
+            (Mark::HearingImpaired, hearing_impaired),
+            (Mark::Original, stream.original && !stream.titled_original()),
+        ]
+    } else {
+        &[
+            (Mark::Forced, stream.forced && !stream.titled_forced()),
+            (Mark::HearingImpaired, hearing_impaired),
+            (Mark::Commentary, commentary),
+        ]
+    };
+    marks.iter().filter_map(|&(mark, said)| said.then_some(mark)).collect()
 }
 
 /// What `copy` offers, with `wanted` the subtitles the profile wants of
@@ -105,7 +143,9 @@ pub fn defaults<'a>(
     (audio, subtitles::chosen(media, wanted, language.as_deref()))
 }
 
-fn audio_track(stream: &MediaStream) -> AudioTrack {
+/// An audio track as a copy offers it: its language as a tag, its marks
+/// read from the file and its title.
+pub fn audio_track(stream: &MediaStream) -> AudioTrack {
     AudioTrack {
         index: stream.index,
         codec: stream.codec.clone(),
@@ -121,6 +161,7 @@ fn audio_track(stream: &MediaStream) -> AudioTrack {
         commentary: stream.is_commentary(),
         hearing_impaired: stream.is_hearing_impaired(),
         original: stream.original,
+        label_marks: label_marks(stream),
     }
 }
 
@@ -227,5 +268,60 @@ mod tests {
         let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[]);
         assert_eq!(parts, one);
         assert!(!parts.audio.is_empty());
+    }
+
+    fn titled(kind: StreamKind, title: Option<&str>) -> MediaStream {
+        MediaStream { kind, title: title.map(Into::into), ..stream(1, kind, "aac", "eng") }
+    }
+
+    #[test]
+    fn a_label_names_the_marks_its_title_doesnt_say() {
+        use Mark::*;
+        let marks = |kind: StreamKind, title: Option<&str>, set: fn(&mut MediaStream)| {
+            let mut s = titled(kind, title);
+            set(&mut s);
+            label_marks(&s)
+        };
+        let audio = |title, set| marks(StreamKind::Audio, title, set);
+        assert_eq!(audio(None, |_| {}), []);
+        assert_eq!(audio(None, |s| s.audio_description = true), [AudioDescription]);
+        assert_eq!(audio(Some("Descriptive audio"), |s| s.audio_description = true), [], "the title says it");
+        assert_eq!(audio(Some("Audio Description"), |_| {}), [], "titled only: the title says it");
+        assert_eq!(audio(None, |s| s.commentary = true), [Commentary]);
+        assert_eq!(audio(Some("Commentary with the director"), |s| s.commentary = true), []);
+        assert_eq!(audio(Some("Director"), |s| s.commentary = true), [Commentary]);
+        assert_eq!(audio(None, |s| s.hearing_impaired = true), [HearingImpaired]);
+        assert_eq!(audio(None, |s| s.original = true), [Original]);
+        assert_eq!(audio(Some("Original mix"), |s| s.original = true), [], "the word original");
+        assert_eq!(audio(Some("Unoriginal"), |s| s.original = true), [Original], "a word, not inside one");
+        assert_eq!(
+            audio(None, |s| {
+                s.commentary = true;
+                s.audio_description = true;
+            }),
+            [AudioDescription, Commentary],
+            "in a label's order"
+        );
+
+        let subtitle = |title, set| marks(StreamKind::Subtitle, title, set);
+        assert_eq!(subtitle(None, |s| s.forced = true), [Forced]);
+        assert_eq!(subtitle(Some("English (Forced)"), |s| s.forced = true), []);
+        assert_eq!(subtitle(None, |s| s.hearing_impaired = true), [HearingImpaired]);
+        assert_eq!(subtitle(Some("English SDH"), |s| s.hearing_impaired = true), []);
+        assert_eq!(subtitle(Some("Hard of hearing"), |s| s.hearing_impaired = true), []);
+        // "SDH" as a word, not inside another; words end at "_" too.
+        assert_eq!(subtitle(Some("Sdhfoo"), |s| s.hearing_impaired = true), [HearingImpaired]);
+        assert_eq!(subtitle(Some("English_SDH"), |s| s.hearing_impaired = true), []);
+        assert_eq!(subtitle(Some("Director's commentary"), |s| s.commentary = true), []);
+        assert_eq!(
+            subtitle(None, |s| {
+                s.commentary = true;
+                s.hearing_impaired = true;
+                s.forced = true;
+            }),
+            [Forced, HearingImpaired, Commentary],
+            "in a label's order"
+        );
+        assert_eq!(subtitle(None, |s| s.original = true), [], "a subtitle's label doesn't say original");
     }
 }

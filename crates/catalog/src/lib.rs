@@ -101,8 +101,8 @@ pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
 };
 pub use played::{
-    CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
-    past_watched, watched_from,
+    CopyToPlay, Kept, PartToPlay, PeopleData, PictureFormat, PlayedTo, Progress, RESUME_AFTER_MS, Resume, ShowFormats,
+    WATCHED_AT, WorkToPlay, past_watched, watched_from,
 };
 pub use playlists::{
     ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist,
@@ -164,6 +164,17 @@ pub struct Library {
     pub name: String,
     /// One of [`KINDS`].
     pub kind: String,
+}
+
+/// A library a work is in, with the language its metadata is fetched in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryOf {
+    pub id: Uuid,
+    pub name: String,
+    /// One of [`KINDS`].
+    pub kind: String,
+    /// Its language, BCP 47 (`en`, `pt-BR`).
+    pub language: String,
 }
 
 /// A library with its settings and locations.

@@ -1010,9 +1010,11 @@ What it shows and in what order comes with the work from the server:
   - **Picture and sound** says, for everyone, what the library holds:
     each copy's resolution and HDR, best first, the languages of its
     audio and audio description ("4K HDR, 1080p · English and French
-    5.1 · Audio description"); a show's, from the copies of the episode
-    Play plays, as the server doesn't sum up a show's. How it plays says
-    what will play here.
+    5.1 · Audio description"); a show's, from every copy of its episodes
+    the profile may see, as the server sums them up (`formats` on
+    `GET /shows/{id}`). How it plays says what will play here.
+  - **Original language** is said against the language of the work's
+    library, which its `library` reference carries.
   - **Cast & crew** is a row of the cast in billing order, then the
     directors, writers and creators, 20 at most, each person once (who
     acts in what they made shows their part), or with neither, the crew;
@@ -1264,8 +1266,10 @@ reports what it sees and does what the server answers.
   case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)), then
   the marks its title doesn't already say: audio description,
   commentary, hearing impaired (SDH, for subtitles), original
-  ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)); How it
-  plays names them alike; a
+  ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)). The server
+  reads the titles and names those marks, in order, in each track's
+  `label_marks`, so a client holds no title rules of its own; How it
+  plays names them alike, and its playback line leaves out Original; a
   track the player switches itself in direct play switches at once, else a
   new stream is asked for and switched to on the old one's last picture.
 - **Subtitles**: text drawn by the player (WebVTT, with styling where the

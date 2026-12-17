@@ -21,8 +21,8 @@ export const visibleMovies = (age: number | null) =>
   allMovieIds.filter((id) => withinAge(titleMetadata[id]?.contentRating, age));
 export const seesShow = (age: number | null) => withinAge(showMetadata.contentRating, age);
 export const episodeCount = films.length - allMovieIds.length;
-export const movies = { id: "movies", name: "Movies", kind: "movies", works: allMovieIds.length };
-export const shows = { id: "shows", name: "TV Shows", kind: "shows", works: 1 };
+export const movies = { id: "movies", name: "Movies", kind: "movies", language: "en", works: allMovieIds.length };
+export const shows = { id: "shows", name: "TV Shows", kind: "shows", language: "en", works: 1 };
 export const showId = "caminandes";
 export const showTitle = "Caminandes";
 export const showYear = 2013;
@@ -114,6 +114,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
             commentary: false,
             hearing_impaired: false,
             original: true,
+            label_marks: ["original"],
             language: metadata.audioLanguage,
           },
         ],
@@ -232,6 +233,28 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       status: "ended",
       episodes: episodes.length,
       watched_episodes: watched,
+      // Its episodes' copies, each different picture and sound once, as the server sums them up.
+      formats: {
+        pictures: [
+          ...new Map(
+            episodes.map(({ copy }) => [
+              `${copy.width}x${copy.height}/${copy.dynamic_range}`,
+              { width: copy.width, height: copy.height, dynamic_range: copy.dynamic_range },
+            ]),
+          ).values(),
+        ],
+        audio: [
+          ...new Map(
+            episodes
+              .flatMap(({ copy }) => copy.audio_tracks)
+              .map((track) => [
+                `${track.language}/${track.channels}`,
+                { language: track.language, channels: track.channels },
+              ]),
+          ).values(),
+        ],
+        audio_description: false,
+      },
       seasons: [
         {
           id: seasonId,
