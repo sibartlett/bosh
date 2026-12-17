@@ -211,6 +211,8 @@ struct State {
     garbled: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` fails, as a server in trouble does.
     failing: Mutex<Vec<String>>,
+    /// Ids whose `movie/{id}/images` and `tv/{id}/images` fail so.
+    failing_images: Mutex<Vec<String>>,
     /// Films a collection lists that no fake movie is: (collection, id,
     /// title, date).
     unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
@@ -240,6 +242,7 @@ impl FakeTmdb {
             paths: Mutex::new(Vec::new()),
             garbled: Mutex::new(Vec::new()),
             failing: Mutex::new(Vec::new()),
+            failing_images: Mutex::new(Vec::new()),
             unmade: Mutex::new(Vec::new()),
             delay: Mutex::new(Duration::ZERO),
         });
@@ -316,6 +319,12 @@ impl FakeTmdb {
         self.state.failing.lock().unwrap().push(id.to_owned());
     }
 
+    /// From now on, `movie/{id}/images` and `tv/{id}/images` fail for `id`
+    /// with a 500.
+    pub fn fail_images(&self, id: &str) {
+        self.state.failing_images.lock().unwrap().push(id.to_owned());
+    }
+
     /// From now on, it knows `show` too, in place of one with its id.
     pub fn add_show(&self, show: FakeShow) {
         let mut shows = self.state.shows.lock().unwrap();
@@ -370,6 +379,9 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             }
             None => not_found(),
         },
+        ["3", "movie" | "tv", id, "images"] if state.failing_images.lock().unwrap().iter().any(|f| f == id) => {
+            (500, json!({"status_code": 11, "status_message": "Internal error."}))
+        }
         ["3", "movie", id, "images"] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
             Some(movie) => (200, images(movie.id, movie.logos, query("include_image_language").as_deref())),
             None => not_found(),

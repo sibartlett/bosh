@@ -26,6 +26,12 @@ use uuid::Uuid;
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 const TMDB: &str = "https://image.tmdb.org/t/p/w500/";
+/// Logos with none in English that can be kept: its one is an SVG.
+const NO_ENGLISH: &[(&str, Option<&str>)] =
+    &[("logo-fr.png", Some("fr")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-en.svg", Some("en"))];
+/// Logos with none in French that can be kept.
+const NO_FRENCH: &[(&str, Option<&str>)] =
+    &[("logo-en.png", Some("en")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-fr.svg", Some("fr"))];
 
 struct Signed;
 
@@ -57,10 +63,11 @@ fn see_through(width: u32, height: u32) -> Vec<u8> {
     out
 }
 
-/// A movie library in English with Heat (a `clearlogo.png` in its folder)
-/// and Ronin (made in Japanese, for the test), and a show library in
-/// French with Severance (made in Japanese too), all matched on TMDB,
-/// which lists [`LOGOS`] for each.
+/// A movie library in English with Heat (a `clearlogo.png` in its folder,
+/// and [`LOGOS`]), Ronin and The Raid (made in Japanese, for the test,
+/// with [`NO_ENGLISH`]; The Raid's Japanese logos can't be had), and a show
+/// library in French with Severance (made in Japanese too, [`NO_FRENCH`]),
+/// all matched on TMDB.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -69,13 +76,15 @@ async fn server() -> Server {
     let fake = FakeTmdb::start(
         KEY,
         vec![
-            FakeMovie { logos: LOGOS, ..FakeMovie::new(949, "Heat", "1995-12-15") },
-            FakeMovie { logos: LOGOS, original_language: "ja", ..FakeMovie::new(8195, "Ronin", "1998-09-25") },
+            FakeMovie { logos: LOGOS, original_language: "ja", ..FakeMovie::new(949, "Heat", "1995-12-15") },
+            FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(8195, "Ronin", "1998-09-25") },
+            FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(94329, "The Raid", "2011-09-08") },
         ],
     )
     .await;
+    fake.fail_images("94329");
     fake.add_show(FakeShow {
-        logos: LOGOS,
+        logos: NO_FRENCH,
         original_language: "ja",
         ..FakeShow::new(95396, "Severance", "2022-02-18").with_season(1, 1)
     });
@@ -105,6 +114,7 @@ async fn server() -> Server {
     std::fs::write(media.path().join("Heat (1995)/Heat (1995).mkv"), b"heat").unwrap();
     std::fs::write(media.path().join("Heat (1995)/clearlogo.png"), see_through(400, 155)).unwrap();
     std::fs::write(media.path().join("Ronin (1998).mkv"), b"ronin").unwrap();
+    std::fs::write(media.path().join("The Raid (2011).mkv"), b"raid").unwrap();
     let movies = catalog
         .add_library(NewLibrary {
             name: "Movies".into(),
@@ -230,12 +240,16 @@ async fn served_with_its_see_through_parts(s: &Server, work: Uuid) {
 async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served() {
     let s = server().await;
     let ronin = s.work("Ronin").await;
-    // English, then Japanese (asked for apart, as the library isn't), then
-    // the one without words; the SVG and the French one are left out.
-    assert_eq!(s.logos(ronin).await, tmdb(&["logo-en.png", "logo-ja.png", "logo-none.png"]));
+    // No English one but an SVG, so Japanese (asked for apart), then the
+    // one without words; the SVG and the French one are left out.
+    assert_eq!(s.logos(ronin).await, tmdb(&["logo-ja.png", "logo-none.png"]));
     assert!(s.fake.paths().contains(&"/3/movie/8195/images".to_owned()), "its own language's logos asked for");
     let heat = s.work("Heat").await;
-    assert!(!s.fake.paths().contains(&"/3/movie/949/images".to_owned()), "English is asked for already");
+    assert!(!s.fake.paths().contains(&"/3/movie/949/images".to_owned()), "it has an English one");
+    // The Raid's Japanese logos can't be had: it comes without them.
+    let raid = s.work("The Raid").await;
+    assert!(s.fake.paths().contains(&"/3/movie/94329/images".to_owned()));
+    assert_eq!(s.logos(raid).await, tmdb(&["logo-none.png"]));
 
     let missing = s.get(&format!("/api/v1/works/{ronin}/artwork/logo")).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND, "not fetched yet");
@@ -253,8 +267,9 @@ async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served
 async fn a_shows_logo_comes_in_the_librarys_language_then_its_own_then_any() {
     let s = server().await;
     let severance = s.work("Severance").await;
-    // French, Japanese, then the rest as TMDB ranks them; no SVG.
-    assert_eq!(s.logos(severance).await, tmdb(&["logo-fr.png", "logo-ja.png", "logo-none.png", "logo-en.png"]));
+    // No French one but an SVG, so Japanese, then the rest as TMDB ranks
+    // them.
+    assert_eq!(s.logos(severance).await, tmdb(&["logo-ja.png", "logo-en.png", "logo-none.png"]));
     assert!(s.fake.paths().contains(&"/3/tv/95396/images".to_owned()));
     s.fetch_logo(severance, see_through(1000, 387)).await;
     served_with_its_see_through_parts(&s, severance).await;

@@ -312,26 +312,30 @@ impl Client {
     }
 
     /// The work's original language as its pictures are tagged, with its
-    /// logos in that language added to `images` when its own answer
-    /// didn't ask for them (`asked`, catalog.md#artwork): those at `path`
-    /// (`movie/{id}/images`). None are added when they can't be read, so
-    /// the rest of the work still comes.
+    /// logos in that language added to `images` (catalog.md#artwork):
+    /// those at `path` (`movie/{id}/images`), asked for only when its own
+    /// answer has no logo in the library's language (`primary`) and didn't
+    /// ask for the original's (`asked`). They're a second choice, so none
+    /// are added when they can't be had, and the work still comes.
     async fn with_original_logos(
         &self,
         path: &[&str],
         original: Option<&str>,
+        primary: &str,
         asked: &str,
         images: &mut Option<Images>,
-    ) -> Result<Option<String>, ProviderError> {
+    ) -> Option<String> {
         let original = image_language(original);
-        if let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o)) {
-            match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
-                Ok(found) => images.get_or_insert_default().logos.extend(found.map(|f| f.logos).unwrap_or_default()),
-                Err(ProviderError::Malformed(_)) => {}
-                Err(err) => return Err(err),
-            }
+        let has_own = images.as_ref().is_some_and(|images| {
+            images.logos.iter().any(|logo| logo.iso_639_1.as_deref() == Some(primary) && logo.is_usable())
+        });
+        if !has_own
+            && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o))
+            && let Ok(Some(found)) = self.get_json::<Images>(path, &[("include_image_language", language)]).await
+        {
+            images.get_or_insert_default().logos.extend(found.logos);
         }
-        Ok(original)
+        original
     }
 }
 
@@ -356,8 +360,8 @@ impl MetadataProvider for Client {
             let Some(mut found) = found else { return Ok(None) };
             let path = ["movie", id, "images"];
             let original = self
-                .with_original_logos(&path, found.original_language.as_deref(), &pictures, &mut found.images)
-                .await?;
+                .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
+                .await;
             Ok(Some(found.into_movie(primary, original.as_deref())))
         })
     }
@@ -434,8 +438,8 @@ impl MetadataProvider for Client {
             let Some(mut found) = found else { return Ok(None) };
             let path = ["tv", id, "images"];
             let original = self
-                .with_original_logos(&path, found.original_language.as_deref(), &pictures, &mut found.images)
-                .await?;
+                .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
+                .await;
             Ok(Some(found.into_show(primary, original.as_deref())))
         })
     }
@@ -788,6 +792,14 @@ pub(crate) struct Image {
     iso_639_1: Option<String>,
 }
 
+impl Image {
+    /// One that can be kept: not an SVG, which TMDB serves as it is at
+    /// every size, as only JPEG, PNG, WebP and GIF are kept.
+    fn is_usable(&self) -> bool {
+        self.file_path.as_deref().is_some_and(|p| is_picture_path(p) && !p.to_ascii_lowercase().ends_with(".svg"))
+    }
+}
+
 #[derive(Deserialize)]
 struct TmdbPerson {
     id: u64,
@@ -1016,7 +1028,7 @@ fn work_pictures(
     original: Option<&str>,
 ) -> Vec<Picture> {
     let mut logos = images.logos;
-    logos.retain(|logo| logo.file_path.as_deref().is_some_and(|p| !p.to_ascii_lowercase().ends_with(".svg")));
+    logos.retain(Image::is_usable);
     logos.sort_by_key(|logo| match logo.iso_639_1.as_deref() {
         Some(l) if l == primary => 0,
         Some(l) if Some(l) == original => 1,
@@ -1155,7 +1167,7 @@ mod tests {
                 ("none.png", None),
                 ("de.png", Some("de")),
             ],
-            "words come before none, each in TMDB's order",
+            "the library's, then the work's, then the rest in TMDB's order",
         );
         let pictures = work_pictures(None, None, images(), "ja", Some("ja"));
         assert_eq!(logos(&pictures)[0], ("ja.png", Some("ja")));
