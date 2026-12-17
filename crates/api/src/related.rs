@@ -13,8 +13,9 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::collections::in_order;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{WorkInfo, cards};
+use crate::libraries::WorkInfo;
 use crate::works::internal;
 
 /// How many a work's page lists unless asked.
@@ -70,22 +71,14 @@ pub(crate) async fn list(
         Ok(Query(RelatedQuery { limit: Some(n) })) if (1..=catalog::LIKE_AT_MOST).contains(&n) => n,
         _ => return ApiError::new(ErrorCode::BadRequest, "related.badQuery").into_response(),
     };
-    let effective = match crate::profile_limits::seen(&state, &viewer, work).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
     let access = &effective.access;
     let like = match state.catalog.works_like(access, work, limit).await {
         Ok(like) => like,
         Err(err) => return internal(&err),
     };
     let ids: Vec<Uuid> = like.iter().map(|w| w.id).collect();
-    let mut found = match state.catalog.work_summaries(access, &ids).await {
-        Ok(found) => found,
-        Err(err) => return internal(&err),
-    };
-    let works = ids.iter().filter_map(|id| found.remove(id)).collect();
-    match cards(&state, viewer.profile, access, works, false).await {
+    match in_order(&state, viewer.profile, access, &ids).await {
         Ok(items) => Json(RelatedWorks { items }).into_response(),
         Err(err) => internal(&err),
     }

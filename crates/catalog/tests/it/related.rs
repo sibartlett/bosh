@@ -110,7 +110,7 @@ impl Fixture {
             recommended: recommended.iter().map(|s| (*s).to_owned()).collect(),
             similar: similar.iter().map(|s| (*s).to_owned()).collect(),
         };
-        self.catalog.write_related(work, "tmdb", Some(&related)).await.unwrap();
+        self.catalog.write_related("tmdb", &[(work, related)]).await.unwrap();
     }
 
     async fn like(&self, access: &Access, work: Uuid, limit: u32) -> Vec<String> {
@@ -145,7 +145,7 @@ async fn recommendations_then_similar_titles_then_the_catalogs_own_score() {
     // Written again: the new lists take the old ones' place.
     f.relate(source, &["3"], &[]).await;
     assert_eq!(f.like(&all, source, 20).await, ["Similar Only", "Action Too"]);
-    f.catalog.write_related(source, "tmdb", None).await.unwrap();
+    f.catalog.write_related("tmdb", &[(source, Related::default())]).await.unwrap();
     assert_eq!(f.like(&all, source, 20).await, ["Action Too"], "none: the score alone");
 }
 

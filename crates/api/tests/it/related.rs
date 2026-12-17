@@ -162,7 +162,7 @@ async fn a_works_related_works_are_tmdbs_here_in_its_order_as_cards() {
         recommended: vec!["1538".into(), "603".into()],
         similar: vec!["329865".into(), "348".into(), "1538".into()],
     };
-    s.catalog.write_related(heat, "tmdb", Some(&related)).await.unwrap();
+    s.catalog.write_related("tmdb", &[(heat, related)]).await.unwrap();
     assert_eq!(s.related("sam", heat, "").await, ["Collateral", "Arrival", "Alien"]);
     assert_eq!(s.related("sam", heat, "?limit=2").await, ["Collateral", "Arrival"]);
     let page = s.ok("sam", Method::GET, &format!("/api/v1/works/{heat}/related"), None).await;

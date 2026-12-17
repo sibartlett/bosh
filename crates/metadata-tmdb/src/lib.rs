@@ -691,7 +691,14 @@ struct TmdbMovie {
 #[derive(Deserialize, Default)]
 pub(crate) struct RelatedPage {
     #[serde(default)]
-    results: Vec<serde_json::Value>,
+    results: Vec<RelatedEntry>,
+}
+
+/// An entry of a [`RelatedPage`]: its id only, the rest passed over unread.
+#[derive(Deserialize)]
+struct RelatedEntry {
+    #[serde(default)]
+    id: Option<serde_json::Value>,
 }
 
 /// A movie or show with only its lists appended
@@ -712,7 +719,7 @@ pub(crate) fn related(recommendations: Option<RelatedPage>, similar: Option<Rela
     }
     let ids = |page: Option<RelatedPage>| {
         let mut ids: Vec<String> = Vec::new();
-        for id in page.into_iter().flat_map(|p| p.results).filter_map(|entry| entry.get("id")?.as_u64()) {
+        for id in page.into_iter().flat_map(|p| p.results).filter_map(|entry| entry.id?.as_u64()) {
             let id = id.to_string();
             if ids.len() < RELATED_AT_MOST && !ids.contains(&id) {
                 ids.push(id);

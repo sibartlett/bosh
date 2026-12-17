@@ -28,7 +28,7 @@ pub struct Related {
 }
 
 /// The most ids each list keeps: a page of TMDB's.
-pub const RELATED_AT_MOST: usize = 20;
+const RELATED_AT_MOST: usize = 20;
 
 /// A movie or show matched before its related lists were kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,11 +92,11 @@ impl Catalog {
         let limit = i64::from(limit);
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind AS "kind!: String", i.value AS "value!: String"
-               FROM works w JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind
+               FROM works w INDEXED BY works_without_related
+               JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind
                WHERE w.origin = 'provider' AND w.related_fetched IS NULL AND w.kind IN ('movie', 'show')
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
                  AND (?3 IS NULL OR w.id > ?3)
-               GROUP BY w.id
                ORDER BY w.id LIMIT ?4"#,
             library,
             provider,
@@ -108,18 +108,15 @@ impl Catalog {
         Ok(rows.into_iter().map(|r| WithoutRelated { id: r.id, kind: r.kind, value: r.value }).collect())
     }
 
-    /// Writes what `provider` relates `work` to, in place of what it had;
-    /// with `None` (it has nothing for it), none, so it isn't asked again
-    /// until it's matched or refreshed.
-    pub async fn write_related(
-        &self,
-        work: Uuid,
-        provider: &str,
-        related: Option<&Related>,
-    ) -> Result<(), CatalogError> {
+    /// Writes what `provider` relates each work to, in place of what it
+    /// had, in one transaction; empty lists for one it has nothing for, so
+    /// it isn't asked again until it's matched or refreshed.
+    pub async fn write_related(&self, provider: &str, written: &[(Uuid, Related)]) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        write(&mut tx, work, provider, related.unwrap_or(&Related::default()), now).await?;
+        for (work, related) in written {
+            write(&mut tx, *work, provider, related, now).await?;
+        }
         tx.commit().await?;
         Ok(())
     }

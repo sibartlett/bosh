@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind AS \"kind!: String\", i.value AS \"value!: String\"\n               FROM works w JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind\n               WHERE w.origin = 'provider' AND w.related_fetched IS NULL AND w.kind IN ('movie', 'show')\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?3 IS NULL OR w.id > ?3)\n               GROUP BY w.id\n               ORDER BY w.id LIMIT ?4",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind AS \"kind!: String\", i.value AS \"value!: String\"\n               FROM works w INDEXED BY works_without_related\n               JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind\n               WHERE w.origin = 'provider' AND w.related_fetched IS NULL AND w.kind IN ('movie', 'show')\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?3 IS NULL OR w.id > ?3)\n               ORDER BY w.id LIMIT ?4",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "7a889c07bfd74fd5d1a8fcf0dd6127cc07f4c22200dde57dbe563fd0afb329e7"
+  "hash": "017978be5faf44b2f97493a30cbb88292f240d315356db115fbc7738256d656f"
 }

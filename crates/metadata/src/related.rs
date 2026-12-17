@@ -54,6 +54,7 @@ pub(crate) async fn relate_in(
             .collect()
             .await;
         let mut failed = None;
+        let mut written = Vec::with_capacity(answers.len());
         for (n, answer) in answers {
             let Some(work) = works.get(n) else { continue };
             let related = match answer {
@@ -67,9 +68,12 @@ pub(crate) async fn relate_in(
                     continue;
                 }
             };
-            catalog.write_related(work.id, own, of(related.as_ref()).as_ref()).await?;
-            matched.related += 1;
+            written.push((work.id, of(related.as_ref()).unwrap_or_default()));
         }
+        if !written.is_empty() {
+            catalog.write_related(own, &written).await?;
+        }
+        matched.related += written.len();
         if let Some(err) = failed {
             return Err(err.into());
         }
