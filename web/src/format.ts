@@ -73,8 +73,9 @@ export function channels(count?: number | null): string | null {
 const titleSays = {
   audio_description: /descripti(?:on|ve)/i,
   commentary: /commentary/i,
-  hearing_impaired: /\bsdh\b|hearing[\W_]*impaired|hard[\W_]*of[\W_]*hearing/i,
-  original: /\boriginal\b/i,
+  // Words split on anything not a letter or digit, "_" too ("English_SDH").
+  hearing_impaired: /(?<![\p{L}\p{N}])sdh(?![\p{L}\p{N}])|hearing[\W_]*impaired|hard[\W_]*of[\W_]*hearing/iu,
+  original: /(?<![\p{L}\p{N}])original(?![\p{L}\p{N}])/iu,
   forced: /forced/i,
 };
 

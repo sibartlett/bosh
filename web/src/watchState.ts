@@ -30,6 +30,7 @@ function refreshLists(client: QueryClient): Promise<unknown> {
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["box-sets"] }),
+    client.invalidateQueries({ queryKey: ["related"] }),
   ]);
 }
 

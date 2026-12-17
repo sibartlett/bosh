@@ -997,8 +997,8 @@ What it shows and in what order comes with the work from the server:
   details first, the tagline and bylines beside the facts: Released (a
   show's First aired, Status and Network), Studio, Country, Original
   title (when it isn't the title), Original language (when it isn't the
-  library's), the TMDB score with its votes, Picture and sound, and a
-  show's Watched and In the library; each only when it has a value. Then
+  library's), the TMDB score with its votes, Picture and sound, a film's
+  Watch status once watched, and a show's Watched and In the library; each only when it has a value. Then
   the rows, each left out when empty: for a film Part of, Cast & crew,
   Extras, More like this, In collections and Where to watch; for a show
   Episodes, Cast & crew, Extras, More like this, In collections and

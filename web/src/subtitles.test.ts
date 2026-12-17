@@ -50,6 +50,10 @@ test("a track's marks are said where its title doesn't say them", () => {
   expect(subtitleLabel(track({ language: "eng", title: "Sdhfoo", hearing_impaired: true }))).toBe(
     "English · Sdhfoo · SDH",
   );
+  // Words end at "_" too, as the server reads them.
+  expect(subtitleLabel(track({ language: "eng", title: "English_SDH", hearing_impaired: true }))).toBe(
+    "English · English_SDH",
+  );
 });
 
 test("cues are read from WebVTT, with or without hours, and what isn't a cue is left out", () => {

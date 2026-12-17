@@ -27,6 +27,7 @@
     "originalTitle": "Original title",
     "originalLanguage": "Original language",
     "score": "{{provider}} score",
+    "scoreUnnamed": "Score",
     "outOf": " out of 10",
     "outOfVotes_one": " out of 10 · {{votes}} vote",
     "outOfVotes_other": " out of 10 · {{votes}} votes",

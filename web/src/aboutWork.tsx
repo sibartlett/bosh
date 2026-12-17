@@ -16,6 +16,7 @@ import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
 import { NothingHere } from "./nothingHere";
 import type { components } from "./schema";
+import { useSetCurrentLibrary } from "./shell";
 import { showQuery } from "./shows/progress";
 import { Icon, Problem, Skeleton, usePageTitle } from "./ui";
 
@@ -112,7 +113,7 @@ export function Details({ tagline, bylines, facts }: { tagline?: string | null; 
 }
 
 /** "Directed by A, B and C", each name a link to their page; nothing with no one. */
-export function Byline({
+function Byline({
   label,
   people,
   work,
@@ -122,14 +123,13 @@ export function Byline({
   work: { id: string; title: string };
 }) {
   const { t } = useTranslation(["work", "common"]);
-  const unique = people.filter((p, i) => people.findIndex((q) => q.person === p.person) === i);
-  if (unique.length === 0) return null;
+  if (people.length === 0) return null;
   return (
     <p className="sheet-byline">
       {label}{" "}
-      {unique.map((p, i) => (
+      {people.map((p, i) => (
         <span key={p.person}>
-          {i > 0 && (i === unique.length - 1 ? t("andLast") : t("common:list.separator"))}
+          {i > 0 && (i === people.length - 1 ? t("andLast") : t("common:list.separator"))}
           <Link className="byline-link" to={`/people/${p.person}`} state={fromWork(work)}>
             {p.name}
           </Link>
@@ -141,7 +141,11 @@ export function Byline({
 
 /** The bylines a page leads with: a film's director, writers and stars; a show's creators and stars. */
 export function bylines(work: { id: string; title: string; credits: readonly Credit[] }, kind: "movie" | "show") {
-  const of = (role: string) => work.credits.filter((c) => c.role === role);
+  // Each person once (an actor credited twice is one of the three).
+  const of = (role: string) =>
+    work.credits.filter(
+      (c, i, all) => c.role === role && all.findIndex((d) => d.role === role && d.person === c.person) === i,
+    );
   const starring: [string, Credit[]] = [tAll("work:about.starring"), of("cast").slice(0, 3)];
   const lines: [string, Credit[]][] =
     kind === "show"
@@ -199,7 +203,9 @@ export function sharedFacts(
         value: languageName(language),
       },
     work.audience_rating != null && {
-      term: tAll("work:about.score", { provider: providerName(work.audience_provider) }),
+      term: work.audience_provider
+        ? tAll("work:about.score", { provider: providerName(work.audience_provider) })
+        : tAll("work:about.scoreUnnamed"),
       value: (
         <>
           {decimal(work.audience_rating, 1)}
@@ -286,11 +292,15 @@ const MAKERS = 4;
  */
 export function faces(credits: readonly Credit[]): { row: Entry[]; total: number } {
   const { cast, crew } = entries(credits);
+  const acting = new Set(cast.map((e) => e.person));
+  // One face a person: who acts in what they made has their part in the cast.
   const makers = crew
-    .filter((e) => e.makes !== Infinity)
+    .filter((e) => e.makes !== Infinity && !acting.has(e.person))
     .sort((a, b) => a.makes - b.makes)
     .slice(0, MAKERS);
-  return { row: [...cast.slice(0, ROW - makers.length), ...makers], total: cast.length + crew.length };
+  const row = [...cast.slice(0, ROW - makers.length), ...makers];
+  // With neither, the crew it has, so the row is never empty while See all isn't.
+  return { row: row.length > 0 ? row : crew.slice(0, ROW), total: cast.length + crew.length };
 }
 
 /** Cast & crew: a row of faces, each opening the person; See all opens the full list. */
@@ -336,6 +346,7 @@ export function CastPage() {
   const show = useQuery({ ...showQuery(id), enabled: isShow });
   const title = work.data?.title;
   usePageTitle(title ? t("about.castOf", { title }) : undefined);
+  useSetCurrentLibrary(work.data?.library?.id ?? null);
   if (work.error instanceof Failure && work.error.status === 404) return <NothingHere />;
   const error = work.error ?? show.error;
   const data = work.data && (isShow ? show.data : work.data);
@@ -344,7 +355,9 @@ export function CastPage() {
   if (!work.data || !data) {
     return (
       <div className="title cast-page" aria-busy="true">
-        <Skeleton className="credits-bone" />
+        <Skeleton className="title-bone" />
+        <Skeleton className="line-bone" />
+        <Skeleton className="line-bone" />
       </div>
     );
   }
@@ -485,7 +498,7 @@ function Credits({ work }: { work: { id: string; title: string; credits: readonl
       )}
       {groups.map(([label, list]) => (
         <section key={label} className="credit-group" aria-label={label}>
-          <h3>{label}</h3>
+          <h2>{label}</h2>
           <ul className="cast-list">
             {list.map((entry) => (
               <li key={entry.person}>
