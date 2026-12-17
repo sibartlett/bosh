@@ -6,7 +6,10 @@ Status: **draft**. Expect changes. Built so far: the minimal
 following and the calendar.
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 provides
-Radarr and Sonarr fulfillment for phase 8 requests. The movie release
+Radarr and Sonarr fulfillment for phase 8 requests. Requests may ship
+before notifications ([Phase 8](#phase-8-requests)). Discover, the page
+for finding something to watch in the libraries and, with requests,
+beyond them, is in [catalog.md](catalog.md#discover). The movie release
 calendar and a one-time import from Seerr follow separately. See the
 [automation requirements](overview.md#automation-auto).
 
@@ -119,7 +122,9 @@ AUTO-7. Nothing in the server depends on automation:
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added.
+  Radarr or Sonarr connection is added. Until then nothing offers to ask
+  for a title that isn't here, no search leaves the server, and Discover
+  shows only the libraries' own titles ([catalog.md](catalog.md#discover)).
 
 ## The API
 
@@ -159,13 +164,31 @@ Movie release dates are a separate calendar follow-up.
 
 Phase 8 scope and follow-up:
 
-- **Requests** (AUTO-5): Discover (TMDB's trending, popular and
-  upcoming), asking for a movie or a show's seasons, approval by
-  administrators or by rules, limits per profile (the Wanting limit,
-  [accounts.md](accounts.md#limits)), and notifications
-  ([notifications.md](notifications.md#for-everyone)). An approved
-  request makes a want with `reason: request`, sent to Radarr or Sonarr
-  as any want is in phase 7.
+- **Requests** (AUTO-5): asking for a movie or a show's seasons,
+  approval by administrators or by rules, and limits per profile (the
+  Wanting limit, [accounts.md](accounts.md#limits)). An approved request
+  makes a want with `reason: request`, sent to Radarr or Sonarr as any
+  want is in phase 7. An administrator's own request is approved as it's
+  made, so a household where only the owner asks never waits on itself.
+- **Asked for where a title is met**, not from one page: search, when the
+  person looks beyond the libraries ([web.md](web.md#search)); a show's
+  missing seasons and episodes; a box set's films that aren't here; a
+  person's other work; More like this; and Discover's rows
+  ([catalog.md](catalog.md#discover)). My List can hold titles that aren't
+  here, and a profile may choose to have what it adds to My List asked
+  for (off by default). Only for a profile allowed to ask, and only once
+  a Radarr or Sonarr connection is added ([Automation off](#automation-off)).
+- **Before notifications**: requests don't wait for phase 1d's
+  notifications. Until those are built, the person follows a request on
+  the Requests page and the work's page, kept current by the event
+  stream; the `requests` notification kind (approved, declined, ready to
+  watch) follows when notifications are built
+  ([notifications.md](notifications.md#phases)).
+- **Titles that aren't here** come from TMDB: its lists for Discover,
+  search when the person asks it to look further, and what the catalog
+  already keeps (a show's episodes, a box set's parts, a work's
+  recommendations, a person's credits). How they're kept is an
+  [open question](catalog.md#open-questions).
 - **Importing from Seerr** (AUTO-8, later): import existing requests once,
   preserving their states and matching requesters to Bosh profiles.
   The importer needs a way to handle unmatched accounts. Bosh handles

@@ -75,7 +75,7 @@ Contents: [Principles](#principles) · [Libraries](#libraries) ·
 [Identity and ids](#identity-and-ids) · [Metadata](#metadata) ·
 [Artwork](#artwork) · [People](#people) · [People's data](#peoples-data) ·
 [Collections and playlists](#collections-and-playlists) ·
-[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) ·
+[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) · [Discover](#discover) ·
 [Live TV in the catalog](#live-tv-in-the-catalog) · [Search](#search) ·
 [Changes](#changes) · [Access](#access) · [Storage](#storage) ·
 [Open questions](#open-questions)
@@ -1365,6 +1365,41 @@ query on the indexes credits and genres already have.
   of), so the row is rarely empty. A collection someone made isn't
   ranked first as a box set is: one can hold hundreds of films.
 
+## Discover
+
+A page of rows for finding something to watch, across every library the
+profile sees, composed by the server as Home is
+([Home and rows](#home-and-rows)). Its rows mix what's here, which plays,
+with titles that aren't, which a profile allowed to ask can request
+([automation.md](automation.md#phase-8-requests)). Not built; its design
+comes first, in a design pull request (the mockup and DESIGN.md).
+
+- **Rows** such as: Trending this week and Popular (TMDB's lists, what's
+  here marked); Coming soon (new seasons of shows the profile follows,
+  and upcoming films); Because you watched, from a title the profile
+  finished lately ([More like this](#more-like-this)); highly rated and
+  not yet watched; by genre, network or studio. The design settles the
+  set and their order.
+- **With requests off** (no Radarr or Sonarr connection, or a profile
+  that may not ask), only what's here: Discover is then a way into the
+  libraries themselves, leaning on the rows the libraries make (TMDB's
+  trending list, cut to what's here, is often nearly empty).
+- **Shown when it has something to show**: a row with fewer titles than
+  fill one line (6) is left out, and with fewer than 3 rows left
+  Discover isn't in the navigation. Worked out daily with its rows, not
+  on each visit, so the page doesn't come and go as titles do. With
+  requests on, TMDB's rows fill it however small the libraries are.
+- **Limits** apply to titles that aren't here too: an age limit against
+  TMDB's certification, picked as [Content ratings](#content-ratings)
+  picks one, an unrated title as the profile's choice for unrated works,
+  and the Libraries limit by the library a request would go to
+  ([accounts.md](accounts.md#limits)).
+- **What goes out**: TMDB's lists, fetched once a day for the server and
+  the same for everyone; nothing of a profile's is sent.
+- **And Recommended**: a library's Recommended stays. Whether Discover's
+  rows from the libraries replace its rows or sit beside them is for
+  Discover's design.
+
 ## Live TV in the catalog
 
 - **Channels, feeds and programs** are Live TV's own tables, not works
@@ -1547,4 +1582,10 @@ since a number knows to read it again.
 
 ## Open questions
 
-None at the moment.
+- **Titles that aren't here.** Search, Discover, a person's other work
+  and More like this show titles the server has no copy of. Either each
+  becomes a work without copies when first shown (the catalog already
+  keeps works without files: missing episodes, wanted works), or they're
+  kept as TMDB references and become works only when opened, asked for or
+  added to My List. Recommended: references, made works when opened,
+  asked for or listed, so browsing doesn't fill the catalog.

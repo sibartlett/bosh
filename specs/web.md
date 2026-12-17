@@ -1171,6 +1171,11 @@ value when it showed.
 - People are matched from the start of any word of their name, and
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
+- **Search everywhere** (phase 8, once a Radarr or Sonarr connection is
+  added, for a profile allowed to ask): an action below the results
+  looks beyond the libraries. Only then does the query go to TMDB; titles
+  that aren't here follow the libraries' results, marked, each with Ask
+  ([automation.md](automation.md#phase-8-requests)).
 
 ## The player
 
@@ -1586,13 +1591,20 @@ the phase 7 connections. The calendar is in version 1.
   profile allowed to ([accounts.md](accounts.md#limits)), sends it to
   Radarr or Sonarr; the work's page shows their progress until it
   arrives ([automation.md](automation.md#phase-7-radarr-and-sonarr)).
-- **Asking** (phase 8): from search or a work's page, a profile allowed to ask
-  ([accounts.md](accounts.md#limits)) requests a title; a show by season or
-  all of it.
+- **Asking** (phase 8): a profile allowed to ask
+  ([accounts.md](accounts.md#limits)) requests a title wherever it meets
+  one that isn't here: Search everywhere, a show's missing seasons and
+  episodes, a box set's missing films, a person's page, More like this,
+  Discover and My List; a show by season or all of it
+  ([automation.md](automation.md#phase-8-requests)).
 - **Requests page** (phase 8): the profile's requests and their state (waiting for
   approval, approved, searching, downloading through Radarr or Sonarr,
   available); for administrators, everyone's, to approve or decline, and
-  the approval rules.
+  the approval rules. Until notifications are built it's where a person
+  learns a request is ready.
+- **Discover**: rows for finding something to watch, in the libraries
+  and, with requests, beyond them ([catalog.md](catalog.md#discover)); in
+  the navigation only when it has enough to show. Designed first.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the
