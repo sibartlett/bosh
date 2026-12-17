@@ -153,8 +153,12 @@ impl From<catalog::ShowFormats> for ShowFormatsInfo {
                 .collect(),
             ..Self::default()
         };
-        // A stream that isn't read as one (a probe from an older prober) is left out.
-        for stream in formats.audio.iter().filter_map(|s| serde_json::from_str::<transcoder_api::MediaStream>(s).ok()) {
+        // A stream that isn't read as one is left out. The first streams
+        // first: an episode's main language before a dub's.
+        let mut streams: Vec<transcoder_api::MediaStream> =
+            formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
+        streams.sort_by_key(|s| s.index);
+        for stream in streams {
             let track = playback::offered::audio_track(&stream);
             if track.audio_description {
                 info.audio_description = true;

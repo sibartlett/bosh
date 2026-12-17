@@ -1269,7 +1269,7 @@ reports what it sees and does what the server answers.
   ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)). The server
   reads the titles and names those marks, in order, in each track's
   `label_marks`, so a client holds no title rules of its own; How it
-  plays names them alike, without Original; a
+  plays names them alike, and its playback line leaves out Original; a
   track the player switches itself in direct play switches at once, else a
   new stream is asked for and switched to on the old one's last picture.
 - **Subtitles**: text drawn by the player (WebVTT, with styling where the

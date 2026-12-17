@@ -54,12 +54,14 @@ pub struct WorkToPlay {
 }
 
 /// What a show's episodes' copies hold, each different picture and audio
-/// track once ([`Catalog::show_formats`]).
+/// track once ([`Catalog::show_formats`]): tracks alike but for their
+/// codec are one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShowFormats {
     pub pictures: Vec<PictureFormat>,
-    /// Each audio stream as its probe has it, JSON: what a track's marks
-    /// and words are read from.
+    /// Each different audio stream, JSON, with only what a track's marks
+    /// and words are read from: its index, language, title, channels, and
+    /// whether the file marks it an audio description or commentary.
     pub audio: Vec<String>,
 }
 
@@ -204,10 +206,15 @@ impl Catalog {
                FROM seen JOIN files f ON f.id = seen.id
                WHERE f.width IS NOT NULL OR f.dynamic_range IS NOT NULL
                UNION
-               SELECT NULL, NULL, NULL, a.value
+               SELECT NULL, NULL, NULL,
+                      json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
+                                  'language', a.value ->> '$.language', 'title', a.value ->> '$.title',
+                                  'channels', a.value ->> '$.channels',
+                                  'audio_description', json(IFNULL(a.value -> '$.audio_description', 'false')),
+                                  'commentary', json(IFNULL(a.value -> '$.commentary', 'false')))
                FROM seen JOIN files f ON f.id = seen.id,
                     json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
-               WHERE a.value ->> '$.kind' = 'audio'"#,
+               WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'"#,
             show,
             libraries,
             rules

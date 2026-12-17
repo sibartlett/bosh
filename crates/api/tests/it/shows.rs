@@ -282,15 +282,37 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
         .collect();
     pictures.sort_unstable();
     assert_eq!(pictures, [(1080, "sdr"), (2160, "hdr10")], "each episode's picture");
-    let mut sound: Vec<(&str, i64)> = formats["audio"]
+    let sound: Vec<(&str, i64)> = formats["audio"]
         .as_array()
         .unwrap()
         .iter()
         .map(|a| (a["language"].as_str().unwrap(), a["channels"].as_i64().unwrap()))
         .collect();
-    sound.sort_unstable();
-    assert_eq!(sound, [("eng", 6), ("fre", 2)], "English once, and neither the commentary nor the description");
+    assert_eq!(
+        sound,
+        [("eng", 6), ("fre", 2)],
+        "the first streams first, English once, and neither the commentary nor the description"
+    );
     assert_eq!(formats["audio_description"], true);
+
+    // Episodes a profile doesn't see aren't summed up: none in a library it
+    // doesn't see, and not one its rules hide.
+    let elsewhere = catalog::Access::new(Some(vec![Uuid::from_u128(99)]), Vec::new());
+    assert_eq!(s.catalog.show_formats(&elsewhere, show).await.unwrap(), catalog::ShowFormats::default());
+    let second_episode = s.work("episode", "Half Loop").await;
+    {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'scary')")
+            .bind(second_episode)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let hidden = catalog::Rule { hidden: vec!["scary".into()], ..catalog::Rule::default() };
+    let limited = s.catalog.show_formats(&catalog::Access::new(None, vec![hidden]), show).await.unwrap();
+    let heights: Vec<Option<i64>> = limited.pictures.iter().map(|p| p.height).collect();
+    assert_eq!(heights, [Some(1080)], "the 4K episode is hidden");
 
     // A show with nothing read has nothing to sum up.
     let office = s.work("show", "The Office").await;

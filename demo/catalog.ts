@@ -225,7 +225,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         pictures: [
           ...new Map(
             episodes.map(({ copy }) => [
-              `${copy.width}x${copy.height}`,
+              `${copy.width}x${copy.height}/${copy.dynamic_range}`,
               { width: copy.width, height: copy.height, dynamic_range: copy.dynamic_range },
             ]),
           ).values(),
