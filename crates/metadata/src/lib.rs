@@ -27,7 +27,9 @@
 //! fetched again in it ([`refresh`]).
 //!
 //! Box sets' parts and pictures are read as their films are matched and
-//! refreshed ([`box_sets`]).
+//! refreshed ([`box_sets`]). The titles TMDB relates a movie or show to
+//! come with it; those matched before they were kept are asked for by
+//! the same job ([`related`]).
 //!
 //! Not yet: book series, other languages, refreshing on a schedule, a
 //! show's other orders (DVD), music and books.
@@ -41,6 +43,7 @@ pub mod people;
 pub mod picture;
 pub mod plate;
 pub mod refresh;
+mod related;
 pub mod resize;
 pub mod score;
 pub mod shows;
@@ -163,6 +166,9 @@ pub struct Matched {
     pub revisited: usize,
     /// Box sets whose parts, name and pictures were read again.
     pub box_sets: usize,
+    /// Works matched before that took the titles the provider relates
+    /// them to.
+    pub related: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -246,7 +252,11 @@ impl Matcher {
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
         let before = matched.changes();
-        let result = self.match_in(provider, library, stop, matched).await;
+        let mut result = self.match_in(provider, library, stop, matched).await;
+        // Then what's related to those matched before it was kept.
+        if result.is_ok() && !matched.stopped {
+            result = related::relate_in(&self.catalog, provider, library, stop, matched).await;
+        }
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
         match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
@@ -930,6 +940,7 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
             id: id.clone(),
             title: title.clone(),
         }),
+        related: related::of(movie.related.as_ref()),
     }
 }
 
@@ -982,6 +993,7 @@ fn match_summary(m: &Matched) -> String {
         (m.credited, "credited"),
         (m.revisited, "looked at again"),
         (m.box_sets, "in box sets"),
+        (m.related, "given related titles"),
     ];
     let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
     format!("Works: {}", said.join(", "))

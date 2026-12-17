@@ -787,21 +787,27 @@ watch AS MATERIALIZED (
         .await?)
     }
 
-    /// Up to `limit` works like `work` that `access` sees, best first, of
-    /// its kind and in a library seen it's in: sharing a collection counts
-    /// most, then its directors and creators, its top-billed cast, its
-    /// genres, and a release within three years (catalog.md#more-like-this).
-    /// Only those sharing something: none for a work `access` doesn't see.
-    pub async fn works_like(&self, access: &Access, work: Uuid, limit: u32) -> Result<Vec<Queried>, CatalogError> {
-        if !self.sees(access, work).await? {
-            return Ok(Vec::new());
-        }
+    /// Up to `limit` works like `work` that `access` sees, by the
+    /// catalog's own score, best first, of its kind and in a library seen
+    /// it's in: sharing a collection or a box set counts most, then its
+    /// directors and creators, its top-billed cast, its genres, and a
+    /// release within three years (catalog.md#more-like-this). Only those
+    /// sharing something. What a provider relates it to goes ahead of
+    /// these ([`Catalog::works_like`]), which checks `access` sees `work`.
+    pub(crate) async fn works_scored(
+        &self,
+        access: &Access,
+        work: Uuid,
+        limit: u32,
+    ) -> Result<Vec<Queried>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let limit = i64::from(limit.min(LIKE_AT_MOST));
+        let limit = i64::from(limit);
         let rows = sqlx::query!(
             r#"WITH source AS (SELECT id, kind, year FROM works WHERE id = ?1),
                near AS (
                  SELECT b.work_id AS id FROM collection_works a JOIN collection_works b ON b.collection_id = a.collection_id
+                 WHERE a.work_id = ?1
+                 UNION SELECT b.work_id FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value
                  WHERE a.work_id = ?1
                  UNION SELECT b.work_id FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role
                  WHERE a.work_id = ?1 AND (a.role IN ('director', 'creator') OR (a.role = 'cast' AND a.position < 5))
@@ -812,6 +818,8 @@ watch AS MATERIALIZED (
                  SELECT w.id, w.kind, w.title, w.sort_title, w.year,
                         4 * (SELECT COUNT(*) FROM collection_works a JOIN collection_works b
                                ON b.collection_id = a.collection_id WHERE a.work_id = ?1 AND b.work_id = w.id)
+                        + 4 * (SELECT COUNT(*) FROM work_box_sets a JOIN work_box_sets b
+                               ON b.provider = a.provider AND b.value = a.value WHERE a.work_id = ?1 AND b.work_id = w.id)
                         + 3 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role
                                WHERE a.work_id = ?1 AND b.work_id = w.id AND a.role IN ('director', 'creator'))
                         + 2 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role

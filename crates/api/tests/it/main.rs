@@ -31,6 +31,7 @@ mod play;
 mod proxies_setting;
 mod push;
 mod queue;
+mod related;
 mod remote;
 mod routes;
 mod schedules_direct;

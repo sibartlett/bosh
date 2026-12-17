@@ -516,9 +516,8 @@ export function createTransport(
         });
         return json({ items, total: items.length });
       }
-      const work = /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set))?$/.exec(
-        path,
-      );
+      const work =
+        /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set|related))?$/.exec(path);
       if (work) {
         const detail = data.detail(work[1]!);
         if (!detail) return missing();
@@ -533,6 +532,15 @@ export function createTransport(
             } satisfies Schema["WorkPlaylists"]);
           case "box-set":
             return new Response(null, { status: 204 });
+          case "related": {
+            const ids = detail.kind === "movie" ? data.movieIds : data.top.filter((id) => id === showId);
+            return json({
+              items: ids
+                .filter((id) => id !== detail.id)
+                .slice(0, 20)
+                .map(data.card),
+            } satisfies Schema["RelatedWorks"]);
+          }
           case "previews": {
             const made = assets[detail.id]?.previews;
             return json({

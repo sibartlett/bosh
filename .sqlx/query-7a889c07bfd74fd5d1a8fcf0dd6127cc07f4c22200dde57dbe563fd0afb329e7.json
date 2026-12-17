@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind AS \"kind!: String\", i.value AS \"value!: String\"\n               FROM works w JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind\n               WHERE w.origin = 'provider' AND w.related_fetched IS NULL AND w.kind IN ('movie', 'show')\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?3 IS NULL OR w.id > ?3)\n               GROUP BY w.id\n               ORDER BY w.id LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "value!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "7a889c07bfd74fd5d1a8fcf0dd6127cc07f4c22200dde57dbe563fd0afb329e7"
+}

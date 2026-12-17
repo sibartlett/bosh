@@ -823,3 +823,58 @@ async fn pictures_are_queued_as_each_batch_is_matched() {
     let works = s.works().await;
     assert!(works.iter().any(|(title, _, origin)| title == "Heat" && origin == "provider"), "{works:?}");
 }
+
+/// What `work` is related to, as kept: (list, position, TMDB id).
+async fn related_of(s: &Setup, work: Uuid) -> Vec<(String, i64, String)> {
+    sqlx::query_as("SELECT list, position, value FROM work_related WHERE work_id = ? ORDER BY list, position")
+        .bind(work)
+        .fetch_all(s.db.read())
+        .await
+        .unwrap()
+}
+
+async fn like(s: &Setup, work: Uuid) -> Vec<String> {
+    let like = s.catalog.works_like(&catalog::Access::everything(), work, 20).await.unwrap();
+    like.into_iter().map(|w| w.title).collect()
+}
+
+#[tokio::test]
+async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_those_matched_before() {
+    let s = setup().await;
+    s.fake.set_related("movie", 949, &[841, 1], &[194]);
+    let heat = s.add("heat", Some(1995), &[]).await;
+    s.add("dune", Some(1984), &[]).await;
+    s.run().await;
+    let kept = |list: &str, position, id: &str| (list.to_owned(), position, id.to_owned());
+    assert_eq!(
+        related_of(&s, heat).await,
+        [kept("recommended", 0, "841"), kept("recommended", 1, "1"), kept("similar", 0, "194")],
+        "appended to the call that matched it, in TMDB's order",
+    );
+    assert!(s.fake.paths().iter().all(|path| !path.contains("recommendations")), "no call of their own");
+    assert_eq!(like(&s, heat).await, ["Dune"], "of those TMDB relates it to, the one here");
+
+    // Matched before they were kept: the next run asks for them, a call
+    // a work, and once only.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM work_related").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET related_fetched = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.fake.set_related("movie", 949, &[194, 841], &[]);
+    let asked = s.fake.requests();
+    let matched = s.run().await;
+    assert_eq!(matched.related, 2, "{matched:?}");
+    assert_eq!(s.fake.requests() - asked, 2);
+    assert_eq!(related_of(&s, heat).await, [kept("recommended", 0, "194"), kept("recommended", 1, "841")]);
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await.related, 0);
+    assert_eq!(s.fake.requests(), asked, "nothing asked again");
+
+    // A title TMDB relates it to that's added later takes its place,
+    // without asking for Heat's again.
+    s.add("Amélie", Some(2001), &[]).await;
+    s.run().await;
+    assert_eq!(like(&s, heat).await, ["Amélie", "Dune"]);
+    let heats = s.fake.paths().iter().filter(|path| *path == "/3/movie/949").count();
+    assert_eq!(heats, 2, "once when matched, once for its lists");
+}

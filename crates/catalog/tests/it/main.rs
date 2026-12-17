@@ -8,6 +8,7 @@ mod libraries;
 mod probed;
 mod queried;
 mod ranks;
+mod related;
 mod search;
 mod shows;
 mod tracks;

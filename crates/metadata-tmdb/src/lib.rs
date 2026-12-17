@@ -1,7 +1,8 @@
 //! The `tmdb` integration ([scanning.md](../../../specs/scanning.md#providers)):
 //! The Movie Database, a `MetadataProvider` for movies, shows and the
 //! people in them. A movie or show is asked for once with its credits, age
-//! ratings and pictures (`append_to_response`); a show's seasons, with
+//! ratings, pictures, and the titles TMDB recommends with it and finds
+//! similar (`append_to_response`); a show's seasons, with
 //! their episodes, up to twenty a call, appended to the show's own answer;
 //! a person on their own.
 //!
@@ -30,7 +31,8 @@ use integrations::{
 };
 use metadata_api::{
     BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
-    MovieCandidate, MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, Season, Show, TEXT_AT_MOST, bounded,
+    MovieCandidate, MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, RELATED_AT_MOST, Related, Season,
+    Show, TEXT_AT_MOST, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -355,7 +357,7 @@ impl MetadataProvider for Client {
             let pictures = picture_languages(primary);
             let query = [
                 ("language", language),
-                ("append_to_response", "credits,release_dates,images"),
+                ("append_to_response", "credits,release_dates,images,recommendations,similar"),
                 ("include_image_language", pictures.as_str()),
             ];
             let found: Option<TmdbMovie> = self.get_json_up_to(&["movie", id], &query, MOVIE_AT_MOST).await?;
@@ -433,7 +435,7 @@ impl MetadataProvider for Client {
             let pictures = picture_languages(primary);
             let query = [
                 ("language", language),
-                ("append_to_response", "credits,content_ratings,images,external_ids"),
+                ("append_to_response", "credits,content_ratings,images,external_ids,recommendations,similar"),
                 ("include_image_language", pictures.as_str()),
             ];
             let found: Option<tv::TmdbShow> = self.get_json_up_to(&["tv", id], &query, MOVIE_AT_MOST).await?;
@@ -509,6 +511,24 @@ impl MetadataProvider for Client {
                 }
             }
             Ok(seasons)
+        })
+    }
+
+    /// The movie or show asked for with only its lists appended: its own
+    /// details are a few KiB.
+    fn related<'a>(&'a self, kind: &'a str, id: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Related>>> {
+        Box::pin(async move {
+            let path = match kind {
+                "movie" => "movie",
+                "show" => "tv",
+                _ => return Ok(None),
+            };
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let query = [("append_to_response", "recommendations,similar")];
+            let found: Option<Appended> = self.get_json(&[path, id], &query).await?;
+            Ok(found.map(|found| related(found.recommendations, found.similar).unwrap_or_default()))
         })
     }
 
@@ -659,6 +679,48 @@ struct TmdbMovie {
     images: Option<Images>,
     #[serde(default)]
     belongs_to_collection: Option<Collection>,
+    #[serde(default)]
+    recommendations: Option<RelatedPage>,
+    #[serde(default)]
+    similar: Option<RelatedPage>,
+}
+
+/// A page of the works TMDB relates one to (`recommendations`, `similar`),
+/// as appended: only their ids are read. An entry without a number for
+/// one is passed over.
+#[derive(Deserialize, Default)]
+pub(crate) struct RelatedPage {
+    #[serde(default)]
+    results: Vec<serde_json::Value>,
+}
+
+/// A movie or show with only its lists appended
+/// ([`MetadataProvider::related`]).
+#[derive(Deserialize)]
+struct Appended {
+    #[serde(default)]
+    recommendations: Option<RelatedPage>,
+    #[serde(default)]
+    similar: Option<RelatedPage>,
+}
+
+/// The works TMDB relates one to, each once, in its order, at most
+/// [`RELATED_AT_MOST`] of each; `None` when neither list was answered.
+pub(crate) fn related(recommendations: Option<RelatedPage>, similar: Option<RelatedPage>) -> Option<Related> {
+    if recommendations.is_none() && similar.is_none() {
+        return None;
+    }
+    let ids = |page: Option<RelatedPage>| {
+        let mut ids: Vec<String> = Vec::new();
+        for id in page.into_iter().flat_map(|p| p.results).filter_map(|entry| entry.get("id")?.as_u64()) {
+            let id = id.to_string();
+            if ids.len() < RELATED_AT_MOST && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    };
+    Some(Related { recommended: ids(recommendations), similar: ids(similar) })
 }
 
 /// A collection (a box set) as `/collection/{id}` gives it.
@@ -1003,6 +1065,7 @@ impl TmdbMovie {
                 let name = c.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST))?;
                 Some((c.id.to_string(), name))
             }),
+            related: related(self.recommendations, self.similar),
         }
     }
 }

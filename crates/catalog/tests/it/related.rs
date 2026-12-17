@@ -1,0 +1,208 @@
+//! Related works (`Catalog::works_like`, catalog.md#more-like-this): the
+//! provider's recommendations here first, in its order, then its similar
+//! titles, then the catalog's own score; of the work's kind and libraries,
+//! within what a profile sees.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{Access, Catalog, Related, Rule};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+const LIBRARY: Uuid = Uuid::from_u128(1000);
+const OTHER: Uuid = Uuid::from_u128(1001);
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+    next: u128,
+}
+
+/// A work: its kind, title, TMDB id, the age it's rated for, and genres.
+struct Work {
+    kind: &'static str,
+    title: &'static str,
+    tmdb: Option<&'static str>,
+    age: i64,
+    genres: &'static [&'static str],
+}
+
+fn film(title: &'static str, tmdb: &'static str) -> Work {
+    Work { kind: "movie", title, tmdb: Some(tmdb), age: 0, genres: &[] }
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let mut tx = db.write().await.unwrap();
+    for (id, position) in [(LIBRARY, 1), (OTHER, 2)] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Movies', 'movies', ?2, 'en', 'US', 0, 0)",
+        )
+        .bind(id)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    Fixture { _dir: dir, db, catalog, next: 1 }
+}
+
+impl Fixture {
+    async fn add(&mut self, work: Work, library: Uuid) -> Uuid {
+        let id = Uuid::from_u128(self.next);
+        self.next += 1;
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, min_age, origin, seq)
+             VALUES (?1, ?2, ?1, 'en', ?3, ?4, 2000, ?5, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(work.kind)
+        .bind(work.title)
+        .bind(catalog::sort_title(work.title))
+        .bind(work.age)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+             VALUES (?1, ?2, ?2, ?3, 1, 1)",
+        )
+        .bind(library)
+        .bind(id)
+        .bind(work.kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if let Some(tmdb) = work.tmdb {
+            sqlx::query("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', ?1, ?2, ?3)")
+                .bind(work.kind)
+                .bind(tmdb)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        for (position, genre) in work.genres.iter().enumerate() {
+            sqlx::query("INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', ?2, ?3)")
+                .bind(id)
+                .bind(genre)
+                .bind(position as i64)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn relate(&self, work: Uuid, recommended: &[&str], similar: &[&str]) {
+        let related = Related {
+            recommended: recommended.iter().map(|s| (*s).to_owned()).collect(),
+            similar: similar.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        self.catalog.write_related(work, "tmdb", Some(&related)).await.unwrap();
+    }
+
+    async fn like(&self, access: &Access, work: Uuid, limit: u32) -> Vec<String> {
+        self.catalog.works_like(access, work, limit).await.unwrap().into_iter().map(|w| w.title).collect()
+    }
+}
+
+#[tokio::test]
+async fn recommendations_then_similar_titles_then_the_catalogs_own_score() {
+    let mut f = fixture().await;
+    let source = Work { genres: &["Action"], ..film("The Matrix", "603") };
+    let source = f.add(source, LIBRARY).await;
+    f.add(film("Recommended Second", "2"), LIBRARY).await;
+    f.add(film("Recommended First", "1"), LIBRARY).await;
+    f.add(film("Similar Only", "3"), LIBRARY).await;
+    // Sharing a genre: only the catalog's score finds it.
+    f.add(Work { genres: &["Action"], ..film("Action Too", "4") }, LIBRARY).await;
+    // Of another kind, with a TMDB id TMDB's films share: never a film's.
+    f.add(Work { kind: "show", ..film("A Show", "3") }, LIBRARY).await;
+    // Not in a library the film is in.
+    f.add(film("Elsewhere", "5"), OTHER).await;
+    // In both lists ("2"), and one the server hasn't ("999").
+    f.relate(source, &["1", "999", "2", "5"], &["2", "3", "603"]).await;
+    let all = Access::everything();
+    assert_eq!(
+        f.like(&all, source, 20).await,
+        ["Recommended First", "Recommended Second", "Similar Only", "Action Too"],
+        "each once, the film itself never",
+    );
+    assert_eq!(f.like(&all, source, 2).await, ["Recommended First", "Recommended Second"]);
+
+    // Written again: the new lists take the old ones' place.
+    f.relate(source, &["3"], &[]).await;
+    assert_eq!(f.like(&all, source, 20).await, ["Similar Only", "Action Too"]);
+    f.catalog.write_related(source, "tmdb", None).await.unwrap();
+    assert_eq!(f.like(&all, source, 20).await, ["Action Too"], "none: the score alone");
+}
+
+#[tokio::test]
+async fn a_title_added_later_takes_its_place_without_asking_again() {
+    let mut f = fixture().await;
+    let source = f.add(film("The Matrix", "603"), LIBRARY).await;
+    f.add(film("Here", "2"), LIBRARY).await;
+    f.relate(source, &["1", "2"], &[]).await;
+    let all = Access::everything();
+    assert_eq!(f.like(&all, source, 20).await, ["Here"], "not here yet");
+    f.add(film("Arrived", "1"), LIBRARY).await;
+    assert_eq!(f.like(&all, source, 20).await, ["Arrived", "Here"], "in TMDB's order");
+}
+
+#[tokio::test]
+async fn limits_hold_and_a_work_unseen_has_none() {
+    let mut f = fixture().await;
+    let source = f.add(film("Family Film", "10"), LIBRARY).await;
+    f.add(Work { age: 17, ..film("For Adults", "11") }, LIBRARY).await;
+    let hidden = f.add(film("Hidden", "12"), LIBRARY).await;
+    f.add(film("For All", "13"), LIBRARY).await;
+    let adult = f.add(Work { age: 17, ..film("Adult Source", "14") }, LIBRARY).await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Hidden')")
+        .bind(hidden)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.relate(source, &["11", "12", "13"], &[]).await;
+    f.relate(adult, &["10"], &[]).await;
+    let kids = Access::new(
+        Some(vec![LIBRARY]),
+        vec![Rule { age: Some(12), hidden: vec!["Hidden".into()], ..Rule::default() }],
+    );
+    assert_eq!(f.like(&Access::everything(), source, 20).await, ["For Adults", "Hidden", "For All"]);
+    assert_eq!(f.like(&kids, source, 20).await, ["For All"]);
+    assert!(f.like(&kids, adult, 20).await.is_empty(), "a work the profile doesn't see");
+    let elsewhere = Access::new(Some(vec![OTHER]), Vec::new());
+    assert!(f.like(&elsewhere, source, 20).await.is_empty(), "nor one in a library it doesn't see");
+}
+
+#[tokio::test]
+async fn a_shared_box_set_counts_in_the_catalogs_score() {
+    let mut f = fixture().await;
+    let first = f.add(Work { tmdb: None, ..film("Part One", "") }, LIBRARY).await;
+    let second = f.add(Work { tmdb: None, ..film("Part Two", "") }, LIBRARY).await;
+    f.add(Work { tmdb: None, ..film("Unrelated", "") }, LIBRARY).await;
+    let mut tx = f.db.write().await.unwrap();
+    for work in [first, second] {
+        sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '7', 'Parts')")
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(f.like(&Access::everything(), first, 20).await, ["Part Two"]);
+}

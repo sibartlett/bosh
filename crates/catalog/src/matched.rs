@@ -80,6 +80,9 @@ pub struct Metadata {
     /// The box set it's in, as its provider says (a movie's TMDB
     /// collection).
     pub box_set: Option<crate::BoxSet>,
+    /// The works a movie or show's provider relates it to; `None` when it
+    /// didn't say, which keeps those it had, unless it's another match.
+    pub related: Option<crate::Related>,
 }
 
 /// A provider's picture, not yet fetched.
@@ -1415,6 +1418,15 @@ pub(crate) async fn apply(
     }
     if kind == "movie" && !locked {
         crate::box_sets::write_box_set(tx, context, work, provider, found.box_set.as_ref()).await?;
+    }
+    // Not the work's own text, so kept whatever's locked: they only rank
+    // what's like it (catalog.md#more-like-this).
+    if matches!(kind, "movie" | "show") {
+        match &found.related {
+            Some(related) => crate::related::write(tx, work, provider, related, now).await?,
+            None if replace => crate::related::forget(tx, work).await?,
+            None => {}
+        }
     }
     sqlx::query!("DELETE FROM match_attempts WHERE work_id = ?1", work).execute(&mut **tx).await?;
     Ok(())

@@ -1326,11 +1326,32 @@ From Pley's rules:
 ## More like this
 
 A work's page lists up to 20 works like it (60 on request), of the same
-library and kind, best first, scored as Pley does: sharing a collection
-or a box set (sequels) counts most, then directors and creators, the
-top-billed cast, genres, and a release within a few years. Movies and
-shows only; music and books follow with their phase. Limits apply; the
-score runs in one query on the indexes credits and genres already have.
+library and kind, best first, from one ranking every client shares (the
+web client's `GET /works/{id}/related`, Jellyfin apps' Similar):
+
+1. **TMDB's recommendations** that are here, in TMDB's order: what people
+   who liked it liked too.
+2. **TMDB's similar titles** that are here, in its order: alike by their
+   genres and keywords.
+3. **The catalog's own score**, as Pley's, for the rest: sharing a
+   collection or a box set (sequels) counts most, then directors and
+   creators, the top-billed cast, genres, and a release within a few
+   years. Only works that share something.
+
+Each once, the work itself never. Movies and shows only; music and books
+follow with their phase. Limits apply to all three; the score runs in one
+query on the indexes credits and genres already have.
+
+- **TMDB's lists** come with the movie or show, appended to the request
+  matching and refreshing make already (a page of 20 each), and are kept
+  as TMDB's ids in its order, not as works: a title added to the library
+  later takes its place once it's matched, without asking TMDB again. A
+  work matched before they were kept is asked for them on its own
+  ([scanning.md](scanning.md#providers)).
+- **TMDB's first**: its recommendations come from what people watched,
+  which nothing in the catalog shows. The score fills what they leave
+  short (a small library, or a work TMDB knows little of), so the row is
+  rarely empty.
 
 ## Live TV in the catalog
 
