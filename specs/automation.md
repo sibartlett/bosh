@@ -137,7 +137,7 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
-| `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "library"? }`) |
+| `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
@@ -196,16 +196,24 @@ approval (decided by the owner, #642 and its follow-up):
   profile's own requests with their state (requested, which covers a
   title not yet out or not yet found; searching; downloading; importing;
   available; failed, with why), kept current by the event stream.
-  Administrators see everyone's there, and may remove any.
-- **Removing a request** removes its want. In Radarr or Sonarr the title
-  is unmonitored, and taken out if the request added it and it has no
-  file yet; files are never deleted from Bosh.
-- **Who may request**: the Wanting limit is off by default for members'
-  profiles and for an administrator's other profiles, and on for
-  administrators' main profiles; an administrator turns it on for others. Notifications
+  Administrators see everyone's there, and may remove any. Notifications
   aren't needed for it: the `requests` kind's "ready to watch" follows
   when notifications are built
   ([notifications.md](notifications.md#phases)).
+- **One want, several who asked**: a second profile requesting what's
+  already requested joins that want, and follows it as its own request.
+- **Removing a request** takes its profile off the want; the want goes
+  with the last of them. In Radarr or Sonarr, only what no other want
+  covers is unmonitored (the movie, or the seasons or episodes this
+  request alone asked for), never what was monitored before the
+  request; a title the request added with no file yet is taken out.
+  Files are never deleted from Bosh.
+- **Who may request**: the Wanting limit, which a new profile doesn't
+  take from its main profile and only an administrator turns on
+  ([accounts.md](accounts.md#limits)). An administrator's main profile
+  always may.
+- **Failed** wants stay until removed or requested again, and at most 30
+  days, as missed ones do ([Limits](#limits)).
 - **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
   after the request flow works.
 - **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
@@ -299,9 +307,9 @@ so the design leaves room:
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
 | `invalid` | 422 | A range over 92 days, or `follow` on what isn't a show |
-| `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off |
+| `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
-| `already_here` | 409 | A request for a title the server has, or one already requested |
+| `already_here` | 409 | Nothing to get: the movie, or every episode of the seasons asked for, already has a copy here; or this profile already asked for it. A `tmdb` request matching a work here answers with that work's id, to request by it |
 | `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
 
 ## Limits
@@ -309,7 +317,7 @@ so the design leaves room:
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.
-- Wants kept after they're met or missed: 30 days.
+- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days.
 
 ## Security
 
@@ -322,7 +330,10 @@ so the design leaves room:
   made by the server (128 bits), compared in constant time, and made
   again when the connection is; an unknown connection or key answers 404.
   A webhook's body is never believed: it only prompts a read of that
-  connection's API, at most once a second.
+  connection's API, at most once a second, with prompts in between
+  gathered into one read after it. The server also reads each connection
+  every 5 minutes while one of its wants is searching, downloading or
+  importing, and hourly otherwise.
 - Nobody sees another profile's recordings or follows, except
   administrators, who see recordings (they use the server's connections)
   but not follows.

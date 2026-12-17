@@ -117,7 +117,8 @@ Each member profile has limits, set by an administrator (and, for an
 account's other profiles, by its main profile within the main profile's own
 limits). A new profile starts with its main profile's limits (an
 administrator's are none: every library and rating), to be narrowed from
-there:
+there, except Wanting, which starts off and only an administrator turns
+on:
 
 | Limit | Meaning |
 |---|---|
@@ -125,7 +126,7 @@ there:
 | Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
 | Labels | Works with these labels hidden, or only works with these labels shown |
 | Live TV | Whether it watches Live TV, which channel groups (all, and new ones as they're added, or some), whether it records ([Live TV](#live-tv)) |
-| Wanting | From phase 7: whether it may request titles, sent straight to Radarr or Sonarr; off by default but for administrators' main profiles ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); from phase 8, the approval rules for its requests ([automation.md](automation.md#phase-8-approvals)) |
+| Wanting | From phase 7: whether it may request titles, sent straight to Radarr or Sonarr; off for a new profile, and set only by an administrator; an administrator's main profile always may, and its other profiles, whose limits can't be set, may not ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); from phase 8, the approval rules for its requests ([automation.md](automation.md#phase-8-approvals)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
