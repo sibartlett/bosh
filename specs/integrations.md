@@ -345,9 +345,10 @@ want asks for what, and what's unmonitored or taken out when, are
   without one, the first the service lists (the first folder it can
   reach). Opening reads the service's status (a key refused, or the other
   service's address, says so at once) and looks for those chosen; "Test"
-  shows what it found and what titles go into. One chosen that's gone
-  opens all the same, said in what "Test" shows, and the connection is
-  degraded until it's back or another is chosen. The connection's address decides what it may reach,
+  shows what it found and what titles go into. One chosen that's gone (or,
+  with none chosen, no folder it can reach) opens all the same, said in
+  what "Test" shows, and the connection is degraded until it's back or
+  another is chosen. The connection's address decides what it may reach,
   so one on the local network may.
 - **What it does**: finds a title by the ids the catalog keeps (a movie by
   its TMDB id; a show by its TVDB id, or its TMDB id); adds one from the
@@ -356,7 +357,8 @@ want asks for what, and what's unmonitored or taken out when, are
   seasons asked for, and searching for them if asked (Sonarr lists a new
   show's episodes only once it has read them, and then monitors them as
   the add said: so a show wanted for some episodes is added with none
-  monitored, and they're monitored and searched for once listed); monitors
+  monitored, and they're monitored and searched for once listed: until
+  then, monitoring them is unavailable, to try again); monitors
   and unmonitors a movie, a show, its seasons or its episodes; searches
   for them; takes a title out, its files always left where they are; lists
   its titles and a show's episodes; and reads the queue, the history since

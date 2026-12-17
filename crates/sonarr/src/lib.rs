@@ -221,9 +221,17 @@ impl Shows {
     }
 
     /// The ids of `part`'s episodes: those named, or those still to air.
-    async fn episode_ids(&self, title: TitleId, part: &Part) -> Result<Vec<EpisodeId>> {
+    /// Starting episodes named that Sonarr doesn't list (yet: it lists a
+    /// show's only once it has read them) is `Unavailable`, to try again.
+    async fn episode_ids(&self, title: TitleId, part: &Part, monitored: bool) -> Result<Vec<EpisodeId>> {
         let now = self.client.http().context().now_ms();
         let episodes = self.episodes(title).await?;
+        if let Part::Episodes(named) = part
+            && monitored
+            && !named.iter().all(|n| episodes.iter().any(|e| (e.season, e.number) == *n))
+        {
+            return Err(FulfillerError::Unavailable("Sonarr doesn't list those episodes yet".into()));
+        }
         Ok(episodes
             .into_iter()
             .filter(|e| match part {
@@ -397,10 +405,7 @@ impl Fulfiller for Shows {
                     self.put_series(title, series).await
                 }
                 Part::Episodes(_) => {
-                    let ids = self.episode_ids(title, part).await?;
-                    if monitored && ids.is_empty() && self.episodes(title).await?.is_empty() {
-                        return Err(FulfillerError::Unavailable("Sonarr hasn't listed the show's episodes yet".into()));
-                    }
+                    let ids = self.episode_ids(title, part, monitored).await?;
                     // Only starting needs the show monitored too.
                     if monitored {
                         let mut series = self.series(title).await?;
@@ -416,7 +421,7 @@ impl Fulfiller for Shows {
                     }
                     series.insert("monitorNewItems".into(), json!(if monitored { "all" } else { "none" }));
                     self.put_series(title, series).await?;
-                    let ids = self.episode_ids(title, part).await?;
+                    let ids = self.episode_ids(title, part, monitored).await?;
                     self.monitor_episodes(ids, monitored).await
                 }
             }

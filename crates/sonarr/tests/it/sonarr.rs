@@ -47,18 +47,16 @@ struct Setup {
 }
 
 async fn setup() -> Setup {
-    setup_as(None).await
+    setup_as(|_| {}).await
 }
 
 /// Sonarr as `version`, where given.
-async fn setup_as(version: Option<&str>) -> Setup {
+async fn setup_as(prepare: impl FnOnce(&FakeServarr)) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let fake = FakeServarr::sonarr(KEY, now(), vec![chapters()]).await;
-    if let Some(version) = version {
-        fake.set_version(version);
-    }
+    prepare(&fake);
     let mut registry = Registry::new();
     registry.register(Arc::new(Sonarr)).unwrap();
     let connections =
@@ -219,9 +217,19 @@ async fn a_show_is_found_by_its_tmdb_id_too() {
 
 #[tokio::test]
 async fn sonarr_3_adds_a_series_with_its_first_language_profile() {
-    let s = setup_as(Some("3.0.10.1567")).await;
+    let s = setup_as(|fake| fake.set_version("3.0.10.1567")).await;
     s.add(Part::Whole, false).await;
     assert_eq!(s.fake.series()[0]["languageProfileId"], 1);
+}
+
+#[tokio::test]
+async fn an_early_sonarr_3_opens_though_it_doesnt_say_its_name() {
+    let s = setup_as(|fake| {
+        fake.set_version("3.0.10.1567");
+        fake.set_nameless(true);
+    })
+    .await;
+    s.add(Part::Whole, false).await;
 }
 
 #[tokio::test]

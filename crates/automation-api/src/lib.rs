@@ -312,8 +312,8 @@ pub trait Fulfiller: Send + Sync {
     /// [`Part::Whole`] of a show stops monitoring the show itself, so it
     /// looks for nothing more; starting it monitors the show and its
     /// seasons but specials. Starting any other part of a show monitors
-    /// the show too. Starting episodes of a show whose episodes aren't
-    /// listed yet is [`FulfillerError::Unavailable`], to try again.
+    /// the show too. Starting episodes the service doesn't list (yet) is
+    /// [`FulfillerError::Unavailable`], to try again.
     fn monitor<'a>(&'a self, title: TitleId, part: &'a Part, monitored: bool) -> BoxFuture<'a, Result<()>>;
 
     /// Looks for `part` of a title now. Nothing still to air is looked

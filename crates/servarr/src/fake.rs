@@ -60,6 +60,7 @@ struct State {
     nameless: bool,
     unread: bool,
     root_folders: Vec<String>,
+    unreachable: Vec<String>,
     profiles: Vec<(i64, String)>,
     health: Vec<&'static str>,
     known_movies: Vec<FakeMovie>,
@@ -104,6 +105,7 @@ impl FakeServarr {
             down: false,
             nameless: false,
             unread: false,
+            unreachable: Vec::new(),
             root_folders: vec!["/media/one".into(), "/media/two".into()],
             profiles: vec![(1, "Any".into()), (4, "HD-1080p".into())],
             health: Vec::new(),
@@ -166,6 +168,11 @@ impl FakeServarr {
     /// From now on it lists these root folders.
     pub fn set_root_folders(&self, folders: &[&str]) {
         self.state.lock().unwrap().root_folders = folders.iter().map(|f| (*f).to_owned()).collect();
+    }
+
+    /// From now on it says it can't reach these of its root folders.
+    pub fn set_unreachable(&self, folders: &[&str]) {
+        self.state.lock().unwrap().unreachable = folders.iter().map(|f| (*f).to_owned()).collect();
     }
 
     /// A download in its queue, as the service lists it.
@@ -252,7 +259,10 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
                 .root_folders
                 .iter()
                 .enumerate()
-                .map(|(i, path)| json!({"id": i + 1, "path": path, "accessible": true, "freeSpace": 1_000_000_000}))
+                .map(|(i, path)| {
+                    let accessible = !state.unreachable.contains(path);
+                    json!({"id": i + 1, "path": path, "accessible": accessible, "freeSpace": 1_000_000_000})
+                })
                 .collect(),
         )),
         ("GET", ["qualityprofile"]) => {

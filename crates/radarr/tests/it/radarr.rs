@@ -176,6 +176,23 @@ async fn choices_that_are_gone_open_degraded() {
 }
 
 #[tokio::test]
+async fn the_first_folder_radarr_can_reach_is_where_titles_go() {
+    let setup = setup().await;
+    let setup = &setup;
+    let facts = |id| async move {
+        let summary = setup.connections.open(id).await.unwrap();
+        summary.facts.into_iter().find(|f| f.key.starts_with("fulfiller.root_folder")).unwrap()
+    };
+    setup.fake.set_unreachable(&["/media/one"]);
+    let fact = facts(setup.add(setup.settings(json!({}))).await).await;
+    assert_eq!((fact.key.as_str(), fact.values["path"].as_str()), ("fulfiller.root_folder", "/media/two"));
+    // None it can reach: the first, said to be gone.
+    setup.fake.set_unreachable(&["/media/one", "/media/two"]);
+    let fact = facts(setup.add(setup.settings(json!({}))).await).await;
+    assert_eq!((fact.key.as_str(), fact.values["path"].as_str()), ("fulfiller.root_folder_gone", "/media/one"));
+}
+
+#[tokio::test]
 async fn files_are_never_deleted_with_a_movie() {
     let setup = setup().await;
     let (_, fulfiller) = setup.fulfiller(json!({})).await;
