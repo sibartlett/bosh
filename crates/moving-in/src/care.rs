@@ -1845,8 +1845,9 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
-        let (copies, dates) = (run.progress.care.markers.copies, run.progress.care.dates_added);
+        let copies = run.progress.care.markers.copies;
         brought(run, "copies", copies);
+        let dates = run.progress.care.dates_added;
         brought(run, "dates_added", dates);
         Ok(Step::Next)
     }

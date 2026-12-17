@@ -173,7 +173,9 @@ impl Catalog {
         for chunk in dates.chunks(DATES_AT_ONCE) {
             let mut tx = self.db.write().await?;
             let mut changed = Vec::new();
-            let mut trees = HashSet::new();
+            // Each season and show of an episode moved, with the earliest
+            // date among them: written once.
+            let mut trees: HashMap<Uuid, i64> = HashMap::new();
             for &(work, at) in chunk.iter().filter(|(_, at)| (1..=now).contains(at)) {
                 let Some(row) = sqlx::query!(
                     r#"UPDATE library_works SET added = ?3
@@ -189,26 +191,26 @@ impl Catalog {
                 else {
                     continue;
                 };
-                moved += 1;
-                changed.push(work);
-                trees.extend(row.parent.into_iter().chain([row.root]).filter(|w| *w != work));
-                // When it, its season and its show first had a copy here.
-                sqlx::query!(
-                    "UPDATE works SET added = min(coalesce(added, ?4), ?4) WHERE id IN (?1, ?2, ?3)",
-                    work,
-                    row.parent,
-                    row.root,
-                    at
-                )
-                .execute(&mut *tx)
-                .await?;
+                changed.push((work, at));
+                for tree in row.parent.into_iter().chain([row.root]).filter(|w| *w != work) {
+                    let earliest = trees.entry(tree).or_insert(at);
+                    *earliest = (*earliest).min(at);
+                }
             }
-            for tree in &trees {
+            moved += changed.len() as u64;
+            // When each first had a copy here; a season's and a show's
+            // date in the library is their newest episode's.
+            for (work, at) in changed.iter().copied().chain(trees.iter().map(|(w, at)| (*w, *at))) {
+                sqlx::query!("UPDATE works SET added = min(coalesce(added, ?2), ?2) WHERE id = ?1", work, at)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            for tree in trees.keys() {
                 crate::shows::tree_availability(&mut tx, *tree, now).await?;
             }
             if !changed.is_empty() {
-                changed.extend(trees);
-                let ids = ids_json(&changed);
+                let ids: Vec<Uuid> = changed.iter().map(|(w, _)| *w).chain(trees.into_keys()).collect();
+                let ids = ids_json(&ids);
                 let seq = next_seq(&mut tx).await?;
                 sqlx::query!(
                     "UPDATE works SET seq = ?2 WHERE id IN (SELECT unhex(value) FROM json_each(?1))",

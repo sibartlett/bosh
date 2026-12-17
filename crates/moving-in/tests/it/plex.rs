@@ -2479,9 +2479,7 @@ impl Server {
         sqlx::query(sql).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
     }
-}
 
-impl Server {
     /// When `work` came to the library named `library`, and when it first
     /// had a copy here, in seconds.
     async fn added(&self, library: &str, work: Uuid) -> (i64, i64) {
