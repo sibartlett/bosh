@@ -567,8 +567,8 @@ pub(crate) struct FormatsInfo {
     pictures: Vec<PictureFormatInfo>,
     /// Their main audio's languages and channels: neither commentary nor
     /// an audio description. What the file marks original first, then what
-    /// plays by default, then by their place in the file: a work's copies
-    /// newest first.
+    /// plays by default; then a work's copies newest first, each by place
+    /// in the file, and a show's by place in the file.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
