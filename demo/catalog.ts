@@ -78,19 +78,9 @@ const withPortraits = (credits: Schema["CreditInfo"][]) =>
   }));
 const seriesCredits = withPortraits(showMetadata.credits);
 
-/** What copies hold, each different picture and main audio once, as the server sums them up. */
-function formatsOf(copies: readonly Schema["CopyInfo"][]): Schema["FormatsInfo"] {
-  const tracks = copies.flatMap((copy) => copy.audio_tracks);
-  const once = <T>(items: T[]) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
-  return {
-    pictures: once(copies.map(({ width, height, dynamic_range }) => ({ width, height, dynamic_range }))),
-    audio: once(
-      tracks
-        .filter((track) => !track.commentary && !track.audio_description)
-        .map(({ language, channels }) => ({ language, channels })),
-    ),
-    audio_description: tracks.some((track) => track.audio_description),
-  };
+/** Each item once, the first kept. */
+function once<T>(items: T[]): T[] {
+  return [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 }
 
 export function catalog(assets: Assets, state: State, age: number | null = null) {
@@ -135,8 +125,14 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         ],
         subtitle_tracks: [],
       };
+      // As the server sums the copy up.
+      const formats: Schema["FormatsInfo"] = {
+        pictures: [{ width, height, dynamic_range: "sdr" }],
+        audio: [{ language: metadata.audioLanguage, channels: 2 }],
+        audio_description: false,
+      };
       const credits = withPortraits(metadata.credits);
-      return { ...film, metadata, credits, duration, picture, library, episode, copy };
+      return { ...film, metadata, credits, duration, picture, library, episode, copy, formats };
     });
 
   const filmById = (id: string) => playable.find((film) => film.id === id);
@@ -186,7 +182,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         poster: posters.get(showId),
         backdrop: still,
         copies: [],
-        formats: formatsOf([]),
+        formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes() === episodes.length,
       };
     const film = filmById(id);
@@ -206,7 +202,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         backdrop: film.picture,
         duration_ms: film.duration,
         copies: [film.copy],
-        formats: formatsOf([film.copy]),
+        formats: film.formats,
         show: film.episode,
       }
     );
@@ -250,7 +246,12 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       status: "ended",
       episodes: episodes.length,
       watched_episodes: watched,
-      formats: formatsOf(episodes.map(({ copy }) => copy)),
+      // Its episodes' copies, each different picture and sound once, as the server sums them up.
+      formats: {
+        pictures: once(episodes.flatMap(({ formats }) => formats.pictures)),
+        audio: once(episodes.flatMap(({ formats }) => formats.audio)),
+        audio_description: false,
+      },
       seasons: [
         {
           id: seasonId,

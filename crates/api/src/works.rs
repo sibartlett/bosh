@@ -586,6 +586,18 @@ pub(crate) struct PictureFormatInfo {
     dynamic_range: Option<String>,
 }
 
+impl From<&playback::offered::Offer> for PictureFormatInfo {
+    fn from(offer: &playback::offered::Offer) -> Self {
+        Self { width: offer.width, height: offer.height, dynamic_range: offer.dynamic_range.clone() }
+    }
+}
+
+impl From<catalog::PictureFormat> for PictureFormatInfo {
+    fn from(picture: catalog::PictureFormat) -> Self {
+        Self { width: picture.width, height: picture.height, dynamic_range: picture.dynamic_range }
+    }
+}
+
 /// A main audio track's language and channels.
 #[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
 pub(crate) struct AudioFormatInfo {
@@ -625,14 +637,7 @@ impl FormatsInfo {
 
     /// A work's copies', newest first, each track as the copy offers it.
     fn of_copies(offers: &[playback::offered::Offer]) -> Self {
-        Self::of(
-            offers.iter().map(|o| PictureFormatInfo {
-                width: o.width,
-                height: o.height,
-                dynamic_range: o.dynamic_range.clone(),
-            }),
-            offers.iter().flat_map(|o| &o.audio),
-        )
+        Self::of(offers.iter().map(PictureFormatInfo::from), offers.iter().flat_map(|o| &o.audio))
     }
 
     /// A show's ([`catalog::Catalog::show_formats`]): each audio stream
@@ -644,14 +649,7 @@ impl FormatsInfo {
             formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
         streams.sort_by_key(|s| (!s.original, !s.default, s.index));
         let tracks: Vec<_> = streams.iter().map(playback::offered::audio_track).collect();
-        Self::of(
-            formats.pictures.into_iter().map(|p| PictureFormatInfo {
-                width: p.width,
-                height: p.height,
-                dynamic_range: p.dynamic_range,
-            }),
-            &tracks,
-        )
+        Self::of(formats.pictures.into_iter().map(PictureFormatInfo::from), &tracks)
     }
 }
 

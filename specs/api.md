@@ -50,8 +50,7 @@ their `pictures` (size and dynamic range), their main audio's languages
 and channels (`audio`, neither commentary nor audio description; the
 original's first, then the default's, then by place in the file) and
 whether any has an `audio_description`, read from each copy's first file
-in one query, for its page's Picture and sound; a work's and a show's are
-summed up by the same code) and a season's episodes,
+in one query, for its page's Picture and sound) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place
 (`/api/v1/shows/{id}/seasons/{number}`; an episode is a work, so
 `/works/{id}` has its guest stars and copies), the candidates of a show

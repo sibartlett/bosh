@@ -229,7 +229,7 @@ function Loaded({ work }: { work: WorkDetail }) {
       </ActionRow>
     </>
   );
-  // A page kept from an older server hasn't it.
+  // A page kept from an older server has no summary.
   const sound = work.formats ? pictureAndSound(work.formats) : null;
   return (
     <article className="title">
