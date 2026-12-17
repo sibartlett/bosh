@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT library_id AS \"library!: Uuid\", added AS \"added!: i64\" FROM library_works\n           WHERE work_id = ?1 AND added IS NOT NULL",
+  "query": "SELECT library_id AS \"library!: Uuid\", added AS \"added!: i64\" FROM library_works\n           WHERE work_id = ?1 AND added IS NOT NULL AND kind IN ('movie', 'episode')",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       true
     ]
   },
-  "hash": "65806aa153d8f598474ba38228b1df4a2f169c3c377fe692b70c32fc216d6e4c"
+  "hash": "0af3a6795738398a1a5fab96e27e6f3eb45a58e76a4263df2696ed713a97cdb0"
 }
