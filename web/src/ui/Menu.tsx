@@ -79,8 +79,12 @@ const starts = [
 export function showMenu(menu: HTMLElement) {
   // In the page's own sizes: a TV's zoom scales what's measured.
   const scale = menu.offsetHeight ? menu.getBoundingClientRect().height / menu.offsetHeight : 1;
-  const bars = [...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom);
-  menu.style.setProperty("--bars", `${Math.round(Math.max(0, ...bars) / scale)}px`);
+  // A bar's own menu reckons from that bar alone.
+  const own = menu.closest("[data-tv=bar]");
+  const bars = own ? [own] : [...document.querySelectorAll("[data-tv=bar]")];
+  const bottom = Math.max(0, ...bars.map((bar) => bar.getBoundingClientRect().bottom));
+  const room = `${Math.round(bottom / scale)}px`;
+  if (menu.style.getPropertyValue("--bars") !== room) menu.style.setProperty("--bars", room);
   menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
@@ -107,21 +111,25 @@ export function Menu(props: {
     // With a remote or a controller, the menu comes into sight whole, below
     // the top bar, and focus then moves within it (shell/tv.ts).
     const remote = document.documentElement.matches(".tv, [data-pad-focus]");
-    let start: HTMLElement | undefined;
     for (const selector of starts) {
-      start = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
-      start?.focus({ preventScroll: remote });
-      if (start && document.activeElement === start) break;
+      const found = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
+      found?.focus({ preventScroll: remote });
+      if (found && document.activeElement === found) break;
     }
     if (!remote) return;
-    showMenu(menu);
-    // Then the choice, within the menu's own scroll.
-    start?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // The menu whole, then the focused choice within the menu's own scroll.
+    const show = () => {
+      showMenu(menu);
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && menu.contains(focused))
+        focused.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    show();
     // A menu that grows while open (another level, another view) is shown whole again.
     if (typeof ResizeObserver === "undefined") return;
     let sized = false;
     const grown = new ResizeObserver(() => {
-      if (sized) showMenu(menu);
+      if (sized) show();
       sized = true;
     });
     grown.observe(menu);

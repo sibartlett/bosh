@@ -134,15 +134,15 @@ html:is(.tv, [data-pad-focus]) .face:focus strong {
 /* A menu by its trigger (ui/Menu.tsx) fits the screen below the top bar
    and any bar under it (--bars, measured as it opens), its choices
    scrolling within it. Opened with a remote, it comes into sight whole,
-   clear of search. Kept weak (:where), so a menu placed and sized for its
-   own room, as the guide's Watch on, keeps that room. */
+   clear of search. A menu placed and sized for its own room (the guide's
+   Watch on, a card's menu) keeps that room. */
 @media (min-width: 681px) {
-  :where(html.tv, html[data-pad-focus]) [data-menu] {
+  html:is(.tv, [data-pad-focus]) [data-menu]:not(.lv-where, .card-float > *) {
     max-height: calc(100dvh / var(--tv-zoom, 1) - var(--bars, 60px) - 32px);
     scroll-margin-block: calc(var(--bars, 60px) + 16px) 16px;
   }
   /* The top bar's own menus stay with it: the page doesn't move for them. */
-  :where(html.tv, html[data-pad-focus]) [data-tv="bar"] [data-menu] {
+  html:is(.tv, [data-pad-focus]) [data-tv="bar"] [data-menu] {
     scroll-margin-block: 0;
   }
 }
