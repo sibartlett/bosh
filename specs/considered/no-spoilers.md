@@ -37,16 +37,16 @@ picture.
 
 ## What's hidden
 
-- **Which episodes**: an episode after where the profile has reached in
-  the show, in the show's order, not watched and with no place kept in
-  it. Specials, outside the order, are hidden until watched or with a
-  place kept.
-- **Reached**: the furthest episode the profile has watched (played to
-  watched, or marked so). It only moves on: marking a show unwatched to see
-  it again, or History being cleared, hides nothing already seen. A play of
-  under a minute (a tap on a blurred still by mistake) keeps no place
-  ([playback.md](../playback.md#progress-and-markers)) and reaches
-  nothing; a kept place shows that episode alone.
+- **Seen**: an episode the profile has ever watched (played to watched,
+  or marked so) or kept a place in. Once seen, always seen: marking it
+  unwatched to see it again, or History being cleared, doesn't unsee it. A
+  play of under a minute (a tap on a blurred still by mistake) keeps no
+  place ([playback.md](../playback.md#progress-and-markers)), so sees
+  nothing.
+- **Which episodes**: one not seen that comes after the furthest seen
+  episode of the show, in the show's order as it is now. Specials, outside
+  the order, are hidden until seen. Rewatching or filling a gap hides
+  nothing seen.
 - A show not started has all its episodes hidden, the first included; the
   show's own poster, summary and title stay, so browsing it costs nothing.
 - **How much**, from the show's type, never chosen:
@@ -62,19 +62,20 @@ picture.
 - **Seeing one**: Show spoilers, in the episode's ⋯ menu (on a card, the
   menu a long-press or the context-menu key opens), shows everything
   hidden of that episode (thumbnail, summary, title, cast); nothing else
-  changes. Tapping the
-  blurred still plays the episode, as an unblurred one does.
+  changes. Tapping the blurred still plays the episode, as an unblurred
+  one does.
 - **Wherever an episode is named**, a hidden one is hidden: the show's
   page, Next up and Continue Watching, home rows, playlists and collections,
   Up next in the player, Now playing (another of the household's devices
-  playing an episode this profile hasn't reached, in the cast menu and in
+  playing an episode hidden from this profile, in the cast menu and in
   Activity), recordings and the guide, and notifications
   ([notifications.md](../notifications.md#what-a-notification-holds)),
   which name the show and the episode numbers and carry the show's poster,
   never the episode's still or title.
 - **Search** leaves out of the profile's results an episode whose hidden
-  title or credits matched, and a profile with No spoilers on gets no slip
-  suggestions from episode titles or credits: a contestant's name finds no
+  title or credits matched, and a profile with any show hidden (by the
+  setting or a show's switch) gets no slip suggestions from episode titles
+  or credits: a contestant's name finds no
   episode they're hidden in.
 - **A person's page** leaves out the hidden episodes they're credited in,
   for a reality show; the show itself stays listed.
@@ -93,13 +94,20 @@ picture.
 - **Every picture route** serves a hidden episode's blurred thumbnail to
   the profile: `/api/v1`'s artwork by the work's id, as well as an answer's
   addresses. The blurred picture has its own tag. Asked for by the real
-  still's tag, the answer for a profile it's hidden from is a redirect to
+  still's tag, the answer for a profile it's hidden from is a temporary
+  redirect (`307`, `private, no-store`, as it depends on the profile) to
   the blurred tag's address, never blurred bytes under the real tag, which
-  is cached a year ([catalog.md](../catalog.md#artwork)). The real still
-  comes only after Show spoilers, or once the episode is reached.
-- **Kept per profile and show**, in a table of its own: the switch, and
-  where it has reached. Not in `show_watch`, which is worked out and
-  removed on every play, nor in History, which the owner may keep only
+  is cached a year ([catalog.md](../catalog.md#artwork)). The real still is
+  served whenever the episode isn't hidden from the profile, and after Show
+  spoilers.
+- **Kept in tables of their own**: the switch per profile and show, and
+  the episodes each profile has seen, per profile and episode, added to on
+  each watch, mark and kept place and never taken from. The furthest seen
+  is worked out as it's read, so a show's order changing, or an episode
+  gone, leaves the rest seen. Filled at first from watched marks, kept
+  places and History, so a profile turning No spoilers on part way through
+  a show sees what it has seen. Not in `show_watch`, which is worked out
+  and removed on every play, nor in History, which the owner may keep only
   months ([ops.md](../ops.md#history-and-the-dashboards-numbers)).
 
 ## Later
@@ -116,4 +124,5 @@ picture.
 - **The Jellyfin-compatible API**: Jellyfin's apps can't reveal one item.
   Recommended: the same hiding there (its `Images` served as above, no
   overview, "Episode 7" for reality shows), since a profile turned it on to
-  be safe on every screen; an episode is seen by playing it.
+  be safe on every screen; an episode is seen by playing it past its first
+  minute.
