@@ -187,7 +187,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Navigation**: Home, My List, Downloads (where this device keeps them:
   [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
-  group; administrators too, who set it up from Settings → Live TV), Requests (where it may ask, from phase 8), and Search; the
+  group; administrators too, who set it up from Settings → Live TV), Discover (after My List, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
@@ -210,7 +210,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   ([notifications.md](notifications.md#channels)), and a small indicator
   when something needs an administrator (a location or connection
   offline, copies waiting for a match, files with problems, a move in
-  progress, an update to the server's settings to confirm): a count,
+  progress, an update to the server's settings to confirm, requests
+  waiting for approval from phase 8): a count,
   opening a list that links to each.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
@@ -1172,10 +1173,11 @@ value when it showed.
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
 - **Search everywhere** (phase 8, once a Radarr or Sonarr connection is
-  added, for a profile allowed to ask): an action below the results
-  looks beyond the libraries. Only then does the query go to TMDB; titles
-  that aren't here follow the libraries' results, marked, each with Ask
-  ([automation.md](automation.md#phase-8-requests)).
+  added, for a profile that sees titles that aren't here and may ask): an
+  action below the results looks beyond the libraries. Only then does the
+  query go to TMDB; titles that aren't here follow the libraries'
+  results, marked, each with Ask
+  ([automation.md](automation.md#titles-that-arent-here)).
 
 ## The player
 
@@ -1593,10 +1595,9 @@ the phase 7 connections. The calendar is in version 1.
   arrives ([automation.md](automation.md#phase-7-radarr-and-sonarr)).
 - **Asking** (phase 8): a profile allowed to ask
   ([accounts.md](accounts.md#limits)) requests a title wherever it meets
-  one that isn't here: Search everywhere, a show's missing seasons and
-  episodes, a box set's missing films, a person's page, More like this,
-  Discover and My List; a show by season or all of it
-  ([automation.md](automation.md#phase-8-requests)).
+  one that isn't here, in the places
+  [automation.md](automation.md#phase-8-requests) lists; a show by season
+  or all of it.
 - **Requests page** (phase 8): the profile's requests and their state (waiting for
   approval, approved, searching, downloading through Radarr or Sonarr,
   available); for administrators, everyone's, to approve or decline, and

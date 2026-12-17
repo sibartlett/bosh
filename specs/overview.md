@@ -216,7 +216,7 @@ AUTO-2 to AUTO-4 and the rest of AUTO-8 are
   imports by hard link, copy or move, renaming by template.
 - **AUTO-4** Upgrades a copy while a better release meets the profile.
 - **AUTO-5** Requests with approval, by an administrator or by rules,
-  asked for wherever a title is met: search, a work's page, Discover.
+  asked for wherever a title is met, Discover among them.
 - **AUTO-6** A calendar of episodes, releases and recordings to come.
 - **AUTO-7** Works the same with automation off, for owners who add files
   by hand.
