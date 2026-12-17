@@ -12,7 +12,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::Response;
-use catalog::{NewLibrary, NewLocation, Related};
+use catalog::{NewLibrary, NewLocation, Related, WithoutRelated};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -162,7 +162,8 @@ async fn a_works_related_works_are_tmdbs_here_in_its_order_as_cards() {
         recommended: vec!["1538".into(), "603".into()],
         similar: vec!["329865".into(), "348".into(), "1538".into()],
     };
-    s.catalog.write_related("tmdb", &[(heat, related)]).await.unwrap();
+    let asked = WithoutRelated { id: heat, kind: "movie".into(), value: "949".into() };
+    assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);
     assert_eq!(s.related("sam", heat, "").await, ["Collateral", "Arrival", "Alien"]);
     assert_eq!(s.related("sam", heat, "?limit=2").await, ["Collateral", "Arrival"]);
     let page = s.ok("sam", Method::GET, &format!("/api/v1/works/{heat}/related"), None).await;

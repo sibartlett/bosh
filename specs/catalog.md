@@ -1330,16 +1330,17 @@ library and kind, best first, from one ranking every client shares (the
 web client's `GET /works/{id}/related`, Jellyfin apps' Similar):
 
 1. **A film's box set**, the other films of it that are here, in release
-   order: the sequels people look for first ("more in this set" in
-   Jellyfin apps).
+   order, up to half the row: the sequels people look for first ("more
+   in this set" in Jellyfin apps). The rest of a long series follows
+   TMDB's lists. A box set an administrator hid counts for nothing.
 2. **TMDB's recommendations** that are here, in TMDB's order: what people
    who liked it liked too.
 3. **TMDB's similar titles** that are here, in its order: alike by their
    genres and keywords.
 4. **The catalog's own score**, as Pley's, for the rest: sharing a
-   collection or a box set counts most, then directors and creators, the
-   top-billed cast, genres, and a release within a few years. Only works
-   that share something.
+   collection counts most, then directors and creators, the top-billed
+   cast, genres, and a release within a few years. Only works that share
+   something.
 
 Each once, the work itself never. Movies and shows only; music and books
 follow with their phase. Limits apply to all four; the score runs in one

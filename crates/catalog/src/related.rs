@@ -114,22 +114,10 @@ impl Catalog {
             .collect())
     }
 
-    /// Writes what `provider` relates each work to, in place of what it
-    /// had, in one transaction; empty lists for one it has nothing for, so
-    /// it isn't asked again until it's matched or refreshed.
-    pub async fn write_related(&self, provider: &str, written: &[(Uuid, Related)]) -> Result<(), CatalogError> {
-        let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
-        for (work, related) in written {
-            write(&mut tx, *work, provider, related, now).await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// Writes what `provider` said each work asked for in the background
-    /// relates it to ([`Self::works_without_related`]), as
-    /// [`Self::write_related`] does, in one transaction: only for those
+    /// relates it to ([`Self::works_without_related`]), in place of what it
+    /// had (empty lists for one it has nothing for, so it isn't asked
+    /// again until it's matched or refreshed), in one transaction: only for those
     /// still waiting for their lists and still with the id asked about, so
     /// a match or refresh meanwhile (or a merge) keeps what it wrote. How
     /// many were written.
@@ -164,13 +152,15 @@ impl Catalog {
 
     /// Up to `limit` works like `work` that `access` sees, best first
     /// (catalog.md#more-like-this): the films of its box set, in release
-    /// order, then the provider's recommendations that are here, in its
-    /// order, then its similar titles, then the rest by the catalog's own
-    /// score, each once. Of its kind, in a library it's in that `access`
-    /// sees, within the profile's limits; none for a work `access` doesn't
-    /// see, or that isn't a movie or a show.
+    /// order, up to half the row, then the provider's recommendations that
+    /// are here, in its order, then its similar titles, then the rest of
+    /// its box set, then the rest by the catalog's own score, each once. Of
+    /// its kind, in a library it's in that `access` sees, within the
+    /// profile's limits; none for a work `access` doesn't see, or that
+    /// isn't a movie or a show. A hidden box set counts for nothing.
     pub async fn works_like(&self, access: &Access, work: Uuid, limit: u32) -> Result<Vec<Queried>, CatalogError> {
-        if !self.sees(access, work).await? {
+        if !matches!(self.work_kind(work).await?.as_deref(), Some("movie" | "show")) || !self.sees(access, work).await?
+        {
             return Ok(Vec::new());
         }
         let limit = usize::try_from(limit.min(LIKE_AT_MOST)).unwrap_or(usize::MAX);
@@ -181,14 +171,16 @@ impl Catalog {
                  SELECT b.work_id AS id, 0 AS list, 0 AS position
                  FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value
                  WHERE a.work_id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM box_sets s WHERE s.provider = a.provider AND s.provider_id = a.value
+                                   AND s.hidden)
                  UNION ALL
                  SELECT i.work_id, CASE r.list WHEN 'recommended' THEN 1 ELSE 2 END, r.position
                  FROM work_related r
                  JOIN work_ids i ON i.provider = r.provider AND i.kind = (SELECT kind FROM source) AND i.value = r.value
                  WHERE r.work_id = ?1
                )
-               SELECT w.id AS "id!: Uuid", w.kind AS "kind!: String", w.title AS "title!: String",
-                      w.sort_title AS "sort_title!: String", w.year
+               SELECT listed.list AS "list!: i64", w.id AS "id!: Uuid", w.kind AS "kind!: String",
+                      w.title AS "title!: String", w.sort_title AS "sort_title!: String", w.year
                FROM listed JOIN works w ON w.id = listed.id
                WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source) AND w.kind IN ('movie', 'show')
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
@@ -202,16 +194,22 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY listed.list, listed.position, w.date IS NULL, w.date, w.sort_title, w.id"#,
+               ORDER BY listed.list, listed.position, COALESCE(w.date, printf('%04d', w.year)) IS NULL,
+                        COALESCE(w.date, printf('%04d', w.year)), w.sort_title, w.id"#,
             work,
             libraries,
             rules
         )
         .fetch_all(self.db.read())
         .await?;
+        // A long series (two dozen films) leaves room for TMDB's lists: the
+        // rest of it follows them.
+        let (set, lists): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.list == 0);
+        let first = limit.div_ceil(2).min(set.len());
+        let mut set = set.into_iter();
+        let ordered = set.by_ref().take(first).collect::<Vec<_>>().into_iter().chain(lists).chain(set);
         let mut seen = HashSet::new();
-        let mut like: Vec<Queried> = rows
-            .into_iter()
+        let mut like: Vec<Queried> = ordered
             .filter(|r| seen.insert(r.id))
             .take(limit)
             .map(|r| Queried {

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, Catalog, Related, Rule};
+use catalog::{Access, Catalog, Related, Rule, WithoutRelated};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -105,12 +105,28 @@ impl Fixture {
         id
     }
 
+    /// Writes `work`'s lists as the backfill does, as if never written.
     async fn relate(&self, work: Uuid, recommended: &[&str], similar: &[&str]) {
         let related = Related {
             recommended: recommended.iter().map(|s| (*s).to_owned()).collect(),
             similar: similar.iter().map(|s| (*s).to_owned()).collect(),
         };
-        self.catalog.write_related("tmdb", &[(work, related)]).await.unwrap();
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET related_fetched = NULL WHERE id = ?1")
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let (kind, value): (String, String) = sqlx::query_as(
+            "SELECT w.kind, i.value FROM works w JOIN work_ids i ON i.work_id = w.id AND i.provider = 'tmdb' WHERE w.id = ?1",
+        )
+        .bind(work)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let asked = WithoutRelated { id: work, kind, value };
+        assert_eq!(self.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);
     }
 
     async fn like(&self, access: &Access, work: Uuid, limit: u32) -> Vec<String> {
@@ -145,7 +161,7 @@ async fn recommendations_then_similar_titles_then_the_catalogs_own_score() {
     // Written again: the new lists take the old ones' place.
     f.relate(source, &["3"], &[]).await;
     assert_eq!(f.like(&all, source, 20).await, ["Similar Only", "Action Too"]);
-    f.catalog.write_related("tmdb", &[(source, Related::default())]).await.unwrap();
+    f.relate(source, &[], &[]).await;
     assert_eq!(f.like(&all, source, 20).await, ["Action Too"], "none: the score alone");
 }
 
@@ -190,7 +206,7 @@ async fn limits_hold_and_a_work_unseen_has_none() {
 }
 
 #[tokio::test]
-async fn a_films_box_set_comes_first_in_release_order() {
+async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     let mut f = fixture().await;
     let first = f.add(film("Part One", "1"), LIBRARY).await;
     let third = f.add(film("Part Three", "3"), LIBRARY).await;
@@ -198,20 +214,43 @@ async fn a_films_box_set_comes_first_in_release_order() {
     f.add(film("Recommended", "4"), LIBRARY).await;
     f.add(Work { tmdb: None, ..film("Unrelated", "") }, LIBRARY).await;
     let mut tx = f.db.write().await.unwrap();
-    for (work, date) in [(first, "2001-01-01"), (second, "2003-01-01"), (third, "2005-01-01")] {
+    // Part Two has only its year, after Part Three's date.
+    for (work, date, year) in
+        [(first, Some("2001-01-01"), 2001), (second, None, 2006), (third, Some("2005-01-01"), 2005)]
+    {
         sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '7', 'Parts')")
             .bind(work)
             .execute(&mut *tx)
             .await
             .unwrap();
-        sqlx::query("UPDATE works SET date = ?2 WHERE id = ?1").bind(work).bind(date).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE works SET date = ?2, year = ?3 WHERE id = ?1")
+            .bind(work)
+            .bind(date)
+            .bind(year)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
     tx.commit().await.unwrap();
     // TMDB lists a part after another film: the set still comes first.
     f.relate(first, &["4", "3"], &[]).await;
-    assert_eq!(f.like(&Access::everything(), first, 20).await, ["Part Two", "Part Three", "Recommended"]);
-    // Without TMDB's lists, a shared box set counts most in the score.
-    assert_eq!(f.like(&Access::everything(), second, 20).await, ["Part One", "Part Three"]);
+    let all = Access::everything();
+    assert_eq!(f.like(&all, first, 20).await, ["Part Three", "Part Two", "Recommended"]);
+    assert_eq!(f.like(&all, first, 2).await, ["Part Three", "Recommended"], "half the row, then TMDB's");
+    assert_eq!(f.like(&all, second, 20).await, ["Part One", "Part Three"], "without TMDB's lists");
+
+    // Hidden by an administrator: a set that counts for nothing.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, hidden, created, seq)
+         VALUES (?1, 'tmdb', '7', 'Parts', 'parts', 1, 0, 0)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(f.like(&all, first, 20).await, ["Recommended", "Part Three"]);
 }
 
 #[tokio::test]

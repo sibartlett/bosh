@@ -789,7 +789,8 @@ watch AS MATERIALIZED (
 
     /// Up to `limit` works like `work` that `access` sees, by the
     /// catalog's own score, best first, of its kind and in a library seen
-    /// it's in: sharing a collection or a box set counts most, then its
+    /// it's in: sharing a collection counts most (a box set is listed ahead
+    /// of the score), then its
     /// directors and creators, its top-billed cast, its genres, and a
     /// release within three years (catalog.md#more-like-this). Only those
     /// sharing something, and only of a movie or a show. What a provider relates it to goes ahead of
@@ -807,8 +808,6 @@ watch AS MATERIALIZED (
                near AS (
                  SELECT b.work_id AS id FROM collection_works a JOIN collection_works b ON b.collection_id = a.collection_id
                  WHERE a.work_id = ?1
-                 UNION SELECT b.work_id FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value
-                 WHERE a.work_id = ?1
                  UNION SELECT b.work_id FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role
                  WHERE a.work_id = ?1 AND (a.role IN ('director', 'creator') OR (a.role = 'cast' AND a.position < 5))
                  UNION SELECT b.work_id FROM work_tags a JOIN work_tags b ON b.kind = a.kind AND b.value = a.value
@@ -818,8 +817,6 @@ watch AS MATERIALIZED (
                  SELECT w.id, w.kind, w.title, w.sort_title, w.year,
                         4 * (SELECT COUNT(*) FROM collection_works a JOIN collection_works b
                                ON b.collection_id = a.collection_id WHERE a.work_id = ?1 AND b.work_id = w.id)
-                        + 4 * (SELECT COUNT(*) FROM work_box_sets a JOIN work_box_sets b
-                               ON b.provider = a.provider AND b.value = a.value WHERE a.work_id = ?1 AND b.work_id = w.id)
                         + 3 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role
                                WHERE a.work_id = ?1 AND b.work_id = w.id AND a.role IN ('director', 'creator'))
                         + 2 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role
