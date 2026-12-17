@@ -250,7 +250,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       formats: {
         pictures: once(episodes.flatMap(({ formats }) => formats.pictures)),
         audio: once(episodes.flatMap(({ formats }) => formats.audio)),
-        audio_description: false,
+        audio_description: episodes.some(({ formats }) => formats.audio_description),
       },
       seasons: [
         {
