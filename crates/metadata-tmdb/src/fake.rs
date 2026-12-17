@@ -3,7 +3,8 @@
 //! It knows the movies, shows and people it's given, answers
 //! `configuration`, `movie/{id}` (with its credits, age ratings and
 //! pictures), `tv/{id}` (the same, its other ids, and the seasons asked for
-//! as `season/{n}`), `tv/{id}/season/{n}`,
+//! as `season/{n}`), `movie/{id}/images` and `tv/{id}/images` (their
+//! logos), `tv/{id}/season/{n}`,
 //! `person/{id}`, `find/{id}` (IMDb's and TheTVDB's), `search/movie` and
 //! `search/tv` as TMDB does, in shape, and refuses any other key than its
 //! own.
@@ -48,7 +49,23 @@ pub struct FakeMovie {
     pub titles: &'static [(&'static str, &'static str)],
     /// The collection it belongs to: (id, name).
     pub collection: Option<(u64, &'static str)>,
+    /// The language it was made in, as TMDB tags it (`en`).
+    pub original_language: &'static str,
+    /// Its logos, in TMDB's order: (file name, language). Only those in
+    /// the languages asked for (`include_image_language`) are answered.
+    pub logos: &'static [(&'static str, Option<&'static str>)],
 }
+
+/// Logos as TMDB lists a work's: one in another language than the
+/// library's or the work's, one without words, the work's own (Japanese),
+/// an SVG in the library's language (English), then a PNG in it.
+pub const LOGOS: &[(&str, Option<&str>)] = &[
+    ("logo-fr.png", Some("fr")),
+    ("logo-none.png", None),
+    ("logo-ja.png", Some("ja")),
+    ("logo-en.svg", Some("en")),
+    ("logo-en.png", Some("en")),
+];
 
 /// A show the fake knows.
 #[derive(Debug, Clone)]
@@ -75,6 +92,10 @@ pub struct FakeShow {
     /// United States'.
     pub ratings: &'static [(&'static str, &'static str)],
     pub seasons: Vec<FakeSeason>,
+    /// The language it was made in, as TMDB tags it (`en`).
+    pub original_language: &'static str,
+    /// Its logos, as [`FakeMovie::logos`].
+    pub logos: &'static [(&'static str, Option<&'static str>)],
 }
 
 /// A season of a [`FakeShow`].
@@ -114,6 +135,8 @@ impl FakeShow {
             rating: "",
             ratings: &[],
             seasons: Vec::new(),
+            original_language: "en",
+            logos: &[],
         }
     }
 
@@ -170,6 +193,8 @@ impl FakeMovie {
             posters: &[],
             titles: &[],
             collection: None,
+            original_language: "en",
+            logos: &[],
         }
     }
 }
@@ -340,7 +365,19 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             (200, json!({"id": "not a number", "title": 7}))
         }
         ["3", "movie", id] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
-            Some(movie) => (200, details(movie, query("language").as_deref())),
+            Some(movie) => {
+                let mut details = details(movie, query("language").as_deref());
+                details["images"]["logos"] = logos(movie.logos, query("include_image_language").as_deref());
+                (200, details)
+            }
+            None => not_found(),
+        },
+        ["3", "movie", id, "images"] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
+            Some(movie) => (200, images(movie.id, movie.logos, query("include_image_language").as_deref())),
+            None => not_found(),
+        },
+        ["3", "tv", id, "images"] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
+            Some(show) => (200, images(show.id, show.logos, query("include_image_language").as_deref())),
             None => not_found(),
         },
         ["3", "collection", id] => {
@@ -406,6 +443,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
             Some(show) => {
                 let mut details = show_details(show);
+                details["images"]["logos"] = logos(show.logos, query("include_image_language").as_deref());
                 // Seasons appended as `season/{n}`, each as its own call
                 // answers; one the show hasn't is left out, as TMDB does.
                 for asked in query("append_to_response").unwrap_or_default().split(',') {
@@ -462,6 +500,25 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     }
 }
 
+/// The `logos` in the languages asked for, `null` for those without one,
+/// as TMDB lists them; every one when none are asked for.
+fn logos(logos: &[(&str, Option<&str>)], asked: Option<&str>) -> Value {
+    let wanted = |language: Option<&str>| {
+        asked.is_none_or(|asked| asked.split(',').any(|a| Some(a) == language || (a == "null" && language.is_none())))
+    };
+    let file_type = |name: &str| if name.ends_with(".svg") { ".svg" } else { ".png" };
+    logos
+        .iter()
+        .filter(|(_, language)| wanted(*language))
+        .map(|(name, language)| json!({"file_path": format!("/{name}"), "iso_639_1": language, "file_type": file_type(name)}))
+        .collect()
+}
+
+/// A work's `images`: its logos in the languages asked for.
+fn images(id: u64, list: &[(&str, Option<&str>)], asked: Option<&str>) -> Value {
+    json!({"id": id, "posters": [], "backdrops": [], "logos": logos(list, asked)})
+}
+
 fn not_found() -> (u16, Value) {
     (404, json!({"status_code": 34, "status_message": "The resource you requested could not be found."}))
 }
@@ -494,7 +551,7 @@ fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
         "imdb_id": movie.imdb,
         "title": title,
         "original_title": movie.original_title,
-        "original_language": "en",
+        "original_language": movie.original_language,
         "overview": movie.overview,
         "tagline": "",
         "release_date": movie.date,
@@ -550,7 +607,7 @@ fn show_details(show: &FakeShow) -> Value {
         "id": show.id,
         "name": show.name,
         "original_name": show.name,
-        "original_language": "en",
+        "original_language": show.original_language,
         "overview": show.overview,
         "tagline": "",
         "first_air_date": show.date,

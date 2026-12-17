@@ -3,13 +3,14 @@
 //! with its episodes, their guest stars and stills.
 
 use metadata_api::{
-    CAST_AT_MOST, Credit, EPISODES_AT_MOST, Episode, GUESTS_AT_MOST, LONG_TEXT_AT_MOST, MovieCandidate,
-    PICTURES_AT_MOST, Picture, SEASONS_AT_MOST, Season, SeasonSummary, Show, TEXT_AT_MOST, bounded,
+    CAST_AT_MOST, Credit, EPISODES_AT_MOST, Episode, GUESTS_AT_MOST, LONG_TEXT_AT_MOST, MovieCandidate, Picture,
+    SEASONS_AT_MOST, Season, SeasonSummary, Show, TEXT_AT_MOST, bounded,
 };
 use serde::Deserialize;
 
 use crate::{
-    CastMember, Credits, CrewMember, IMAGES, Images, Named, crew_role, is_imdb, is_picture_path, photo_url, year_of,
+    CastMember, Credits, CrewMember, IMAGES, Image, Images, Named, crew_role, image_language, is_imdb, is_picture_path,
+    photo_url, work_pictures, year_of,
 };
 
 /// A page of shows found.
@@ -182,7 +183,20 @@ fn status(status: &str) -> Option<&'static str> {
 }
 
 impl TmdbShow {
-    pub(crate) fn into_show(self) -> Show {
+    /// Its original language, when its own answer didn't ask for that
+    /// language's pictures (`languages`): its logos are asked for apart.
+    pub(crate) fn original_logos_wanted(&self, languages: &str) -> Option<String> {
+        image_language(self.original_language.as_deref()).filter(|o| !crate::asked(languages, o))
+    }
+
+    /// Adds `logos` to those its answer listed.
+    pub(crate) fn add_logos(&mut self, logos: Vec<Image>) {
+        self.images.get_or_insert_default().logos.extend(logos);
+    }
+
+    /// The show, its pictures ordered for a library in `primary`'s
+    /// language.
+    pub(crate) fn into_show(self, primary: &str) -> Show {
         let mut ids = vec![("tmdb", self.id.to_string())];
         let external = self.external_ids.unwrap_or_default();
         if let Some(tvdb) = external.tvdb_id.filter(|id| *id > 0) {
@@ -191,29 +205,14 @@ impl TmdbShow {
         if let Some(imdb) = external.imdb_id.filter(|id| is_imdb(id)) {
             ids.push(("imdb", imdb));
         }
-        let mut pictures = Vec::new();
-        let images = self.images.unwrap_or_default();
-        for (kind, chosen, others, size) in [
-            ("poster", &self.poster_path, &images.posters, "w780"),
-            ("backdrop", &self.backdrop_path, &images.backdrops, "w1280"),
-        ] {
-            let language_of = |path: &str| {
-                others
-                    .iter()
-                    .find(|i| i.file_path.as_deref() == Some(path))
-                    .and_then(|i| i.iso_639_1.clone())
-                    .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
-            };
-            let paths = chosen.iter().chain(others.iter().filter_map(|i| i.file_path.as_ref()));
-            let mut seen: Vec<&str> = Vec::new();
-            for path in paths.filter(|p| is_picture_path(p)) {
-                if seen.contains(&path.as_str()) || seen.len() >= PICTURES_AT_MOST {
-                    continue;
-                }
-                seen.push(path);
-                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
-            }
-        }
+        let original = image_language(self.original_language.as_deref());
+        let pictures = work_pictures(
+            self.poster_path.as_ref(),
+            self.backdrop_path.as_ref(),
+            self.images.unwrap_or_default(),
+            primary,
+            original.as_deref(),
+        );
         let mut credits = self.credits.map(Credits::into_credits).unwrap_or_default();
         // Its creators, after its cast, before the rest of its crew.
         let at = credits.iter().position(|c| c.role != "cast").unwrap_or(credits.len());
@@ -470,7 +469,7 @@ mod tests {
             "seasons": [{"season_number": 1, "episode_count": 7}, {"season_number": 0, "episode_count": 9}]
         }))
         .unwrap();
-        let show = show.into_show();
+        let show = show.into_show("en");
         assert_eq!(
             show.ids,
             [("tmdb", "1396".to_owned()), ("tvdb", "81189".to_owned()), ("imdb", "tt0903747".to_owned())]

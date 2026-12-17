@@ -864,7 +864,14 @@ For an identified work, in the library's language and country
 - **Artwork**: each kind's candidates, in the library's language first,
   then without text, then any; one chosen as [catalog.md](catalog.md#artwork)
   says, the others listed for the owner to pick from. Pictures are
-  fetched once, by hash, at the size the server serves from.
+  fetched once, by hash, at the size the server serves from. From TMDB,
+  movies and shows have posters, backdrops and title logos (`logos`,
+  500 pixels wide). Logos carry words, so theirs go in the library's
+  language, then the work's original language, then any (without text
+  among them, in TMDB's order); the original language's are asked for
+  in a request of their own when the work's answer didn't include them.
+  An SVG logo is left out: TMDB serves it as it is at every size, and
+  only JPEG, PNG, WebP and GIF are kept.
 - **Box sets** from TMDB for movies (`/collection/{id}`), with every
   film TMDB lists in each, its name as TMDB gives it, and the set's own
   poster and backdrop (`poster_path`, `backdrop_path`)
