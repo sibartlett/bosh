@@ -78,6 +78,21 @@ const withPortraits = (credits: Schema["CreditInfo"][]) =>
   }));
 const seriesCredits = withPortraits(showMetadata.credits);
 
+/** What copies hold, each different picture and main audio once, as the server sums them up. */
+function formatsOf(copies: readonly Schema["CopyInfo"][]): Schema["FormatsInfo"] {
+  const tracks = copies.flatMap((copy) => copy.audio_tracks);
+  const once = <T>(items: T[]) => [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+  return {
+    pictures: once(copies.map(({ width, height, dynamic_range }) => ({ width, height, dynamic_range }))),
+    audio: once(
+      tracks
+        .filter((track) => !track.commentary && !track.audio_description)
+        .map(({ language, channels }) => ({ language, channels })),
+    ),
+    audio_description: tracks.some((track) => track.audio_description),
+  };
+}
+
 export function catalog(assets: Assets, state: State, age: number | null = null) {
   const movieIds = visibleMovies(age);
   const showVisible = seesShow(age);
@@ -171,6 +186,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         poster: posters.get(showId),
         backdrop: still,
         copies: [],
+        formats: formatsOf([]),
         watched: watchedEpisodes() === episodes.length,
       };
     const film = filmById(id);
@@ -190,6 +206,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         backdrop: film.picture,
         duration_ms: film.duration,
         copies: [film.copy],
+        formats: formatsOf([film.copy]),
         show: film.episode,
       }
     );
@@ -233,28 +250,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       status: "ended",
       episodes: episodes.length,
       watched_episodes: watched,
-      // Its episodes' copies, each different picture and sound once, as the server sums them up.
-      formats: {
-        pictures: [
-          ...new Map(
-            episodes.map(({ copy }) => [
-              `${copy.width}x${copy.height}/${copy.dynamic_range}`,
-              { width: copy.width, height: copy.height, dynamic_range: copy.dynamic_range },
-            ]),
-          ).values(),
-        ],
-        audio: [
-          ...new Map(
-            episodes
-              .flatMap(({ copy }) => copy.audio_tracks)
-              .map((track) => [
-                `${track.language}/${track.channels}`,
-                { language: track.language, channels: track.channels },
-              ]),
-          ).values(),
-        ],
-        audio_description: false,
-      },
+      formats: formatsOf(episodes.map(({ copy }) => copy)),
       seasons: [
         {
           id: seasonId,

@@ -18,7 +18,9 @@ marks, `audio_description`, `commentary`, `hearing_impaired` and
 ([scanning.md](scanning.md#reading-a-file)), with `label_marks`, the
 marks a track's label names after its language and title, those its
 title doesn't already say, in a label's order ([web.md](web.md#the-player)),
-the `library` it's in with that library's `language`, and each copy's
+the `library` it's in with that library's `language`, `formats`, what
+its copies hold, summed up as a show's are below (the main audio in its
+copies' order, newest first, then by place in the file), and each copy's
 files for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
 work (its candidates by title or by id, `/api/v1/metadata/candidates`,
@@ -48,7 +50,8 @@ their `pictures` (size and dynamic range), their main audio's languages
 and channels (`audio`, neither commentary nor audio description; the
 original's first, then the default's, then by place in the file) and
 whether any has an `audio_description`, read from each copy's first file
-in one query, for its page's Picture and sound) and a season's episodes,
+in one query, for its page's Picture and sound; a work's and a show's are
+summed up by the same code) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place
 (`/api/v1/shows/{id}/seasons/{number}`; an episode is a work, so
 `/works/{id}` has its guest stars and copies), the candidates of a show

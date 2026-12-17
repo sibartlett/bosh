@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
-import { api, call, type CopyInfo, Failure, type WorkDetail, workQuery } from "./api";
+import { api, call, Failure, type WorkDetail, workQuery } from "./api";
 import { PosterCard, Shelf } from "./browse";
 import { caseless } from "./caseless";
 import { andList, channels, compact, decimal, isHdr, resolution } from "./format";
@@ -239,20 +239,8 @@ export function providerName(provider?: string | null): string {
     : provider.toLocaleUpperCase(locale());
 }
 
-/** What copies hold, each different picture and sound once: a show's from the server, a film's from its copies. */
-export type Formats = components["schemas"]["ShowFormatsInfo"];
-
-/** What a film's copies hold, as the server sums up a show's. */
-export function formatsOf(copies: readonly CopyInfo[]): Formats {
-  const tracks = copies.flatMap((c) => c.audio_tracks);
-  return {
-    pictures: copies.map((c) => ({ width: c.width, height: c.height, dynamic_range: c.dynamic_range })),
-    audio: tracks
-      .filter((track) => !track.commentary && !track.audio_description)
-      .map((track) => ({ language: track.language, channels: track.channels })),
-    audio_description: tracks.some((track) => track.audio_description),
-  };
-}
+/** What copies hold, each different picture and sound once, as the server sums them up. */
+export type Formats = components["schemas"]["FormatsInfo"];
 
 /**
  * What the library holds, in plain words (Picture and sound): each

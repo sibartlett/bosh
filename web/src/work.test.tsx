@@ -73,6 +73,11 @@ const tenet = {
       ],
     },
   ],
+  formats: {
+    pictures: [{ width: 3840, height: 1600, dynamic_range: "hdr10" }],
+    audio: [{ language: "en", channels: 6 }],
+    audio_description: false,
+  },
 };
 
 /** A signed-in server with Tenet, as `who`, and `routes`. */
@@ -209,6 +214,18 @@ test("the details say what the library holds and the facts it has, and leave out
             ],
           },
         ],
+        // As the server sums the copies up: the commentary left out.
+        formats: {
+          pictures: [
+            { width: 1920, height: 800, dynamic_range: "sdr" },
+            { width: 3840, height: 1600, dynamic_range: "hdr10" },
+          ],
+          audio: [
+            { language: "en", channels: 6 },
+            { language: "fre", channels: 2 },
+          ],
+          audio_description: true,
+        },
       },
     }),
   });
@@ -224,7 +241,7 @@ test("the details say what the library holds and the facts it has, and leave out
   expect(fact("Original language")?.textContent).toBe("French");
   // The outside score, named by where it's from.
   expect(fact("TMDB score")?.textContent).toBe("7.2 out of 10 · 22.4K votes");
-  // Each copy's picture, best first; the languages it's heard in, not a commentary's; audio description.
+  // Each picture, best first; the languages it's heard in; audio description.
   expect(fact("Picture and sound")?.textContent).toBe("4K HDR, 1080p · English and French 5.1 · Audio description");
   // Two genres in the facts line.
   expect(screen.getByText("Action, Thriller")).toBeTruthy();

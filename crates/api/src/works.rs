@@ -496,6 +496,8 @@ pub(crate) struct WorkDetail {
     rating: Option<i64>,
     /// Its copies, newest first.
     copies: Vec<CopyInfo>,
+    /// What its copies hold, summed up: its page's Picture and sound.
+    formats: FormatsInfo,
 }
 
 /// What a work's or a show's page shows below its hero (catalog.md#fields).
@@ -553,6 +555,103 @@ pub(crate) struct WorkLibrary {
 impl From<catalog::LibraryOf> for WorkLibrary {
     fn from(library: catalog::LibraryOf) -> Self {
         Self { id: library.id, name: library.name, kind: library.kind, language: library.language }
+    }
+}
+
+/// What copies hold, each different picture and sound once: a work's
+/// own copies', or a show's episodes' copies' in the libraries the profile
+/// sees. Its page's Picture and sound (web.md#a-works-page).
+#[derive(Serialize, ToSchema, Default, Debug, PartialEq, Eq)]
+pub(crate) struct FormatsInfo {
+    /// Their pictures' sizes and dynamic ranges, as read.
+    pictures: Vec<PictureFormatInfo>,
+    /// Their main audio's languages and channels: neither commentary nor
+    /// an audio description. A work's in its copies' order (newest first),
+    /// then by their place in the file; a show's the original language's
+    /// first, then what plays by default, then by their place in the file.
+    audio: Vec<AudioFormatInfo>,
+    /// Whether any has an audio description.
+    audio_description: bool,
+}
+
+/// A copy's picture: its size and dynamic range.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct PictureFormatInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    /// `sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`, once read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dynamic_range: Option<String>,
+}
+
+/// A main audio track's language and channels.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct AudioFormatInfo {
+    /// As the file names it (`eng`, `fre`…); null when undetermined.
+    language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<i64>,
+}
+
+impl FormatsInfo {
+    /// `pictures` and `tracks` summed up in the order given: each picture
+    /// that says anything once, each main track's language and channels
+    /// once, and whether any track is an audio description.
+    fn of<'a>(
+        pictures: impl IntoIterator<Item = PictureFormatInfo>,
+        tracks: impl IntoIterator<Item = &'a playback::offered::AudioTrack>,
+    ) -> Self {
+        let mut info = Self::default();
+        for picture in pictures {
+            let read = picture.width.is_some() || picture.height.is_some() || picture.dynamic_range.is_some();
+            if read && !info.pictures.contains(&picture) {
+                info.pictures.push(picture);
+            }
+        }
+        for track in tracks {
+            if track.audio_description {
+                info.audio_description = true;
+            } else if !track.commentary {
+                let audio = AudioFormatInfo { language: track.language.clone(), channels: track.channels };
+                if !info.audio.contains(&audio) {
+                    info.audio.push(audio);
+                }
+            }
+        }
+        info
+    }
+
+    /// A work's copies', newest first, each track as the copy offers it.
+    fn of_copies(offers: &[playback::offered::Offer]) -> Self {
+        Self::of(
+            offers.iter().map(|o| PictureFormatInfo {
+                width: o.width,
+                height: o.height,
+                dynamic_range: o.dynamic_range.clone(),
+            }),
+            offers.iter().flat_map(|o| &o.audio),
+        )
+    }
+
+    /// A show's ([`catalog::Catalog::show_formats`]): each audio stream
+    /// read as a copy's own are ([`playback::offered::audio_track`]), the
+    /// main language first: the original, then what plays by default, then
+    /// the first. A stream that isn't read as one is left out.
+    pub(crate) fn of_show(formats: catalog::ShowFormats) -> Self {
+        let mut streams: Vec<transcoder_api::MediaStream> =
+            formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
+        streams.sort_by_key(|s| (!s.original, !s.default, s.index));
+        let tracks: Vec<_> = streams.iter().map(playback::offered::audio_track).collect();
+        Self::of(
+            formats.pictures.into_iter().map(|p| PictureFormatInfo {
+                width: p.width,
+                height: p.height,
+                dynamic_range: p.dynamic_range,
+            }),
+            &tracks,
+        )
     }
 }
 
@@ -725,43 +824,44 @@ async fn detail(
     let audio_languages = settings.audio.languages(work.original_language.as_deref());
     let library = catalog.libraries_of(access, id).await?.into_iter().next();
     let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
+    let offers: Vec<_> =
+        work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages)).collect();
+    let formats = FormatsInfo::of_copies(&offers);
     let copies: Vec<CopyInfo> = work
         .copies
         .iter()
-        .map(|copy| {
-            let offer = playback::offered::offer(copy, &subtitles, &audio_languages);
-            CopyInfo {
-                id: copy.id,
-                edition: copy.edition.clone(),
-                duration_ms: copy.duration,
-                available: copy.reachable(),
-                width: offer.width,
-                height: offer.height,
-                dynamic_range: offer.dynamic_range,
-                video_codec: offer.video_codec,
-                original_kbps: offer.original_kbps,
-                audio_tracks: offer
-                    .audio
-                    .into_iter()
-                    .map(|a| AudioTrackInfo {
-                        id: a.index,
-                        codec: a.codec,
-                        language: a.language,
-                        title: a.title,
-                        channels: a.channels,
-                        default: a.default,
-                        audio_description: a.audio_description,
-                        commentary: a.commentary,
-                        hearing_impaired: a.hearing_impaired,
-                        original: a.original,
-                        label_marks: a.label_marks.into_iter().map(Into::into).collect(),
-                    })
-                    .collect(),
-                subtitle_tracks: offer.subtitles.iter().map(SubtitleTrackInfo::from).collect(),
-                audio: offer.audio_plays,
-                subtitles: offer.subtitles_show,
-                files: if admin { copy.parts.iter().map(file_info).collect() } else { Vec::new() },
-            }
+        .zip(offers)
+        .map(|(copy, offer)| CopyInfo {
+            id: copy.id,
+            edition: copy.edition.clone(),
+            duration_ms: copy.duration,
+            available: copy.reachable(),
+            width: offer.width,
+            height: offer.height,
+            dynamic_range: offer.dynamic_range,
+            video_codec: offer.video_codec,
+            original_kbps: offer.original_kbps,
+            audio_tracks: offer
+                .audio
+                .into_iter()
+                .map(|a| AudioTrackInfo {
+                    id: a.index,
+                    codec: a.codec,
+                    language: a.language,
+                    title: a.title,
+                    channels: a.channels,
+                    default: a.default,
+                    audio_description: a.audio_description,
+                    commentary: a.commentary,
+                    hearing_impaired: a.hearing_impaired,
+                    original: a.original,
+                    label_marks: a.label_marks.into_iter().map(Into::into).collect(),
+                })
+                .collect(),
+            subtitle_tracks: offer.subtitles.iter().map(SubtitleTrackInfo::from).collect(),
+            audio: offer.audio_plays,
+            subtitles: offer.subtitles_show,
+            files: if admin { copy.parts.iter().map(file_info).collect() } else { Vec::new() },
         })
         .collect();
     let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
@@ -801,6 +901,7 @@ async fn detail(
         listable: catalog.listable(&[id]).await?.contains(&id),
         rating: data.rating,
         copies,
+        formats,
     }))
 }
 
@@ -826,4 +927,76 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
 
 pub(crate) fn internal(err: &CatalogError) -> Response {
     internal_error!("errors.catalogUnreadable", "the catalog can't be read: {err}")
+}
+
+#[cfg(test)]
+mod tests {
+    use playback::offered::{AudioTrack, Offer};
+
+    use super::*;
+
+    fn track(index: i64, language: &str, channels: i64) -> AudioTrack {
+        AudioTrack {
+            index,
+            codec: "aac".into(),
+            language: Some(language.into()),
+            title: None,
+            channels: Some(channels),
+            default: false,
+            audio_description: false,
+            commentary: false,
+            hearing_impaired: false,
+            original: false,
+            label_marks: Vec::new(),
+        }
+    }
+
+    fn copy(width: i64, height: i64, range: &str, audio: Vec<AudioTrack>) -> Offer {
+        Offer { width: Some(width), height: Some(height), dynamic_range: Some(range.into()), audio, ..Offer::default() }
+    }
+
+    fn picture(width: i64, height: i64, range: &str) -> PictureFormatInfo {
+        PictureFormatInfo { width: Some(width), height: Some(height), dynamic_range: Some(range.into()) }
+    }
+
+    fn sound(language: &str, channels: i64) -> AudioFormatInfo {
+        AudioFormatInfo { language: Some(language.into()), channels: Some(channels) }
+    }
+
+    #[test]
+    fn a_films_copies_give_each_picture_and_main_audio_once() {
+        // A 1080p copy in English 5.1, and a 4K HDR one in English 5.1 and
+        // French, described, with a German commentary.
+        let hd = copy(1920, 800, "sdr", vec![track(1, "en", 6)]);
+        let described = AudioTrack { audio_description: true, ..track(3, "en", 2) };
+        let commentary = AudioTrack { commentary: true, title: Some("Director".into()), ..track(4, "de", 2) };
+        let uhd = copy(3840, 1600, "hdr10", vec![track(1, "en", 6), track(2, "fre", 2), described, commentary]);
+        let formats = FormatsInfo::of_copies(&[hd, uhd]);
+        assert_eq!(formats.pictures, [picture(1920, 800, "sdr"), picture(3840, 1600, "hdr10")], "each copy's");
+        assert_eq!(formats.audio, [sound("en", 6), sound("fre", 2)], "English once, and not the commentary");
+        assert!(formats.audio_description);
+    }
+
+    #[test]
+    fn a_films_audio_is_in_its_copies_order_then_the_files() {
+        // Newest first, as the copies come: the original mark doesn't lead.
+        let original = AudioTrack { original: true, ..track(2, "ja", 2) };
+        let formats = FormatsInfo::of_copies(&[
+            copy(1920, 1080, "sdr", vec![track(1, "en", 2), original]),
+            copy(1920, 1080, "sdr", vec![track(1, "fr", 6)]),
+        ]);
+        assert_eq!(formats.pictures, [picture(1920, 1080, "sdr")], "alike pictures once");
+        assert_eq!(formats.audio, [sound("en", 2), sound("ja", 2), sound("fr", 6)]);
+        assert!(!formats.audio_description);
+    }
+
+    #[test]
+    fn a_copy_not_yet_read_adds_nothing() {
+        let unread = Offer::default();
+        let undetermined = AudioTrack { language: None, ..track(1, "en", 2) };
+        let formats = FormatsInfo::of_copies(&[unread, copy(1280, 720, "sdr", vec![undetermined])]);
+        assert_eq!(formats.pictures, [picture(1280, 720, "sdr")]);
+        assert_eq!(formats.audio, [AudioFormatInfo { language: None, channels: Some(2) }], "its channels still count");
+        assert_eq!(FormatsInfo::of_copies(&[]), FormatsInfo::default());
+    }
 }
