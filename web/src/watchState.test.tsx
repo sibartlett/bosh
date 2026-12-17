@@ -92,7 +92,8 @@ test("More marks a work watched for anyone, says so, and Undo puts it back", asy
 
   expect(await screen.findByText("Marked as watched.")).toBeTruthy();
   expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/watched")?.body).toEqual({ watched: true });
-  expect(screen.getByText("Watched")).toBeTruthy();
+  // In the facts line, and as the details' Watch status.
+  expect(screen.getAllByText("Watched")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   // Unmarking would bring its place back.
   await user.click(screen.getByRole("button", { name: "More" }));

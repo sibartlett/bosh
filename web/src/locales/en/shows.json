@@ -40,7 +40,13 @@
     "folder": "Folder",
     "episodes": "Episodes",
     "episodeCount_one": "{{count, number}} episode",
-    "episodeCount_other": "{{count, number}} episodes"
+    "episodeCount_other": "{{count, number}} episodes",
+    "status": "Status",
+    "statuses": {
+      "continuing": "Continuing",
+      "ended": "Ended",
+      "canceled": "Canceled"
+    }
   },
   "next": {
     "titleOnly": "“{{title}}”",
@@ -66,10 +72,6 @@
     "allHint": "Its aired episodes here, at once",
     "allWatched": "Marked every episode as watched.",
     "allUnwatched": "Marked every episode as unwatched."
-  },
-  "story": {
-    "createdBy": "Created by",
-    "starring": "Starring"
   },
   "episodes": {
     "title": "Episodes",

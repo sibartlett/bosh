@@ -621,9 +621,6 @@ progress::-moz-progress-bar {
   background: color-mix(in srgb, var(--color-night) 87%, transparent);
   color: var(--color-on-night);
 }
-.sheet-main {
-  min-width: 0;
-}
 .sheet-info h1 {
   letter-spacing: calc(-0.04em * var(--font-display-tracking));
   overflow-wrap: anywhere;

@@ -4,6 +4,7 @@ import { fetchApi } from "./api";
 import { caseless } from "./caseless";
 import { t } from "./i18n";
 import type { components } from "./schema";
+import { markWords } from "./format";
 import { languageName } from "./names";
 
 export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
@@ -11,7 +12,7 @@ export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
 /** How often subtitles still being read are fetched again. */
 export const AGAIN_EVERY_MS = 5_000;
 
-/** A track's name in the menu: "English · SDH", "French · Forced", "Commentary", "English · File" (a subtitle file beside the video). */
+/** A track's name in the menu: "English · SDH", "French · Forced", "English · Commentary", "English · File" (a subtitle file beside the video). */
 export function subtitleLabel(track: SubtitleTrack): string {
   const language = track.language ? languageName(track.language) : null;
   const parts: string[] = [];
@@ -22,8 +23,14 @@ export function subtitleLabel(track: SubtitleTrack): string {
   );
   // A title that is the language's name, in capitals or not ("ENGLİSH"), isn't said twice.
   if (track.title && language && caseless(track.title) !== caseless(language)) parts.push(track.title);
-  if (track.forced && !/forced/i.test(track.title ?? "")) parts.push(t("subtitles.forced"));
-  if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? "")) parts.push(t("subtitles.sdh"));
+  // The marks the title doesn't say: forced, SDH, and a commentary's.
+  parts.push(
+    ...markWords(track, {
+      forced: t("subtitles.forced"),
+      hearing_impaired: t("subtitles.sdh"),
+      commentary: t("subtitles.commentary"),
+    }),
+  );
   if (track.external) parts.push(t("subtitles.file"));
   return parts.join(" · ");
 }

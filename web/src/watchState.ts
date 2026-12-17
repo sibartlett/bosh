@@ -20,7 +20,7 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** The lists that show a work's badge and place: libraries', search, people's pages, My List, collections, playlists and box sets. */
+/** The lists that show a work's badge and place: libraries', search, people's pages, My List, collections, playlists, box sets and More like this. */
 function refreshLists(client: QueryClient): Promise<unknown> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ["works"] }),
@@ -30,6 +30,7 @@ function refreshLists(client: QueryClient): Promise<unknown> {
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["box-sets"] }),
+    client.invalidateQueries({ queryKey: ["related"] }),
   ]);
 }
 

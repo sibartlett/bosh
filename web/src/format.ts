@@ -66,19 +66,61 @@ export function channels(count?: number | null): string | null {
   return t("audio.channels", { count });
 }
 
-/** An audio track in a few words: "English 5.1", "English · Commentary". */
+/**
+ * Whether a track's title already says what a mark says, as the server reads
+ * titles (`MediaStream::titled_*`): then the mark isn't said twice.
+ */
+const titleSays = {
+  audio_description: /descripti(?:on|ve)/i,
+  commentary: /commentary/i,
+  // Words split on anything not a letter or digit, "_" too ("English_SDH").
+  hearing_impaired:
+    /(?:^|[^\p{L}\p{N}])(?:sdh|hearing[^\p{L}\p{N}]+impaired|hard[^\p{L}\p{N}]+of[^\p{L}\p{N}]+hearing)(?![\p{L}\p{N}])/iu,
+  original: /(?:^|[^\p{L}\p{N}])original(?![\p{L}\p{N}])/iu,
+  forced: /forced/i,
+};
+
+/** The marks a track's title doesn't already say, in words. */
+export function markWords(
+  track: { title?: string | null } & Partial<Record<keyof typeof titleSays, boolean>>,
+  words: Partial<Record<keyof typeof titleSays, string>>,
+): string[] {
+  return (Object.keys(words) as (keyof typeof titleSays)[])
+    .filter((mark) => track[mark] && !titleSays[mark].test(track.title ?? ""))
+    .map((mark) => words[mark]!);
+}
+
+/**
+ * An audio track in a few words: "English 5.1", "English · Commentary",
+ * "English 5.1 · Audio description", with the marks its title doesn't say.
+ */
 export function audioLabel(track: {
   id: number;
   language?: string | null;
   title?: string | null;
   channels?: number | null;
+  audio_description?: boolean;
+  commentary?: boolean;
+  hearing_impaired?: boolean;
+  original?: boolean;
 }): string {
   const language = track.language ? languageName(track.language) : null;
   const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)]
     .filter(Boolean)
     .join(" ");
   const titled = track.title && language && caseless(track.title) !== caseless(language);
-  return titled ? `${first} · ${track.title}` : first;
+  const marks = markWords(track, {
+    audio_description: t("audio.description"),
+    commentary: t("audio.commentary"),
+    hearing_impaired: t("audio.hearingImpaired"),
+    original: t("audio.original"),
+  });
+  return [first, titled ? track.title : null, ...marks].filter(Boolean).join(" · ");
+}
+
+/** A number as it's said short: "22K", "870". */
+export function compact(n: number): string {
+  return n.toLocaleString(locale(), { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /** A list as it's said: "A, B and C". */

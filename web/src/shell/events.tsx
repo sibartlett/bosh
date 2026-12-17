@@ -221,6 +221,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
             void client.invalidateQueries({ queryKey: ["scan"] });
           }
           void client.invalidateQueries({ queryKey: ["work"] });
+          void client.invalidateQueries({ queryKey: ["related"] });
           void client.invalidateQueries({ queryKey: ["person"] });
           void client.invalidateQueries({ queryKey: ["search"] });
           // Box sets follow their films: their parts and pictures come with a match or a refresh.

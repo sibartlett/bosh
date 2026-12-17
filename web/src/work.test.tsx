@@ -86,7 +86,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   });
 }
 
-test("a film's page has its facts, who directed it, and its cast and crew, each opening their page", async () => {
+test("a film's page has its facts, its bylines and a row of faces, each opening their page", async () => {
   signedIn({
     "GET /api/v1/people/p3": () => ({
       status: 200,
@@ -97,18 +97,55 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
   start("/works/w1");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
-  // Year, runtime, rating, genres; Released beside the poster.
+  // The facts line: year, runtime, rating and genres.
   expect(screen.getByText("2 hr 30 min")).toBeTruthy();
   expect(screen.getByLabelText("Rated PG-13")).toBeTruthy();
   expect(screen.getByText("Action, Thriller")).toBeTruthy();
-  expect(screen.getByText("Released").nextElementSibling?.textContent).toBe("August 26, 2020");
-  // The byline names the director, a link to their page.
-  const byline = screen.getByText(/Directed by/);
-  expect(within(byline).getByRole("link", { name: "Christopher Nolan" }).getAttribute("href")).toBe("/people/p3");
+  // The details: Released, and what the library holds.
+  const details = screen.getByRole("region", { name: "Details" });
+  expect(within(details).getByText("Released").nextElementSibling?.textContent).toBe("August 26, 2020");
+  expect(within(details).getByText("Picture and sound").nextElementSibling?.textContent).toBe("4K HDR · English 5.1");
+  // The bylines name who made it and its stars, each a link to their page.
+  const directed = within(details).getByText(/Directed by/);
+  expect(within(directed).getByRole("link", { name: "Christopher Nolan" }).getAttribute("href")).toBe("/people/p3");
+  expect(within(details).getByText(/Written by/).textContent).toBe("Written by Christopher Nolan");
+  expect(within(details).getByText(/Starring/).textContent).toBe("Starring John David Washington and Robert Pattinson");
 
+  // Cast & crew: the cast, then those who directed and wrote it, a face each; See all has the rest.
   const credits = screen.getByRole("region", { name: "Cast & crew" });
-  expect(within(credits).getByText("5 credits")).toBeTruthy();
-  const cast = within(credits).getByRole("region", { name: "Cast" });
+  expect(
+    within(credits)
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("aria-label") ?? a.textContent),
+  ).toEqual([
+    "See all 5",
+    "John David Washington, The Protagonist",
+    "Robert Pattinson, Neil",
+    "Christopher Nolan, Director, Writer, Producer",
+  ]);
+  // Without a photo, their initials.
+  expect(within(credits).getByText("RP")).toBeTruthy();
+
+  // Their page goes back to the film.
+  await user.click(within(credits).getByRole("link", { name: /^Christopher Nolan/ }));
+  expect(at.current).toBe("/people/p3");
+  expect((await screen.findByRole("link", { name: "Tenet" })).getAttribute("href")).toBe("/works/w1");
+});
+
+test("See all is Cast & crew as a page of its own, which a person's page goes back to", async () => {
+  signedIn({
+    "GET /api/v1/people/p5": () => ({ status: 200, body: { id: "p5", name: "Ludwig Göransson", works: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("link", { name: "See all 5" }));
+  expect(at.current).toBe("/works/w1/cast");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Cast & crew" })).toBeTruthy();
+  expect(document.title).toMatch(/^Cast & crew · Tenet/);
+  expect(screen.getByRole("link", { name: "Tenet" }).getAttribute("href")).toBe("/works/w1");
+  expect(screen.getByText("5 credits")).toBeTruthy();
+  const cast = screen.getByRole("region", { name: "Cast" });
   expect(
     within(cast)
       .getAllByRole("link")
@@ -116,7 +153,7 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
   ).toEqual(["John David Washington", "Robert Pattinson"]);
   expect(within(cast).getByText("Neil")).toBeTruthy();
   // A person with several jobs is one credit, directors first; without a photo, their initials.
-  const crew = within(credits).getByRole("region", { name: "Crew" });
+  const crew = screen.getByRole("region", { name: "Crew" });
   expect(
     within(crew)
       .getAllByRole("link")
@@ -128,10 +165,175 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
   // No search over so few.
   expect(screen.queryByRole("searchbox", { name: "Find a person or role in these credits" })).toBeNull();
 
-  // Their page goes back to the film.
-  await user.click(within(crew).getByRole("link", { name: "Christopher Nolan" }));
-  expect(at.current).toBe("/people/p3");
-  expect((await screen.findByRole("link", { name: "Tenet" })).getAttribute("href")).toBe("/works/w1");
+  // Back from a person comes back to the list.
+  await user.click(within(crew).getByRole("link", { name: "Ludwig Göransson" }));
+  expect(at.current).toBe("/people/p5");
+  await user.click(await screen.findByRole("link", { name: "Cast & crew · Tenet" }));
+  expect(at.current).toBe("/works/w1/cast");
+});
+
+test("the details say what the library holds and the facts it has, and leave out the rest", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...movies, language: "en-US", country: "US" } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        genres: ["Action", "Thriller", "Science Fiction"],
+        tagline: "Time runs out.",
+        original_title: "Tenet: Inversion",
+        original_language: "fr",
+        studios: ["Syncopy", "Warner Bros. Pictures"],
+        countries: ["GB", "US"],
+        audience_rating: 7.234,
+        audience_votes: 22_412,
+        audience_provider: "tmdb",
+        copies: [
+          { ...tenet.copies[0], id: "c2", width: 1920, height: 800, dynamic_range: "sdr" },
+          {
+            ...tenet.copies[0],
+            audio_tracks: [
+              ...(tenet.copies[0]?.audio_tracks ?? []),
+              { id: 2, codec: "ac3", language: "fre", channels: 2, title: null, default: false },
+              {
+                id: 3,
+                codec: "aac",
+                language: "en",
+                channels: 2,
+                title: null,
+                default: false,
+                audio_description: true,
+              },
+              { id: 4, codec: "aac", language: "de", channels: 2, title: "Director", default: false, commentary: true },
+            ],
+          },
+        ],
+      },
+    }),
+  });
+  start("/works/w1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  const fact = (term: string) => within(details).queryByText(term)?.nextElementSibling;
+  expect(within(details).getByText("Time runs out.")).toBeTruthy();
+  expect(fact("Studios")?.textContent).toBe("Syncopy and Warner Bros. Pictures");
+  expect(fact("Countries")?.textContent).toBe("United Kingdom and United States");
+  // In its own language, marked as such.
+  expect(fact("Original title")?.querySelector("[lang=fr]")?.textContent).toBe("Tenet: Inversion");
+  expect(await within(details).findByText("Original language")).toBeTruthy();
+  expect(fact("Original language")?.textContent).toBe("French");
+  // The outside score, named by where it's from.
+  expect(fact("TMDB score")?.textContent).toBe("7.2 out of 10 · 22.4K votes");
+  // Each copy's picture, best first; the languages it's heard in, not a commentary's; audio description.
+  expect(fact("Picture and sound")?.textContent).toBe("4K HDR, 1080p · English and French 5.1 · Audio description");
+  // Two genres in the facts line.
+  expect(screen.getByText("Action, Thriller")).toBeTruthy();
+  expect(screen.queryByText(/Science Fiction/)).toBeNull();
+});
+
+test("a sparse film's details have only what it has, and no row of faces", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...movies, language: "en", country: "US" } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...tenet, credits: [], original_language: "en", studios: [], countries: [] },
+    }),
+  });
+  start("/works/w1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  expect(
+    within(details)
+      .getAllByRole("term")
+      .map((dt) => dt.textContent),
+  ).toEqual(["Released", "Picture and sound"]);
+  expect(details.classList.contains("no-lead")).toBe(true);
+  expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
+});
+
+test("a film whose only people are its bylines' has no Cast & crew row, its director a link", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        credits: [{ person: "p3", name: "Christopher Nolan", role: "director", photo: photo("p3") }],
+      },
+    }),
+  });
+  start("/works/w1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  expect(within(details).getByRole("link", { name: "Christopher Nolan" }).getAttribute("href")).toBe("/people/p3");
+  expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /See all/ })).toBeNull();
+});
+
+test("with no cast but others besides its bylines' people, the row stays with See all", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        credits: [
+          { person: "p3", name: "Christopher Nolan", role: "director", photo: photo("p3") },
+          { person: "p4", name: "Emma Thomas", role: "producer" },
+        ],
+      },
+    }),
+  });
+  start("/works/w1");
+  const row = await screen.findByRole("region", { name: "Cast & crew" });
+  expect(within(row).getByRole("link", { name: "See all 2" }).getAttribute("href")).toBe("/works/w1/cast");
+});
+
+test("How it plays doesn't say a track is the original, which its menu does", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        copies: [
+          {
+            ...tenet.copies[0],
+            audio: 1,
+            audio_tracks: [
+              { id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true, original: true },
+            ],
+          },
+        ],
+      },
+    }),
+  });
+  start("/works/w1");
+  await waitFor(() => expect(document.querySelector(".play-settings")?.textContent).toMatch(/English 5\.1/));
+  expect(document.querySelector(".play-settings")?.textContent).not.toMatch(/Original/);
+});
+
+test("More like this is a shelf of poster cards, left out when there's nothing like it", async () => {
+  const card = (id: string, title: string, year: number) => ({
+    id,
+    kind: "movie",
+    title,
+    year,
+    available: true,
+    copies: 1,
+    ids: [],
+    listable: true,
+    origin: "provider",
+    watched: false,
+  });
+  let related = [card("w2", "Inception", 2010), card("w3", "Interstellar", 2014)];
+  const sent = signedIn({ "GET /api/v1/works/w1/related": () => ({ status: 200, body: { items: related } }) });
+  start("/works/w1");
+  const row = await screen.findByRole("region", { name: "More like this" });
+  expect(within(row).getByRole("link", { name: "Inception, 2010" }).getAttribute("href")).toBe("/works/w2");
+  expect(within(row).getByRole("link", { name: "Interstellar, 2014" })).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/works/w1/related")).toBe(true);
+
+  cleanup();
+  related = [];
+  signedIn({ "GET /api/v1/works/w1/related": () => ({ status: 200, body: { items: related } }) });
+  start("/works/w1");
+  await screen.findByRole("region", { name: "Details" });
+  await waitFor(() => expect(screen.queryByRole("region", { name: "More like this" })).toBeNull());
 });
 
 test("opening a work's page has the start of what Play plays read ahead, and From the start's as it's pointed at", async () => {
@@ -160,11 +362,11 @@ test("a long list of credits can be searched by name or role", async () => {
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, credits: [...tenet.credits, ...many] } }),
   });
   const user = userEvent.setup();
-  start("/works/w1");
+  start("/works/w1/cast");
 
   const find = await screen.findByRole("searchbox", { name: "Find a person or role in these credits" });
   await user.type(find, "music");
-  const credits = screen.getByRole("region", { name: "Cast & crew" });
+  const credits = document.querySelector<HTMLElement>(".credits")!;
   expect(within(credits).getByText("1 of 35 credits")).toBeTruthy();
   expect(
     within(credits)
@@ -1340,14 +1542,13 @@ test("a watcher is told who runs the server by name, where the server says", asy
   ).toBeTruthy();
 });
 
-test("a screen reader reads a film's title and story before its side facts", async () => {
+test("a screen reader reads a film's title and story before its details", async () => {
   signedIn();
   start("/works/w1");
   const title = await screen.findByRole("heading", { level: 1, name: "Tenet" });
   const released = screen.getByText("Released", { selector: "dt" });
   // In the page's order, as it's read: the title first.
   expect(title.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const story = document.querySelector(".sheet-story");
-  expect(story).toBeTruthy();
-  expect(story!.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const story = screen.getByText(/Armed with only one word/);
+  expect(story.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

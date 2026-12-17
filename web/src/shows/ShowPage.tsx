@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { Failure, isAdmin, type WorkDetail, workQuery } from "../api";
 import { showFolder, useFolders } from "../folders";
 import { duration, longDate, timeLeft } from "../format";
@@ -21,17 +21,28 @@ import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
 import {
   ActionRow,
-  Credits,
   MoreMenu,
   PlaybackLine,
   shownCopy,
   RowBreak,
+  Sheet,
   Unmatched,
   useMe,
   WorkHero,
   type Chosen,
   type Flash,
 } from "../work";
+import {
+  bylines,
+  CastRow,
+  Details,
+  FactsLine,
+  facts,
+  MoreLikeThis,
+  pictureAndSound,
+  sharedFacts,
+  useLibraryLanguage,
+} from "../aboutWork";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
@@ -138,8 +149,7 @@ function Loaded({
       ? show.title
       : t("window.season", { show: show.title, season: seasonName(shown) }),
   );
-  const facts = [
-    years(show),
+  const seasons =
     count.seasons > 0 && shown !== null ? (
       <button
         type="button"
@@ -155,13 +165,9 @@ function Loaded({
       >
         {t("facts.seasons", { count: count.seasons })}
       </button>
-    ) : null,
-    show.original_title && show.original_title !== show.title ? show.original_title : null,
-    admin && waiting ? t("work:namedFromFolder") : null,
-  ].filter((fact) => fact != null);
+    ) : null;
   const allWatched = count.here > 0 && count.watched >= count.here;
-  const starring = show.credits.filter((c) => c.role === "cast").slice(0, 3);
-  const creators = show.credits.filter((c) => c.role === "creator");
+  const libraryLanguage = useLibraryLanguage(show.library?.id);
 
   // Play: the next episode, else the first from the start.
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
@@ -280,124 +286,78 @@ function Loaded({
       </ActionRow>
     </>
   );
+  const sound = playsDetail.data ? pictureAndSound(playsDetail.data.copies) : null;
+  const status = show.status && ["continuing", "ended", "canceled"].includes(show.status) ? show.status : null;
   return (
     <article className="title show-page">
       <WorkHero
         work={show}
         wide={wide}
         facts={
-          <p className="sheet-facts">
-            {facts.map((fact, i) => (
-              <span key={i}>{fact}</span>
-            ))}
-            {show.content_rating && (
-              <span className="sheet-rating" aria-label={t("work:rated", { rating: show.content_rating })}>
-                {show.content_rating}
-              </span>
-            )}
-            {show.genres.length > 0 && <span>{show.genres.join(t("common:list.separator"))}</span>}
-            {allWatched && <span className="watched-mark">{t("work:watched")}</span>}
-          </p>
+          <FactsLine
+            year={years(show)}
+            length={seasons}
+            note={admin && waiting ? t("work:namedFromFolder") : null}
+            rating={show.content_rating}
+            genres={show.genres}
+            watched={allWatched}
+          />
         }
         actions={actions}
       />
-      <div className="film-sheet">
-        <div className="sheet-main">
-          {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
-          {((!wide && show.summary) || starring.length > 0 || creators.length > 0) && (
-            <section className="sheet-story" aria-label={t("work:synopsis")}>
-              {!wide && show.summary && (
-                <p className="story" dir="auto">
-                  {show.summary}
-                </p>
-              )}
-              {creators.length > 0 && <Byline label={t("story.createdBy")} people={creators} show={show} />}
-              {starring.length > 0 && <Byline label={t("story.starring")} people={starring} show={show} />}
-            </section>
-          )}
-        </div>
-        {/* After the story, as a screen reader reads it: beside the bylines, or last on a phone. */}
-        <dl className="side-facts">
-          {folder && (
-            <>
-              <dt>{t("side.folder")}</dt>
-              <dd className="side-path">
-                {/* Long paths break after their separators. */}
-                {folder
-                  .match(/[^\\/]*[\\/]?/g)
-                  ?.filter(Boolean)
-                  .map((part, i) => (
-                    <span key={i}>
-                      {part}
-                      <wbr />
-                    </span>
-                  ))}
-              </dd>
-            </>
-          )}
-          {show.first_aired && (
-            <>
-              <dt>{t("side.firstAired")}</dt>
-              <dd>{longDate(show.first_aired)}</dd>
-            </>
-          )}
-          {unidentified
-            ? count.episodes > 0 && (
-                <>
-                  <dt>{t("side.episodes")}</dt>
-                  <dd>{t("side.episodeCount", { count: count.episodes })}</dd>
-                </>
-              )
-            : count.here > 0 && (
-                <>
-                  <dt>{t("side.watched")}</dt>
-                  <dd>
-                    {t("side.watchedOf", {
-                      watched: count.watched,
-                      count: count.here,
-                    })}
-                  </dd>
-                </>
-              )}
-          {count.missing > 0 && (
-            <>
-              <dt>{t("side.inLibrary")}</dt>
-              <dd>
-                {t("side.inLibraryOf", {
-                  here: count.here,
-                  count: count.here + count.missing,
-                })}
-              </dd>
-            </>
-          )}
-        </dl>
-      </div>
+      <Sheet
+        notice={unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
+        story={wide ? null : show.summary}
+      />
+      <Details
+        tagline={show.tagline}
+        bylines={bylines(show, "show")}
+        facts={[
+          ...facts(
+            !!folder && { term: t("side.folder"), value: <Folder path={folder} /> },
+            !!show.first_aired && { term: t("side.firstAired"), value: longDate(show.first_aired) },
+            !!status && { term: t("side.status"), value: t(`side.statuses.${status as "continuing"}`) },
+          ),
+          ...sharedFacts(show, "show", libraryLanguage),
+          ...facts(
+            !!sound && { term: t("work:about.pictureAndSound"), value: sound, wide: true },
+            unidentified
+              ? count.episodes > 0 && {
+                  term: t("side.episodes"),
+                  value: t("side.episodeCount", { count: count.episodes }),
+                }
+              : count.here > 0 && {
+                  term: t("side.watched"),
+                  value: t("side.watchedOf", { watched: count.watched, count: count.here }),
+                },
+            count.missing > 0 && {
+              term: t("side.inLibrary"),
+              value: t("side.inLibraryOf", { here: count.here, count: count.here + count.missing }),
+            },
+          ),
+        ]}
+      />
       {shown !== null && <Episodes show={show} season={shown} episode={episode} admin={admin} />}
-      <Credits work={{ id: show.id, title: show.title, credits: show.credits }} />
+      <CastRow work={show} kind="show" />
+      <MoreLikeThis work={show} />
       <InCollections work={show.id} libraryKind="shows" />
     </article>
   );
 }
 
-/** "Starring A, B and C", each name a link to their page. */
-function Byline({ label, people, show }: { label: string; people: ShowDetail["credits"]; show: ShowDetail }) {
-  const { t } = useTranslation(["work", "common"]);
-  const unique = people.filter((p, i) => people.findIndex((q) => q.person === p.person) === i);
+/** A folder's path, broken after its separators. */
+function Folder({ path }: { path: string }) {
   return (
-    <p className="sheet-byline">
-      {label}{" "}
-      {unique.map((p, i) => (
-        <span key={p.person}>
-          {i > 0 && (i === unique.length - 1 ? t("andLast") : t("common:list.separator"))}
-          <Link
-            className="byline-link"
-            to={`/people/${p.person}`}
-            state={{ from: { href: `/works/${show.id}`, label: show.title } }}
-          >
-            {p.name}
-          </Link>
-        </span>
-      ))}
-    </p>
+    <span className="side-path">
+      {path
+        .match(/[^\\/]*[\\/]?/g)
+        ?.filter(Boolean)
+        .map((part, i) => (
+          <span key={i}>
+            {part}
+            <wbr />
+          </span>
+        ))}
+    </span>
   );
 }

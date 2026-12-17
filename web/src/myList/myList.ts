@@ -87,6 +87,7 @@ export async function refreshList(client: QueryClient, work: string, listed?: bo
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
+    client.invalidateQueries({ queryKey: ["related"] }),
   ]);
 }
 

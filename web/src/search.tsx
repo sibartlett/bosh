@@ -18,7 +18,8 @@ import { CollectionCard } from "./collections/covers";
 import { libraryCollectionsPage, playlistsQuery } from "./collections/data";
 import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
-import { knownAs, Portrait } from "./person";
+import { Portrait } from "./aboutWork";
+import { knownAs } from "./person";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale, usePageTitle } from "./ui";
 import { libraryHome } from "./libraryHome";
 

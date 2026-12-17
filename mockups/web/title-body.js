@@ -185,14 +185,23 @@
     if (!cast?.length || mode === "sparse") return "";
     const { actors, crew } = people(cast);
     const total = actors.length + crew.length;
-    // The row: the cast first, then the directors, writers and creators;
-    // producers wait in See all.
-    const lead = crew.filter(([, roles]) => /Director|Writer|Creator/.test(roles));
-    const row = [...actors.slice(0, ROW - Math.min(lead.length, 4)), ...lead.slice(0, 4)];
-    const more =
-      total > row.length
-        ? `<a href="#${route}/${id}/cast" aria-label="See all ${total} cast and crew">See all ${total}</a>`
-        : "";
+    // The row: the cast first, then the directors, writers and creators,
+    // each person once (who acts in what they made shows their part);
+    // producers wait in See all, and lead only when there's no one else.
+    const lead = crew.filter(([, roles]) => /Director|Writer|Creator/.test(roles)).slice(0, 4);
+    const at = (person) => actors.findIndex(([name]) => name === person);
+    const makers = lead.filter(([person]) => !(at(person) >= 0 && at(person) < ROW - lead.length));
+    const making = new Set(makers.map(([person]) => person));
+    const shown = [...actors.filter(([person]) => !making.has(person)).slice(0, ROW - makers.length), ...makers];
+    const row = shown.length ? shown : crew.slice(0, ROW);
+    const faced = new Set(row.map(([person]) => person));
+    // No cast, and only the people the bylines name: See all would add no one.
+    const bylined = route === "show" ? /Creator/ : /Director|Writer/;
+    const everyone = [...actors, ...crew].every(([person]) => faced.has(person));
+    if (!actors.length && everyone && row.every(([, roles]) => bylined.test(roles))) return "";
+    const more = [...actors, ...crew].some(([person]) => !faced.has(person))
+      ? `<a href="#${route}/${id}/cast" aria-label="See all ${total} cast and crew">See all ${total}</a>`
+      : "";
     return `<section class="movie-shelf lo-cast" aria-labelledby="lo-cast-h"><div class="heading"><h2 id="lo-cast-h">Cast &amp; crew</h2>${more}${shelfControls("cast and crew")}</div><ol class="poster-row lo-faces">${row.map(face).join("")}</ol></section>`;
   }
   // See all: the full list as a page of its own, searchable past 24, as
@@ -211,7 +220,8 @@
         "<h2>Cast &amp; crew</h2>",
         () => `<h1 data-back-label="Cast &amp; crew · ${esc(name)}">Cast &amp; crew</h1>`,
       )
-      .replace('class="credits"', 'class="credits lo-credits"')}`;
+      .replace('class="credits"', 'class="credits lo-credits"')
+      .replace(/<(\/?)h3>/g, "<$1h2>")}`;
   }
 
   /* ---------- Extras: a slot ---------- */

@@ -1,7 +1,8 @@
 import { shown, focusable } from "../ui/focusable";
 import { across, edge, forward as toward, type Handler } from "./direction";
 
-const card = ".entry,.resume-card";
+// A poster, a Continue Watching card, or a face in a work's Cast & crew.
+const card = ".entry,.resume-card,.face";
 function playable(el: HTMLElement) {
   // An unavailable title is still a stop: its page says why it can't play.
   return el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true]") && shown(el);
@@ -40,7 +41,7 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if (slot && (slot === from || slot.matches(".card, .resume-item"))) {
     const forward = toward(row, key);
     const sibling = forward ? slot.nextElementSibling : slot.previousElementSibling;
-    const adjacent = sibling?.matches(card) ? sibling : sibling?.querySelector(":scope > :is(.entry, .resume-card)");
+    const adjacent = sibling?.matches(card) ? sibling : sibling?.querySelector(`:scope > :is(${card})`);
     if (adjacent instanceof HTMLElement && playable(adjacent) && nearest([adjacent])) return adjacent;
   }
   const next = nearest(cards(row).filter((el) => el !== from));

@@ -11,11 +11,16 @@
     "stereo": "Stereo",
     "channels_one": "{{count, number}} channel",
     "channels_other": "{{count, number}} channels",
-    "track": "Track {{id}}"
+    "track": "Track {{id}}",
+    "description": "Audio description",
+    "commentary": "Commentary",
+    "hearingImpaired": "Hearing impaired",
+    "original": "Original"
   },
   "subtitles": {
     "forced": "Forced",
     "sdh": "SDH",
+    "commentary": "Commentary",
     "file": "File",
     "subtitles": "Subtitles",
     "answered": "The subtitles answered {{status}}."

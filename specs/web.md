@@ -997,8 +997,8 @@ What it shows and in what order comes with the work from the server:
   details first, the tagline and bylines beside the facts: Released (a
   show's First aired, Status and Network), Studio, Country, Original
   title (when it isn't the title), Original language (when it isn't the
-  library's), the TMDB score with its votes, Picture and sound, and a
-  show's Watched and In the library; each only when it has a value. Then
+  library's), the TMDB score with its votes, Picture and sound, a film's
+  Watch status once watched, and a show's Watched and In the library; each only when it has a value. Then
   the rows, each left out when empty: for a film Part of, Cast & crew,
   Extras, More like this, In collections and Where to watch; for a show
   Episodes, Cast & crew, Extras, More like this, In collections and
@@ -1010,11 +1010,17 @@ What it shows and in what order comes with the work from the server:
   - **Picture and sound** says, for everyone, what the library holds:
     each copy's resolution and HDR, best first, the languages of its
     audio and audio description ("4K HDR, 1080p · English and French
-    5.1 · Audio description"). How it plays says what will play here.
+    5.1 · Audio description"); a show's, from the copies of the episode
+    Play plays, as the server doesn't sum up a show's. How it plays says
+    what will play here.
   - **Cast & crew** is a row of the cast in billing order, then the
-    directors, writers and creators, 20 at most, each a face (or
-    initials) with the name and the character or jobs, opening the
-    person's page; **See all** opens the full list, searchable past 24,
+    directors, writers and creators, 20 at most, each person once (who
+    acts in what they made shows their part), or with neither, the crew;
+    each a face (or initials) with the name and the character or jobs,
+    opening the person's page; left out when it has no cast and the
+    bylines already name everyone See all would list (a film with only
+    its director); **See all**, when it lists someone the row doesn't,
+    opens the full list, searchable past 24,
     as a page of its own (`/works/{id}/cast`), which Back from a person
     returns to.
   - **More like this**: the provider's recommendations and similar
@@ -1024,7 +1030,8 @@ What it shows and in what order comes with the work from the server:
     set Part of shows; none, and the row is left out.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
-  English 5.1 · Subtitles off"), and opens one menu to change them:
+  English 5.1 · Subtitles off"; the audio's original mark is left to the
+  menu), and opens one menu to change them:
   - **Copy**, when there are several, starting with "Best for each
     device", where the server chooses. Watchers see each copy in plain
     words (its resolution, its edition when they differ, and what it's
@@ -1254,7 +1261,11 @@ reports what it sees and does what the server answers.
   ([playback.md](playback.md#ad-breaks)).
 - **Tracks**: audio and subtitles from the menu, each named by its
   language, then its title where that isn't the language's name in any
-  case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)); a
+  case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)), then
+  the marks its title doesn't already say: audio description,
+  commentary, hearing impaired (SDH, for subtitles), original
+  ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)); How it
+  plays names them alike; a
   track the player switches itself in direct play switches at once, else a
   new stream is asked for and switched to on the old one's last picture.
 - **Subtitles**: text drawn by the player (WebVTT, with styling where the
