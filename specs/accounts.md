@@ -146,8 +146,8 @@ on:
   damaged row hides rather than shows. An administrator's profile has
   none, and none can be set for it.
 - **Who sets them**: an administrator, any member profile's; an account's
-  main profile, its other profiles' (never its own), and only within its
-  own: no library it doesn't see, no age past its own, unrated works only
+  main profile, its other profiles' (never its own), but for Wanting,
+  which only an administrator sets, and only within its own: no library it doesn't see, no age past its own, unrated works only
   if it sees them. What a profile sees is its own limits and its main
   profile's together, so a main profile narrowed later narrows its other
   profiles at once.

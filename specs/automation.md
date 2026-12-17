@@ -46,7 +46,7 @@ changes them.
 | `reason` | `recording` (a Live TV rule) in version 1; `request` (a person's request) and `fulfiller` (a Radarr or Sonarr monitored title) from phase 7; `list` if lists are taken on |
 | `rule` | The recording rule, or later the connection, request or list, that made it |
 | `library` | Where its copy goes |
-| `by` | The profile that made the rule or asked |
+| `by` | The profile that made the rule, or the profiles that asked |
 | `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them, and `failed`, with why, when one refuses or loses it; `upgrade_wanted` if built-in downloads are taken on |
 | `since`, `until` | When it was made; when it stops being wanted (a recording rule's airing ends) |
 
@@ -65,7 +65,8 @@ changes them.
   better quality, a version with an audience's own subtitles).
 - **Wants and works**: a wanted work is kept while wanted, even with no
   copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
-  kept 30 days for the calendar's and the work's history, then goes.
+  kept 30 days for the calendar's and the work's history, then goes, and
+  a failed one until removed or requested again, and at most 30 days.
 - **Shown on the work**: its page says what wants it and when ("Records
   Tuesday at 21:00 on BBC One"), and listings can filter by state.
 
@@ -189,9 +190,10 @@ approval (decided by the owner, #642 and its follow-up):
   is added as it arrives, through `scan`. Their webhooks (grab, import,
   delete) only prompt the server to read their APIs at once: a webhook's
   body is never believed, so a forged one costs no more than a read
-  ([Security](#security)). Their
-  monitored titles show as `fulfiller` wants, so the calendar and the
-  work's page know what's coming either way.
+  ([Security](#security)). Titles they monitor that no request covers
+  show as `fulfiller` wants, so the calendar and the work's page know
+  what's coming either way; a title a request had monitored isn't
+  mirrored as one.
 - **Following a request**: on the work's page and on Requests, the
   profile's own requests with their state (requested, which covers a
   title not yet out or not yet found; searching; downloading; importing;
@@ -201,19 +203,23 @@ approval (decided by the owner, #642 and its follow-up):
   when notifications are built
   ([notifications.md](notifications.md#phases)).
 - **One want, several who asked**: a second profile requesting what's
-  already requested joins that want, and follows it as its own request.
+  already requested into the same library joins that want (its `by` is
+  everyone who asked), and follows it as its own request. Into another
+  library, it makes a want of its own, as two wants of one work may be
+  ([Wants](#wants)).
 - **Removing a request** takes its profile off the want; the want goes
   with the last of them. In Radarr or Sonarr, only what no other want
   covers is unmonitored (the movie, or the seasons or episodes this
-  request alone asked for), never what was monitored before the
-  request; a title the request added with no file yet is taken out.
-  Files are never deleted from Bosh.
+  request alone asked for), never what was monitored before any request;
+  a title a request added, with no file yet, is taken out once its last
+  want goes. Files are never deleted from Bosh.
 - **Who may request**: the Wanting limit, which a new profile doesn't
   take from its main profile and only an administrator turns on
   ([accounts.md](accounts.md#limits)). An administrator's main profile
   always may.
 - **Failed** wants stay until removed or requested again, and at most 30
-  days, as missed ones do ([Limits](#limits)).
+  days ([Limits](#limits)). Requesting a failed want again, by anyone
+  who may, sends it to Radarr or Sonarr again as the same want.
 - **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
   after the request flow works.
 - **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
@@ -306,10 +312,10 @@ so the design leaves room:
 | Code | Status | When |
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
-| `invalid` | 422 | A range over 92 days, or `follow` on what isn't a show |
+| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind` |
 | `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
-| `already_here` | 409 | Nothing to get: the movie, or every episode of the seasons asked for, already has a copy here; or this profile already asked for it. A `tmdb` request matching a work here answers with that work's id, to request by it |
+| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here answers with that work's id, to request by it |
 | `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
 
 ## Limits

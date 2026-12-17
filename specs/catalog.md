@@ -330,9 +330,9 @@ A work's state on this server comes from two places:
   and someone who sees only "Movies" doesn't.
 - **Wants**, owned by automation ([automation.md](automation.md#wants)):
   *wanted*, *recording*, *met*, *missed*, from phase 7 *searching*,
-  *downloading* and *importing* as Radarr or Sonarr report them, and
-  *failed* with why when one refuses or loses it, and
-  *upgrade wanted* if built-in downloads are taken on, each with its target
+  *downloading* and *importing* as Radarr or Sonarr report them, *failed*
+  with why when one refuses or loses it, and *upgrade wanted* if built-in
+  downloads are taken on, each with its target
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
   from phase 7, people's requests and Radarr and Sonarr connections do
