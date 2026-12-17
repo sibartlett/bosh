@@ -464,10 +464,12 @@
       R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
     say(`Requested ${titleOf(ref).title}${libs.length > 1 ? ` for ${libName(lib)}` : ""}.`);
   }
-  // Request again: the failed want itself, sent again as it was.
+  // Request again: the failed want itself, sent again as it was, while its library
+  // still takes requests.
+  const canAgain = (r) => mayRequest() && targetsFor(titleOf(r.ref).kind).some((l) => l.id === r.library);
   function again(id) {
     const r = R.list.find((x) => x.id === id);
-    if (!r) return;
+    if (!r || !canAgain(r)) return;
     Object.assign(r, { state: "requested", why: "", plain: "" });
     if (!r.by.includes(me())) r.by.push(me());
     const many = targetsFor(titleOf(r.ref).kind).length > 1;
@@ -578,7 +580,7 @@
       <p class="rq-status-head">${ic(s.icon)}<span>${esc(s.head)}</span></p>
       ${bar}
       <p class="rq-status-sub">${[s.sub && esc(s.sub), (r.what ? esc(r.what) + " · " : "") + esc(whoAsked(r)) + where].filter(Boolean).join("<br>")}</p>
-      <div class="rq-status-actions">${r.state === "failed" && wanting() ? `<button class="action rq-ask" data-rq-again="${r.id}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
+      <div class="rq-status-actions">${r.state === "failed" && canAgain(r) ? `<button class="action rq-ask" data-rq-again="${r.id}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
     </div>`;
   }
 
@@ -947,7 +949,7 @@
         : "";
     const actions = [
       r.state === "available" ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
-      r.state === "failed" && wanting()
+      r.state === "failed" && canAgain(r)
         ? `<button type="button" class="btn secondary small" data-rq-again="${r.id}">${ic("again")}Request again</button>`
         : "",
       canRemove(r) && r.state !== "available"
@@ -1303,8 +1305,9 @@
   /* ---------- Presses ---------- */
 
   // Where focus goes after a press redraws the page: the same place, found again.
-  // A card by its title and which of that title's cards it was; a Requests row by
-  // its place in the list (the next one, once it's removed); the page's own actions.
+  // A card by its title and which of that title's cards it was; a Requests row by its
+  // request (or, once removed, the row now in its place); a box set's missing film by
+  // its place; otherwise the page's own actions.
   const FOCUSABLE = "button:not([disabled]), a[href]";
   function spot(el) {
     const card = el.closest(".rq-card");
@@ -1314,10 +1317,10 @@
         .filter((c) => c.querySelector(`a.entry[href="${href}"]`))
         .indexOf(card);
       return () => {
-        const again = [...view.querySelectorAll(".rq-card")].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[
+        const found = [...view.querySelectorAll(".rq-card")].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[
           nth
         ];
-        return again && [...again.querySelectorAll(FOCUSABLE)].at(-1);
+        return found && [...found.querySelectorAll(FOCUSABLE)].at(-1);
       };
     }
     const row = el.closest(".rq-row");
@@ -1395,8 +1398,8 @@
         name: view.querySelector("#rq-name")?.value.trim(),
         address,
         key,
-        profile: view.querySelector("#rq-profile")?.value,
-        root: view.querySelector("#rq-root")?.value,
+        profile: view.querySelector("#rq-profile")?.value ?? RQ.adding?.profile,
+        root: view.querySelector("#rq-root")?.value ?? RQ.adding?.root,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
       };
       redraw();
@@ -1435,9 +1438,14 @@
     if (!form || !e.target.matches("#rq-address, #rq-key")) return;
     RQ.adding = {
       ...(RQ.adding?.form === form.dataset.rqConn ? RQ.adding : { form: form.dataset.rqConn }),
+      name: form.querySelector("#rq-name").value.trim(),
+      address: form.querySelector("#rq-address").value.trim(),
+      key: form.querySelector("#rq-key").value.trim(),
       test: "untested",
     };
+    // As the form draws itself untested: no answer, no Quality or Root folder, no Save.
     form.querySelector(".rq-test")?.remove();
+    form.querySelectorAll("#rq-profile, #rq-root").forEach((x) => x.closest(".field").remove());
     form.querySelector(".rq-form-end .primary").disabled = true;
   });
   document.addEventListener("submit", (e) => {
@@ -1490,6 +1498,10 @@
         Object.assign(c, {
           name: name || c.name,
           address: view.querySelector("#rq-address").value.trim(),
+          // A new key, pasted over the masked one, is kept (by its last four).
+          ...(!view.querySelector("#rq-key").value.startsWith("•") && {
+            key: view.querySelector("#rq-key").value.trim().slice(-4),
+          }),
           root: view.querySelector("#rq-root").value,
           profile: view.querySelector("#rq-profile").value,
         });
@@ -1543,9 +1555,12 @@
     // Leaving Automation's forms drops an unsaved draft; Settings' list is drawn
     // again without it (the first connection's Automation goes with it).
     if (RQ.adding && !(r0 === "settings" && id === "automation")) {
+      const was = automationListed();
       RQ.adding = null;
-      listArea();
-      if (r0 === "settings") route();
+      if (automationListed() !== was) {
+        listArea();
+        if (r0 === "settings") route();
+      }
     }
   });
   listArea();
