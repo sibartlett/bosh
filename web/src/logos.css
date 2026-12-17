@@ -1,5 +1,6 @@
 /* Title logos (DESIGN.md#title-logos; titleLogo.tsx). Drawn on night only:
    a logo is never drawn on paper. */
+@reference "tailwindcss";
 
 /* The title's box: the text title and the logo stacked in one cell, bottom
    aligned, so the box is held at the logo's own size (from its width and
@@ -15,12 +16,7 @@
 }
 /* While the logo shows or is coming, the text is the heading's name only. */
 .title-box:not([data-logo="text"], [data-logo="crossfade"], [data-logo="failed"]) .title-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  @apply sr-only;
 }
 .title-box[data-logo="text"] .title-text,
 .title-box[data-logo="failed"] .title-text {

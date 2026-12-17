@@ -4,7 +4,7 @@
 // shows; the logo is drawn, not read (alt="").
 import { useEffect, useState, type CSSProperties } from "react";
 import type { components } from "./schema";
-import { srcSet } from "./pictures";
+import { sized } from "./pictures";
 import "./logos.css";
 
 type PictureInfo = components["schemas"]["PictureInfo"];
@@ -34,24 +34,20 @@ export function drawnLogo(work: { logo?: PictureInfo | null; logo_tone?: LogoTon
  */
 type Arrival = "coming" | "shown" | "text" | "crossfade" | "failed";
 
-/**
- * A title heading: the logo where the work has one to draw, else the title
- * as text. `sizes` is the logo's laid-out width, for the browser to choose
- * among its widths.
- */
-export function TitleBox({
-  as: Tag,
-  className,
-  title,
-  logo,
-  sizes,
-}: {
+type TitleProps = {
   as: "h1" | "h2";
   className?: string;
   title: string;
   logo: PictureInfo | null;
   sizes: string;
-}) {
+};
+
+/**
+ * A title heading: the logo where the work has one to draw, else the title
+ * as text. `sizes` is the logo's laid-out width, for the browser to choose
+ * among its widths.
+ */
+export function TitleBox({ as: Tag, className, title, logo, sizes }: TitleProps) {
   if (!logo) {
     return (
       <Tag className={className}>
@@ -63,25 +59,12 @@ export function TitleBox({
   return <LogoTitle key={logo.address} as={Tag} className={className} title={title} logo={logo} sizes={sizes} />;
 }
 
-function LogoTitle({
-  as: Tag,
-  className,
-  title,
-  logo,
-  sizes,
-}: {
-  as: "h1" | "h2";
-  className?: string;
-  title: string;
-  logo: PictureInfo;
-  sizes: string;
-}) {
+function LogoTitle({ as: Tag, className, title, logo, sizes }: TitleProps & { logo: PictureInfo }) {
   const [arrival, setArrival] = useState<Arrival>("coming");
   useEffect(() => {
     const late = window.setTimeout(() => setArrival((now) => (now === "coming" ? "text" : now)), LOGO_WAIT_MS);
     return () => window.clearTimeout(late);
   }, []);
-  const set = srcSet(logo.address, logo.width, logoWidths);
   return (
     <Tag className={[className, "title-box"].filter(Boolean).join(" ")} data-logo={arrival}>
       <span className="title-text">
@@ -90,8 +73,7 @@ function LogoTitle({
       <img
         className="title-logo"
         src={logo.address}
-        srcSet={set}
-        sizes={set ? sizes : undefined}
+        {...sized(logo, sizes, logoWidths)}
         width={logo.width ?? undefined}
         height={logo.height ?? undefined}
         alt=""

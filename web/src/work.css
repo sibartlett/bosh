@@ -85,10 +85,8 @@
   width: min(54%, 660px);
   padding: 64px 0 var(--lead-inset) var(--lead-inset);
   container-type: inline-size;
-  color: var(--color-on-night);
 }
 .lead-copy h1 {
-  color: var(--color-on-night);
   font-size: clamp(30px, 3.4vw, 52px);
   line-height: 1.04;
 }
@@ -130,15 +128,13 @@
   color: var(--color-on-night-soft);
   font-size: var(--text-sm);
 }
-.lead-copy .sheet-actions {
-  margin-top: 20px;
-  margin-bottom: 0;
-}
 /* In the hero the actions keep their one-row layout (the phone's stacked
    one is for the page's own column). When the row can't hold them all,
    the quiet actions take a row of their own (ActionRow). */
 .lead-copy .sheet-actions {
   container-type: normal;
+  margin-top: 20px;
+  margin-bottom: 0;
 }
 .row-break {
   display: none;
@@ -227,7 +223,6 @@
     font-size: var(--text-xs);
   }
   .title .film-sheet {
-    display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 0;

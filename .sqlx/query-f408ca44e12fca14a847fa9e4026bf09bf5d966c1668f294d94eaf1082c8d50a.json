@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT url, blob, width, height, language, tone FROM artwork\n                 WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
+  "query": "SELECT url, blob, width, height, language, tone FROM artwork\n                     WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       true
     ]
   },
-  "hash": "22a61926d706f98af4d929274410fa7db861a405650931d4da620f7afd4e506b"
+  "hash": "f408ca44e12fca14a847fa9e4026bf09bf5d966c1668f294d94eaf1082c8d50a"
 }

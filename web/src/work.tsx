@@ -74,6 +74,7 @@ import {
   Spinner,
   Stale,
   UndoNote,
+  useClamped,
   useMediaQuery,
   usePageTitle,
   PHONE,
@@ -196,7 +197,7 @@ function Loaded({ work }: { work: WorkDetail }) {
       {flash && (
         <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
       )}
-      <ActionRow>
+      <ActionRow hero={wide}>
         <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
         {work.resume && (
           <FromTheStart
@@ -426,21 +427,9 @@ export function WorkHero({
 function LeadStory({ summary }: { summary: string }) {
   const { t } = useTranslation("work");
   const [open, setOpen] = useState(false);
-  const [clamped, setClamped] = useState(false);
   const story = useRef<HTMLParagraphElement>(null);
+  const clamped = useClamped(story, open, summary);
   const id = useId();
-  useLayoutEffect(() => {
-    const element = story.current;
-    if (!element || open) return;
-    const fits = () => setClamped(element.scrollHeight > element.clientHeight + 2);
-    fits();
-    // Checked again once the fonts are in, and as the width changes.
-    void document.fonts?.ready.then(fits);
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(fits);
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [open, summary]);
   return (
     <div className={open ? "lead-story open" : "lead-story"}>
       <p ref={story} id={id} className="story" dir="auto">
@@ -468,21 +457,24 @@ function LeadStory({ summary }: { summary: string }) {
  * quiet actions can't all sit beside Play (and From the start), they take
  * a row of their own under it, after the `RowBreak`.
  */
-export function ActionRow({ children }: { children: ReactNode }) {
+export function ActionRow({ hero, children }: { hero: boolean; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState(false);
   useLayoutEffect(() => {
     const element = row.current;
+    if (!hero) return setSplit(false);
     if (!element || typeof ResizeObserver === "undefined") return;
+    let width = -1;
     const measure = () => {
-      if (!element.closest(".lead-copy")) return setSplit(false);
+      // Measured as one row: the class comes off, and goes back on (as the
+      // state says it) if the quiet actions wrap below Play.
       element.classList.remove("two-rows");
       const brk = element.querySelector(":scope > .row-break");
       const lead = brk?.previousElementSibling;
-      let quiet: Element[] = [];
+      const quiet: HTMLElement[] = [];
       for (let next = brk?.nextElementSibling; next; next = next.nextElementSibling) {
         if (next.matches(".play-line, .work-note, .next-note")) break;
-        if (next instanceof HTMLElement && next.offsetParent) quiet = [...quiet, next];
+        if (next instanceof HTMLElement && next.offsetParent) quiet.push(next);
       }
       // From the start shows on a TV only: Play leads without it.
       const first = lead instanceof HTMLElement && lead.offsetParent ? lead : element.firstElementChild;
@@ -493,10 +485,16 @@ export function ActionRow({ children }: { children: ReactNode }) {
     };
     measure();
     void document.fonts?.ready.then(measure);
-    const watch = new ResizeObserver(measure);
+    // Its width only: splitting changes its height, which needs no measuring.
+    const watch = new ResizeObserver(([entry]) => {
+      const now = entry?.contentRect.width ?? 0;
+      if (now === width) return;
+      width = now;
+      measure();
+    });
     watch.observe(element);
     return () => watch.disconnect();
-  }, []);
+  }, [hero]);
   return (
     <div ref={row} className={split ? "sheet-actions two-rows" : "sheet-actions"}>
       {children}
@@ -2163,18 +2161,19 @@ function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provid
   return `${named} · ${option.language ? languageName(option.language) : t("work:art.noText")}`;
 }
 
-/** A kind of picture's tab: "Poster", "Backdrop", "Logo". */
+/** Each kind of picture's tab ("Poster") and its name in a sentence ("poster"). */
+const kindWords = {
+  poster: ["work:art.poster", "work:art.kinds.poster"],
+  backdrop: ["work:art.backdrop", "work:art.kinds.backdrop"],
+  logo: ["work:art.logo", "work:art.kinds.logo"],
+} as const;
+
 function kindLabel(kind: string): string {
-  return kind === "poster" ? t("work:art.poster") : kind === "logo" ? t("work:art.logo") : t("work:art.backdrop");
+  return t((kindWords[kind as keyof typeof kindWords] ?? kindWords.backdrop)[0]);
 }
 
-/** A kind of picture in a sentence: "poster". */
 function kindName(kind: string): string {
-  return kind === "poster"
-    ? t("work:art.kinds.poster")
-    : kind === "logo"
-      ? t("work:art.kinds.logo")
-      : t("work:art.kinds.backdrop");
+  return t((kindWords[kind as keyof typeof kindWords] ?? kindWords.backdrop)[1]);
 }
 
 /** The choice of none: the title as text, for a logo. */
@@ -2331,14 +2330,10 @@ function ArtGrid({
 }) {
   const name = useId();
   const { t } = useTranslation("work");
-  if (kind.kind === "logo") {
-    return <LogoGrid kind={kind} title={title} provider={provider} busy={busy} chosen={chosen} onChoose={onChoose} />;
-  }
   const poster = kind.kind === "poster";
-  const label = kindLabel(kind.kind);
   return (
     <fieldset className={`art-grid art-${kind.kind}`} disabled={busy}>
-      <legend className="sr-only">{label}</legend>
+      <legend className="sr-only">{kindLabel(kind.kind)}</legend>
       <label className="art-opt">
         <input type="radio" name={name} checked={chosen === null} onChange={() => onChoose(null)} />
         <span className="art-auto">
@@ -2349,31 +2344,37 @@ function ArtGrid({
           <small>{t("art.automaticHint")}</small>
         </span>
       </label>
-      {kind.options.map((option) => (
-        <label key={option.id} className="art-opt">
-          <input
-            type="radio"
-            name={name}
-            checked={chosen === option.id}
-            onChange={() => onChoose(option.id)}
-            aria-label={`${pictureLabel(option, provider)}${option.width && option.height ? `, ${option.width} × ${option.height}` : ""}`}
-          />
-          <img src={option.address} alt="" loading="lazy" />
-          <span>
-            <strong>{pictureLabel(option, provider)}</strong>
-            <small>
-              {[
-                option.width && option.height ? `${option.width} × ${option.height}` : null,
-                !kind.by_owner && option.chosen ? t("art.shownNow") : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
-          </span>
-        </label>
-      ))}
-      {kind.options.length === 0 && (
-        <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>
+      {kind.kind === "logo" ? (
+        <LogoOptions kind={kind} name={name} title={title} provider={provider} chosen={chosen} onChoose={onChoose} />
+      ) : (
+        <>
+          {kind.options.map((option) => (
+            <label key={option.id} className="art-opt">
+              <input
+                type="radio"
+                name={name}
+                checked={chosen === option.id}
+                onChange={() => onChoose(option.id)}
+                aria-label={`${pictureLabel(option, provider)}${option.width && option.height ? `, ${option.width} × ${option.height}` : ""}`}
+              />
+              <img src={option.address} alt="" loading="lazy" />
+              <span>
+                <strong>{pictureLabel(option, provider)}</strong>
+                <small>
+                  {[
+                    option.width && option.height ? `${option.width} × ${option.height}` : null,
+                    !kind.by_owner && option.chosen ? t("art.shownNow") : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </span>
+            </label>
+          ))}
+          {kind.options.length === 0 && (
+            <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>
+          )}
+        </>
       )}
     </fieldset>
   );
@@ -2384,39 +2385,28 @@ function ArtGrid({
  * as it shows over art, with its tone and size (a dark one says the title
  * shows as text over art); then no logo, the title as text.
  */
-function LogoGrid({
+function LogoOptions({
   kind,
+  name,
   title,
   provider,
-  busy,
   chosen,
   onChoose,
 }: {
   kind: ArtworkKind;
+  name: string;
   title: string;
   provider: string;
-  busy: boolean;
   chosen: string | null;
   onChoose: (option: string | null) => void;
 }) {
-  const name = useId();
   const { t } = useTranslation("work");
   const shown = (on: boolean) => (!kind.by_owner && on ? t("art.shownNow") : null);
   return (
-    <fieldset className="art-grid art-logo" disabled={busy}>
-      <legend className="sr-only">{t("art.logo")}</legend>
-      <label className="art-opt">
-        <input type="radio" name={name} checked={chosen === null} onChange={() => onChoose(null)} />
-        <span className="art-auto">
-          <Icon name="refresh" />
-        </span>
-        <span>
-          <strong>{t("art.automatic")}</strong>
-          <small>{t("art.automaticHint")}</small>
-        </span>
-      </label>
+    <>
       {kind.options.map((option) => {
-        const words = [logoWords(option), shown(option.chosen)].filter(Boolean).join(" · ");
+        const said = logoWords(option);
+        const words = [said, shown(option.chosen)].filter(Boolean).join(" · ");
         return (
           <label key={option.id} className="art-opt logo-opt">
             <input
@@ -2424,7 +2414,7 @@ function LogoGrid({
               name={name}
               checked={chosen === option.id}
               onChange={() => onChoose(option.id)}
-              aria-label={[pictureLabel(option, provider), logoWords(option)].filter(Boolean).join(", ")}
+              aria-label={[pictureLabel(option, provider), said].filter(Boolean).join(", ")}
             />
             <span className="logo-tile">
               <img
@@ -2456,6 +2446,6 @@ function LogoGrid({
         </span>
       </label>
       {kind.options.length === 0 && <p className="text-sm text-muted">{t("art.noLogos")}</p>}
-    </fieldset>
+    </>
   );
 }

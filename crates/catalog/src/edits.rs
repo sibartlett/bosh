@@ -261,6 +261,16 @@ impl Catalog {
     /// order they'd be chosen in (local first, then the provider's by its
     /// rank), the owner's own choice shown as the picture it copied.
     pub async fn artwork_options(&self, work: Uuid, kinds: &[&str]) -> Result<Vec<ArtworkOption>, CatalogError> {
+        Ok(self.artwork_choices(work, kinds).await?.0)
+    }
+
+    /// [`Catalog::artwork_options`], and the kinds the owner chose to have
+    /// none of.
+    pub async fn artwork_choices(
+        &self,
+        work: Uuid,
+        kinds: &[&str],
+    ) -> Result<(Vec<ArtworkOption>, Vec<String>), CatalogError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, tone,
                       chosen AS "chosen!: bool"
@@ -316,9 +326,11 @@ impl Catalog {
         // A choice whose picture the work no longer lists (another match,
         // or the provider dropped it) is listed itself, so it can be
         // seen, and the choice given back. The owner's choice of none has
-        // no picture: [`Catalog::chose_nothing`] says it.
+        // no picture, and is said apart.
+        let mut none = Vec::new();
         for owned in chosen_by_owner {
             if owned.hash.is_none() && owned.url.is_none() {
+                none.push(owned.kind);
                 continue;
             }
             if !options.iter().any(|o| o.kind == owned.kind && o.by_owner) {
@@ -326,17 +338,7 @@ impl Catalog {
                 options.insert(at, owned);
             }
         }
-        Ok(options)
-    }
-
-    /// The kinds of `work`'s pictures the owner chose to have none of.
-    pub async fn chose_nothing(&self, work: Uuid) -> Result<Vec<String>, CatalogError> {
-        Ok(sqlx::query_scalar!(
-            "SELECT kind FROM artwork WHERE work_id = ?1 AND source = 'owner' AND blob IS NULL AND url IS NULL",
-            work
-        )
-        .fetch_all(self.db.read())
-        .await?)
+        Ok((options, none))
     }
 
     /// Chooses `option` as `work`'s picture of `kind`, or with `None`
@@ -385,43 +387,47 @@ impl Catalog {
         kind: &str,
         choice: ArtworkChoice,
     ) -> Result<bool, CatalogError> {
-        if choice == ArtworkChoice::Nothing {
-            // A row of the owner's with no picture: shown as none, and
-            // never fetched, nor replaced by a refresh or local artwork.
-            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
-                .execute(&mut **tx)
-                .await?;
-            sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
-                .execute(&mut **tx)
-                .await?;
-            let id = self.context.new_id();
-            sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, rank, chosen) VALUES (?1, ?2, ?3, 'owner', 0, 1)",
-                id,
-                work,
-                kind
-            )
+        // A picture to copy, while the owner's copy of another is still there.
+        let picture = match choice {
+            ArtworkChoice::Picture(option) => {
+                let Some(picture) = sqlx::query!(
+                    "SELECT url, blob, width, height, language, tone FROM artwork
+                     WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
+                    option,
+                    work,
+                    kind
+                )
+                .fetch_optional(&mut **tx)
+                .await?
+                else {
+                    return Ok(false);
+                };
+                Some(picture)
+            }
+            _ => None,
+        };
+        sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
             .execute(&mut **tx)
             .await?;
-        } else if let ArtworkChoice::Picture(option) = choice {
-            let Some(picture) = sqlx::query!(
-                "SELECT url, blob, width, height, language, tone FROM artwork
-                 WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
-                option,
+        if choice == ArtworkChoice::Automatic {
+            let best = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = ?2
+                   ORDER BY source = 'local' DESC, source = 'embedded' DESC, source = 'provider' DESC, rank, id
+                   LIMIT 1"#,
                 work,
                 kind
             )
             .fetch_optional(&mut **tx)
-            .await?
-            else {
-                return Ok(false);
-            };
-            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
+            .await?;
+            sqlx::query!("UPDATE artwork SET chosen = (id IS ?3) WHERE work_id = ?1 AND kind = ?2", work, kind, best)
                 .execute(&mut **tx)
                 .await?;
-            sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
-                .execute(&mut **tx)
-                .await?;
+            return Ok(true);
+        }
+        sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
+            .execute(&mut **tx)
+            .await?;
+        if let Some(picture) = picture {
             let id = self.context.new_id();
             sqlx::query!(
                 "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, tone, rank, chosen,
@@ -444,21 +450,17 @@ impl Catalog {
             .execute(&mut **tx)
             .await?;
         } else {
-            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
-                .execute(&mut **tx)
-                .await?;
-            let best = sqlx::query_scalar!(
-                r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = ?2
-                   ORDER BY source = 'local' DESC, source = 'embedded' DESC, source = 'provider' DESC, rank, id
-                   LIMIT 1"#,
+            // A row of the owner's with no picture: shown as none, and
+            // never fetched, nor replaced by a refresh or local artwork.
+            let id = self.context.new_id();
+            sqlx::query!(
+                "INSERT INTO artwork (id, work_id, kind, source, rank, chosen) VALUES (?1, ?2, ?3, 'owner', 0, 1)",
+                id,
                 work,
                 kind
             )
-            .fetch_optional(&mut **tx)
+            .execute(&mut **tx)
             .await?;
-            sqlx::query!("UPDATE artwork SET chosen = (id IS ?3) WHERE work_id = ?1 AND kind = ?2", work, kind, best)
-                .execute(&mut **tx)
-                .await?;
         }
         Ok(true)
     }

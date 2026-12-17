@@ -222,7 +222,7 @@ function Loaded({
       {flash && (
         <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
       )}
-      <ActionRow>
+      <ActionRow hero={wide}>
         {plays ? (
           <PlayButton
             work={plays.id}

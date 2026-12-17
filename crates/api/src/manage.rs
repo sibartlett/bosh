@@ -832,12 +832,8 @@ pub(crate) async fn artwork(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let options = match state.catalog.artwork_options(work, CHOOSABLE).await {
-        Ok(options) => options,
-        Err(err) => return internal(&err),
-    };
-    let none = match state.catalog.chose_nothing(work).await {
-        Ok(kinds) => kinds,
+    let (options, none) = match state.catalog.artwork_choices(work, CHOOSABLE).await {
+        Ok(choices) => choices,
         Err(err) => return internal(&err),
     };
     let kinds = CHOOSABLE
