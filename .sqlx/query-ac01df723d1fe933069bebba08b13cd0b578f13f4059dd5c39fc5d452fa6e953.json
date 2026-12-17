@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET rank = ?5, language = ?4, tier = ?8, listed = ?9,\n                 fetch_tries = CASE WHEN again THEN 0 ELSE fetch_tries END,\n                 fetch_retry_at = CASE WHEN again THEN NULL ELSE fetch_retry_at END,\n                 fetch_error = CASE WHEN again THEN NULL ELSE fetch_error END\n             FROM (SELECT id AS this, blob IS NULL AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?6\n                                                         OR fetch_retry_at > ?7) AS again\n                   FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3)\n             WHERE id = this",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "ac01df723d1fe933069bebba08b13cd0b578f13f4059dd5c39fc5d452fa6e953"
+}

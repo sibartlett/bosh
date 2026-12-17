@@ -123,6 +123,9 @@ pub struct Fetched {
     pub down: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
+    /// Logos kept without a tone that had theirs read
+    /// ([`crate::tone::read_kept`]).
+    pub toned: usize,
 }
 
 /// Why a picture couldn't be fetched.
@@ -150,6 +153,8 @@ enum Outcome {
         hash: String,
         width: u32,
         height: u32,
+        /// A logo's tone, read as it's kept.
+        tone: Option<crate::tone::Tone>,
     },
     Failed(Failure),
     /// Not asked for: the budget waits after a server asked to slow down.
@@ -261,7 +266,16 @@ impl Fetcher {
     /// Fetches every chosen picture not fetched yet, then every person's
     /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
-        let mut fetched = Fetched::default();
+        // Logos kept without a tone first: a provider's found dark makes
+        // way for the next of its tier, fetched below (catalog.md#artwork).
+        // One that can't be read now waits for the next run, and pictures
+        // are fetched all the same.
+        let mut toned = crate::tone::Toned::default();
+        if let Err(err) = crate::tone::read_kept(&self.catalog, &self.blobs, &stop, &mut toned).await {
+            tracing::warn!("logos' tones can't be read now: {err}");
+        }
+        self.announce(toned.works.into_iter().map(ArtworkOwner::Work).collect()).await;
+        let mut fetched = Fetched { toned: toned.logos, ..Fetched::default() };
         // Works' pictures this run tried and left, or passed over.
         let mut left = Vec::new();
         loop {
@@ -297,7 +311,7 @@ impl Fetcher {
     /// and height, or why it couldn't be.
     pub async fn fetch_now(&self, url: &str) -> Result<(String, u32, u32), String> {
         match self.fetch(url).await {
-            Outcome::Kept { hash, width, height } => Ok((hash, width, height)),
+            Outcome::Kept { hash, width, height, .. } => Ok((hash, width, height)),
             Outcome::Failed(failure) => Err(failure.why),
             Outcome::Later | Outcome::Skipped | Outcome::Down => Err("the server asked to slow down".into()),
         }
@@ -528,11 +542,16 @@ impl Fetcher {
                 in_flight.insert(picture.id);
                 let (http, blobs) = (self.http.clone(), self.blobs.clone());
                 fetching.spawn(async move {
-                    let outcome = fetch_into(&http, &blobs, &picture.url).await;
-                    if let Outcome::Kept { hash, width, height } = &outcome
-                        && CARD_KINDS.contains(&picture.kind.as_str())
-                    {
-                        blobs.prepare(hash, *width, *height, crate::resize::CARD_WIDTHS);
+                    let mut outcome = fetch_into(&http, &blobs, &picture.url).await;
+                    if let Outcome::Kept { hash, width, height, tone } = &mut outcome {
+                        if CARD_KINDS.contains(&picture.kind.as_str()) {
+                            blobs.prepare(hash, *width, *height, crate::resize::CARD_WIDTHS);
+                        }
+                        // A logo's tone is read as it's kept; one that can't
+                        // be now is read by a later run.
+                        if picture.kind == "logo" {
+                            *tone = crate::tone::read(&blobs, hash).await;
+                        }
                     }
                     (picture, host, outcome)
                 });
@@ -617,8 +636,9 @@ impl Fetcher {
     /// for now, or its row changed meanwhile).
     async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<bool, CatalogError> {
         match outcome {
-            Outcome::Kept { hash, width, height } => {
-                if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height)).await? {
+            Outcome::Kept { hash, width, height, tone } => {
+                let tone = tone.map(crate::tone::Tone::as_str);
+                if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height), tone).await? {
                     fetched.fetched += 1;
                     return Ok(false);
                 }
@@ -695,7 +715,7 @@ async fn fetch_into(http: &OutsideClient, blobs: &Blobs, url: &str) -> Outcome {
         return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
     };
     match blobs.put(body).await {
-        Ok(hash) => Outcome::Kept { hash, width, height },
+        Ok(hash) => Outcome::Kept { hash, width, height, tone: None },
         Err(err) => Outcome::Failed(Failure {
             why: format!("the blob store can't be written: {err}"),
             for_good: false,
@@ -746,7 +766,7 @@ impl Handler for Fetcher {
             };
             job.done(fetched.fetched as u64);
             job.failed(fetched.failed as u64);
-            if fetched.fetched + fetched.failed == 0 && !fetched.stopped && fetched.down == 0 {
+            if fetched.fetched + fetched.failed + fetched.toned == 0 && !fetched.stopped && fetched.down == 0 {
                 job.nothing_to_do();
             }
             if fetched.fetched + fetched.failed > 0 {
@@ -756,6 +776,9 @@ impl Handler for Fetcher {
                     stale = fetched.stale,
                     "pictures were fetched"
                 );
+            }
+            if fetched.toned > 0 {
+                tracing::info!(toned = fetched.toned, "logos kept had their tone read");
             }
             if fetched.stopped {
                 // Nothing to go on from: what was fetched is out of the

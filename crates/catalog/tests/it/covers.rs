@@ -198,7 +198,7 @@ async fn a_chosen_poster_and_backdrop_come_before_the_automatic_ones() {
 
     // Plex's, brought: shown, until another is chosen here; moving in
     // again doesn't undo that.
-    let plex = catalog::Picture { kind: "poster".into(), hash: "px".into(), width: None, height: None };
+    let plex = catalog::Picture { kind: "poster".into(), hash: "px".into(), width: None, height: None, tone: None };
     let brought = f.collection("Brought", vec![a]).await;
     assert!(f.catalog.bring_collection_art(brought.id, Some(&plex), None).await.unwrap());
     assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));

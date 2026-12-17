@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET tone = ?3 WHERE id = ?1 AND blob = ?2 AND tone IS NULL\n               RETURNING work_id AS \"work?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aca111c6be82c5213ca5f768888e328647e3c31a1084752bc2805787adc48403"
+}

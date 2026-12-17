@@ -824,7 +824,7 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
             let to_fetch = catalog.artwork_to_fetch(&[], 10).await.unwrap();
             for (n, picture) in to_fetch.iter().enumerate() {
                 let hash = format!("{n:064x}");
-                assert!(catalog.artwork_fetched(picture, &hash, Some(1), Some(1)).await.unwrap());
+                assert!(catalog.artwork_fetched(picture, &hash, Some(1), Some(1), None).await.unwrap());
             }
             to_fetch.into_iter().map(|p| (p.kind, p.url.rsplit('/').next().unwrap().to_owned())).collect::<Vec<_>>()
         }
@@ -867,7 +867,7 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
     to_fetch.sort();
     assert_eq!(to_fetch, ["heat-plain.jpg", "poster949.jpg"]);
     let plain = s.catalog.artwork_to_fetch(&[], 10).await.unwrap().into_iter().find(|p| p.url.ends_with("plain.jpg"));
-    assert!(s.catalog.artwork_fetched(&plain.unwrap(), &"f".repeat(64), Some(1), Some(1)).await.unwrap());
+    assert!(s.catalog.artwork_fetched(&plain.unwrap(), &"f".repeat(64), Some(1), Some(1), None).await.unwrap());
     let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     assert_eq!(chosen(&s).await, [None]);
     assert_eq!(posters.len(), 1, "{posters:?}");
@@ -902,7 +902,7 @@ async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
         async move {
             let to_fetch = catalog.artwork_to_fetch(&[], 10).await.unwrap();
             for (n, picture) in to_fetch.iter().enumerate() {
-                assert!(catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+                assert!(catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1), None).await.unwrap());
             }
             to_fetch.into_iter().map(|p| p.url.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>()
         }
@@ -951,7 +951,7 @@ async fn a_picture_listed_only_under_another_kind_isnt_listed_in_its_own() {
     let work = s.add(1, "Heat", 1995).await;
     s.run().await;
     for (n, picture) in s.catalog.artwork_to_fetch(&[], 10).await.unwrap().iter().enumerate() {
-        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1), None).await.unwrap());
     }
     // TMDB lists the poster shown as a backdrop now, and not as a poster.
     s.refresh(work, "949", |found| {
@@ -995,7 +995,7 @@ async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
     let work = s.add(1, "Heat", 1995).await;
     s.run().await;
     for (n, picture) in s.catalog.artwork_to_fetch(&[], 10).await.unwrap().iter().enumerate() {
-        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1), None).await.unwrap());
     }
     // Asked in a language TMDB has no backdrops in, say.
     s.refresh(work, "949", |found| found.artwork.retain(|a| a.kind != "backdrop")).await;

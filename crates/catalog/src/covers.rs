@@ -180,6 +180,7 @@ fn picture_of(value: &Value, kind: &str) -> Option<Picture> {
         hash: hash.to_owned(),
         width: value.get("width").and_then(Value::as_i64),
         height: value.get("height").and_then(Value::as_i64),
+        tone: None,
     })
 }
 

@@ -553,7 +553,7 @@ impl Catalog {
 /// The picture in a `blob:<sha256>`.
 fn photo_of(blob: &str) -> Option<Picture> {
     let hash = blob.strip_prefix("blob:")?;
-    Some(Picture { kind: "photo".into(), hash: hash.to_owned(), width: None, height: None })
+    Some(Picture { kind: "photo".into(), hash: hash.to_owned(), width: None, height: None, tone: None })
 }
 
 /// The fields the owner set, from a `field_sources` value.

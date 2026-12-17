@@ -866,14 +866,18 @@ For an identified work, in the library's language and country
   says, the others listed for the owner to pick from. Pictures are
   fetched once, by hash, at the size the server serves from. From TMDB,
   movies and shows have posters, backdrops and title logos (`logos`,
-  500 pixels wide). Logos carry words, so theirs go in the library's
-  language, then the work's original language, then any (without text
-  among them, in TMDB's order). The original language's are asked for
-  in a request of their own when the work's answer has no logo that can
-  be kept in the library's language and didn't include them; the work
-  comes without them when that answer can't be read.
-  An SVG logo is left out: TMDB serves it as it is at every size, and
-  only JPEG, PNG, WebP and GIF are kept.
+  at `original`, the size they were uploaded at, so a 4K screen's is
+  sharp; smaller ones are made from it, see-through parts kept). Logos
+  carry words, so theirs go in the library's language, then the work's
+  original language, then any (without text among them, in TMDB's
+  order), each with its tier; within a tier a light logo can go ahead of
+  dark ones ([catalog.md](catalog.md#artwork)). The original language's
+  are asked for in a request of their own when the work's answer has no
+  logo in the library's language and didn't include them; the work comes
+  without them when that answer can't be read. An SVG logo is asked for
+  as a PNG (`.png` in place of `.svg` in its address), which TMDB makes
+  2000 pixels wide with its see-through parts kept: only JPEG, PNG, WebP
+  and GIF are kept.
 - **Box sets** from TMDB for movies (`/collection/{id}`), with every
   film TMDB lists in each, its name as TMDB gives it, and the set's own
   poster and backdrop (`poster_path`, `backdrop_path`)

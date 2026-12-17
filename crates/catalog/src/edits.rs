@@ -355,7 +355,7 @@ impl Catalog {
     ) -> Result<bool, CatalogError> {
         if let Some(option) = option {
             let Some(picture) = sqlx::query!(
-                "SELECT url, blob, width, height, language FROM artwork
+                "SELECT url, blob, width, height, language, tone FROM artwork
                  WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
                 option,
                 work,
@@ -374,8 +374,9 @@ impl Catalog {
                 .await?;
             let id = self.context.new_id();
             sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen, fetch_tier)
-                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, 0, 1, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
+                "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, tone, rank, chosen,
+                                      fetch_tier)
+                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, ?9, 0, 1, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
                                      WHEN w.parent_id IS NULL THEN 1
                                      WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2
                                      WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END
@@ -387,7 +388,8 @@ impl Catalog {
                 picture.blob,
                 picture.url,
                 picture.width,
-                picture.height
+                picture.height,
+                picture.tone
             )
             .execute(&mut **tx)
             .await?;

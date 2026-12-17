@@ -25,6 +25,17 @@ pub const MAX_PIXELS: u64 = 4_194_304;
 const MAX_SIDE: u32 = 4096;
 /// The most a decoder may allocate at once.
 const MAX_ALLOC: u64 = 32 << 20;
+/// What a channel's logo is read within.
+const BOUNDS: Bounds = Bounds { max_pixels: MAX_PIXELS, max_side: MAX_SIDE, max_alloc: MAX_ALLOC };
+
+/// How large an untrusted picture may be to be decoded: its pixels, its
+/// longest side, and what its decoder may allocate at once.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bounds {
+    pub(crate) max_pixels: u64,
+    pub(crate) max_side: u32,
+    pub(crate) max_alloc: u64,
+}
 /// Edge pixels at least, for the edge to say anything; fewer and the logo
 /// is as good as a box.
 const EDGE_AT_LEAST: usize = 16;
@@ -72,14 +83,18 @@ impl Plate {
 /// The plate for the logo in `bytes`. Decodes it, within the limits above:
 /// call it off the async threads.
 pub fn of(bytes: &[u8]) -> Plate {
-    rgba(bytes).map_or(Plate::Mid, |(w, h, pixels)| of_pixels(w, h, &pixels))
+    rgba(bytes, BOUNDS, false).map_or(Plate::Mid, |(w, h, pixels)| of_pixels(w, h, &pixels))
 }
 
-/// The logo decoded as 8-bit RGBA; `None` when it isn't a picture, is too
-/// large, or can't be decoded.
-fn rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+/// The picture decoded as 8-bit RGBA, within `bounds`; `None` when it
+/// isn't a picture, is too large, or can't be decoded. Only an animation's
+/// first frame is read. One without alpha has no pixels (empty) unless
+/// `opaque` asks for them too.
+pub(crate) fn rgba(bytes: &[u8], bounds: Bounds, opaque: bool) -> Option<(u32, u32, Vec<u8>)> {
+    let Bounds { max_pixels, max_side, max_alloc } = bounds;
+    let too_large = |w: u32, h: u32| w > max_side || h > max_side || u64::from(w) * u64::from(h) > max_pixels;
     let (format, width, height) = picture::read(bytes)?;
-    if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
+    if too_large(width, height) {
         return None;
     }
     let mut reader = ImageReader::with_format(
@@ -92,18 +107,18 @@ fn rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         },
     );
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_ALLOC);
+    limits.max_image_width = Some(max_side);
+    limits.max_image_height = Some(max_side);
+    limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
     let decoder = reader.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
     // The header read again by the decoder: it's what's decoded.
-    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > MAX_PIXELS {
+    if w == 0 || h == 0 || too_large(w, h) {
         return None;
     }
     // A picture without alpha is a box of its own: nothing to decode.
-    if !decoder.color_type().has_alpha() {
+    if !opaque && !decoder.color_type().has_alpha() {
         return Some((w, h, Vec::new()));
     }
     let decoded = image::DynamicImage::from_decoder(decoder).ok()?;
@@ -166,11 +181,13 @@ const DARK_TO: f32 = 0.05;
 
 /// Relative luminance (WCAG) of an sRGB color.
 fn luminance(r: u8, g: u8, b: u8) -> f32 {
-    let lin = |c: u8| {
-        let c = f32::from(c) / 255.0;
-        if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    };
-    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+/// An sRGB channel as linear light, 0 to 1.
+pub(crate) fn linear(c: u8) -> f32 {
+    let c = f32::from(c) / 255.0;
+    if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 #[cfg(test)]
@@ -194,13 +211,7 @@ mod tests {
         pixels
     }
 
-    fn png(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(pixels, w, h, image::ExtendedColorType::Rgba8)
-            .unwrap();
-        out
-    }
+    use crate::picture::tests::rgba_png as png;
     use image::ImageEncoder;
 
     #[test]

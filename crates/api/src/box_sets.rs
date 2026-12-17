@@ -556,6 +556,7 @@ async fn choices(state: &AppState, id: Uuid) -> Result<Option<BoxSetArtwork>, Ca
                 hash: t.hash.clone().unwrap_or_default(),
                 width: t.width,
                 height: t.height,
+                tone: None,
             };
             PictureInfo::at(address, picture)
         });

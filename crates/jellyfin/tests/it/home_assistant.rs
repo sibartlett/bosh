@@ -152,6 +152,7 @@ async fn server() -> Server {
                 kind: kind.into(),
                 url: format!("https://pictures.test/{kind}.png"),
                 language: None,
+                tier: None,
             })
             .collect(),
         ..Metadata::default()
@@ -162,7 +163,7 @@ async fn server() -> Server {
     for picture in catalog.artwork_to_fetch(&[], 10).await.unwrap() {
         let bytes = if picture.kind == "poster" { poster.clone() } else { png(1280, 720, 2) };
         let hash = blobs.put(bytes).await.unwrap();
-        assert!(catalog.artwork_fetched(&picture, &hash, None, None).await.unwrap());
+        assert!(catalog.artwork_fetched(&picture, &hash, None, None, None).await.unwrap());
     }
     let work: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();

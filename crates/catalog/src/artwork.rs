@@ -70,6 +70,18 @@ pub struct Picture {
     pub hash: String,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// A logo's tone, `light` or `dark`, once it's read.
+    pub tone: Option<String>,
+}
+
+/// A logo kept without its tone ([`Catalog::logos_without_tone`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toneless {
+    pub id: Uuid,
+    /// The work it's of; none for a box set's.
+    pub work: Option<Uuid>,
+    /// Its blob's SHA-256.
+    pub hash: String,
 }
 
 /// How long a picture that couldn't be fetched `tries` times in a row
@@ -262,27 +274,31 @@ impl Catalog {
             .collect())
     }
 
-    /// `picture` was fetched into the blob store as `hash`. `false`,
-    /// writing nothing, when the row changed or went since it was read.
+    /// `picture` was fetched into the blob store as `hash`, a logo with
+    /// its `tone` read (`light` or `dark`), by which a provider's logos are
+    /// ranked again before the best takes over. `false`, writing nothing,
+    /// when the row changed or went since it was read.
     pub async fn artwork_fetched(
         &self,
         picture: &ToFetch,
         hash: &str,
         width: Option<u32>,
         height: Option<u32>,
+        tone: Option<&str>,
     ) -> Result<bool, CatalogError> {
         let blob = blob_of(hash);
         let (width, height) = (width.map(i64::from), height.map(i64::from));
         let mut tx = self.db.write().await?;
         let written = sqlx::query!(
-            "UPDATE artwork SET blob = ?3, width = ?4, height = ?5, fetch_tries = 0, fetch_retry_at = NULL,
+            "UPDATE artwork SET blob = ?3, width = ?4, height = ?5, tone = ?6, fetch_tries = 0, fetch_retry_at = NULL,
                  fetch_error = NULL
              WHERE id = ?1 AND url = ?2 AND blob IS NULL",
             picture.id,
             picture.url,
             blob,
             width,
-            height
+            height,
+            tone
         )
         .execute(&mut *tx)
         .await?
@@ -302,19 +318,10 @@ impl Catalog {
             tx.commit().await?;
             return Ok(true);
         };
-        sqlx::query!(
-            "UPDATE artwork SET chosen = (id = ?1)
-             WHERE work_id = ?2 AND kind = ?3 AND source = 'provider'
-               AND ?1 = (SELECT id FROM artwork WHERE work_id = ?2 AND kind = ?3 AND source = 'provider'
-                         ORDER BY rank, id LIMIT 1)
-               AND NOT EXISTS (SELECT 1 FROM artwork WHERE work_id = ?2 AND kind = ?3 AND chosen = 1
-                               AND source != 'provider')",
-            picture.id,
-            work,
-            picture.kind
-        )
-        .execute(&mut *tx)
-        .await?;
+        if tone.is_some() {
+            crate::matched::rank_logos(&mut tx, work, self.context.now_ms()).await?;
+        }
+        take_over(&mut tx, work, &picture.kind).await?;
         drop_unlisted(&mut tx, work).await?;
         // Its listings show the picture now: the work is read again.
         let seq = next_seq(&mut tx).await?;
@@ -355,6 +362,26 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // A provider's logo that didn't come makes way for the next of its
+        // tier, chosen in its place if it was chosen and not here.
+        if picture.kind == "logo"
+            && let ArtworkOwner::Work(work) = picture.owner
+        {
+            let chosen = || {
+                sqlx::query_scalar!(
+                    r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = 'logo' AND chosen = 1"#,
+                    work
+                )
+            };
+            let before = chosen().fetch_optional(&mut *tx).await?;
+            crate::matched::rank_logos(&mut tx, work, now).await?;
+            crate::matched::choose_best(&mut tx, work, "logo").await?;
+            // Another logo shown: its listings are read again.
+            if chosen().fetch_optional(&mut *tx).await? != before {
+                let seq = next_seq(&mut tx).await?;
+                sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+            }
+        }
         tx.commit().await?;
         Ok(tries)
     }
@@ -364,7 +391,7 @@ impl Catalog {
     pub async fn chosen_pictures(&self, works: &[Uuid], kind: &str) -> Result<HashMap<Uuid, Picture>, CatalogError> {
         let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", kind, blob AS "blob!", width, height FROM artwork
+            r#"SELECT work_id AS "work!: Uuid", kind, blob AS "blob!", width, height, tone FROM artwork
                WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2 AND chosen = 1
                  AND blob IS NOT NULL"#,
             wanted,
@@ -376,7 +403,7 @@ impl Catalog {
             .into_iter()
             .filter_map(|r| {
                 let hash = hash_of(&r.blob)?.to_owned();
-                Some((r.work, Picture { kind: r.kind, hash, width: r.width, height: r.height }))
+                Some((r.work, Picture { kind: r.kind, hash, width: r.width, height: r.height, tone: r.tone }))
             })
             .collect())
     }
@@ -397,6 +424,56 @@ impl Catalog {
         hashes.sort_unstable();
         hashes.dedup();
         Ok(hashes)
+    }
+
+    /// Logos kept without a tone, after `after` in the order of their ids,
+    /// `limit` at most: read by the artwork job from their blobs, never
+    /// fetched again for it (catalog.md#artwork).
+    pub async fn logos_without_tone(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<Toneless>, CatalogError> {
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", work_id AS "work?: Uuid", blob AS "blob!" FROM artwork
+               WHERE kind = 'logo' AND blob IS NOT NULL AND tone IS NULL AND (?1 IS NULL OR id > ?1)
+               ORDER BY id LIMIT ?2"#,
+            after,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| Some(Toneless { id: r.id, work: r.work, hash: hash_of(&r.blob)?.to_owned() }))
+            .collect())
+    }
+
+    /// The logo `logo` has the tone `tone` (`light` or `dark`). `false`,
+    /// writing nothing, when it changed since it was read. A provider's
+    /// logos are ranked again by it, and their best takes over if it's
+    /// fetched; the work is read again.
+    pub async fn logo_toned(&self, logo: &Toneless, tone: &str) -> Result<bool, CatalogError> {
+        let blob = blob_of(&logo.hash);
+        let mut tx = self.db.write().await?;
+        let Some(work) = sqlx::query_scalar!(
+            r#"UPDATE artwork SET tone = ?3 WHERE id = ?1 AND blob = ?2 AND tone IS NULL
+               RETURNING work_id AS "work?: Uuid""#,
+            logo.id,
+            blob,
+            tone
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(false);
+        };
+        if let Some(work) = work {
+            crate::matched::rank_logos(&mut tx, work, self.context.now_ms()).await?;
+            take_over(&mut tx, work, "logo").await?;
+            drop_unlisted(&mut tx, work).await?;
+            let seq = next_seq(&mut tx).await?;
+            sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// `work`'s chosen picture of `kind`, if it's been fetched.
@@ -545,6 +622,30 @@ fn cut(text: &str, bytes: usize) -> &str {
         end -= 1;
     }
     &text[..end]
+}
+
+/// The provider's best of `work`'s `kind` takes over from another of its
+/// pictures, once it's fetched (catalog.md#artwork); an owner's, local or
+/// the file's own choice stays.
+async fn take_over(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    work: Uuid,
+    kind: &str,
+) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+                       ORDER BY rank, id LIMIT 1)
+         UPDATE artwork SET chosen = (id = (SELECT id FROM best))
+         WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+           AND (SELECT blob FROM best) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM artwork WHERE work_id = ?1 AND kind = ?2 AND chosen = 1
+                           AND source != 'provider')",
+        work,
+        kind
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Drops `work`'s pictures the provider no longer lists that aren't shown

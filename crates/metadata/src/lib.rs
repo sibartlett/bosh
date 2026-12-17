@@ -44,6 +44,7 @@ pub mod refresh;
 pub mod resize;
 pub mod score;
 pub mod shows;
+pub mod tone;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -901,7 +902,12 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
         artwork: movie
             .pictures
             .iter()
-            .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
+            .map(|p| NewArtwork {
+                kind: p.kind.to_owned(),
+                url: p.url.clone(),
+                language: p.language.clone(),
+                tier: p.tier,
+            })
             .collect(),
         content_rating: choose_rating(&movie.content_ratings, country),
         rating_wanted: Some(country.to_owned()),

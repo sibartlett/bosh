@@ -63,7 +63,7 @@ pub const LOGOS: &[(&str, Option<&str>)] = &[
     ("logo-fr.png", Some("fr")),
     ("logo-none.png", None),
     ("logo-ja.png", Some("ja")),
-    ("logo-en.svg", Some("en")),
+    ("logo-en-vector.svg", Some("en")),
     ("logo-en.png", Some("en")),
 ];
 

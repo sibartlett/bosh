@@ -97,6 +97,7 @@ impl Server {
                     kind: "poster".into(),
                     url: format!("https://pictures.test/{title}.png"),
                     language: None,
+                    tier: None,
                 }],
                 ..Metadata::default()
             };
@@ -104,7 +105,7 @@ impl Server {
             let to_fetch = self.catalog.artwork_to_fetch(&[], 100).await.unwrap();
             let to_fetch = to_fetch.into_iter().find(|p| p.owner == catalog::ArtworkOwner::Work(work)).unwrap();
             let hash = self.blobs.put(b"\x89PNG\r\n\x1a\n".to_vec()).await.unwrap();
-            assert!(self.catalog.artwork_fetched(&to_fetch, &hash, Some(780), Some(1170)).await.unwrap());
+            assert!(self.catalog.artwork_fetched(&to_fetch, &hash, Some(780), Some(1170), None).await.unwrap());
         }
         work
     }
