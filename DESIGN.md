@@ -969,15 +969,16 @@ is. The hero is unchanged ([Title logos](#title-logos)).
     The page is then the hero, a line of facts and, for administrators,
     Copies and files; it doesn't pad itself out.
 - **Cast & crew** is a row of faces: the cast in billing order, then the
-  directors, writers and creators (at most four), 20 in all; producers
-  and the rest wait in See all. Each face is round (people are round in
+  directors, writers and creators (at most four), 20 in all, each person
+  once (who acts in what they made shows their part); producers and the
+  rest wait in See all, and lead the row only when there's no one else. Each face is round (people are round in
   Bosh, works are rectangular), 100 to 132px wide (92px on phones), with
   the name in `md` and the character or jobs in `sm` `media-meta`, each
   at most two lines. A person with no photo gets their initials in the
   serif on `tint-soft`. The whole card is one link to the person; its
   focus ring goes round the face (3px out; 4px on a TV, where the name
   takes `primary-strong`, as a poster card's does). The heading's link
-  says **See all 29** when there are more than the row shows.
+  says **See all 29** when See all lists someone the row doesn't.
 - **See all** opens the full list as a page of its own
   (`#title/film-521035514/cast`): "← The Hunger Games", **Cast & crew**
   as the page's `title` with its count, the search field past 24

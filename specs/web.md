@@ -1014,9 +1014,11 @@ What it shows and in what order comes with the work from the server:
     Play plays, as the server doesn't sum up a show's. How it plays says
     what will play here.
   - **Cast & crew** is a row of the cast in billing order, then the
-    directors, writers and creators, 20 at most, each a face (or
-    initials) with the name and the character or jobs, opening the
-    person's page; **See all** opens the full list, searchable past 24,
+    directors, writers and creators, 20 at most, each person once (who
+    acts in what they made shows their part), or with neither, the crew;
+    each a face (or initials) with the name and the character or jobs,
+    opening the person's page; **See all**, when it lists someone the
+    row doesn't, opens the full list, searchable past 24,
     as a page of its own (`/works/{id}/cast`), which Back from a person
     returns to.
   - **More like this**: the provider's recommendations and similar

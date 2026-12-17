@@ -287,34 +287,36 @@ const MAKERS = 4;
 
 /**
  * The faces of Cast & crew: the cast in billing order, then its directors,
- * writers and creators (four at most), twenty in all; and how many people
- * See all lists.
+ * writers and creators (four at most), twenty in all, each person once;
+ * with neither, the crew it has. `total` is how many entries See all
+ * lists, `more` whether it lists any the row doesn't.
  */
-export function faces(credits: readonly Credit[]): { row: Entry[]; total: number } {
+export function faces(credits: readonly Credit[]): { row: Entry[]; total: number; more: boolean } {
   const { cast, crew } = entries(credits);
-  const acting = new Set(cast.map((e) => e.person));
-  // One face a person: who acts in what they made has their part in the cast.
+  // Who acts in what they made, where the row is sure to show their part, is that face only.
+  const sure = new Set(cast.slice(0, ROW - MAKERS).map((e) => e.person));
   const makers = crew
-    .filter((e) => e.makes !== Infinity && !acting.has(e.person))
+    .filter((e) => e.makes !== Infinity && !sure.has(e.person))
     .sort((a, b) => a.makes - b.makes)
     .slice(0, MAKERS);
-  const row = [...cast.slice(0, ROW - makers.length), ...makers];
-  // With neither, the crew it has, so the row is never empty while See all isn't.
-  return { row: row.length > 0 ? row : crew.slice(0, ROW), total: cast.length + crew.length };
+  const making = new Set(makers.map((e) => e.person));
+  const shown = [...cast.filter((e) => !making.has(e.person)).slice(0, ROW - makers.length), ...makers];
+  const row = shown.length > 0 ? shown : crew.slice(0, ROW);
+  const all = [...cast, ...crew];
+  const faced = new Set(row.map((e) => e.person));
+  return { row, total: all.length, more: all.some((e) => !faced.has(e.person)) };
 }
 
 /** Cast & crew: a row of faces, each opening the person; See all opens the full list. */
 export function CastRow({ work }: { work: { id: string; title: string; credits: readonly Credit[] } }) {
   const { t } = useTranslation("work");
   if (work.credits.length === 0) return null;
-  const { row, total } = faces(work.credits);
+  const { row, total, more } = faces(work.credits);
   return (
     <Shelf
       title={t("credits.title")}
       rowClassName="faces"
-      more={
-        total > row.length ? { to: `/works/${work.id}/cast`, label: t("about.seeAll", { count: total }) } : undefined
-      }
+      more={more ? { to: `/works/${work.id}/cast`, label: t("about.seeAll", { count: total }) } : undefined}
     >
       {row.map((face) => (
         <Link
@@ -532,7 +534,7 @@ function Credits({ work }: { work: { id: string; title: string; credits: readonl
 /** What's like a work, in the libraries, as the profile may see it: best first. */
 export function relatedQuery(work: string) {
   return {
-    // Not under ["work", id], which playing or marking it asks again.
+    // Not under ["work", id]: playing it, or a change to it alone, isn't asked again of what's like it.
     queryKey: ["related", work],
     queryFn: () => call(api.GET("/api/v1/works/{id}/related", { params: { path: { id: work } } })),
   };

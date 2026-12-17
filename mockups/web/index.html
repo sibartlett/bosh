@@ -2515,7 +2515,7 @@
       grid-column: 1/-1;
       min-width: 0;
     }
-    .credit-group h3 {
+    .credit-group h2 {
       margin: 0 0 8px;
       font: 600 var(--text-md)/1.4 var(--font-sans);
     }
@@ -9010,7 +9010,7 @@
         .filter(([, entries]) => entries.length)
         .map(
           ([label, entries]) =>
-            `<section class="credit-group"><h3>${label}</h3><ul class="cast-list">${entries.map((entry, i) => creditItem(entry, label + "-" + i)).join("")}</ul></section>`,
+            `<section class="credit-group"><h2>${label}</h2><ul class="cast-list">${entries.map((entry, i) => creditItem(entry, label + "-" + i)).join("")}</ul></section>`,
         )
         .join("");
       return `<section class="credits"><div class="credit-heading"><h2>Cast &amp; crew</h2><span class="credit-count" role="status">${people} credits</span></div>
