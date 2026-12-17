@@ -31573,6 +31573,35 @@
           }
         }
       },
+      "FormatsInfo": {
+        "type": "object",
+        "description": "What copies hold, each different picture and sound once: a work's\nown copies', or a show's episodes' copies' in the libraries the profile\nsees. Its page's Picture and sound (web.md#a-works-page).",
+        "required": [
+          "pictures",
+          "audio",
+          "audio_description"
+        ],
+        "properties": {
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioFormatInfo"
+            },
+            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description. A work's in its copies' order (newest first),\nthen by their place in the file; a show's the original language's\nfirst, then what plays by default, then by their place in the file."
+          },
+          "audio_description": {
+            "type": "boolean",
+            "description": "Whether any has an audio description."
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PictureFormatInfo"
+            },
+            "description": "Their pictures' sizes and dynamic ranges, as read."
+          }
+        }
+      },
       "Found": {
         "type": "object",
         "description": "What was found on Plex, in all.",
@@ -42847,7 +42876,7 @@
                 "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
               },
               "formats": {
-                "$ref": "#/components/schemas/ShowFormatsInfo",
+                "$ref": "#/components/schemas/FormatsInfo",
                 "description": "What its episodes' copies here hold, summed up: its page's Picture\nand sound (web.md#a-works-page)."
               },
               "genres": {
@@ -42992,35 +43021,6 @@
           }
         ],
         "description": "A show, as its page shows it."
-      },
-      "ShowFormatsInfo": {
-        "type": "object",
-        "description": "What a show's episodes' copies in the libraries the profile sees hold,\neach different picture and sound once.",
-        "required": [
-          "pictures",
-          "audio",
-          "audio_description"
-        ],
-        "properties": {
-          "audio": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AudioFormatInfo"
-            },
-            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description. The original language's first, then what\nplays by default, then by their place in the file."
-          },
-          "audio_description": {
-            "type": "boolean",
-            "description": "Whether any has an audio description."
-          },
-          "pictures": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PictureFormatInfo"
-            },
-            "description": "Their pictures' sizes and dynamic ranges, as read."
-          }
-        }
       },
       "ShowMode": {
         "type": "string",
@@ -45260,7 +45260,8 @@
               "watched",
               "in_my_list",
               "listable",
-              "copies"
+              "copies",
+              "formats"
             ],
             "properties": {
               "available": {
@@ -45312,6 +45313,10 @@
                 ],
                 "format": "int64",
                 "description": "How long it runs: its newest copy's duration that's known."
+              },
+              "formats": {
+                "$ref": "#/components/schemas/FormatsInfo",
+                "description": "What its copies hold, summed up: its page's Picture and sound."
               },
               "genres": {
                 "type": "array",

@@ -78,6 +78,11 @@ const withPortraits = (credits: Schema["CreditInfo"][]) =>
   }));
 const seriesCredits = withPortraits(showMetadata.credits);
 
+/** Each item once, the first kept. */
+function once<T>(items: T[]): T[] {
+  return [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+}
+
 export function catalog(assets: Assets, state: State, age: number | null = null) {
   const movieIds = visibleMovies(age);
   const showVisible = seesShow(age);
@@ -120,8 +125,14 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         ],
         subtitle_tracks: [],
       };
+      // As the server sums the copy up.
+      const formats: Schema["FormatsInfo"] = {
+        pictures: [{ width, height, dynamic_range: "sdr" }],
+        audio: [{ language: metadata.audioLanguage, channels: 2 }],
+        audio_description: false,
+      };
       const credits = withPortraits(metadata.credits);
-      return { ...film, metadata, credits, duration, picture, library, episode, copy };
+      return { ...film, metadata, credits, duration, picture, library, episode, copy, formats };
     });
 
   const filmById = (id: string) => playable.find((film) => film.id === id);
@@ -171,6 +182,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         poster: posters.get(showId),
         backdrop: still,
         copies: [],
+        formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes() === episodes.length,
       };
     const film = filmById(id);
@@ -190,6 +202,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         backdrop: film.picture,
         duration_ms: film.duration,
         copies: [film.copy],
+        formats: film.formats,
         show: film.episode,
       }
     );
@@ -235,25 +248,9 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       watched_episodes: watched,
       // Its episodes' copies, each different picture and sound once, as the server sums them up.
       formats: {
-        pictures: [
-          ...new Map(
-            episodes.map(({ copy }) => [
-              `${copy.width}x${copy.height}/${copy.dynamic_range}`,
-              { width: copy.width, height: copy.height, dynamic_range: copy.dynamic_range },
-            ]),
-          ).values(),
-        ],
-        audio: [
-          ...new Map(
-            episodes
-              .flatMap(({ copy }) => copy.audio_tracks)
-              .map((track) => [
-                `${track.language}/${track.channels}`,
-                { language: track.language, channels: track.channels },
-              ]),
-          ).values(),
-        ],
-        audio_description: false,
+        pictures: once(episodes.flatMap(({ formats }) => formats.pictures)),
+        audio: once(episodes.flatMap(({ formats }) => formats.audio)),
+        audio_description: episodes.some(({ formats }) => formats.audio_description),
       },
       seasons: [
         {

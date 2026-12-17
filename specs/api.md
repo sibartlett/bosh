@@ -18,7 +18,9 @@ marks, `audio_description`, `commentary`, `hearing_impaired` and
 ([scanning.md](scanning.md#reading-a-file)), with `label_marks`, the
 marks a track's label names after its language and title, those its
 title doesn't already say, in a label's order ([web.md](web.md#the-player)),
-the `library` it's in with that library's `language`, and each copy's
+the `library` it's in with that library's `language`, `formats`, what
+its copies hold, summed up as a show's are below (the main audio in its
+copies' order, newest first, then by place in the file), and each copy's
 files for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
 work (its candidates by title or by id, `/api/v1/metadata/candidates`,

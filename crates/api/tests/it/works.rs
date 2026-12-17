@@ -302,12 +302,22 @@ async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
     assert_eq!(subtitles[0]["label_marks"], json!(["forced"]));
     assert_eq!(subtitles[1]["external"], true);
     assert_eq!(copy["subtitles"], 3, "forced, in the audio's language");
+    // Picture and sound: its main audio, not the commentary; described.
+    assert_eq!(
+        heat["formats"],
+        json!({
+            "pictures": [{ "width": 1920, "height": 800, "dynamic_range": "sdr" }],
+            "audio": [{ "language": "eng", "channels": 6 }],
+            "audio_description": true,
+        })
+    );
 
     // Not yet read: no tracks, and nothing shows.
     let ronin = s.json(SAM, &format!("/api/v1/works/{}", s.ronin)).await;
     assert!(ronin.get("resume").is_none());
     assert_eq!(ronin["copies"][0]["audio_tracks"], Value::Array(Vec::new()));
     assert_eq!(ronin["copies"][0]["subtitles"], Value::Null);
+    assert_eq!(ronin["formats"], json!({ "pictures": [], "audio": [], "audio_description": false }));
 }
 
 #[tokio::test]
