@@ -533,11 +533,19 @@ export function createTransport(
           case "box-set":
             return new Response(null, { status: 204 });
           case "related": {
-            const ids = detail.kind === "movie" ? data.movieIds : data.top.filter((id) => id === showId);
+            const limit = Number(url.searchParams.get("limit") ?? 20);
+            if (!Number.isInteger(limit) || limit < 1 || limit > 60)
+              return json({ code: "bad_request", message: "`limit` must be a number from 1 to 60." }, { status: 400 });
+            const ids =
+              detail.kind === "movie"
+                ? data.movieIds
+                : detail.kind === "show"
+                  ? data.top.filter((id) => id === showId)
+                  : [];
             return json({
               items: ids
                 .filter((id) => id !== detail.id)
-                .slice(0, 20)
+                .slice(0, limit)
                 .map(data.card),
             } satisfies Schema["RelatedWorks"]);
           }

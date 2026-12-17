@@ -1329,17 +1329,20 @@ A work's page lists up to 20 works like it (60 on request), of the same
 library and kind, best first, from one ranking every client shares (the
 web client's `GET /works/{id}/related`, Jellyfin apps' Similar):
 
-1. **TMDB's recommendations** that are here, in TMDB's order: what people
+1. **A film's box set**, the other films of it that are here, in release
+   order: the sequels people look for first ("more in this set" in
+   Jellyfin apps).
+2. **TMDB's recommendations** that are here, in TMDB's order: what people
    who liked it liked too.
-2. **TMDB's similar titles** that are here, in its order: alike by their
+3. **TMDB's similar titles** that are here, in its order: alike by their
    genres and keywords.
-3. **The catalog's own score**, as Pley's, for the rest: sharing a
-   collection or a box set (sequels) counts most, then directors and
-   creators, the top-billed cast, genres, and a release within a few
-   years. Only works that share something.
+4. **The catalog's own score**, as Pley's, for the rest: sharing a
+   collection or a box set counts most, then directors and creators, the
+   top-billed cast, genres, and a release within a few years. Only works
+   that share something.
 
 Each once, the work itself never. Movies and shows only; music and books
-follow with their phase. Limits apply to all three; the score runs in one
+follow with their phase. Limits apply to all four; the score runs in one
 query on the indexes credits and genres already have.
 
 - **TMDB's lists** come with the movie or show, appended to the request
@@ -1348,10 +1351,11 @@ query on the indexes credits and genres already have.
   later takes its place once it's matched, without asking TMDB again. A
   work matched before they were kept is asked for them on its own
   ([scanning.md](scanning.md#providers)).
-- **TMDB's first**: its recommendations come from what people watched,
-  which nothing in the catalog shows. The score fills what they leave
-  short (a small library, or a work TMDB knows little of), so the row is
-  rarely empty.
+- **TMDB's ahead of the score**: its recommendations come from what
+  people watched, which nothing in the catalog shows. The score fills
+  what they leave short (a small library, or a work TMDB knows little
+  of), so the row is rarely empty. A collection someone made isn't
+  ranked first as a box set is: one can hold hundreds of films.
 
 ## Live TV in the catalog
 

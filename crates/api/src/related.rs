@@ -26,6 +26,7 @@ const RELATED_SHOWN: u32 = 20;
 #[into_params(parameter_in = Query)]
 pub(crate) struct RelatedQuery {
     /// 1 to 60; 20 unless asked.
+    #[param(minimum = 1, maximum = 60)]
     limit: Option<u32>,
 }
 
@@ -37,9 +38,9 @@ pub(crate) struct RelatedWorks {
 }
 
 /// Movies like a movie, or shows like a show, that the profile sees, best
-/// first: what TMDB recommends with it that's here, then its similar
-/// titles, then the rest by what they share (a box set or collection,
-/// people, genres, years).
+/// first: a film's box set, then what TMDB recommends with it that's here,
+/// then its similar titles, then the rest by what they share (a
+/// collection, people, genres, years).
 #[utoipa::path(
     get,
     path = "/works/{id}/related",

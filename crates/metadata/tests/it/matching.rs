@@ -878,3 +878,49 @@ async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_those_matched_
     let heats = s.fake.paths().iter().filter(|path| *path == "/3/movie/949").count();
     assert_eq!(heats, 2, "once when matched, once for its lists");
 }
+
+#[tokio::test]
+async fn the_backfill_keeps_lists_written_meanwhile_and_a_failure_ends_only_it() {
+    let s = setup().await;
+    let heat = s.add("heat", Some(1995), &[]).await;
+    s.run().await;
+    let forget = || async {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("DELETE FROM work_related").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE works SET related_fetched = NULL").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    forget().await;
+
+    // Asked about as 949, then matched to another film meanwhile: what
+    // that match wrote stays.
+    let asked = s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap();
+    assert_eq!(asked.len(), 1);
+    let found = catalog::Related { recommended: vec!["841".into()], similar: Vec::new() };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET value = '4000' WHERE work_id = ?1 AND provider = 'tmdb'")
+        .bind(heat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked[0].clone(), found.clone())]).await.unwrap(), 0);
+    assert!(related_of(&s, heat).await.is_empty(), "not another film's lists");
+    // Already written by a match meanwhile: kept too.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET value = '949' WHERE work_id = ?1 AND provider = 'tmdb'")
+        .bind(heat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE works SET related_fetched = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked[0].clone(), found)]).await.unwrap(), 0);
+
+    // TMDB failing ends the backfill, not the run; the next asks again.
+    forget().await;
+    s.fake.fail("949");
+    let matched = s.matcher.match_library(s.library, || false).await.unwrap();
+    assert_eq!(matched.related, 0, "{matched:?}");
+    assert_eq!(s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap().len(), 1);
+}

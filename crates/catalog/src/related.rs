@@ -1,8 +1,8 @@
 //! Related works (catalog.md#more-like-this): the titles a provider relates
 //! a movie or show to (TMDB's recommendations and similar titles), kept by
 //! the provider's ids in its order, and the one ranking every client's
-//! "More like this" uses ([`Catalog::works_like`]): those of them here
-//! first, then the catalog's own score.
+//! "More like this" uses ([`Catalog::works_like`]): a film's box set
+//! first, then those of them here, then the catalog's own score.
 //!
 //! Lists are kept by id, not by work, so a title added to the library
 //! after them is found through its ids (`work_ids`) when it's matched,
@@ -105,7 +105,13 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().map(|r| WithoutRelated { id: r.id, kind: r.kind, value: r.value }).collect())
+        // A work with two of the provider's ids (merged) is asked for once.
+        let mut seen = HashSet::new();
+        Ok(rows
+            .into_iter()
+            .filter(|r| seen.insert(r.id))
+            .map(|r| WithoutRelated { id: r.id, kind: r.kind, value: r.value })
+            .collect())
     }
 
     /// Writes what `provider` relates each work to, in place of what it
@@ -121,12 +127,48 @@ impl Catalog {
         Ok(())
     }
 
+    /// Writes what `provider` said each work asked for in the background
+    /// relates it to ([`Self::works_without_related`]), as
+    /// [`Self::write_related`] does, in one transaction: only for those
+    /// still waiting for their lists and still with the id asked about, so
+    /// a match or refresh meanwhile (or a merge) keeps what it wrote. How
+    /// many were written.
+    pub async fn write_related_asked(
+        &self,
+        provider: &str,
+        written: &[(WithoutRelated, Related)],
+    ) -> Result<usize, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let mut count = 0;
+        for (asked, related) in written {
+            let waiting = sqlx::query_scalar!(
+                r#"SELECT 1 AS "one!: i64" FROM works w
+                   WHERE w.id = ?1 AND w.related_fetched IS NULL
+                     AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = ?2
+                                 AND i.kind = w.kind AND i.value = ?3)"#,
+                asked.id,
+                provider,
+                asked.value
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if waiting.is_some() {
+                write(&mut tx, asked.id, provider, related, now).await?;
+                count += 1;
+            }
+        }
+        tx.commit().await?;
+        Ok(count)
+    }
+
     /// Up to `limit` works like `work` that `access` sees, best first
-    /// (catalog.md#more-like-this): the provider's recommendations that
-    /// are here, in its order, then its similar titles, then the rest by
-    /// the catalog's own score, each once. Of
-    /// its kind, in a library it's in that `access` sees, within the
-    /// profile's limits; none for a work `access` doesn't see.
+    /// (catalog.md#more-like-this): the films of its box set, in release
+    /// order, then the provider's recommendations that are here, in its
+    /// order, then its similar titles, then the rest by the catalog's own
+    /// score, each once. Of its kind, in a library it's in that `access`
+    /// sees, within the profile's limits; none for a work `access` doesn't
+    /// see, or that isn't a movie or a show.
     pub async fn works_like(&self, access: &Access, work: Uuid, limit: u32) -> Result<Vec<Queried>, CatalogError> {
         if !self.sees(access, work).await? {
             return Ok(Vec::new());
@@ -134,13 +176,21 @@ impl Catalog {
         let limit = usize::try_from(limit.min(LIKE_AT_MOST)).unwrap_or(usize::MAX);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
-            r#"WITH source AS (SELECT id, kind FROM works WHERE id = ?1)
+            r#"WITH source AS (SELECT id, kind FROM works WHERE id = ?1),
+               listed AS (
+                 SELECT b.work_id AS id, 0 AS list, 0 AS position
+                 FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value
+                 WHERE a.work_id = ?1
+                 UNION ALL
+                 SELECT i.work_id, CASE r.list WHEN 'recommended' THEN 1 ELSE 2 END, r.position
+                 FROM work_related r
+                 JOIN work_ids i ON i.provider = r.provider AND i.kind = (SELECT kind FROM source) AND i.value = r.value
+                 WHERE r.work_id = ?1
+               )
                SELECT w.id AS "id!: Uuid", w.kind AS "kind!: String", w.title AS "title!: String",
                       w.sort_title AS "sort_title!: String", w.year
-               FROM work_related r
-               JOIN work_ids i ON i.provider = r.provider AND i.kind = (SELECT kind FROM source) AND i.value = r.value
-               JOIN works w ON w.id = i.work_id
-               WHERE r.work_id = ?1 AND w.id <> ?1 AND w.kind = (SELECT kind FROM source)
+               FROM listed JOIN works w ON w.id = listed.id
+               WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source) AND w.kind IN ('movie', 'show')
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                              AND v.library_id IN (SELECT library_id FROM library_works WHERE work_id = ?1)
                              AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -152,7 +202,7 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY r.list = 'similar', r.position"#,
+               ORDER BY listed.list, listed.position, w.date IS NULL, w.date, w.sort_title, w.id"#,
             work,
             libraries,
             rules

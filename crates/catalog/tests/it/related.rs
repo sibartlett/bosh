@@ -190,19 +190,36 @@ async fn limits_hold_and_a_work_unseen_has_none() {
 }
 
 #[tokio::test]
-async fn a_shared_box_set_counts_in_the_catalogs_score() {
+async fn a_films_box_set_comes_first_in_release_order() {
     let mut f = fixture().await;
-    let first = f.add(Work { tmdb: None, ..film("Part One", "") }, LIBRARY).await;
-    let second = f.add(Work { tmdb: None, ..film("Part Two", "") }, LIBRARY).await;
+    let first = f.add(film("Part One", "1"), LIBRARY).await;
+    let third = f.add(film("Part Three", "3"), LIBRARY).await;
+    let second = f.add(film("Part Two", "2"), LIBRARY).await;
+    f.add(film("Recommended", "4"), LIBRARY).await;
     f.add(Work { tmdb: None, ..film("Unrelated", "") }, LIBRARY).await;
     let mut tx = f.db.write().await.unwrap();
-    for work in [first, second] {
+    for (work, date) in [(first, "2001-01-01"), (second, "2003-01-01"), (third, "2005-01-01")] {
         sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '7', 'Parts')")
             .bind(work)
             .execute(&mut *tx)
             .await
             .unwrap();
+        sqlx::query("UPDATE works SET date = ?2 WHERE id = ?1").bind(work).bind(date).execute(&mut *tx).await.unwrap();
     }
     tx.commit().await.unwrap();
-    assert_eq!(f.like(&Access::everything(), first, 20).await, ["Part Two"]);
+    // TMDB lists a part after another film: the set still comes first.
+    f.relate(first, &["4", "3"], &[]).await;
+    assert_eq!(f.like(&Access::everything(), first, 20).await, ["Part Two", "Part Three", "Recommended"]);
+    // Without TMDB's lists, a shared box set counts most in the score.
+    assert_eq!(f.like(&Access::everything(), second, 20).await, ["Part One", "Part Three"]);
+}
+
+#[tokio::test]
+async fn only_movies_and_shows_have_works_like_them() {
+    let mut f = fixture().await;
+    let album = Work { kind: "album", genres: &["Jazz"], ..film("Kind of Blue", "1") };
+    let album = f.add(album, LIBRARY).await;
+    f.add(Work { kind: "album", genres: &["Jazz"], ..film("A Love Supreme", "2") }, LIBRARY).await;
+    f.relate(album, &["2"], &[]).await;
+    assert!(f.like(&Access::everything(), album, 20).await.is_empty());
 }

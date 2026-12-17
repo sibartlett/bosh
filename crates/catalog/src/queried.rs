@@ -792,7 +792,7 @@ watch AS MATERIALIZED (
     /// it's in: sharing a collection or a box set counts most, then its
     /// directors and creators, its top-billed cast, its genres, and a
     /// release within three years (catalog.md#more-like-this). Only those
-    /// sharing something. What a provider relates it to goes ahead of
+    /// sharing something, and only of a movie or a show. What a provider relates it to goes ahead of
     /// these ([`Catalog::works_like`]), which checks `access` sees `work`.
     pub(crate) async fn works_scored(
         &self,
@@ -829,7 +829,7 @@ watch AS MATERIALIZED (
                            WHERE a.work_id = ?1 AND a.kind = 'genre' AND b.work_id = w.id)
                         + IFNULL(abs(w.year - (SELECT year FROM source)) <= 3, 0) AS score
                  FROM near JOIN works w ON w.id = near.id
-                 WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source)
+                 WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source) AND w.kind IN ('movie', 'show')
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                AND v.library_id IN (SELECT library_id FROM library_works WHERE work_id = ?1)
                                AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))

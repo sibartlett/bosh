@@ -29,7 +29,7 @@
 //! Box sets' parts and pictures are read as their films are matched and
 //! refreshed ([`box_sets`]). The titles TMDB relates a movie or show to
 //! come with it; those matched before they were kept are asked for by
-//! the same job ([`related`]).
+//! the same job.
 //!
 //! Not yet: book series, other languages, refreshing on a schedule, a
 //! show's other orders (DVD), music and books.
@@ -180,7 +180,7 @@ pub struct Matched {
 impl Matched {
     /// Works it changed, in any way.
     fn changes(&self) -> usize {
-        self.matched + self.merged + self.waiting + self.credited + self.revisited + self.box_sets
+        self.matched + self.merged + self.waiting + self.credited + self.revisited + self.box_sets + self.related
     }
 }
 

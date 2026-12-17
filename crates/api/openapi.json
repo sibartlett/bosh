@@ -24037,7 +24037,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Movies like a movie, or shows like a show, that the profile sees, best\nfirst: what TMDB recommends with it that's here, then its similar\ntitles, then the rest by what they share (a box set or collection,\npeople, genres, years).",
+        "summary": "Movies like a movie, or shows like a show, that the profile sees, best\nfirst: a film's box set, then what TMDB recommends with it that's here,\nthen its similar titles, then the rest by what they share (a\ncollection, people, genres, years).",
         "operationId": "list_related_works",
         "parameters": [
           {
@@ -24058,7 +24058,8 @@
             "schema": {
               "type": "integer",
               "format": "int32",
-              "minimum": 0
+              "maximum": 60,
+              "minimum": 1
             }
           }
         ],

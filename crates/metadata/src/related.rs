@@ -21,8 +21,9 @@ pub(crate) fn of(related: Option<&metadata_api::Related>) -> Option<catalog::Rel
 /// Asks the provider for the related lists of the movies and shows in
 /// `library` matched before they were kept, and writes them: one it has
 /// nothing for, or whose answer can't be read, is written with none, so
-/// it isn't asked again. A failure (the provider down) ends the run, and
-/// the next asks again from the first not written.
+/// it isn't asked again. They only rank what's like a work, so a failure
+/// (the provider down) ends this library's backfill without failing the
+/// run: the next run asks again from the first not written.
 pub(crate) async fn relate_in(
     catalog: &Catalog,
     provider: &dyn MetadataProvider,
@@ -68,14 +69,14 @@ pub(crate) async fn relate_in(
                     continue;
                 }
             };
-            written.push((work.id, of(related.as_ref()).unwrap_or_default()));
+            written.push((work.clone(), of(related.as_ref()).unwrap_or_default()));
         }
         if !written.is_empty() {
-            catalog.write_related(own, &written).await?;
+            matched.related += catalog.write_related_asked(own, &written).await?;
         }
-        matched.related += written.len();
         if let Some(err) = failed {
-            return Err(err.into());
+            tracing::warn!(%library, "related titles can't be read from the provider now: {err}");
+            return Ok(());
         }
     }
 }
