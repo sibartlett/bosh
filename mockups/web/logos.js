@@ -4,12 +4,12 @@
 // every page (renderHooks).
 //
 // The mockup's switches, in the address:
-//   ?logos=c        Option C (the default, recommended): Home's carousel only.
+//   ?logos=c        Option C (the default): Home's carousel only.
 //                   A work's page keeps its serif title on the page's surface.
 //   ?logos=a        Option A: Home's carousel, and a work's page puts its logo
 //                   on the backdrop (bottom left, over a dark gradient), its
 //                   title kept as a heading for screen readers only.
-//   ?logos=b        Option B: a work's page is led by its backdrop, with no
+//   ?logos=b        Option B (recommended): a work's page is led by its backdrop, with no
 //                   poster: the logo (or the title as text) and the facts sit
 //                   on night beside or below the picture, never on it.
 //   ?bfallback=blur|plain  B with no backdrop: the poster blurred and
@@ -74,10 +74,11 @@
     of: logoOf,
     offered: (id) => [...(LOGOS[id] ? [{ ...LOGOS[id], from: "TMDB · English" }] : []), ...(OTHERS[id] || [])],
     // Choose artwork saved a logo, or "none" for the title as text.
+    // The titles redraw in place, so the dialog's opener (and focus) stay.
     choose(id, logo) {
       if (logo) chosen[id] = logo;
       else delete chosen[id];
-      route();
+      redraw(id);
     },
     chosen: (id) => chosen[id],
   };
@@ -105,6 +106,7 @@
     const img = box.querySelector(".title-logo");
     if (!img) return;
     const src = img.getAttribute("src");
+    const set = img.getAttribute("srcset");
     if (load) {
       img.removeAttribute("src");
       img.removeAttribute("srcset");
@@ -113,22 +115,28 @@
     const text = setTimeout(() => {
       if (box.dataset.logo === "coming") box.dataset.logo = "text";
     }, 2000);
+    // A logo swapped out meanwhile (Choose artwork) no longer speaks for the box.
+    const mine = () => box.contains(img);
     const shown = () => {
       clearTimeout(text);
-      box.dataset.logo = box.dataset.logo === "text" ? "crossfade" : "shown";
+      if (mine()) box.dataset.logo = box.dataset.logo === "text" ? "crossfade" : "shown";
     };
-    img.addEventListener("error", () => {
+    const failed = () => {
       clearTimeout(text);
-      box.dataset.logo = "text";
-    });
+      if (mine()) box.dataset.logo = "failed";
+    };
+    img.addEventListener("error", failed);
     if (load === "fail") return;
     const bring = () => {
-      if (load) img.src = src;
+      if (load) {
+        if (set) img.srcset = set;
+        img.src = src;
+      }
       img
         .decode()
         .then(shown)
         .catch(() => {
-          if (!img.complete || !img.naturalWidth) box.dataset.logo = "text";
+          if (!img.complete || !img.naturalWidth) failed();
         });
     };
     if (load === "wait") setTimeout(bring, 1200);
@@ -166,26 +174,37 @@
   // becomes a heading for screen readers. With no logo, a dark one, or no
   // backdrop, the page keeps its title as text, as in option C.
   function pageLogo(id) {
+    const banner = view.querySelector(".title .film-banner");
+    if (banner && noBackdrop) {
+      banner.querySelectorAll(":scope > img").forEach((img) => img.remove());
+      banner.classList.add("poster-only");
+    }
     if (option === "b") return pageLead(id);
     if (option !== "a") return;
-    const banner = view.querySelector(".title .film-banner");
     const heading = view.querySelector(".title .sheet-info h1");
     const logo = logoOf(id);
     if (!banner || !heading || !drawn(logo) || banner.querySelector(".banner-logo")) return;
-    const place = () => {
-      const art = !banner.classList.contains("poster-only");
-      banner.classList.toggle("has-logo", art);
-      heading.classList.toggle("logo-heading", art);
-      view.querySelector(".film-sheet")?.classList.toggle("has-banner-logo", art);
-    };
     banner.insertAdjacentHTML(
       "beforeend",
       `<div class="banner-logo title-box" aria-hidden="true">${logoMarkup(logo, "(max-width: 680px) 60vw, 440px")}</div>`,
     );
-    arrive(banner.querySelector(".banner-logo"));
-    place();
+    const box = banner.querySelector(".banner-logo");
+    // The logo shows only on a backdrop, and only once it has come: until
+    // then, or if it never does, the heading shows as text.
+    const place = () => {
+      if (!banner.contains(box)) return watch.disconnect();
+      const art = !banner.classList.contains("poster-only") && !["text", "failed"].includes(box.dataset.logo);
+      banner.classList.toggle("has-logo", art);
+      heading.classList.toggle("logo-heading", art);
+      view.querySelector(".film-sheet")?.classList.toggle("has-banner-logo", art);
+    };
     // The backdrop is attached after the page draws (attachBackdrop).
-    new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
+    const watch = new MutationObserver(place);
+    watch.observe(banner, { attributes: true, attributeFilter: ["class"] });
+    watch.observe(box, { attributes: true, attributeFilter: ["data-logo"] });
+    watch.observe(banner, { childList: true });
+    arrive(box);
+    place();
   }
 
   // Option B: the page is led by its backdrop, with no poster. The picture
@@ -201,10 +220,6 @@
     const heading = info?.querySelector("h1");
     if (!banner || !info || !heading || banner.querySelector(".b-copy")) return;
     sheet.classList.add("b-sheet");
-    if (noBackdrop) {
-      banner.querySelectorAll(":scope > img").forEach((img) => img.remove());
-      banner.classList.add("poster-only");
-    }
     const poster = sheet.querySelector(".sheet-poster")?.getAttribute("src");
     const place = () => {
       const art = !banner.classList.contains("poster-only") && !noBackdrop;
@@ -217,16 +232,7 @@
     banner.classList.add("b-lead");
     banner.insertAdjacentHTML("beforeend", `<div class="b-copy"></div>`);
     banner.querySelector(".b-copy").append(info);
-    const logo = logoOf(id);
-    if (drawn(logo)) {
-      const name = heading.textContent;
-      heading.classList.add("title-box");
-      heading.innerHTML = `<span class="title-text">${escapeText(name)}</span>${logoMarkup(
-        logo,
-        "(max-width: 680px) 70vw, 400px",
-      )}`;
-      arrive(heading);
-    }
+    leadTitle(heading, id);
     place();
     new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
     // A show's seasons keep their posters, as tiles in place of the tabs.
@@ -238,6 +244,54 @@
         const season = show.seasons.find((s) => String(s.number) === tab.dataset.season);
         tab.insertAdjacentHTML("afterbegin", `<img src="${season.poster}" alt="" loading="lazy">`);
       });
+      // The tiles are wider than the tabs were: bring the chosen one back to the middle.
+      const on = tabs.querySelector('[aria-selected="true"]');
+      if (on) {
+        const a = on.getBoundingClientRect(),
+          b = tabs.getBoundingClientRect();
+        tabs.scrollLeft += a.left - b.left - (tabs.clientWidth - a.width) / 2;
+      }
+    }
+  }
+
+  // B's heading: the logo, or the title as text.
+  function leadTitle(heading, id) {
+    const logo = logoOf(id);
+    if (!drawn(logo)) return;
+    heading.classList.add("title-box");
+    heading.innerHTML = `<span class="title-text">${escapeText(heading.textContent)}</span>${logoMarkup(
+      logo,
+      "(max-width: 680px) 70vw, 400px",
+    )}`;
+    arrive(heading);
+  }
+
+  // A title box back to its text (the logo it held is gone).
+  function untitle(box) {
+    const text = box.querySelector(".title-text")?.textContent;
+    if (text != null) (box.querySelector("a") || box).textContent = text;
+    box.classList.remove("title-box");
+    delete box.dataset.logo;
+  }
+
+  // After Choose artwork: the work's titles drawn again with its new logo.
+  function redraw(id) {
+    view.querySelectorAll(".home-feature .hero-title.title-box").forEach((title) => {
+      if (title.querySelector("a")?.getAttribute("href").split("/")[1] === id) untitle(title);
+    });
+    if (view.querySelector(".home-feature")) heroLogos();
+    if (location.hash.slice(1).split("/")[1] !== id) return;
+    if (option === "a") {
+      view.querySelector(".title .banner-logo")?.remove();
+      view.querySelector(".title .film-banner")?.classList.remove("has-logo");
+      view.querySelector(".title .sheet-info h1")?.classList.remove("logo-heading");
+      view.querySelector(".title .film-sheet")?.classList.remove("has-banner-logo");
+      pageLogo(id);
+    } else if (option === "b") {
+      const heading = view.querySelector(".title .b-copy h1");
+      if (!heading) return;
+      if (heading.classList.contains("title-box")) untitle(heading);
+      leadTitle(heading, id);
     }
   }
 
@@ -260,9 +314,9 @@
   const group = addMock(
     "Title logos",
     `<label>Option <select data-logo-option>
-      <option value="c"${option === "c" ? " selected" : ""}>C: over art only (recommended)</option>
+      <option value="c"${option === "c" ? " selected" : ""}>C: over art only</option>
       <option value="a"${option === "a" ? " selected" : ""}>A: also on a work's backdrop</option>
-      <option value="b"${option === "b" ? " selected" : ""}>B: a work's page led by its backdrop, no poster</option>
+      <option value="b"${option === "b" ? " selected" : ""}>B: a work's page led by its backdrop, no poster (recommended)</option>
     </select></label>
     <label>Arriving <select data-logo-load>
       <option value=""${!load ? " selected" : ""}>With the page</option>

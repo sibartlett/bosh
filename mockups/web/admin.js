@@ -1712,7 +1712,9 @@
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
       if (changed.some((f) => f[0] === "title")) {
-        view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
+        // A heading holding a logo (logos.js) keeps it: only its text changes.
+        const h1 = view.querySelector(".sheet-info h1");
+        (h1?.querySelector(".title-text") || h1)?.replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: that work's cards show the new title at once
         // (in the <bdi> a title in another script has), and their names say it:
         // the link's starts with it, the ⋯'s ("More for …") ends with it.
@@ -1757,14 +1759,22 @@
         const img = card.querySelector(".cover img");
         if (img) img.src = draft.now.poster;
       }
-    const asText = draft.now.logo === "none";
+    // No logo, or a dark one (never drawn over art): the title shows as text.
+    const asText =
+      kinds.includes("logo") &&
+      (draft.now.logo === "none" ||
+        window.boshLogos?.offered(draft.film[0]).find((l) => l.src === draft.now.logo)?.tone === "dark");
     draft = null;
     dialog.close();
-    const these = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}` : kinds[0];
+    const pics = asText ? kinds.filter((k) => k !== "logo") : kinds;
+    const these = pics.length > 1 ? `${pics.slice(0, -1).join(", ")} and ${pics.at(-1)}` : pics[0];
+    const shown = pics.length ? `This ${these} show${pics.length > 1 ? "" : "s"} for everyone` : "";
     say(
-      asText && kinds.length === 1
-        ? "Saved. The title shows as text for everyone."
-        : `Saved. This ${these} show${kinds.length > 1 ? "" : "s"} for everyone.`,
+      !asText
+        ? `Saved. ${shown}.`
+        : shown
+          ? `Saved. ${shown}, and the title shows as text.`
+          : "Saved. The title shows as text for everyone.",
     );
   }
 
@@ -2244,7 +2254,8 @@
     if (!tab || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.preventDefault();
     const tabs = [...dialog.querySelectorAll(".art-tabs [role=tab]")];
-    selectArtTab(tabs[(tabs.indexOf(tab) + 1) % tabs.length]);
+    const step = (e.key === "ArrowLeft") === (getComputedStyle(tab).direction !== "rtl") ? -1 : 1;
+    selectArtTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]);
   });
 
   dialog.addEventListener("input", (e) => {
