@@ -339,35 +339,45 @@ async fn an_episodes_unmarked_tracks_in_the_shows_original_language_are_original
     let s = server().await;
     let show = s.work("show", "Severance").await;
     let episode = s.work("episode", "Good News About Hell").await;
-    let audio = |index: i64, language: &str| MediaStream {
+    let audio = |index: i64, language: &str, channels: i64| MediaStream {
         index,
         kind: StreamKind::Audio,
         codec: "aac".into(),
         language: Some(language.into()),
-        channels: Some(6),
+        channels: Some(channels),
         ..MediaStream::default()
     };
-    // An English dub plays by default; the French is unmarked.
+    // The first episode's English dub plays by default, and its French is
+    // unmarked; the second's file marks its English stereo original, not
+    // its French.
     let video = MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() };
-    let dub = MediaStream { default: true, ..audio(1, "eng") };
-    let info = MediaInfo { streams: vec![video, dub, audio(2, "fre")], ..MediaInfo::default() };
+    let dub = MediaStream { default: true, ..audio(1, "eng", 6) };
+    let first = MediaInfo { streams: vec![video.clone(), dub, audio(2, "fre", 6)], ..MediaInfo::default() };
+    let marked = MediaStream { original: true, ..audio(3, "eng", 2) };
+    let second = MediaInfo { streams: vec![video, marked, audio(4, "fre", 2)], ..MediaInfo::default() };
     for file in s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap() {
-        if file.path.contains("Severance S01E01") {
-            let probe = serde_json::to_string(&info).unwrap();
-            let probed = catalog::Probed { probe, version: 1, media: playback::probe::summary(&info) };
-            assert!(s.catalog.probed(&file, &probed).await.unwrap());
-        }
+        let info = if file.path.contains("Severance S01E01") {
+            &first
+        } else if file.path.contains("Severance S01E02") {
+            &second
+        } else {
+            continue;
+        };
+        let probe = serde_json::to_string(info).unwrap();
+        let probed = catalog::Probed { probe, version: 1, media: playback::probe::summary(info) };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
     }
     let sound = |show: &Value| -> Vec<String> {
         let audio = show["formats"]["audio"].as_array().unwrap();
-        audio.iter().map(|a| a["language"].as_str().unwrap().to_owned()).collect()
+        audio.iter().map(|a| format!("{} {}", a["language"].as_str().unwrap(), a["channels"])).collect()
     };
     let originals = |episode: &Value| -> Vec<(bool, Value)> {
         let tracks = episode["copies"][0]["audio_tracks"].as_array().unwrap();
         tracks.iter().map(|t| (t["original"].as_bool().unwrap(), t["label_marks"].clone())).collect()
     };
-    // Severance is English: the English leads, and nothing is marked.
-    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), ["eng", "fre"]);
+    // Severance is English: the first episode's English is its original.
+    let english = ["eng 6", "eng 2", "fre 6", "fre 2"];
+    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), english);
     let tracks = originals(&s.get(&format!("/api/v1/works/{episode}")).await);
     assert_eq!(tracks, [(true, json!(["original"])), (false, json!([]))], "the English dub is the original");
 
@@ -381,7 +391,10 @@ async fn an_episodes_unmarked_tracks_in_the_shows_original_language_are_original
             .unwrap();
         tx.commit().await.unwrap();
     }
-    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), ["fre", "eng"]);
+    // The first episode's French; the second's marked English, but not its
+    // French: its file's mark is all that counts.
+    let french = ["fre 6", "eng 2", "eng 6", "fre 2"];
+    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), french);
     let tracks = originals(&s.get(&format!("/api/v1/works/{episode}")).await);
     assert_eq!(tracks, [(false, json!([])), (true, json!(["original"]))], "the episode's track says so");
 }

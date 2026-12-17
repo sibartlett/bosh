@@ -567,8 +567,9 @@ pub(crate) struct FormatsInfo {
     pictures: Vec<PictureFormatInfo>,
     /// Their main audio's languages and channels: neither commentary nor
     /// an audio description. The original first (what the file marks, else
-    /// what's in the work's original language), then what plays by default; then a work's copies newest first, each by place
-    /// in the file, and a show's by place in the file.
+    /// what's in the work's original language), then what plays by
+    /// default; then a work's copies newest first, each by place in the
+    /// file, and a show's by place in the file.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
@@ -1024,28 +1025,30 @@ mod tests {
 
     #[test]
     fn a_shows_unmarked_files_lead_with_its_original_language() {
-        let stream = |index: i64, language: &str, default: bool, original: bool, file_marks: bool| catalog::ShowAudio {
-            stream: serde_json::json!({
-                "index": index, "kind": "audio", "codec": "", "language": language, "channels": 2,
-                "default": default, "original": original,
-            })
-            .to_string(),
-            file_marks,
-        };
-        // One episode's English dub plays by default before its French; the
-        // other's file marks its English original, so its French isn't.
+        let stream =
+            |index: i64, language: &str, channels: i64, (default, original): (bool, bool), file_marks: bool| {
+                let stream = serde_json::json!({
+                    "index": index, "kind": "audio", "codec": "", "language": language, "channels": channels,
+                    "default": default, "original": original,
+                });
+                catalog::ShowAudio { stream: stream.to_string(), file_marks }
+            };
+        // One episode's English stereo dub plays by default before its
+        // French; the other's file marks its English 5.1 original, so its
+        // French 5.1 isn't.
         let formats = |original_language| {
             let audio = vec![
-                stream(1, "eng", true, false, false),
-                stream(2, "fre", false, false, false),
-                stream(1, "spa", false, false, true),
-                stream(2, "ita", false, true, true),
+                stream(1, "eng", 2, (true, false), false),
+                stream(2, "fre", 2, (false, false), false),
+                stream(1, "eng", 6, (false, true), true),
+                stream(2, "fre", 6, (false, false), true),
             ];
             FormatsInfo::of_show(catalog::ShowFormats { pictures: Vec::new(), audio }, original_language).audio
         };
-        let sound = |language: &str| sound(language, 2);
-        assert_eq!(formats(Some("fr")), [sound("fre"), sound("ita"), sound("eng"), sound("spa")]);
-        assert_eq!(formats(None), [sound("ita"), sound("eng"), sound("spa"), sound("fre")], "only the marks");
+        let originals = [sound("eng", 6), sound("fre", 2), sound("eng", 2), sound("fre", 6)];
+        assert_eq!(formats(Some("fr")), originals, "the marked English, then the unmarked file's French");
+        let marked = [sound("eng", 6), sound("eng", 2), sound("fre", 2), sound("fre", 6)];
+        assert_eq!(formats(None), marked, "only the marks");
     }
 
     #[test]

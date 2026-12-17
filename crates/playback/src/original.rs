@@ -75,6 +75,7 @@ mod tests {
         assert_eq!(originals(vec![audio(1, Some("ger"))], Some("de")), [1], "German's other code");
         assert_eq!(originals(vec![audio(1, Some("cmn"))], Some("zh")), [1], "Mandarin is what zh means");
         assert_eq!(originals(vec![audio(1, Some("chi"))], Some("yue")), [] as [i64; 0], "Cantonese isn't Chinese");
+        assert_eq!(originals(vec![audio(1, Some("kin"))], Some("rw")), [1], "Kinyarwanda, as TMDB has it");
     }
 
     #[test]
