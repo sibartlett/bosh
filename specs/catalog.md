@@ -1206,7 +1206,7 @@ make again):
 
 | Collection | Rule | Starts on |
 |---|---|---|
-| Recently Added | Newest first by when the work arrived (a show by its newest episode's), copies from source servers by when they reached this server | Home, and the library's home |
+| Recently Added | Newest first by when the work arrived (a show by its newest episode's; earlier, when moving in brought when Plex had it: [moving-in.md](moving-in.md#the-librarys-care)), copies from source servers by when they reached this server | Home, and the library's home |
 | Recently Released | Released in the last year, newest first (a show by its first air date) | The library's home |
 | Top Rated | The providers' audience rating, highest first, with at least 100 votes | The library's home |
 | Top Unwatched | Top Rated, unwatched by the viewer | Nowhere, until moved |

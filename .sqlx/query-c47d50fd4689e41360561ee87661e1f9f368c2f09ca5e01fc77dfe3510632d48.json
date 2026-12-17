@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT parent_id AS \"parent?: Uuid\", root_id AS \"root!: Uuid\" FROM works WHERE id = ?1 AND kind = 'episode'",
+  "describe": {
+    "columns": [
+      {
+        "name": "parent?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "c47d50fd4689e41360561ee87661e1f9f368c2f09ca5e01fc77dfe3510632d48"
+}

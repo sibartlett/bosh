@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET added = ?3\n             WHERE library_id = ?1 AND work_id = ?2 AND kind IN ('movie', 'episode') AND added > ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "9f3906637620453d21352bb61e6fc3c3d7fb299a3907684e78892bdb4d36328d"
+}

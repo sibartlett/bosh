@@ -971,11 +971,70 @@ pub(crate) async fn merge(
     .await?;
     // A box set's poster chosen from it is the film it's merged into.
     sqlx::query!("UPDATE artwork SET film_id = ?2 WHERE film_id = ?1", from, into).execute(&mut **tx).await?;
+    // When each was added to its libraries, and first had a copy here, may
+    // be earlier than its copies say (moving-in.md#the-librarys-care): the
+    // merged work keeps the earlier.
+    // A show's and a season's are their newest episode's, worked out from
+    // them: a movie's and an episode's only.
+    let added = sqlx::query!(
+        r#"SELECT library_id AS "library!: Uuid", added AS "added!: i64" FROM library_works
+           WHERE work_id = ?1 AND added IS NOT NULL AND kind IN ('movie', 'episode')"#,
+        from
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE works SET added = coalesce(min(added, (SELECT added FROM works WHERE id = ?1)), added,
+                                           (SELECT added FROM works WHERE id = ?1))
+         WHERE id = ?2",
+        from,
+        into
+    )
+    .execute(&mut **tx)
+    .await?;
     sqlx::query!("DELETE FROM works WHERE id = ?1", from).execute(&mut **tx).await?;
     sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", into, seq)
         .execute(&mut **tx)
         .await?;
     availability(tx, into, now).await?;
+    let mut earlier = None;
+    for row in added {
+        let moved = sqlx::query!(
+            "UPDATE library_works SET added = ?3
+             WHERE library_id = ?1 AND work_id = ?2 AND kind IN ('movie', 'episode') AND added > ?3",
+            row.library,
+            into,
+            row.added
+        )
+        .execute(&mut **tx)
+        .await?;
+        if moved.rows_affected() > 0 {
+            earlier = Some(earlier.map_or(row.added, |e: i64| e.min(row.added)));
+        }
+    }
+    // An episode's season and show follow it.
+    if let Some(at) = earlier
+        && let Some(tree) = sqlx::query!(
+            r#"SELECT parent_id AS "parent?: Uuid", root_id AS "root!: Uuid" FROM works WHERE id = ?1 AND kind = 'episode'"#,
+            into
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+    {
+        if let Some(parent) = tree.parent.filter(|p| *p != tree.root) {
+            crate::shows::tree_availability(tx, parent, now).await?;
+        }
+        crate::shows::tree_availability(tx, tree.root, now).await?;
+        sqlx::query!(
+            "UPDATE works SET added = min(coalesce(added, ?3), ?3), seq = ?4 WHERE id IN (?1, ?2)",
+            tree.parent,
+            tree.root,
+            at,
+            seq
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 
@@ -1533,5 +1592,93 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(kept, (Some(100), Some(8), Some(101), true, 3, Some(90)), "plays add up");
+    }
+
+    #[tokio::test]
+    async fn a_merge_keeps_the_earlier_date_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let (library, location, from, into) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(20), Uuid::from_u128(30));
+        let mut tx = db.write().await.unwrap();
+        let run = |sql: &'static str| sqlx::query(sql).bind(library).bind(location).bind(from).bind(into);
+        for sql in [
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Films', 'movies', 0, 'en', 'US', 0, 0)",
+            "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?2, ?1, ?2, '/films', 0)",
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq, added)
+             VALUES (?3, 'movie', ?3, 'en', 'A title', 'title', 'provider', 0, 100), (?4, 'movie', ?4, 'en', 'A title', 'title', 'provider', 0, 500)",
+            // The copy the merged-away work had, its date in the library
+            // brought earlier than the copy's; and the other's copy.
+            "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?3, ?2, 'a.mkv', 1, 0, 400), (?4, ?2, 'b.mkv', 1, 0, 500)",
+            "INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?3, ?3, 'scanned', 400, 0), (?4, ?4, 'scanned', 500, 0)",
+            "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?3, 1, ?3), (?4, 1, ?4)",
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?3, ?3, 'movie', 1, 1, 100), (?1, ?4, ?4, 'movie', 1, 1, 500)",
+        ] {
+            run(sql).execute(&mut *tx).await.unwrap();
+        }
+        merge(&mut tx, from, into, 1, 600).await.unwrap();
+        tx.commit().await.unwrap();
+        let added: (i64, i64) = sqlx::query_as(
+            "SELECT lw.added, w.added FROM library_works lw JOIN works w ON w.id = lw.work_id WHERE lw.work_id = ?1",
+        )
+        .bind(into)
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+        assert_eq!(added, (100, 100), "not the copies' 400");
+    }
+
+    #[tokio::test]
+    async fn an_episode_merged_with_an_earlier_date_takes_its_season_and_show_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let (library, location, show, season, from, into) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(20),
+            Uuid::from_u128(30),
+        );
+        let mut tx = db.write().await.unwrap();
+        let run = |sql: &'static str| {
+            sqlx::query(sql).bind(library).bind(location).bind(show).bind(season).bind(from).bind(into)
+        };
+        for sql in [
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'TV', 'shows', 0, 'en', 'US', 0, 0)",
+            "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?2, ?1, ?2, '/tv', 0)",
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq, added)
+             VALUES (?3, 'show', NULL, ?3, 'en', 'A show', 'show', 'provider', 0, 400),
+                    (?4, 'season', ?3, ?3, 'en', 'Season 1', 'season 1', 'provider', 0, 400),
+                    (?5, 'episode', ?4, ?3, 'en', 'E', 'e', 'unidentified', 0, 100),
+                    (?6, 'episode', ?4, ?3, 'en', 'E', 'e', 'provider', 0, 500)",
+            "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?5, ?2, 'a.mkv', 1, 0, 400), (?6, ?2, 'b.mkv', 1, 0, 500)",
+            "INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?5, ?5, 'scanned', 400, 0), (?6, ?6, 'scanned', 500, 0)",
+            "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?5, 1, ?5), (?6, 1, ?6)",
+            // The one merged away was brought earlier by a move.
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?5, ?4, ?3, 'episode', 1, 1, 100), (?1, ?6, ?4, ?3, 'episode', 1, 1, 500),
+                    (?1, ?4, ?3, ?3, 'season', 2, 2, 500), (?1, ?3, NULL, ?3, 'show', 2, 2, 500)",
+        ] {
+            run(sql).execute(&mut *tx).await.unwrap();
+        }
+        merge(&mut tx, from, into, 1, 600).await.unwrap();
+        tx.commit().await.unwrap();
+        for (work, what) in [(into, "the episode"), (season, "its season"), (show, "its show")] {
+            let added: i64 = sqlx::query_scalar("SELECT added FROM library_works WHERE work_id = ?1")
+                .bind(work)
+                .fetch_one(db.read())
+                .await
+                .unwrap();
+            assert_eq!(added, 100, "{what}");
+        }
+        let (added, seq): (i64, i64) =
+            sqlx::query_as("SELECT added, seq FROM works WHERE id = ?1").bind(show).fetch_one(db.read()).await.unwrap();
+        assert_eq!((added, seq), (100, 1), "first had a copy then, and marked changed");
     }
 }

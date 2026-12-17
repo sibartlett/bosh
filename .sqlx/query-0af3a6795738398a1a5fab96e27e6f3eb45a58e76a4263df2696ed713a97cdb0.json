@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\", added AS \"added!: i64\" FROM library_works\n           WHERE work_id = ?1 AND added IS NOT NULL AND kind IN ('movie', 'episode')",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "added"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "0af3a6795738398a1a5fab96e27e6f3eb45a58e76a4263df2696ed713a97cdb0"
+}

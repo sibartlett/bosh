@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET added = ?3\n                       WHERE library_id = ?1 AND work_id = ?2 AND kind IN ('movie', 'episode') AND copies > 0\n                         AND (added IS NULL OR added > ?3)\n                       RETURNING parent_id AS \"parent?: Uuid\", root_id AS \"root!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "parent?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3a4c88525a4968bf8fc332bde40dc16776c49c2282dd7ca0eeb57967df4a69df"
+}

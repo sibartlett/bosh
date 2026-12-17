@@ -27623,6 +27623,13 @@
             },
             "default": []
           },
+          "dates_added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Works whose date added moved earlier, to when Plex had them.",
+            "default": 0,
+            "minimum": 0
+          },
           "done": {
             "type": "array",
             "items": {
@@ -38435,6 +38442,7 @@
                 "unreadable": 0
               },
               "collections": [],
+              "dates_added": 0,
               "done": [],
               "edits": {
                 "fields": 0,

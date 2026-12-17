@@ -5,7 +5,8 @@
 //! backup, a catch-up, and the sign-in forgotten as the move ends; and the
 //! library's care: collections and their rows, playlists, edits, pictures,
 //! markers and DVR rules, brought once however often the move is made;
-//! and each Home user's plays, into History.
+//! dates added, only ever earlier; and each Home user's plays, into
+//! History.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -34,6 +35,8 @@ struct Server {
     limits: limits::ProfileLimits,
     catalog: catalog::Catalog,
     recordings: live::recordings::Recordings,
+    context: Context,
+    connections: integrations::Connections,
     account: Uuid,
     profile: Uuid,
     arrival: Uuid,
@@ -258,6 +261,8 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         limits,
         catalog,
         recordings,
+        context,
+        connections,
         account: me.account,
         profile: me.profile,
         arrival,
@@ -2473,5 +2478,97 @@ impl Server {
         let mut tx = self.db.write().await.unwrap();
         sqlx::query(sql).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
+    }
+
+    /// When `work` came to the library named `library`, and when it first
+    /// had a copy here, in seconds.
+    async fn added(&self, library: &str, work: Uuid) -> (i64, i64) {
+        let library = self.library_named(library).await;
+        let row = sqlx::query(
+            "SELECT lw.added / 1000, w.added / 1000 FROM library_works lw JOIN works w ON w.id = lw.work_id
+             WHERE lw.library_id = ?1 AND lw.work_id = ?2",
+        )
+        .bind(library)
+        .bind(work)
+        .fetch_one(self.db.read())
+        .await
+        .unwrap();
+        (row.get(0), row.get(1))
+    }
+
+    /// The only work of `kind`.
+    async fn only(&self, kind: &str) -> Uuid {
+        let works: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1")
+            .bind(kind)
+            .fetch_all(self.db.read())
+            .await
+            .unwrap();
+        assert_eq!(works.len(), 1, "{kind}: {works:?}");
+        works[0]
+    }
+
+    /// Scans each of the library's locations.
+    async fn scan(&self, library: &str) {
+        let library = self.library_named(library).await;
+        let locations: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM locations WHERE library_id = ?1")
+            .bind(library)
+            .fetch_all(self.db.read())
+            .await
+            .unwrap();
+        let scanner = scan::Scanner::new(self.context.clone(), self.catalog.clone(), self.connections.clone());
+        for location in locations {
+            scanner.scan(location, || false).await.unwrap();
+        }
+    }
+}
+
+/// Plex's dates added (moving-in.md#the-librarys-care): a work's moves
+/// earlier, to when Plex had it, and its season's and show's with it; one
+/// later than this server's is left, and neither moving in again nor a scan
+/// moves a date later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dates_added_only_move_earlier() {
+    const HERE: i64 = 1_795_000_000;
+    const DAY: i64 = 86_400;
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    // Plex had Arrival a day after this server did; the episode long before.
+    fake.set_extra("101", serde_json::json!({ "addedAt": HERE + DAY }));
+    fake.set_extra("202", serde_json::json!({ "addedAt": HERE - 300 * DAY }));
+    let s = server(&fake).await;
+    s.clock.advance(Duration::from_secs(2 * DAY as u64));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    assert_eq!(s.added("Films", s.arrival).await, (HERE, HERE), "Plex's later date is left");
+    let (episode, season, show) = (s.only("episode").await, s.only("season").await, s.only("show").await);
+    for work in [episode, season, show] {
+        assert_eq!(s.added("TV", work).await, (HERE - 300 * DAY, HERE - 300 * DAY), "{work}");
+    }
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["dates_added"], 1, "{}", report["care"]);
+
+    // On Plex since: Arrival's date earlier, the episode's later.
+    fake.set_extra("101", serde_json::json!({ "addedAt": HERE - 10 * DAY }));
+    fake.set_extra("202", serde_json::json!({ "addedAt": HERE - 100 * DAY }));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.added("Films", s.arrival).await, (HERE - 10 * DAY, HERE - 10 * DAY));
+    assert_eq!(s.added("TV", show).await.0, HERE - 300 * DAY, "never later");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["dates_added"], 1, "{}", report["care"]);
+
+    // A scan of files changed since keeps them.
+    std::fs::write(s.media.path().join("Films/Arrival (2016)/Arrival (2016).mkv"), b"arrival, again").unwrap();
+    std::fs::write(s.media.path().join("TV/Severance/Season 01/Severance - S01E01.mkv"), b"sev, again").unwrap();
+    s.scan("Films").await;
+    s.scan("TV").await;
+    assert_eq!(s.added("Films", s.arrival).await, (HERE - 10 * DAY, HERE - 10 * DAY));
+    for work in [episode, season, show] {
+        assert_eq!(s.added("TV", work).await, (HERE - 300 * DAY, HERE - 300 * DAY), "{work}");
     }
 }

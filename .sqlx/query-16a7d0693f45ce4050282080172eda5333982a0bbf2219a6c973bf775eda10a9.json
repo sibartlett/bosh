@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET added = coalesce(min(added, (SELECT added FROM works WHERE id = ?1)), added,\n                                           (SELECT added FROM works WHERE id = ?1))\n         WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "16a7d0693f45ce4050282080172eda5333982a0bbf2219a6c973bf775eda10a9"
+}

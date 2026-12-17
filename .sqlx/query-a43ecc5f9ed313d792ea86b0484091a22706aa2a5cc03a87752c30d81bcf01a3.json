@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET added = min(coalesce(added, ?3), ?3), seq = ?4 WHERE id IN (?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a43ecc5f9ed313d792ea86b0484091a22706aa2a5cc03a87752c30d81bcf01a3"
+}

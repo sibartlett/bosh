@@ -12,7 +12,8 @@
 //! - **playlists**: each person's video playlists, as that person.
 //! - **edits**: the fields Plex locks, as the owner's, and Plex's labels.
 //! - **artwork**: posters, backgrounds and logos chosen or uploaded on Plex.
-//! - **markers**: Plex's intro and credits markers.
+//! - **markers**: Plex's intro and credits markers, and its dates added
+//!   (read with them), where earlier.
 //!
 //! Each step goes library by library (person by person for playlists),
 //! saving as it goes, so a stop goes on from the next.
@@ -1811,6 +1812,18 @@ impl MovingIn {
                     plex_ok(all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await, true)
                 );
                 let items = unread(run, "markers_unread", items);
+                // Dates added, read with the markers: a work's moves
+                // earlier, to when Plex had it.
+                // Several of Plex's items may be one work: the earliest.
+                let mut dates: HashMap<Uuid, i64> = HashMap::new();
+                for (work, at) in
+                    items.iter().filter_map(|i| Some((found.work(&i.rating_key)?, i.added_at?.checked_mul(1000)?)))
+                {
+                    dates.entry(work).and_modify(|e| *e = (*e).min(at)).or_insert(at);
+                }
+                let dates: Vec<(Uuid, i64)> = dates.into_iter().collect();
+                run.progress.care.dates_added +=
+                    self.inner.catalog.bring_dates_added(here.library, &dates).await.map_err(failed)?;
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };
                     let markers: Vec<(String, i64, i64)> =
@@ -1838,6 +1851,8 @@ impl MovingIn {
         }
         let copies = run.progress.care.markers.copies;
         brought(run, "copies", copies);
+        let dates = run.progress.care.dates_added;
+        brought(run, "dates_added", dates);
         Ok(Step::Next)
     }
 }
