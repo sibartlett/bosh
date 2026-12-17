@@ -207,6 +207,14 @@ impl Blobs {
                 }
             }
         }
+        self.report_missing(hash).await;
+        Ok(Served::Missing)
+    }
+
+    /// Reports the blob `hash` missing to the server's [`Repair`], once
+    /// until it's stored again, so what refers to it is fetched or read
+    /// again.
+    pub async fn report_missing(&self, hash: &str) {
         if let Some((repair, context)) = self.repairs.repair.get()
             && self.repairs.first_report(hash, context.clock().elapsed())
         {
@@ -220,7 +228,6 @@ impl Blobs {
                 self.repairs.failed(hash, context.clock().elapsed());
             }
         }
-        Ok(Served::Missing)
     }
 
     /// The same, resizing pictures with `resizer` (one keeping what it

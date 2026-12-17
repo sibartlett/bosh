@@ -78,6 +78,8 @@ pub struct Picture {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toneless {
     pub id: Uuid,
+    /// The work it's of; none for a box set's.
+    pub work: Option<Uuid>,
     /// Its blob's SHA-256.
     pub hash: String,
 }
@@ -360,6 +362,14 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // A provider's logo that didn't come makes way for the next of its
+        // tier, chosen in its place if it was chosen and not here.
+        if picture.kind == "logo"
+            && let ArtworkOwner::Work(work) = picture.owner
+        {
+            crate::matched::rank_logos(&mut tx, work).await?;
+            crate::matched::choose_best(&mut tx, work, "logo").await?;
+        }
         tx.commit().await?;
         Ok(tries)
     }
@@ -410,7 +420,7 @@ impl Catalog {
     pub async fn logos_without_tone(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<Toneless>, CatalogError> {
         let limit = i64::from(limit);
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", blob AS "blob!" FROM artwork
+            r#"SELECT id AS "id!: Uuid", work_id AS "work?: Uuid", blob AS "blob!" FROM artwork
                WHERE kind = 'logo' AND blob IS NOT NULL AND tone IS NULL AND (?1 IS NULL OR id > ?1)
                ORDER BY id LIMIT ?2"#,
             after,
@@ -418,7 +428,10 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().filter_map(|r| Some(Toneless { id: r.id, hash: hash_of(&r.blob)?.to_owned() })).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| Some(Toneless { id: r.id, work: r.work, hash: hash_of(&r.blob)?.to_owned() }))
+            .collect())
     }
 
     /// The logo `logo` has the tone `tone` (`light` or `dark`). `false`,
@@ -443,6 +456,7 @@ impl Catalog {
         if let Some(work) = work {
             crate::matched::rank_logos(&mut tx, work).await?;
             take_over(&mut tx, work, "logo").await?;
+            drop_unlisted(&mut tx, work).await?;
             let seq = next_seq(&mut tx).await?;
             sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
         }

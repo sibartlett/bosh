@@ -544,9 +544,10 @@ the administrator turns it off.
   pixel weighted by its alpha, light from mid gray (0.18) up. A provider's
   is read as it's fetched; the others (beside the files, an owner's,
   those kept before tones were) by the next artwork run, from their
-  copies in `blobs/`, never fetched again for it; one at a time, on the
+  copies in `blobs/`, never fetched again for it (one whose copy is gone is
+  reported missing, and fetched or read again); one at a time, on the
   processor pool pictures are made on. One that can't be read
-  (too large: 8 million pixels, 4096 a side at most; not a picture; or
+  (too large: 8 million pixels, 8192 a side at most; not a picture; or
   nothing shows) is dark. Clients are given the chosen logo's tone, and
   over dark art show the title as text in place of a dark one.
 - **Light before dark, within a tier.** A provider's logos are ranked by
@@ -554,10 +555,12 @@ the administrator turns it off.
   ahead of the dark, then in the provider's order; a tier is never given
   up for tone. A logo's tone is only known once it's fetched, so the
   first three of a tier are tried in turn: the best is fetched, and when
-  it's dark the next of the three becomes the best, is fetched, and takes
-  over if it's light (the dark one shown meanwhile, as any best takes
-  over). When all three are dark, the provider's first is the best again;
-  those past the third aren't fetched to find out. The owner's choice and
+  it's dark, or doesn't come, the next of the three becomes the best, is
+  fetched, and takes over if it's light (the dark one shown meanwhile, as
+  any best takes over). When all three are dark, the provider's first is
+  the best again; those past the third aren't fetched to find out, and
+  one fetched for the owner to see isn't chosen for being light. Pages
+  showing a work are told when a tone read changes its logo. The owner's choice and
   a logo beside the files win whatever their tone. Logos kept before
   tiers were keep their order until the work's next refresh.
 - When the provider's best changes (a refresh finds

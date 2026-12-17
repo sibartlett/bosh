@@ -1122,3 +1122,26 @@ async fn a_local_logo_wins_whatever_its_tone() {
     assert_eq!(s.chosen_logo(work).await, (None, Some("dark".into())));
     assert!(s.pictures.asked().is_empty(), "{:?}", s.pictures.asked());
 }
+
+#[tokio::test]
+async fn a_logo_that_doesnt_come_makes_way_for_the_next_of_its_tier() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("gone", 0, WHITE), ("light", 0, WHITE)]);
+    s.pictures.set("/gone.png", StatusCode::NOT_FOUND, Vec::new());
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/light.png".into()), Some("light".into())));
+}
+
+#[tokio::test]
+async fn a_logo_past_the_third_fetched_for_the_owner_to_see_isnt_chosen() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("a", 0, BLACK), ("b", 0, BLACK), ("c", 0, BLACK), ("d", 0, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    // Fetched as the owner looks at the logos to choose from, then read.
+    let hash = Blobs::new(s.dir.path().join("blobs")).put(logo(WHITE)).await.unwrap();
+    assert!(s.catalog.option_fetched(work, "http://pictures.test/d.png", &hash, 40, 16).await.unwrap());
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("dark".into())));
+}

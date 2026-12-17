@@ -1075,21 +1075,34 @@ async fn write_provider_artwork(
     // come. The best is fetched first, then takes over
     // ([`Catalog::artwork_fetched`]).
     for kind in kinds.into_keys() {
-        sqlx::query!(
-            "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
-                           ORDER BY rank, id LIMIT 1)
-             UPDATE artwork SET chosen = (id = (SELECT id FROM best))
-             WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
-               AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1
-                               AND (a.source != 'provider'
-                                    OR (a.blob IS NOT NULL AND (SELECT blob FROM best) IS NULL)))",
-            work,
-            kind
-        )
-        .execute(&mut **tx)
-        .await?;
+        choose_best(tx, work, kind).await?;
     }
     crate::artwork::drop_unlisted(tx, work).await?;
+    Ok(())
+}
+
+/// Chooses the provider's best of `work`'s `kind`, unless the owner's, a
+/// local or the file's own picture is chosen, or one of the provider's
+/// that's fetched while the best isn't: a picture shown isn't swapped for
+/// one that may never come.
+pub(crate) async fn choose_best(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    kind: &str,
+) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+                       ORDER BY rank, id LIMIT 1)
+         UPDATE artwork SET chosen = (id = (SELECT id FROM best))
+         WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+           AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1
+                           AND (a.source != 'provider'
+                                OR (a.blob IS NOT NULL AND (SELECT blob FROM best) IS NULL)))",
+        work,
+        kind
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -1099,10 +1112,12 @@ async fn write_provider_artwork(
 pub const LOGOS_TRIED: i64 = 3;
 
 /// Ranks `work`'s provider logos (catalog.md#artwork): by tier, then the
-/// light ahead of the dark, then in the provider's order. A logo whose tone
-/// isn't known yet counts as light while it's among the first
-/// [`LOGOS_TRIED`] of its tier, so it's fetched as the best and read;
-/// one found dark makes way for the next. When every one tried is dark,
+/// light among the first [`LOGOS_TRIED`] of their tier ahead of the rest,
+/// then in the provider's order. One whose tone isn't known yet counts as
+/// light until it's failed to come, so it's fetched as the best and read;
+/// one found dark, or failing, makes way for the next. Those past the
+/// first few are held back whatever their tone (one fetched for the owner
+/// to see doesn't change what's chosen). When every one tried is dark,
 /// the provider's first is the best again. Logos kept before tiers were
 /// (no `listed`) keep their rank.
 pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
@@ -1110,8 +1125,9 @@ pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid
         "UPDATE artwork SET rank = ranked.n
          FROM (SELECT id AS this, ROW_NUMBER() OVER (ORDER BY tier, held_back, listed, id) - 1 AS n
                FROM (SELECT id, tier, listed,
-                            NOT (tone IS 'light' OR (tone IS NULL AND place < ?2)) AS held_back
-                     FROM (SELECT id, tier, listed, tone,
+                            NOT (place < ?2 AND (tone IS 'light' OR (tone IS NULL AND fetch_tries = 0)))
+                                AS held_back
+                     FROM (SELECT id, tier, listed, tone, fetch_tries,
                                   ROW_NUMBER() OVER (PARTITION BY tier ORDER BY listed, id) - 1 AS place
                            FROM artwork
                            WHERE work_id = ?1 AND kind = 'logo' AND source = 'provider'

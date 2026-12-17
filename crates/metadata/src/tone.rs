@@ -9,7 +9,7 @@
 //! the others (beside the files, an owner's, those kept before tones were)
 //! by the artwork job from their copies in `blobs/` ([`read_kept`]), never
 //! fetched again for it. Logos are untrusted pictures: one is decoded only
-//! within [`BOUNDS`] (a 2000 by 4000 logo fits), [`TONES_AT_ONCE`] at a
+//! within [`BOUNDS`] (a 2000 by 4000 logo fits, as does a 5000 by 1400 one), [`TONES_AT_ONCE`] at a
 //! time, on the processor pool pictures are made on. One that can't be
 //! read, or shows nothing, is dark, so a client shows the title.
 
@@ -21,8 +21,8 @@ use crate::blobs::Blobs;
 use crate::plate::{Bounds, linear, rgba};
 
 /// What a logo is read within: 8 million pixels (2000 by 4000, 32 MB as
-/// RGBA), 4096 a side, its decoder allocating 48 MB at most.
-pub(crate) const BOUNDS: Bounds = Bounds { max_pixels: 8_388_608, max_side: 4096, max_alloc: 48 << 20 };
+/// RGBA), 8192 a side, its decoder allocating 48 MB at most.
+pub(crate) const BOUNDS: Bounds = Bounds { max_pixels: 8_388_608, max_side: 8192, max_alloc: 48 << 20 };
 /// Logos read at once: each up to 32 MB or so decoded.
 pub const TONES_AT_ONCE: usize = 1;
 static TONES: Semaphore = Semaphore::const_new(TONES_AT_ONCE);
@@ -81,12 +81,16 @@ fn of_pixels(pixels: &[u8]) -> Option<Tone> {
 /// The tone of the logo kept as `hash`: its bytes read from `blobs/` only
 /// once its turn comes ([`TONES_AT_ONCE`]), so those waiting hold none,
 /// then read on the processor pool. One whose reading panics is dark;
-/// `None` when it can't be read now (its copy is gone, the store failed,
-/// or the pool is stopping): it's read another time.
+/// `None` when it can't be read now (its copy is gone, reported to be
+/// fetched or read again; the store failed; or the pool is stopping).
 pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Option<Tone> {
     let _permit = TONES.acquire().await.ok()?;
     let bytes = match blobs.read(hash).await {
-        Ok(bytes) => bytes?,
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            blobs.report_missing(hash).await;
+            return None;
+        }
         Err(err) => {
             tracing::warn!("a logo's tone can't be read yet: {err}");
             return None;
@@ -95,24 +99,34 @@ pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Option<Tone> {
     blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark)).await.ok()
 }
 
+/// What [`read_kept`] read.
+#[derive(Debug, Default)]
+pub struct Toned {
+    /// Logos whose tone was read.
+    pub logos: usize,
+    /// The works they're of, for pages showing them to refresh.
+    pub works: Vec<Uuid>,
+}
+
 /// Reads the tone of every logo kept without one, from its copy in
-/// `blobs/`: how many were read. One whose copy is gone is left for when
-/// it's next asked for, which fetches or reads it again.
-pub async fn read_kept(catalog: &Catalog, blobs: &Blobs, stop: impl Fn() -> bool) -> Result<usize, CatalogError> {
-    let mut read_now = 0;
+/// `blobs/`. One whose copy is gone is reported missing, so it's fetched
+/// or read again.
+pub async fn read_kept(catalog: &Catalog, blobs: &Blobs, stop: impl Fn() -> bool) -> Result<Toned, CatalogError> {
+    let mut toned = Toned::default();
     let mut after: Option<Uuid> = None;
     loop {
         let page = catalog.logos_without_tone(after, PAGE).await?;
-        let Some(last) = page.last() else { return Ok(read_now) };
+        let Some(last) = page.last() else { return Ok(toned) };
         after = Some(last.id);
         for logo in &page {
             if stop() {
-                return Ok(read_now);
+                return Ok(toned);
             }
             if let Some(tone) = read(blobs, &logo.hash).await
                 && catalog.logo_toned(logo, tone.as_str()).await?
             {
-                read_now += 1;
+                toned.logos += 1;
+                toned.works.extend(logo.work);
             }
         }
     }
@@ -174,6 +188,7 @@ mod tests {
         assert_eq!(of(&png(8, 8, &filled(8, 8, [255, 255, 255], 0))), Tone::Dark, "nothing shows");
         // A header saying it's larger than may be read: never decoded.
         assert_eq!(of(&crate::picture::tests::png_of(4096, 4096)), Tone::Dark);
+        assert_eq!(of(&crate::picture::tests::png_of(9000, 100)), Tone::Dark, "over the side");
     }
 
     #[test]
@@ -181,6 +196,8 @@ mod tests {
         // As large as TMDB makes an SVG asked for as a PNG, and taller.
         let (w, h) = (2000, 3500);
         assert_eq!(of(&png(w, h, &filled(w as usize, h as usize, [250, 250, 250], 255))), Tone::Light);
+        let (w, h) = (5000, 1400);
+        assert_eq!(of(&png(w, h, &filled(w as usize, h as usize, [250, 250, 250], 255))), Tone::Light, "wide");
     }
 
     #[test]

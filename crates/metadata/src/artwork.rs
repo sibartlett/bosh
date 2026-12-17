@@ -268,8 +268,17 @@ impl Fetcher {
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
         // Logos kept without a tone first: a provider's found dark makes
         // way for the next of its tier, fetched below (catalog.md#artwork).
-        let toned = crate::tone::read_kept(&self.catalog, &self.blobs, &stop).await?;
-        let mut fetched = Fetched { toned, ..Fetched::default() };
+        // One that can't be read now waits for the next run, and pictures
+        // are fetched all the same.
+        let toned = match crate::tone::read_kept(&self.catalog, &self.blobs, &stop).await {
+            Ok(toned) => toned,
+            Err(err) => {
+                tracing::warn!("logos' tones can't be read now: {err}");
+                crate::tone::Toned::default()
+            }
+        };
+        self.announce(toned.works.into_iter().map(ArtworkOwner::Work).collect()).await;
+        let mut fetched = Fetched { toned: toned.logos, ..Fetched::default() };
         // Works' pictures this run tried and left, or passed over.
         let mut left = Vec::new();
         loop {
