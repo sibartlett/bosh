@@ -195,6 +195,16 @@
 .b-copy .sheet-info {
   padding: 0;
 }
+/* The actions' menus open over the page, so they keep the page's theme. */
+.b-copy [popover] {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] .b-copy [popover] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .b-copy [popover] {
+  color-scheme: dark;
+}
 .b-copy h1 {
   color: var(--color-on-night);
   font-size: clamp(30px, 3.4vw, 52px);
@@ -293,18 +303,18 @@
 .b-sheet .sheet-actions {
   margin-top: 20px;
 }
-.b-sheet .sheet-side dl {
-  display: grid;
-  grid-template-rows: auto auto;
-  grid-auto-flow: column;
-  justify-content: start;
-  column-gap: 40px;
-  margin-top: 16px;
-}
 .b-sheet .sheet-side dd {
   margin: 0;
 }
 @media (min-width: 681px) {
+  .b-sheet .sheet-side dl {
+    display: grid;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    justify-content: start;
+    column-gap: 40px;
+    margin-top: 16px;
+  }
   /* ?wide=hero: under the hero, only the byline and the facts, in a row. */
   .b-sheet.b-hero {
     display: flex;
@@ -414,7 +424,7 @@
     object-position: center;
     mask-image: linear-gradient(180deg, #000 58%, transparent);
   }
-  .b-lead.b-fallback {
+  .title .film-banner.b-lead.b-fallback {
     min-height: 210px;
     justify-content: flex-end;
   }
@@ -443,7 +453,7 @@
     margin-top: 10px;
     font-size: var(--text-xs);
   }
-  .film-sheet.b-sheet {
+  .title .film-sheet.b-sheet {
     padding-inline: 4px;
   }
   .b-sheet .sheet-actions {

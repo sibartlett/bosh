@@ -235,27 +235,41 @@
     if (!main || !actions || !story || !synopsis) return;
     const blurb = document.createElement("div");
     blurb.className = "b-blurb";
+    synopsis.id ||= "b-synopsis";
+    // Named apart from the actions' More menu.
     const more = document.createElement("button");
     more.type = "button";
     more.className = "link-button b-more";
-    more.textContent = "More";
-    more.setAttribute("aria-expanded", "false");
-    more.onclick = () => {
-      const open = blurb.classList.toggle("is-open");
-      more.setAttribute("aria-expanded", String(open));
+    more.setAttribute("aria-controls", synopsis.id);
+    const label = (open) => {
       more.textContent = open ? "Less" : "More";
+      more.setAttribute("aria-label", open ? "Less of the story" : "More of the story");
+      more.setAttribute("aria-expanded", String(open));
     };
+    label(false);
+    more.onclick = () => label(blurb.classList.toggle("is-open"));
+    // More only when the synopsis runs past its three lines: measured again
+    // as the width or the fonts change.
+    const measure = () => {
+      if (blurb.isConnected)
+        more.hidden = !blurb.classList.contains("is-open") && synopsis.scrollHeight <= synopsis.clientHeight + 1;
+    };
+    new ResizeObserver(measure).observe(synopsis);
+    document.fonts?.ready.then(measure);
+    // The notice that says why Play can't play (states.js) stays under it.
+    const notice = () => view.querySelector("#unavailable-note");
     const fit = () => {
       if (!copy.isConnected) return wideScreen.removeEventListener("change", fit);
       if (wideScreen.matches) {
         blurb.append(synopsis, more);
         copy.append(blurb, actions);
-        // More only when the synopsis runs past its three lines.
-        more.hidden = !blurb.classList.contains("is-open") && synopsis.scrollHeight <= synopsis.clientHeight + 1;
+        if (notice()) actions.after(notice());
+        measure();
       } else {
         story.prepend(synopsis);
         blurb.remove();
         main.insertBefore(actions, story);
+        if (notice()) actions.after(notice());
       }
     };
     wideScreen.addEventListener("change", fit);
