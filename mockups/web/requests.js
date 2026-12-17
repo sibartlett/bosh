@@ -1,0 +1,1525 @@
+// Requests through Radarr and Sonarr, and Discover (phase 7; DESIGN.md →
+// Requests and Discover; specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
+// specs/catalog.md#discover). Loaded after the feature scripts; it adds:
+//
+// - the one Request control and its states, on a work's page, a show's
+//   missing seasons, a box set's films that aren't here, a person's other
+//   work, More like this, Search everywhere, and My List;
+// - the page of a title that isn't here (#tmdb/<id>), which becomes the
+//   work's page, with its progress, once it's requested;
+// - Requests (#requests), Discover (#discover), and Settings → Automation.
+//
+// The mockup's switches, in the address:
+//   ?rq=off       No Radarr or Sonarr connection: nothing offers Request,
+//                 Discover shows only what's here, Settings has no Automation.
+//   ?rq=radarr    Only Radarr: films can be requested, shows can't.
+//   ?rq=trouble   Radarr can't be reached.
+//   ?rq=empty     Nobody has requested anything yet.
+//   ?discover=thin  Too little for Discover: it leaves the navigation.
+//
+// Titles that aren't here have TMDB's posters; the mockup stands its stock
+// pictures in for them, lettered with the title. Air and release dates of
+// titles that aren't here are made up. The real client gets all of this
+// from the server, which has already applied the profile's limits.
+(() => {
+  const esc = escapeText;
+  const params = new URLSearchParams(location.search);
+  const rqMode = params.get("rq") || "";
+  const thin = params.get("discover") === "thin";
+  const isTV = () => document.documentElement.classList.contains("tv");
+  const isPhone = () => matchMedia("(max-width: 680px)").matches;
+  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+  const P = {
+    request: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 8v8 M8 12h8",
+    ask: "M12 5v14 M5 12h14",
+    discover: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z",
+    requests: "M5 4h14v16H5z M9 9h6 M9 13h6 M9 17h3",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7.5V12l3 2",
+    search: "M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
+    arrive: "M3 12h11 M10 8l4 4-4 4 M14 4h6v16h-6",
+    sort: "M4 12h10 M4 7h16 M4 17h5",
+    alert: "M12 4 2.8 19.5h18.4z M12 10v4.5 M12 17.2h.01",
+    play: "M8 5.5v13l10-6.5z",
+    remove: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+    again: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5",
+    down: "M7 10l5 5 5-5",
+    plug: "M9 3v5 M15 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
+    film: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
+    tv: "M3 7h18v13H3z M8 2l4 5 4-5",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    right: "M9.5 6l6 6-6 6",
+  };
+  const ic = (name, cls = "rq-icon") =>
+    `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
+
+  // A live region of its own, for what changes after a press.
+  const live = document.createElement("p");
+  live.className = "sr-only";
+  live.setAttribute("role", "status");
+  document.body.append(live);
+  const say = (text) => {
+    live.textContent = "";
+    setTimeout(() => (live.textContent = text), 60);
+  };
+
+  /* ---------- The server's side: connections, libraries' import targets ---------- */
+
+  // Radarr and Sonarr connections (Settings → Automation). Root folder and
+  // quality profile are the connection's own; a library may name another
+  // of its root folders.
+  const RQ = {
+    connections:
+      rqMode === "off"
+        ? []
+        : [
+            {
+              id: "radarr",
+              kind: "radarr",
+              name: "Radarr",
+              address: "http://192.168.1.20:7878",
+              key: "a41f",
+              root: "/movies",
+              roots: [
+                ["/movies", "4.2 TB free"],
+                ["/kids", "4.2 TB free"],
+                ["/movies-4k", "1.1 TB free"],
+              ],
+              profile: "HD-1080p",
+              profiles: ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD", "HD - 720p/1080p"],
+              version: "5.14",
+              health: rqMode === "trouble" ? "unreachable" : "ok",
+              checked: "2 minutes ago",
+            },
+            ...(rqMode === "radarr"
+              ? []
+              : [
+                  {
+                    id: "sonarr",
+                    kind: "sonarr",
+                    name: "Sonarr",
+                    address: "http://192.168.1.20:8989",
+                    key: "7c02",
+                    root: "/tv",
+                    roots: [["/tv", "4.2 TB free"]],
+                    profile: "HD-1080p",
+                    profiles: ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"],
+                    version: "4.0",
+                    health: "warning",
+                    message: "No indexer is available with RSS sync on. Sonarr won't find new episodes as they air.",
+                    checked: "2 minutes ago",
+                  },
+                ]),
+          ],
+    // Each library's import target: the connection that takes its requests, and the root folder in it.
+    targets: {
+      library: { connection: "radarr", root: "/movies" },
+      "kids-movies": { connection: "radarr", root: "/kids" },
+      shows: { connection: "sonarr", root: "/tv" },
+    },
+    // Adding the first connection, before any is saved.
+    adding: null,
+    saved: "",
+  };
+  const conn = (id) => RQ.connections.find((c) => c.id === id);
+  const connected = () => RQ.connections.length > 0;
+  // The libraries a request of this kind could go to, for this profile.
+  const targetsFor = (kind) =>
+    accessibleLibraries.filter((l) => {
+      const t = RQ.targets[l.id];
+      if (!t || !conn(t.connection)) return false;
+      return kind === "show" ? l.id === "shows" : l.items !== undefined && l.id !== "shows";
+    });
+  // Kids and Theo have limits (kids.js), Robin a label limit (household.js):
+  // only a profile that sees the whole server meets titles that aren't here.
+  const limited = () => ["kids", "theo", "robin"].includes(mock.profile.id);
+  // The Wanting limit: an administrator's main profile always may; the
+  // mockup lets Alex and Jamie request, the others not.
+  const wanting = () => mock.profile.admin || ["alex", "jamie"].includes(mock.profile.id);
+  const mayRequest = () => connected() && wanting();
+  // Titles that aren't here: only with requests on, to a profile that may request and sees everything.
+  const beyond = () => mayRequest() && !limited();
+  const me = () => mock.profile.id;
+  const nameOf = (id) => (id === me() ? "you" : (sampleProfiles[id] || moreProfiles?.[id])?.name || id);
+
+  /* ---------- Titles that aren't here: TMDB references ---------- */
+
+  // [kind, title, year, stand-in picture, overview, release or air date if still to come]
+  const T = {
+    "tm-catching-fire": [
+      "movie",
+      "The Hunger Games: Catching Fire",
+      2013,
+      "forest.jpg",
+      "Katniss Everdeen and Peeta Mellark become targets of the Capitol after their victory in the 74th Hunger Games sparks a rebellion in the districts of Panem.",
+    ],
+    "tm-mockingjay-1": [
+      "movie",
+      "The Hunger Games: Mockingjay – Part 1",
+      2014,
+      "north.jpg",
+      "Katniss Everdeen reluctantly becomes the symbol of a mass rebellion against the autocratic Capitol.",
+    ],
+    "tm-mockingjay-2": [
+      "movie",
+      "The Hunger Games: Mockingjay – Part 2",
+      2015,
+      "night.jpg",
+      "With the nation of Panem in a full scale war, Katniss confronts President Snow in the final showdown.",
+    ],
+    "tm-sunrise": [
+      "movie",
+      "The Hunger Games: Sunrise on the Reaping",
+      2026,
+      "tide.jpg",
+      "Twenty-four years before the events of The Hunger Games, the Second Quarter Quell calls twice the tributes into the arena.",
+    ],
+    "tm-home-alone-3": [
+      "movie",
+      "Home Alone 3",
+      1997,
+      "city.jpg",
+      "Alex Pruitt, home with chickenpox, finds himself the only one who can stop a gang of international spies.",
+    ],
+    "tm-dune-2": [
+      "movie",
+      "Dune: Part Two",
+      2024,
+      "lake.jpg",
+      "Paul Atreides unites with Chani and the Fremen while on a warpath of revenge against the conspirators who destroyed his family.",
+    ],
+    "tm-dune-3": [
+      "movie",
+      "Dune: Part Three",
+      2026,
+      "north.jpg",
+      "Paul Atreides, now emperor, faces the war his visions foretold.",
+      "2026-12-18",
+    ],
+    "tm-arrival": [
+      "movie",
+      "Arrival",
+      2016,
+      "tide.jpg",
+      "A linguist works with the military to communicate with alien lifeforms after twelve mysterious spacecraft appear around the world.",
+    ],
+    "tm-interstellar": [
+      "movie",
+      "Interstellar",
+      2014,
+      "night.jpg",
+      "A team of explorers travels through a wormhole in space in an attempt to ensure humanity's survival.",
+    ],
+    "tm-inception": [
+      "movie",
+      "Inception",
+      2010,
+      "city.jpg",
+      "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea.",
+    ],
+    "tm-oppenheimer": [
+      "movie",
+      "Oppenheimer",
+      2023,
+      "lake.jpg",
+      "The story of J. Robert Oppenheimer's role in the development of the atomic bomb during World War II.",
+    ],
+    "tm-past-lives": [
+      "movie",
+      "Past Lives",
+      2023,
+      "forest.jpg",
+      "Two deeply connected childhood friends are wrested apart, then reunited for one fateful week twenty years later.",
+    ],
+    "tm-paddington-2": [
+      "movie",
+      "Paddington 2",
+      2017,
+      "city.jpg",
+      "Paddington picks up a series of odd jobs to buy the perfect present for his Aunt Lucy's birthday, only for it to be stolen.",
+    ],
+    "tm-silver-linings": [
+      "movie",
+      "Silver Linings Playbook",
+      2012,
+      "tide.jpg",
+      "After a stint in a mental institution, Pat Solitano moves back in with his parents and tries to reconcile with his ex-wife.",
+    ],
+    "tm-martian": [
+      "movie",
+      "The Martian",
+      2015,
+      "north.jpg",
+      "An astronaut stranded on Mars must find a way to survive and signal to Earth that he is alive.",
+    ],
+    "tm-knives-out": [
+      "movie",
+      "Knives Out",
+      2019,
+      "night.jpg",
+      "A detective investigates the death of a patriarch of an eccentric, combative family.",
+    ],
+    "tm-andor": [
+      "show",
+      "Andor",
+      2022,
+      "night.jpg",
+      "The tale of the burgeoning rebellion against the Empire, and how people and planets became involved.",
+    ],
+    "tm-the-bear": [
+      "show",
+      "The Bear",
+      2022,
+      "city.jpg",
+      "A young chef from the fine dining world comes home to Chicago to run his family's sandwich shop.",
+    ],
+    "tm-bad-sisters": [
+      "show",
+      "Bad Sisters",
+      2022,
+      "tide.jpg",
+      "The Garvey sisters have always looked out for one another. When one of their husbands turns up dead, the brothers-in-law investigate.",
+    ],
+    "tm-shogun": [
+      "show",
+      "Shōgun",
+      2024,
+      "lake.jpg",
+      "In Japan in the year 1600, Lord Yoshii Toranaga fights for his life as his enemies on the Council of Regents unite against him.",
+    ],
+    "tm-mr-robot": [
+      "show",
+      "Mr. Robot",
+      2015,
+      "forest.jpg",
+      "A cyber-security engineer is recruited by a mysterious anarchist to join a group of hacktivists.",
+    ],
+  };
+  // A show's seasons, as TMDB lists them, for the season choice.
+  const seasonsOf = {
+    "tm-andor": [1, 2],
+    "tm-the-bear": [1, 2, 3, 4],
+    "tm-bad-sisters": [1, 2],
+    "tm-shogun": [1],
+    "tm-mr-robot": [1, 2, 3, 4],
+  };
+  // A box set's films that aren't here, by their title (box-sets.js keeps them without ids).
+  const byTitle = Object.fromEntries(Object.entries(T).map(([id, t]) => [t[1].toLowerCase(), id]));
+  byTitle["the hunger games: catching fire"] = "tm-catching-fire";
+
+  /* ---------- Requests, and the wants they made ---------- */
+
+  // state: requested · searching · downloading · importing · available · failed
+  const R = {
+    list:
+      rqMode === "empty" || rqMode === "off"
+        ? []
+        : [
+            {
+              id: "r1",
+              ref: "tm-dune-2",
+              library: "library",
+              by: ["simon", "alex"],
+              state: "downloading",
+              pct: 42,
+              left: "about 25 min",
+              when: "2 hours ago",
+            },
+            {
+              id: "r2",
+              ref: "tm-andor",
+              what: "Season 2",
+              library: "shows",
+              by: ["alex"],
+              state: "importing",
+              when: "this morning",
+            },
+            {
+              id: "r3",
+              ref: "tm-dune-3",
+              library: "library",
+              by: ["simon"],
+              state: "requested",
+              when: "3 days ago",
+            },
+            {
+              id: "r4",
+              ref: "show-silo",
+              what: "Season 3",
+              library: "shows",
+              by: ["simon"],
+              state: "searching",
+              when: "yesterday",
+            },
+            {
+              id: "r5",
+              ref: "tm-past-lives",
+              library: "library",
+              by: ["alex"],
+              state: "failed",
+              why: "Radarr found no copy that fits its HD-1080p profile.",
+              plain: "No copy turned up in the quality this server takes.",
+              when: "2 days ago",
+            },
+            {
+              id: "r6",
+              ref: "film-1880810604",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "4 days ago",
+              done: "yesterday",
+            },
+            {
+              id: "r7",
+              ref: "tm-the-bear",
+              what: "Coming episodes",
+              library: "shows",
+              by: ["robin"],
+              state: "requested",
+              when: "last week",
+            },
+          ],
+  };
+  // A request for a title only one of the household asked for.
+  const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
+  const mine = (r) => r.by.includes(me());
+  const titleOf = (ref) => {
+    if (T[ref]) return { kind: T[ref][0], title: T[ref][1], year: T[ref][2], art: T[ref][3] };
+    const f = films.find((x) => x[0] === ref);
+    if (f)
+      return { kind: "movie", title: bareTitle(f[1], f[2]), year: f[2], poster: `${f[0]}.jpg`, here: `#title/${f[0]}` };
+    const s = shows.find((x) => x.id === ref);
+    if (s) return { kind: "show", title: s.title, year: s.year, poster: s.poster, here: `#show/${s.id}` };
+    return { kind: "movie", title: ref, year: "" };
+  };
+  const libName = (id) =>
+    accessibleLibraries.find((l) => l.id === id)?.name || serverSample.libraries.find((l) => l.id === id)?.name || id;
+  const dateLabel = (iso) =>
+    new Intl.DateTimeFormat("en", { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(iso));
+
+  // What a state says: its words, a line under them, and its tone.
+  function stateText(r) {
+    const t = T[r.ref];
+    const comes = t?.[5] && t[5] > today ? t[5] : "";
+    switch (r.state) {
+      case "requested":
+        return {
+          head: "Requested",
+          sub: comes
+            ? `Out ${dateLabel(comes)}`
+            : r.what === "Coming episodes"
+              ? "As each one airs"
+              : "Waiting for a copy",
+          tone: "wait",
+          icon: "clock",
+        };
+      case "searching":
+        return { head: "Looking for a copy", sub: "", tone: "wait", icon: "search" };
+      case "downloading":
+        return {
+          head: `On its way · ${r.pct}%`,
+          sub: r.left ? `${r.left[0].toUpperCase()}${r.left.slice(1)} left` : "",
+          tone: "go",
+          icon: "arrive",
+        };
+      case "importing":
+        return { head: `Adding to ${libName(r.library)}`, sub: "Almost ready", tone: "go", icon: "arrive" };
+      case "available":
+        return { head: "Ready to watch", sub: r.done ? `Since ${r.done}` : "", tone: "done", icon: "check" };
+      case "failed":
+        // Radarr's or Sonarr's own words are for administrators; others get what it means.
+        return { head: "Couldn’t get it", sub: (mock.admin ? r.why : r.plain) || "", tone: "bad", icon: "alert" };
+    }
+    return { head: "", sub: "", tone: "", icon: "clock" };
+  }
+  const whoAsked = (r) => {
+    const names = r.by.map(nameOf);
+    const list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0];
+    return `Requested by ${list}`;
+  };
+
+  /* ---------- Asking: what's requested, and where to ---------- */
+
+  let seq = 10;
+  function ask(ref, { library, what } = {}) {
+    const kind = titleOf(ref).kind;
+    const libs = targetsFor(kind);
+    const lib = library || libs[0]?.id;
+    const had = R.list.find((r) => r.ref === ref && r.state === "failed");
+    if (had) {
+      had.state = "requested";
+      had.why = "";
+      if (!had.by.includes(me())) had.by.push(me());
+    } else {
+      const same = R.list.find((r) => r.ref === ref && r.library === lib && r.state !== "available");
+      if (same) {
+        if (!same.by.includes(me())) same.by.push(me());
+      } else
+        R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
+    }
+    say(`Requested ${titleOf(ref).title}${libs.length > 1 ? ` for ${libName(lib)}` : ""}.`);
+  }
+  function removeRequest(id) {
+    const r = R.list.find((x) => x.id === id);
+    if (!r) return;
+    const t = titleOf(r.ref).title;
+    // Your own request takes you off the want; an administrator's Remove takes the whole request.
+    if (r.by.length > 1 && mine(r) && !mock.admin) r.by = r.by.filter((p) => p !== me());
+    else R.list.splice(R.list.indexOf(r), 1);
+    say(`Removed the request for ${t}.`);
+  }
+
+  // The choice a Request button opens, when it has one: a show's seasons,
+  // and, with more than one library to go to, which.
+  let menuSeq = 0;
+  // A button that opens the choice, followed by the choice: `button(id)` draws the button.
+  const withMenu = (ref, opts, button) => {
+    const menu = choiceMenu(ref, opts);
+    return button(menu.match(/id="([^"]+)"/)[1]) + menu;
+  };
+  function choiceMenu(ref, { seasons, missing } = {}) {
+    const kind = titleOf(ref).kind;
+    const libs = targetsFor(kind);
+    // A title can be met twice on one page (Discover's rows), so each menu has its own id.
+    const id = `rq-menu-${ref}-${++menuSeq}`;
+    const libChoice =
+      libs.length > 1
+        ? `<fieldset class="rq-field"><legend>Add it to</legend>${libs
+            .map(
+              (l, i) =>
+                `<label class="rq-opt"><input type="radio" name="rq-lib" value="${l.id}"${i === 0 ? " checked" : ""}><span>${esc(l.name)}</span></label>`,
+            )
+            .join("")}</fieldset>`
+        : "";
+    const showChoice =
+      kind === "show"
+        ? `<fieldset class="rq-field"><legend>Which episodes</legend>
+        ${
+          missing
+            ? missing
+                .map(
+                  (n, i) =>
+                    `<label class="rq-opt"><input type="radio" name="rq-what" value="Season ${n}"${i === 0 ? " checked" : ""}><span>Season ${n}<small>${missingNote(ref, n) || "Every episode"}</small></span></label>`,
+                )
+                .join("") +
+              (missing.length > 1
+                ? `<label class="rq-opt"><input type="radio" name="rq-what" value="Every missing season"><span>Everything that isn’t here<small>${missing.map((n) => `Season ${n}`).join(" and ")}</small></span></label>`
+                : "")
+            : `<label class="rq-opt"><input type="radio" name="rq-what" value="Whole show" checked><span>All of it<small>Every season, and new ones as they come</small></span></label>`
+        }
+        <label class="rq-opt"><input type="radio" name="rq-what" value="Coming episodes"><span>Only what’s still to come<small>From the next episode on</small></span></label>
+        ${
+          !missing && seasons?.length > 1
+            ? `<label class="rq-opt"><input type="radio" name="rq-what" value="seasons"><span>Some seasons</span></label>
+        <div class="rq-seasons" role="group" aria-label="Seasons">${seasons
+          .map(
+            (n) =>
+              `<label class="rq-check"><input type="checkbox" name="rq-season" value="${n}"${n === seasons.at(-1) ? " checked" : ""}><span>Season ${n}</span></label>`,
+          )
+          .join("")}</div>`
+            : ""
+        }</fieldset>`
+        : "";
+    return `<div class="flyout more-menu rq-menu" id="${id}" popover aria-label="Request ${esc(titleOf(ref).title)}">
+      <form class="rq-form" data-rq-form="${ref}">${showChoice}${libChoice}
+        <div class="rq-form-actions"><button class="btn primary rq-send">Request</button><button type="button" class="btn quiet" popovertarget="${id}" popovertargetaction="hide">Cancel</button></div>
+      </form></div>`;
+  }
+  // A season's line in the choice, for a show here: how much of it is missing.
+  const missingNote = (ref, n) => {
+    const show = shows.find((s) => s.id === ref);
+    if (!show) return "";
+    return allMissing(show, n) ? "Every episode" : `Its ${plural(missingCount(show, n), "episode")} that aren’t here`;
+  };
+  const needsChoice = (ref) => titleOf(ref).kind === "show" || targetsFor(titleOf(ref).kind).length > 1;
+
+  /* ---------- The Request control, in two sizes ---------- */
+
+  // On a page, over the art: the on-art Request, or the request's state.
+  function heroControl(ref, opts = {}) {
+    const kind = titleOf(ref).kind;
+    const r = wantOf(ref);
+    if (r) return heroState(r);
+    if (!mayRequest() || (!opts.missing && !beyond()) || !targetsFor(kind).length) return "";
+    const label = opts.label || "Request";
+    if (needsChoice(ref))
+      return withMenu(
+        ref,
+        opts,
+        (id) =>
+          `<button class="action rq-ask" popovertarget="${id}" aria-haspopup="true">${ic("request", "rq-icon on-art")}${label}${ic("down", "rq-icon rq-caret")}</button>`,
+      );
+    return `<button class="action rq-ask" data-rq-ask="${ref}">${ic("request", "rq-icon on-art")}${label}</button>`;
+  }
+  function heroState(r) {
+    const s = stateText(r);
+    const bar =
+      r.state === "downloading"
+        ? `<progress max="100" value="${r.pct}" aria-label="On its way"></progress>`
+        : r.state === "importing" || r.state === "searching"
+          ? `<span class="rq-busy" aria-hidden="true"></span>`
+          : "";
+    const where = targetsFor(titleOf(r.ref).kind).length > 1 ? ` · for ${esc(libName(r.library))}` : "";
+    return `<div class="rq-status is-${s.tone}" data-rq-status="${r.id}">
+      <p class="rq-status-head">${ic(s.icon)}<span>${esc(s.head)}</span></p>
+      ${bar}
+      <p class="rq-status-sub">${[s.sub && esc(s.sub), (r.what ? esc(r.what) + " · " : "") + esc(whoAsked(r)) + where].filter(Boolean).join("<br>")}</p>
+      <div class="rq-status-actions">${r.state === "failed" && wanting() ? `<button class="action rq-ask" data-rq-ask="${r.ref}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
+    </div>`;
+  }
+
+  // Remove, beside My List: the asker's own, or anyone's for an administrator.
+  function removeControl(ref) {
+    const r = wantOf(ref);
+    if (!r || !(mine(r) || mock.admin)) return "";
+    return `<button type="button" class="sheet-secondary rq-remove" data-rq-remove="${r.id}">${ic("remove", "icon")}Remove request</button>`;
+  }
+
+  // On a card: a small Request under the title, or the state in a line.
+  function cardControl(ref) {
+    const r = wantOf(ref);
+    if (r) {
+      const s = stateText(r);
+      // A card is narrow: being added says only that it's nearly there.
+      const head = r.state === "importing" ? "Almost ready" : s.head;
+      return `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
+    }
+    if (!mayRequest() || !targetsFor(titleOf(ref).kind).length) return "";
+    if (needsChoice(ref))
+      return withMenu(
+        ref,
+        { seasons: seasonsOf[ref] },
+        (id) =>
+          `<button type="button" class="rq-small" popovertarget="${id}" aria-label="Request ${esc(titleOf(ref).title)}">${ic("request")}Request</button>`,
+      );
+    return `<button type="button" class="rq-small" data-rq-ask="${ref}" aria-label="Request ${esc(titleOf(ref).title)}">${ic("request")}Request</button>`;
+  }
+  // The stand-in for TMDB's poster: a stock picture, lettered as a poster is.
+  const standIn = (ref, cls = "") => {
+    const t = T[ref];
+    return `<span class="cover rq-cover ${cls}"><img src="${t[3]}" alt="" loading="lazy"><span class="rq-letter" aria-hidden="true">${esc(t[1])}</span></span>`;
+  };
+  // A title that isn't here, as a card: its poster, title, year and "Not here", then Request.
+  function notHereCard(ref, part = "") {
+    const t = T[ref];
+    if (!t) return "";
+    const r = wantOf(ref);
+    const mark = r ? "" : " · Not here";
+    const progress =
+      r?.state === "downloading"
+        ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
+        : "";
+    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : ", not here"}">${standIn(ref).replace("</span></span>", `</span>${progress}</span>`)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
+  }
+
+  /* ---------- The page of a title that isn't here ---------- */
+
+  // Not offered for want of Radarr or Sonarr: an administrator is shown where to add it.
+  const setUp = (kind) => {
+    const want = kind === "show" ? "sonarr" : "radarr";
+    if (!mock.admin || RQ.connections.some((c) => c.kind === want)) return "";
+    return `<a class="sheet-secondary" href="#settings/automation/new/${want}">${ic("ask", "icon")}Add ${kindName(want)}</a>`;
+  };
+  function tmdbPage([, ref]) {
+    const t = T[ref];
+    if (!t || !beyond()) {
+      view.className = "library";
+      view.innerHTML = emptyState(
+        "search",
+        "Nothing here",
+        "This title isn’t on this server.",
+        '<a class="empty-link" href="#search">Search</a>',
+        "h1",
+      );
+      return;
+    }
+    const [kind, title, year, art, overview, comes] = t;
+    const r = wantOf(ref);
+    // Once it's requested the work is placed in its library, so the page goes back there.
+    const back = r
+      ? [`#${r.library}`, libName(r.library)]
+      : [history.length > 1 ? "javascript:history.back()" : "#discover", "Back"];
+    const facts = [
+      `<span class="media-meta">${year}</span>`,
+      `<span>${kind === "show" ? `${plural(seasonsOf[ref]?.length || 1, "season")}` : "Film"}</span>`,
+      comes && comes > today ? `<span>Out ${dateLabel(comes)}</span>` : "",
+      r ? "" : `<span class="rq-not-here">Not here</span>`,
+    ]
+      .filter(Boolean)
+      .join('<span aria-hidden="true">·</span>');
+    const onList = myListRefs.has(ref);
+    const actions = `<div class="sheet-actions rq-actions">${heroControl(ref, { seasons: seasonsOf[ref] })}<button class="sheet-secondary" data-rq-list="${ref}" aria-pressed="${onList}">${onList ? ic("check", "icon") + "In My List" : ic("ask", "icon") + "My List"}</button>${removeControl(ref)}${setUp(kind)}</div>`;
+    const story = `<p id="rq-synopsis">${esc(overview)}</p>`;
+    view.className = "title rq-page";
+    const phone = isPhone();
+    view.innerHTML = `<div class="film-banner b-lead b-hero b-fallback rq-banner" data-fallback="blur">
+      <img class="b-blur" src="${art}" alt="">
+      <a href="${back[0]}" class="back">← ${esc(back[1])}</a>
+      <div class="b-copy">
+        <div class="sheet-info"><h1>${esc(title)}</h1><div class="sheet-facts">${facts}</div></div>
+        ${phone ? "" : `<div class="b-blurb rq-blurb">${story}</div>${actions}`}
+      </div>
+      <div class="rq-poster">${standIn(ref, "rq-poster-art")}</div>
+    </div>
+    ${phone ? `<section class="film-sheet rq-sheet">${actions}<section class="sheet-story">${story}</section></section>` : ""}`;
+  }
+
+  /* ---------- The places a title that isn't here is met ---------- */
+
+  // More like this: TMDB's recommendations, here or not, best first.
+  const LIKE = {
+    "film-521035514": ["tm-catching-fire", "tm-dune-2", "tm-arrival"],
+    "film-6821732138": ["tm-oppenheimer", "tm-interstellar", "tm-dune-2"],
+    "film-1880810604": ["tm-martian", "tm-arrival", "tm-interstellar"],
+    "film-1538251548": ["tm-inception", "tm-interstellar", "tm-oppenheimer"],
+    "show-slow-horses": ["tm-bad-sisters", "tm-andor", "tm-mr-robot"],
+    "show-silo": ["tm-andor", "tm-shogun"],
+  };
+  // A person's other work, fetched with their details when the page is first opened.
+  const OTHER = {
+    "jennifer-lawrence": [
+      ["tm-catching-fire", "Katniss Everdeen"],
+      ["tm-mockingjay-1", "Katniss Everdeen"],
+      ["tm-mockingjay-2", "Katniss Everdeen"],
+      ["tm-silver-linings", "Tiffany Maxwell"],
+    ],
+    "christopher-nolan": [
+      ["tm-oppenheimer", "Director, Writer"],
+      ["tm-interstellar", "Director, Writer"],
+      ["tm-inception", "Director, Writer"],
+    ],
+    "matt-damon": [
+      ["tm-martian", "Mark Watney"],
+      ["tm-oppenheimer", "Leslie Groves"],
+      ["tm-interstellar", "Dr. Mann"],
+    ],
+  };
+  // My List can keep a title that isn't here.
+  const myListRefs = new Set(rqMode === "off" ? [] : ["tm-interstellar", "tm-shogun"]);
+  // Search everywhere: TMDB's results for a query, the libraries' own left out.
+  function tmdbSearch(q) {
+    q = q.toLowerCase();
+    return Object.keys(T).filter((ref) => T[ref][1].toLowerCase().includes(q));
+  }
+
+  function moreLikeThis(id) {
+    const row = view.querySelector(".lo-like .poster-row");
+    const refs = LIKE[id];
+    if (!beyond() || !refs) return;
+    if (!row || row.querySelector(".rq-card")) return;
+    // Mixed in by their place in TMDB's order: here, the second, fourth and sixth.
+    const cards = [...row.children];
+    refs.forEach((ref, i) => {
+      const at = cards[i * 2 + 1];
+      const html = notHereCard(ref);
+      if (at) at.insertAdjacentHTML("afterend", html);
+      else row.insertAdjacentHTML("beforeend", html);
+    });
+  }
+  function personOther(id) {
+    const list = OTHER[id];
+    if (!beyond() || !list || view.querySelector(".rq-other")) return;
+    view
+      .querySelector(".person-works")
+      ?.insertAdjacentHTML(
+        "afterend",
+        `<section class="person-works rq-other" aria-labelledby="rq-other-h"><div class="person-works-head"><h2 id="rq-other-h">Not here <span class="credit-count">${plural(list.length, "title")}</span></h2></div><div class="grid">${list.map(([ref, part]) => notHereCard(ref, part)).join("")}</div></section>`,
+      );
+  }
+  function boxSetMissing() {
+    if (!beyond()) return;
+    view.querySelectorAll(".bs-missing").forEach((li) => {
+      if (li.querySelector(".rq-small, .rq-line")) return;
+      const title = li.querySelector("strong")?.textContent || "";
+      const ref = byTitle[title.toLowerCase()];
+      if (!ref) return;
+      const r = wantOf(ref);
+      if (r) {
+        li.querySelector("small").innerHTML = `<span class="media-meta">${T[ref][2]}</span>`;
+        li.setAttribute("aria-label", `${title}, ${T[ref][2]}, ${stateText(r).head}`);
+      }
+      li.insertAdjacentHTML("beforeend", cardControl(ref));
+    });
+  }
+  function myListExtra() {
+    if (!beyond() || !myListRefs.size) return;
+    const cards = [...myListRefs].map((ref) => notHereCard(ref)).join("");
+    const grid = view.querySelector(".grid");
+    if (grid) grid.insertAdjacentHTML("beforeend", cards);
+    else
+      view
+        .querySelector(".empty-state")
+        ?.replaceWith(Object.assign(document.createElement("div"), { className: "grid", innerHTML: cards }));
+  }
+  // Below the results, or in place of "No matches": look beyond the libraries.
+  function searchEverywhere(parts) {
+    if (!beyond() || view.querySelector(".rq-everywhere")) return;
+    let q = "";
+    try {
+      q = decodeURIComponent(parts[1] || "");
+    } catch {}
+    if (!q) return;
+    const base = "#search/" + encodeURIComponent(q);
+    const on = parts[2] === "everywhere";
+    if (!on) {
+      const empty = view.querySelector(".empty-state");
+      const action = `<div class="rq-everywhere"><a class="btn secondary" href="${base}/everywhere">${ic("search")}Search everywhere</a><p>Films and shows that aren’t here, to request</p></div>`;
+      // With nothing here, looking beyond is the way on: it leads, and Edit search follows.
+      if (empty) {
+        empty.querySelector("a.empty-link")?.remove();
+        empty.querySelector("[data-edit-search]")?.classList.add("empty-link");
+        empty
+          .querySelector("[data-edit-search]")
+          ?.insertAdjacentHTML(
+            "beforebegin",
+            `<a class="rq-go-everywhere" href="${base}/everywhere">Search everywhere</a>`,
+          );
+      } else view.insertAdjacentHTML("beforeend", action);
+      return;
+    }
+    const found = tmdbSearch(q);
+    const empty = view.querySelector(".empty-state");
+    if (empty) {
+      // Nothing in the libraries: what's elsewhere is the page.
+      view.innerHTML = `<div class="library-head search-head"><div class="search-line"><h1>Results for “${esc(q)}”</h1><p class="result-count" role="status">None here · ${plural(found.length, "elsewhere", "elsewhere")}</p></div></div>`;
+    }
+    view.insertAdjacentHTML(
+      "beforeend",
+      found.length
+        ? `<section class="movie-shelf rq-everywhere rq-elsewhere" aria-labelledby="rq-else-h"><div class="heading"><h2 id="rq-else-h">Not here</h2><span class="rq-count">${plural(found.length, "title")}</span></div><div class="grid">${found.map((ref) => notHereCard(ref)).join("")}</div></section>`
+        : `<section class="rq-everywhere rq-none"><p>Nothing called “${esc(q)}” elsewhere either.</p></section>`,
+    );
+  }
+
+  /* ---------- A show here, with seasons that aren't ---------- */
+
+  // Silo: season 2 is partly here (episodes 7 and 8, shows.js); the mockup
+  // takes season 3's files away, so it's a whole season that isn't here.
+  const silo = shows.find((s) => s.id === "show-silo");
+  silo?.seasons.find((s) => s.number === 3)?.episodes.forEach((e) => (e[6] = { ...e[6], missing: true }));
+  const missingSeasons = (show) =>
+    show.seasons
+      .filter((s) => s.number > 0 && s.episodes.some((e) => e[6]?.missing && e[3] <= today))
+      .map((s) => s.number);
+  const episodesOf = (show, n) => show.seasons.find((s) => s.number === n)?.episodes || [];
+  const allMissing = (show, n) => episodesOf(show, n).every((e) => e[6]?.missing);
+  const missingCount = (show, n) => episodesOf(show, n).filter((e) => e[6]?.missing).length;
+  function showPage(id, season) {
+    const show = shows.find((s) => s.id === id);
+    if (!show || !mayRequest() || !targetsFor("show").length) return;
+    const missing = missingSeasons(show);
+    if (!missing.length) return;
+    // The hero: Request beside My List, until every missing season is asked for.
+    const open = missing.filter(
+      (n) => !R.list.some((r) => r.ref === id && (r.what === `Season ${n}` || r.what === "Every missing season")),
+    );
+    const actions = view.querySelector(".sheet-actions");
+    if (open.length && actions && !actions.querySelector(".rq-ask-quiet")) {
+      const list = actions.querySelector("[data-save-film], .sheet-secondary:not(.tv-start)");
+      list?.insertAdjacentHTML(
+        "beforebegin",
+        withMenu(
+          id,
+          { missing: open },
+          (m) =>
+            `<button class="sheet-secondary rq-ask-quiet" popovertarget="${m}" aria-haspopup="true">${ic("request", "icon")}Request</button>`,
+        ),
+      );
+    }
+    // The season in view: its state, or Request for its missing episodes.
+    const n =
+      Number(season?.replace("season-", "")) ||
+      Number(view.querySelector(".season-tabs [aria-selected=true]")?.dataset.season);
+    const r = R.list.find((x) => x.ref === id && (x.what === `Season ${n}` || x.what === "Every missing season"));
+    // Each tile of a season that isn't all here carries a mark.
+    view.querySelectorAll(".season-tabs [data-season]").forEach((tab) => {
+      const k = Number(tab.dataset.season);
+      if (!missing.includes(k) || tab.querySelector(".rq-tab-mark")) return;
+      const got = R.list.find((x) => x.ref === id && (x.what === `Season ${k}` || x.what === "Every missing season"));
+      const all = allMissing(show, k);
+      tab.insertAdjacentHTML(
+        "beforeend",
+        `<small class="rq-tab-mark${got ? " is-asked" : ""}">${got ? stateText(got).head.replace(/ · .*/, "") : all ? "Not here" : "Partly here"}</small>`,
+      );
+      if (all && !got) tab.classList.add("rq-tab-absent");
+    });
+    if (!missing.includes(n)) return;
+    const html = r
+      ? `<div class="rq-season is-${stateText(r).tone}">${ic(stateText(r).icon)}<p><strong>${esc(stateText(r).head)}</strong><span>${esc(whoAsked(r))}</span></p>${mine(r) || mock.admin ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">Remove request</button>` : ""}</div>`
+      : `<div class="rq-season">${ic("request")}<p><strong>${allMissing(show, n) ? "This season isn’t here" : `${missingCount(show, n)} episodes aren’t here`}</strong></p><button type="button" class="btn secondary small" data-rq-season="${id}/${n}">Request season ${n}</button></div>`;
+    if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
+  }
+
+  /* ---------- Requests ---------- */
+
+  let reqView = "mine";
+  function requestsPage([, sub]) {
+    if (!wanting() && !mock.admin) {
+      view.className = "library";
+      view.innerHTML = emptyState(
+        "search",
+        "Nothing here",
+        "Requests are for profiles that may ask for titles.",
+        '<a class="empty-link" href="#home">Go to Home</a>',
+        "h1",
+      );
+      return;
+    }
+    reqView = mock.admin && sub === "everyone" ? "everyone" : "mine";
+    const shown = R.list.filter((r) => reqView === "everyone" || mine(r));
+    const order = ["failed", "downloading", "importing", "searching", "requested", "available"];
+    const groups = [
+      ["Couldn’t get", shown.filter((r) => r.state === "failed")],
+      [
+        "On the way",
+        shown
+          .filter((r) => ["requested", "searching", "downloading", "importing"].includes(r.state))
+          .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)),
+      ],
+      ["Ready to watch", shown.filter((r) => r.state === "available")],
+    ].filter(([, rows]) => rows.length);
+    const seg = mock.admin
+      ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(mine).length}</small></a><a href="#requests/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
+      : "";
+    view.className = "library rq-requests";
+    const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${seg}</div>`;
+    if (!groups.length) {
+      view.innerHTML =
+        head +
+        emptyState(
+          "search",
+          reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
+          beyond()
+            ? "Request a film or show from its page, from Search, or from Discover."
+            : "Request a missing season from its show’s page.",
+          beyond() ? `<a class="empty-link" href="#discover">Go to Discover</a>` : "",
+        ).replace(/<path d="[^"]*"/, `<path d="${P.requests}"`);
+      return;
+    }
+    view.innerHTML =
+      head +
+      groups
+        .map(
+          ([label, rows]) =>
+            `<section class="rq-group" aria-labelledby="rq-g-${label.length}"><h2 id="rq-g-${label.length}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
+        )
+        .join("");
+  }
+  function requestRow(r) {
+    const t = titleOf(r.ref);
+    const s = stateText(r);
+    const href = t.here || `#tmdb/${r.ref}`;
+    const pic = t.poster
+      ? `<span class="cover rq-thumb"><img src="${t.poster}" alt="" loading="lazy"></span>`
+      : standIn(r.ref, "rq-thumb");
+    const what = [t.kind === "show" ? r.what || "Whole show" : "", `For ${libName(r.library)}`]
+      .filter(Boolean)
+      .join(" · ");
+    const others =
+      reqView === "everyone" || r.by.length > 1
+        ? `<span class="rq-by">${esc(whoAsked(r))}, ${esc(r.when)}</span>`
+        : `<span class="rq-by">Requested ${esc(r.when)}</span>`;
+    const bar =
+      r.state === "downloading"
+        ? `<progress max="100" value="${r.pct}" aria-label="${esc(t.title)}: on its way"></progress>`
+        : "";
+    const canRemove = mine(r) || mock.admin;
+    const actions = [
+      r.state === "available" ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
+      r.state === "failed" && wanting()
+        ? `<button type="button" class="btn secondary small" data-rq-ask="${r.ref}">${ic("again")}Request again</button>`
+        : "",
+      canRemove && r.state !== "available"
+        ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">Remove</button>`
+        : "",
+    ].join("");
+    return `<li class="rq-row is-${s.tone}">
+      <a class="rq-row-art" href="${href}" tabindex="-1" aria-hidden="true">${pic}</a>
+      <div class="rq-row-main"><a class="rq-row-title" href="${href}">${esc(t.title)} <span class="media-meta">${t.year}</span></a><span class="rq-row-what">${esc(what)}</span>${others}</div>
+      <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(s.head)}</span></p>${bar}${s.sub ? `<p class="rq-row-sub">${esc(s.sub)}</p>` : ""}</div>
+      <div class="rq-row-actions">${actions}</div>
+    </li>`;
+  }
+
+  /* ---------- Discover ---------- */
+
+  const filmById = (id) => films.find((f) => f[0] === id);
+  const card = (item) => {
+    if (typeof item !== "string") return "";
+    if (T[item]) return beyond() ? notHereCard(item) : "";
+    if (item.startsWith("show-")) {
+      const s = shows.find((x) => x.id === item);
+      return s ? showEntry(s) : "";
+    }
+    const f = filmById(item);
+    return f ? entry(f) : "";
+  };
+  // The rows, in order: what's new everywhere, then what's personal, then
+  // the libraries' own. With requests on, TMDB's lists hold what isn't here.
+  function discoverRows() {
+    const unwatched = films.filter((f) => formats[f[0]]?.[0] !== "Watched").map((f) => f[0]);
+    const onRows = [
+      [
+        "Trending this week",
+        [
+          "tm-dune-2",
+          "film-6821732138",
+          "tm-andor",
+          "film-1880810604",
+          "tm-oppenheimer",
+          "show-slow-horses",
+          "tm-past-lives",
+          "film-6793590242",
+          "tm-shogun",
+          "tm-knives-out",
+          "film-6808034868",
+        ],
+      ],
+      [
+        "Because you watched Tenet",
+        [
+          "tm-inception",
+          "film-6821732138",
+          "tm-interstellar",
+          "film-1896844187",
+          "tm-arrival",
+          "film-6830390267",
+          "tm-martian",
+          "film-6786409023",
+        ],
+      ],
+      [
+        "Coming soon",
+        [
+          "tm-dune-3",
+          "tm-sunrise",
+          "show-stick",
+          "tm-the-bear",
+          "film-6779829484",
+          "film-6791110621",
+          "show-ted-lasso",
+        ],
+      ],
+      [
+        "Highly rated, not seen yet",
+        ["show-silo", "tm-paddington-2", ...unwatched.slice(0, 4), "tm-mr-robot", ...unwatched.slice(4, 7)],
+      ],
+      [
+        "Popular",
+        [
+          "film-6808370288",
+          "tm-bad-sisters",
+          "film-6807575287",
+          "tm-knives-out",
+          "film-6801608783",
+          "show-dark-matter",
+          "tm-the-bear",
+          "film-6805025142",
+        ],
+      ],
+      [
+        "Thrillers",
+        films
+          .filter((f) => f[3] === "Thriller")
+          .map((f) => f[0])
+          .concat(["tm-knives-out"]),
+      ],
+      [
+        "From Albion One",
+        [
+          "show-slow-horses",
+          "tm-bad-sisters",
+          "show-shrinking",
+          "show-dark-matter",
+          "show-silo",
+          "show-last-seen",
+          "show-widows-bay",
+        ],
+      ],
+    ];
+    const offRows = [
+      [
+        "Because you watched Tenet",
+        [
+          "film-6821732138",
+          "film-1896844187",
+          "film-6830390267",
+          "film-6786409023",
+          "film-1880810604",
+          "film-6788867495",
+        ],
+      ],
+      ["Highly rated, not seen yet", unwatched.slice(0, 10)],
+      ["Coming soon", ["show-stick", "show-ted-lasso"]], // new episodes of followed shows: too few, left out
+      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
+      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
+      [
+        "Shows from Albion One",
+        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
+      ],
+      ["Trending this week", ["film-6821732138", "film-1880810604", "film-6793590242"]], // TMDB's list cut to what's here: often nearly empty
+    ];
+    const rows = (beyond() ? onRows : offRows)
+      .map(([name, items]) => [name, items.map(card).filter(Boolean)])
+      // A row with fewer than fill one line (6) is left out.
+      .filter(([, cards]) => cards.length >= 6);
+    return thin ? rows.slice(0, 2) : rows;
+  }
+  const discoverShown = () => discoverRows().length >= 3;
+  function discoverPage() {
+    const rows = discoverRows();
+    view.className = "library rq-discover";
+    const head = `<div class="library-head"><div class="library-name">${ic("discover", "")}<h1>Discover</h1></div></div>`;
+    if (rows.length < 3) {
+      view.innerHTML =
+        head +
+        emptyState(
+          "movie",
+          "Not enough to discover yet",
+          "Discover fills in as the libraries grow.",
+          '<a class="empty-link" href="#home">Go to Home</a>',
+        );
+      return;
+    }
+    view.innerHTML =
+      head +
+      rows
+        .map(
+          ([name, cards]) =>
+            `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+        )
+        .join("");
+    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
+  }
+
+  /* ---------- The navigation ---------- */
+
+  window.boshDiscoverNav = () =>
+    mock.state === "empty" || !discoverShown()
+      ? ""
+      : `<a href="#discover" data-destination="discover"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.discover}"/></svg><span class="rail-name">Discover</span></a>`;
+  window.boshRequestsNav = () =>
+    mock.state === "empty" || !mayRequest()
+      ? ""
+      : `<a href="#requests" data-destination="requests"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.requests}"/></svg><span class="rail-name">Requests</span></a>`;
+  paintDestinations();
+
+  extraPages.discover = { title: () => "Discover", active: "discover", render: discoverPage };
+  extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
+  extraPages.tmdb = { title: (parts) => T[parts[1]]?.[1] || "Bosh", active: "", render: tmdbPage };
+
+  /* ---------- Settings → Automation ---------- */
+
+  const A = () => window.boshAdmin;
+  const healthPill = (c) =>
+    c.health === "ok"
+      ? '<span class="pill ok">Working</span>'
+      : c.health === "warning"
+        ? `<span class="pill rq-warn">Working, with a problem</span>`
+        : c.health === "refused"
+          ? '<span class="pill bad">Key refused</span>'
+          : '<span class="pill bad">Can’t reach it</span>';
+  const kindName = (k) => (k === "radarr" ? "Radarr" : "Sonarr");
+  const forWhat = (k) => (k === "radarr" ? "films" : "shows");
+  function automationPage(parts) {
+    const [, , sub, kind] = parts;
+    if (sub === "new" || (sub && conn(sub))) return connectionForm(sub === "new" ? null : conn(sub), kind);
+    const libs = serverSample.libraries.filter((l) => l.kind === "movies" || l.kind === "shows");
+    const kinds = new Set(RQ.connections.map((c) => c.kind));
+    return `${A().areaHead("automation")}
+      ${RQ.saved ? `<p class="notice done flash" role="status">${A().svg("check")}<span>${esc(RQ.saved)}</span></p>` : ""}
+      <section class="pb-section" aria-labelledby="rq-conn-h">
+        <div class="pb-head"><h2 id="rq-conn-h">Radarr and Sonarr</h2></div>
+        <ul class="rq-conns">${RQ.connections
+          .map(
+            (c) => `<li class="rq-conn">
+            <span class="rq-conn-mark">${ic(c.kind === "radarr" ? "film" : "tv")}</span>
+            <div class="rq-conn-main"><p class="rq-conn-name"><strong>${esc(c.name)}</strong>${healthPill(c)}</p>
+            <p class="rq-conn-line"><span class="mono">${esc(c.address)}</span> · ${esc(c.profile)} · <span class="mono">${esc(c.root)}</span></p>
+            ${c.health === "unreachable" ? `<p class="rq-conn-why bad">Bosh couldn’t reach it at ${esc(c.address)}: the connection was refused. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
+            ${c.health === "warning" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} says: ${esc(c.message)}</p>` : ""}
+            <p class="rq-conn-checked">Checked ${esc(c.checked)}</p></div>
+            <a class="btn secondary small" href="#settings/automation/${c.id}" aria-label="Edit ${esc(c.name)}">Edit</a>
+          </li>`,
+          )
+          .join("")}</ul>
+        <div class="row-actions">${["radarr", "sonarr"]
+          .map(
+            (k) =>
+              `<a class="btn ${kinds.has(k) ? "quiet" : "secondary"}" href="#settings/automation/new/${k}">${A().svg("plus")}Add ${kindName(k)}</a>`,
+          )
+          .join("")}</div>
+      </section>
+      <section class="pb-section" aria-labelledby="rq-lib-h">
+        <div class="pb-head"><h2 id="rq-lib-h">Where requests go</h2></div>
+        <ul class="rq-targets">${libs
+          .map((l) => {
+            const t = RQ.targets[l.id];
+            const c = t && conn(t.connection);
+            const choices = RQ.connections.filter((x) => x.kind === (l.kind === "shows" ? "sonarr" : "radarr"));
+            const down = c && (c.health === "unreachable" || c.health === "refused");
+            return `<li class="rq-target"><div><strong>${esc(l.name)}</strong><span>${c ? `${esc(c.name)} · <span class="mono">${esc(t.root)}</span>` : choices.length ? "Takes no requests" : `Needs ${l.kind === "shows" ? "Sonarr" : "Radarr"}`}</span>${down ? `<span class="rq-target-wait">Requests wait for ${esc(c.name)}</span>` : ""}</div>${choices.length ? `<button type="button" class="btn quiet small" data-rq-target="${l.id}" aria-label="Change where ${esc(l.name)}’s requests go">Change</button>` : ""}</li>`;
+          })
+          .join("")}</ul>
+      </section>`;
+  }
+  function connectionForm(c, kind) {
+    kind = c?.kind || (kind === "sonarr" ? "sonarr" : "radarr");
+    const name = kindName(kind);
+    const port = kind === "radarr" ? "7878" : "8989";
+    const tested = c || RQ.adding?.tested;
+    const test = RQ.adding?.test || (c ? "ok" : "");
+    const roots =
+      c?.roots ||
+      (kind === "radarr"
+        ? [
+            ["/movies", "4.2 TB free"],
+            ["/kids", "4.2 TB free"],
+          ]
+        : [["/tv", "4.2 TB free"]]);
+    const profiles = c?.profiles || ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"];
+    const testLine =
+      test === "ok"
+        ? `<p class="rq-test ok" role="status">${A().svg("check")}<span>${name} ${c?.version || "5.14"} answered.</span></p>`
+        : test === "refused"
+          ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>${name} answered, but refused the key. Copy it again from ${name}’s Settings → General.</span></p>`
+          : test === "unreachable"
+            ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>Nothing answered at that address. Check the address and port, and that ${name} is running.</span></p>`
+            : "";
+    return `${A().areaHead("automation", { title: c ? `Edit ${c.name}` : `Add ${name}`, back: ["#settings/automation", "Automation"] })}
+      <form class="rq-conn-form" data-rq-conn="${c?.id || "new-" + kind}" novalidate>
+        <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(c?.name || name)}" autocomplete="off"></div>
+        <div class="field"><label for="rq-address">Address</label><input id="rq-address" class="mono" value="${esc(c?.address || RQ.adding?.address || "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
+        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="mono has-toggle" value="${c ? "••••••••••••••••••••••••••••" + esc(c.key) : ""}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
+        <div class="row-actions"><button type="button" class="btn secondary" data-rq-test="${kind}">Test</button></div>
+        ${testLine}
+        ${
+          tested
+            ? `<div class="field"><label for="rq-profile">Quality</label><select id="rq-profile">${profiles.map((p) => `<option${p === (c?.profile || "HD-1080p") ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><p class="hint">${name}’s quality profile for what people request.</p></div>
+        <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
+            : ""
+        }
+        <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><a class="btn quiet" href="#settings/automation">Cancel</a>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
+      </form>`;
+  }
+  // Automation is listed once a connection exists, or while the first is added.
+  const automationListed = () => connected() || RQ.adding;
+  function listArea() {
+    const adm = A();
+    if (!adm?.addArea) return;
+    adm.addArea(
+      ["automation", "Automation", "What fetches requested films and shows, and where they go."],
+      "Media",
+      automationListed(),
+    );
+  }
+  window.boshAreas ||= {};
+  window.boshAreas.automation = {
+    title: (parts) =>
+      parts[2] === "new"
+        ? `Add ${kindName(parts[3])}`
+        : parts[2] && conn(parts[2])
+          ? `Edit ${conn(parts[2]).name}`
+          : "Automation",
+    page: (parts) => {
+      if (parts[2] === "new" && !RQ.adding) RQ.adding = { kind: parts[3] };
+      listArea();
+      if (!automationListed())
+        return `${A().areaHead("automation")}<p class="area-sub">Add Radarr or Sonarr from Connections first.</p>`;
+      return automationPage(parts);
+    },
+    mount: () => {
+      RQ.saved = "";
+    },
+  };
+  // Connections offers the first one: requests begin here.
+  function connectionsExtra() {
+    if (view.querySelector(".rq-first")) return;
+    const body = view.querySelector(".settings-body");
+    if (!body) return;
+    body.insertAdjacentHTML(
+      "beforeend",
+      connected()
+        ? `<section class="pb-section rq-first" aria-labelledby="rq-first-h"><div class="pb-head"><h2 id="rq-first-h">Radarr and Sonarr</h2></div><p class="area-sub">${RQ.connections.map((c) => esc(c.name)).join(" and ")}, in <a href="#settings/automation">Automation</a>.</p></section>`
+        : `<section class="pb-section rq-first" aria-labelledby="rq-first-h"><div class="pb-head"><h2 id="rq-first-h">Radarr and Sonarr</h2></div><p class="area-sub">Let people request films and shows that aren’t here. Radarr gets films and Sonarr gets shows, into your libraries.</p><div class="row-actions"><a class="btn secondary" href="#settings/automation/new/radarr">${A().svg("plus")}Add Radarr</a><a class="btn secondary" href="#settings/automation/new/sonarr">${A().svg("plus")}Add Sonarr</a></div></section>`,
+    );
+  }
+  window.boshRequests = {
+    // What needs an administrator (the toolbar's indicator, admin.js).
+    attention: () =>
+      RQ.connections
+        .filter((c) => c.health === "unreachable" || c.health === "refused")
+        .map((c) => ({
+          kind: "problem",
+          icon: "offline",
+          text: `${c.name} can’t be reached`,
+          sub: `Requests for ${forWhat(c.kind)} wait until it answers`,
+          href: `#settings/automation/${c.id}`,
+        })),
+  };
+
+  /* ---------- Presses ---------- */
+
+  const redraw = (focusSel) => {
+    const y = scrollY;
+    route();
+    scrollTo(0, y);
+    if (focusSel) view.querySelector(focusSel)?.focus({ preventScroll: true });
+  };
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.(
+      "[data-rq-ask], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target]",
+    );
+    if (!t) return;
+    e.preventDefault();
+    if (t.dataset.rqAsk) {
+      ask(t.dataset.rqAsk);
+      redraw(`[data-rq-status], [data-rq-remove], .rq-line`);
+    } else if (t.dataset.rqRemove) {
+      removeRequest(t.dataset.rqRemove);
+      redraw("[data-rq-ask], .rq-ask, h1");
+    } else if (t.dataset.rqSeason) {
+      const [id, n] = t.dataset.rqSeason.split("/");
+      ask(id, { what: `Season ${n}`, library: "shows" });
+      redraw(".rq-season button, .rq-season");
+    } else if (t.dataset.rqList) {
+      const ref = t.dataset.rqList;
+      if (myListRefs.has(ref)) myListRefs.delete(ref);
+      else myListRefs.add(ref);
+      say(myListRefs.has(ref) ? "Added to My List." : "Removed from My List.");
+      redraw(`[data-rq-list="${ref}"]`);
+    } else if (t.dataset.rqTest) {
+      const address = view.querySelector("#rq-address")?.value.trim();
+      const key = view.querySelector("#rq-key")?.value.trim();
+      RQ.adding = {
+        ...(RQ.adding || {}),
+        address,
+        test: !address ? "unreachable" : !key ? "refused" : "ok",
+        tested: !!address && !!key,
+      };
+      redraw("[data-rq-test]");
+    } else if (t.dataset.rqDrop) {
+      const c = conn(t.dataset.rqDrop);
+      A().askFirst?.({
+        title: `Remove ${c.name}?`,
+        body: `Requests for ${forWhat(c.kind)} stop being followed, and nothing new can be requested from it. What ${c.name} already has stays there, and files stay in your libraries.`,
+        confirm: `Remove ${c.name}`,
+        onConfirm: () => {
+          RQ.connections.splice(RQ.connections.indexOf(c), 1);
+          RQ.saved = `${c.name} removed.`;
+          listArea();
+          paintDestinations();
+          location.hash = connected() ? "#settings/automation" : "#settings/connections";
+        },
+      });
+    } else if (t.dataset.rqTarget) targetDialog(t.dataset.rqTarget);
+  });
+  // A request's choice: a show's episodes and the library, then Request.
+  // Opening the choice puts focus on what's chosen, not on its Request: the
+  // person sees the choice before a second press sends it. After the shared
+  // placer, which focuses a menu's first button.
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      if (e.newState !== "open" || !e.target.matches?.(".rq-menu")) return;
+      setTimeout(() => e.target.querySelector("input:checked")?.focus());
+    },
+    true,
+  );
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest?.("[data-rq-form], [data-rq-conn]");
+    if (!form) return;
+    e.preventDefault();
+    if (form.dataset.rqForm) {
+      const ref = form.dataset.rqForm;
+      let what = form.querySelector("[name=rq-what]:checked")?.value;
+      if (what === "seasons") {
+        const picked = [...form.querySelectorAll("[name=rq-season]:checked")].map((x) => x.value);
+        what = picked.length > 1 ? `Seasons ${picked.join(", ")}` : `Season ${picked[0] || 1}`;
+      }
+      const library = form.querySelector("[name=rq-lib]:checked")?.value;
+      form.closest("[popover]")?.hidePopover();
+      ask(ref, { what, library });
+      redraw(`[data-rq-status], .rq-line, .rq-season`);
+    } else if (form.dataset.rqConn) {
+      const id = form.dataset.rqConn;
+      const name = view.querySelector("#rq-name").value.trim();
+      if (id.startsWith("new-")) {
+        const kind = id.slice(4);
+        RQ.connections.push({
+          id: kind,
+          kind,
+          name: name || kindName(kind),
+          address: view.querySelector("#rq-address").value.trim(),
+          key: "e91b",
+          root: view.querySelector("#rq-root").value,
+          roots:
+            kind === "radarr"
+              ? [
+                  ["/movies", "4.2 TB free"],
+                  ["/kids", "4.2 TB free"],
+                ]
+              : [["/tv", "4.2 TB free"]],
+          profile: view.querySelector("#rq-profile").value,
+          profiles: ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"],
+          version: "5.14",
+          health: "ok",
+          checked: "just now",
+        });
+        RQ.adding = null;
+        RQ.saved = `${name || kindName(kind)} added. Choose which libraries its requests go to.`;
+      } else {
+        const c = conn(id);
+        Object.assign(c, {
+          name: name || c.name,
+          root: view.querySelector("#rq-root").value,
+          profile: view.querySelector("#rq-profile").value,
+        });
+        RQ.saved = `${c.name} saved.`;
+      }
+      listArea();
+      paintDestinations();
+      location.hash = "#settings/automation";
+    }
+  });
+  function targetDialog(libId) {
+    const lib = serverSample.libraries.find((l) => l.id === libId);
+    const choices = RQ.connections.filter((x) => x.kind === (lib.kind === "shows" ? "sonarr" : "radarr"));
+    const t = RQ.targets[libId] || {};
+    A().openDialog?.(
+      `${A().closeX?.() || ""}<h2 id="adm-dialog-title">Where ${esc(lib.name)}’s requests go</h2>
+      <div class="rq-target-form" data-lib="${libId}">
+      <div class="field"><label for="rq-t-conn">Sent to</label><select id="rq-t-conn"><option value="">Nowhere: ${esc(lib.name)} takes no requests</option>${choices.map((c) => `<option value="${c.id}"${c.id === t.connection ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="rq-t-root">Root folder</label><select id="rq-t-root">${(choices[0]?.roots || []).map(([p, free]) => `<option value="${esc(p)}"${p === t.root ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint" id="rq-t-root-hint">The folder ${choices[0] ? esc(choices[0].name) : "it"} imports into, which must be one of ${esc(lib.name)}’s.</p></div></div>
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-rq-tsave="${libId}">Save</button></div>`,
+      false,
+    );
+  }
+  document.addEventListener("click", (e) => {
+    const save = e.target.closest?.("[data-rq-tsave]");
+    if (!save) return;
+    const libId = save.dataset.rqTsave,
+      box = save.closest("dialog");
+    const c = box.querySelector("#rq-t-conn").value;
+    if (c) RQ.targets[libId] = { connection: c, root: box.querySelector("#rq-t-root").value };
+    else delete RQ.targets[libId];
+    RQ.saved = `${serverSample.libraries.find((l) => l.id === libId).name} saved.`;
+    A().closeDialog?.();
+    route();
+  });
+
+  /* ---------- After every page ---------- */
+
+  renderHooks.push((parts) => {
+    const [r0, id, sub] = parts;
+    if (r0 === "title" && id) moreLikeThis(id);
+    if (r0 === "show" && id) {
+      moreLikeThis(id);
+      showPage(id, sub);
+    }
+    if (r0 === "person" && id) personOther(id);
+    if (r0 === "box-set" && id && !sub) boxSetMissing();
+    if (r0 === "my-list") myListExtra();
+    if (r0 === "search") searchEverywhere(parts);
+    if (r0 === "settings" && id === "connections") connectionsExtra();
+    // The Libraries sheet on phones is highlighted for Discover and Requests too.
+    const sheet = document.querySelector(".mobile-nav button[popovertarget=mobile-libraries]");
+    if (sheet && (r0 === "discover" || r0 === "requests")) sheet.setAttribute("aria-current", "location");
+  });
+  listArea();
+  // A phone turned wide, or a wide window narrowed, redraws the page of a title that isn't here.
+  matchMedia("(max-width: 680px)").addEventListener("change", () => {
+    if (location.hash.startsWith("#tmdb/")) route();
+  });
+
+  /* ---------- The mockup's panel ---------- */
+
+  const go = (q, h) => {
+    const url = new URL(location.href);
+    url.search = q ? "?" + q : "";
+    url.hash = h;
+    return url.pathname + url.search + url.hash;
+  };
+  const stateSelect = `<label>Dune: Part Two’s request <select id="mock-rq-state">${[
+    ["", "Not requested"],
+    ["requested", "Requested"],
+    ["searching", "Looking for a copy"],
+    ["downloading", "On its way, 42%"],
+    ["importing", "Adding to Movies"],
+    ["failed", "Couldn’t get it"],
+  ]
+    .map(([v, l]) => `<option value="${v}"${(wantOf("tm-dune-2")?.state || "") === v ? " selected" : ""}>${l}</option>`)
+    .join("")}</select></label>`;
+  const group = addMock(
+    "Requests and Discover (RQ1)",
+    `
+    <a href="${go("", "#discover")}">Discover: here and not here, mixed</a>
+    <a href="${go("rq=off", "#discover")}">Discover with requests off: only what’s here</a>
+    <a href="${go("discover=thin", "#home")}">Too little to discover: not in the navigation</a>
+    <a href="${go("", "#tmdb/tm-dune-2")}">A film that isn’t here, requested and on its way</a>
+    <a href="${go("", "#tmdb/tm-arrival")}">A film that isn’t here: Request, choosing a library</a>
+    <a href="${go("", "#tmdb/tm-shogun")}">A show that isn’t here: which seasons</a>
+    <a href="${go("", "#tmdb/tm-past-lives")}">A request that failed, with why</a>
+    <a href="${go("", "#tmdb/tm-dune-3")}">Requested, not out yet</a>
+    <a href="${go("rq=radarr", "#tmdb/tm-shogun")}">A show with only Radarr: not offered</a>
+    ${stateSelect}
+    <a href="${go("", "#show/show-silo/season-2")}">Silo: 2 episodes not here, Request season 2</a>
+    <a href="${go("", "#show/show-silo/season-3")}">Silo: season 3 requested, looking for a copy</a>
+    <a href="${go("", "#box-set/hunger-games")}">A box set’s films that aren’t here</a>
+    <a href="${go("", "#person/jennifer-lawrence")}">A person’s other work</a>
+    <a href="${go("", "#title/film-521035514")}">More like this, with titles that aren’t here</a>
+    <a href="${go("", "#search/hunger")}">Search: Search everywhere below the results</a>
+    <a href="${go("", "#search/hunger/everywhere")}">Search everywhere: titles that aren’t here</a>
+    <a href="${go("", "#search/dune/everywhere")}">Search everywhere with nothing here</a>
+    <a href="${go("", "#my-list")}">My List with titles that aren’t here</a>
+    <a href="${go("", "#requests")}">Requests: yours</a>
+    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators</a>
+    <a href="${go("rq=empty", "#requests")}">Requests: none yet</a>
+    <a href="${go("", "#settings/automation")}">Settings → Automation</a>
+    <a href="${go("rq=trouble", "#settings/automation")}">Automation: Radarr can’t be reached</a>
+    <a href="${go("", "#settings/automation/radarr")}">Edit Radarr</a>
+    <a href="${go("rq=off", "#settings/connections")}">No connection yet: Connections offers the first</a>
+    <a href="${go("rq=off", "#settings/automation/new/radarr")}">Adding the first: Radarr</a>
+    <p class="mock-note">Alex may request (only their own requests); Robin and Kids have limits, so they meet nothing that isn’t here.</p>
+    <button type="button" data-as="alex">See it as Alex</button>
+    <button type="button" data-as="kids">See it as Kids</button>
+    <button type="button" data-as="simon">See it as Simon</button>
+    <p class="mock-note">Posters of titles that aren’t here are the mockup’s stock pictures, lettered; release dates are made up.</p>`,
+  );
+  group.addEventListener("click", (e) => {
+    const as = e.target.closest("[data-as]");
+    if (!as) return;
+    try {
+      sessionStorage.setItem("bosh-profile", as.dataset.as);
+    } catch {}
+    location.reload();
+  });
+  group.querySelector("#mock-rq-state").onchange = (e) => {
+    const v = e.target.value;
+    const r = R.list.find((x) => x.ref === "tm-dune-2");
+    if (!v) {
+      if (r) R.list.splice(R.list.indexOf(r), 1);
+    } else if (r)
+      Object.assign(r, {
+        state: v,
+        why: v === "failed" ? "Radarr found no copy that fits its HD-1080p profile." : "",
+        plain: v === "failed" ? "No copy turned up in the quality this server takes." : "",
+      });
+    else
+      R.list.unshift({
+        id: "r1",
+        ref: "tm-dune-2",
+        library: "library",
+        by: ["simon"],
+        state: v,
+        pct: 42,
+        left: "about 25 min",
+        when: "just now",
+      });
+    route();
+  };
+
+  route();
+})();

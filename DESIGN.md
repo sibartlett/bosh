@@ -364,8 +364,10 @@ and balance; numbers that change in place (times, counts) are tabular.
 
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
   sticky, `sunken`. The logo; Home; My List; Downloads and Live TV where
-  the profile has them ([Downloads](#downloads)); Libraries, listing the
-  profile's libraries and Playlists; at the foot Activity, for
+  the profile has them ([Downloads](#downloads)); Discover and Requests
+  where they show ([Requests and Discover](#requests-and-discover));
+  Libraries, listing the profile's libraries and Playlists; at the foot
+  Activity, for
   administrators, then Settings, each marked like the rest when current
   (`tint`), and under them the control that collapses the sidebar.
   Activity says what's playing while something is ("2 playing", `xs`,
@@ -432,11 +434,13 @@ and balance; numbers that change in place (times, counts) are tabular.
   its words, so "rob" finds Robert, not Robinson. Under People, the best
   match's work in the libraries, as posters with their part ("With
   Christopher Nolan"), leaving out titles already found by name. A search is kept among
-  the recent ones when it's sent or one of its results is opened.
+  the recent ones when it's sent or one of its results is opened. Search
+  everywhere follows the results ([Requests and Discover](#requests-and-discover)).
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   above the safe area. Home, Libraries, My List, Downloads and Live TV have
   equally spaced icons and labels. Libraries opens a sheet with the
-  profile's libraries and Playlists, and stays highlighted within those
+  profile's libraries and Playlists (Discover and Requests at its head,
+  above a hairline, where they show), and stays highlighted within those
   pages. Live TV appears when the profile has a lineup it can watch, and
   Downloads by the same kind of rule: when this device can keep downloads
   ([Downloads](#downloads)). With all five on a phone narrower than 375px,
@@ -1052,8 +1056,8 @@ person's work in this house, the posters leading:
   the first choice in place of All ("Acting 3 · Producing 1"), so every
   job in the facts line is in the choice.
 - Nobody by that name: "Nobody by that name here", with a link to
-  Search. Their works outside the libraries come with requests, in
-  phase 7.
+  Search. Their works outside the libraries come with requests
+  ([Requests and Discover](#requests-and-discover)).
 - Phones: the photo at 96px, the name at `heading`, the biography and
   the jobs across the width, the posters two up as in a library (not a
   shelf). TV: the same page at the TV's sizes.
@@ -1778,6 +1782,182 @@ set with none answers **Nothing here** at its address.
 - **Out of date**: the `trouble` notice, as on a collection's page.
 - **TV**: the page at the TV's sizes, Play first with focus; the films
   not here aren't focusable; no Edit, and the Hidden shelf isn't drawn.
+
+### Requests and Discover
+
+Asking for a film or show that isn't here, following it until it's ready,
+and Discover's rows, here and not here mixed
+([automation.md](specs/automation.md#phase-7-requests-through-radarr-and-sonarr),
+[catalog.md](specs/catalog.md#discover)). Designed in RQ1, built in phase 7;
+no approvals, which come in phase 8. Script `requests.js`, styles
+`requests.css`. The mock's **Requests and Discover (RQ1)** group links every
+state below, sets Dune: Part Two's request to each state, and has See it as
+Alex (may request, sees only their own requests), Kids (limited) and Simon.
+`?rq=off` is a server with no Radarr or Sonarr, `?rq=radarr` one with only
+Radarr, `?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one
+with no requests; `?discover=thin` a library too small for Discover. Posters
+of titles that aren't here are the mockup's stock pictures, lettered with
+the title.
+
+Who meets what: requesting needs a Radarr or Sonarr connection and a profile
+whose Wanting limit lets it request; titles that aren't here are only for a
+profile that sees the whole server (Robin and Kids meet none). A missing
+season of a show the profile sees is the exception: any profile that may
+request sees its Request.
+
+- **The Request button**, one control in two sizes:
+  - *On a page* (`.action.rq-ask`, the hero's secondary action on the art):
+    a circle-plus icon and **Request**. Where there's a choice to make (a
+    show, or more than one library a film could go to) it carries a caret
+    and opens a popover (`.rq-menu`, the More menu's surface) holding a
+    small form: **Which episodes** (All of it, "Every season, and new ones
+    as they come"; Only what's still to come, "From the next episode on";
+    Some seasons, with a checkbox each, the latest ticked, offered only
+    with more than one season) and **Add it to** (the libraries, as
+    radios, only with more than one), then **Request** (primary) and
+    Cancel. Opening it focuses the chosen option, not Request, so a
+    second press doesn't send a choice unseen; on a TV it's a panel in
+    the middle of the screen, as Download's menu is. With no choice, Request asks at once and a live region says
+    "Requested Arrival."
+  - *On a card* (`.rq-small`, under the title and year): a 32px outlined
+    pill, 44px on touch screens, with the same icon and **Request**, its
+    name "Request Arrival"; a show's opens the same popover.
+  - *Not offered*: with no connection for the title's kind (a show with
+    only Radarr), for a profile that may not request, or with no library
+    to put it in, the control isn't drawn at all; the title keeps its
+    "Not here". An administrator sees **Add Sonarr** in its place, to
+    Automation's form.
+- **Its states**, the same words everywhere, each with an icon:
+  Requested (`clock`; "Out December 18" for a title not out yet, "As each
+  one airs" for coming episodes, otherwise "Waiting for a copy"), Looking
+  for a copy (`search`), On its way · 42% (an arrow into a frame; "About
+  25 min left"), Adding to Movies ("Almost ready"), Ready to watch
+  (`check`), Couldn't get it (`alert`, `danger`, with why: administrators
+  get Radarr's or Sonarr's words, "Radarr found no copy that fits its
+  HD-1080p profile.", everyone else what they mean, "No copy turned up in
+  the quality this server takes."). "On its way", not
+  "Downloading", so it isn't taken for [offline downloads](#downloads).
+  - *On a page* (`.rq-status`, in place of Request, on a row of its own so
+    My List keeps its place under it): the state's line in
+    `md` weight 600, a progress bar while it's on its way (a 6px track, the
+    fill `primary`) or a slow sweep while it's looked for or added (still
+    under reduced motion), then a quiet line: the sub-line, what was asked
+    ("Season 3"), who asked ("Requested by Simon and you"), and the library
+    when there's more than one. Couldn't get it adds **Request again**.
+    **Remove request** sits beside My List as a secondary action, for the
+    one who asked or an administrator; a member who shares the want is
+    only taken off it.
+  - *On a card* (`.rq-line`): the icon and the state's words in `sm`,
+    toned (`muted` while it waits, `primary` on its way, `success` ready,
+    `danger` failed), and a 3px progress line along the poster's foot while
+    it's on its way. One line, cut short if need be; being added reads
+    "Almost ready" on a card.
+- **A title that isn't here** (`index.html#tmdb/<id>`; `tm-dune-2`,
+  `tm-arrival`, `tm-shogun`, `tm-past-lives`, `tm-dune-3`): a work's page
+  without the library. The hero is the poster blurred behind (the
+  [fallback](#title-logos) a work without a backdrop gets) with the sharp
+  poster at its right; the title, facts ("2016 · Film · Not here", a
+  show's seasons, "Out December 18"), the overview, then Request or its
+  state, My List and Remove request; no Play, Picture and sound or Cast &
+  crew. Once requested, its back link goes to the library it's going to.
+  Phones: the poster at 92px beside the title, the actions and overview
+  under the band, as on a work's page. For a profile that doesn't see
+  titles that aren't here, the address answers Nothing here.
+- **Where it's met**:
+  - *A show's missing seasons* (`#show/show-silo/season-2`, `season-3`):
+    a season tile with episodes missing carries a small mark under its
+    name ("Partly here", or the request's state), a season with none here
+    reads "Not here" and its tile goes gray. Its panel adds a box after the
+    season bar: "2 episodes aren't here" with **Request season 2**, or the
+    state with Remove request, said once there and not again on each
+    missing episode. The hero adds a quiet Request whose popover lists
+    the seasons with episodes missing, and "Everything that isn't here"
+    when more than one is.
+  - *A box set's missing films* (`#box-set/hunger-games`): the empty
+    frames stay; Request (or the state) sits under the title and year.
+  - *A person's other work* (`#person/jennifer-lawrence`): a **Not here**
+    section after their work in the libraries, as the same grid, with
+    Request on each.
+  - *More like this* (`#title/film-521035514`): titles that aren't here
+    take their place in the row by TMDB's order, "2014 · Not here" under
+    each, with Request.
+  - *My List* (`#my-list`): a title that isn't here keeps its card, marked
+    and with Request, until it arrives and becomes the work.
+  - *Search*: [below](#search-everywhere).
+  - *Discover*: [below](#discover).
+  Plain posters mean here; "Not here" and Request mark the rest. Cards
+  that aren't here open the title's page, never a library's.
+- **Search everywhere** (`#search/hunger`, `#search/hunger/everywhere`,
+  `#search/dune`): below the libraries' results, a hairline, **Search
+  everywhere** (secondary) and "Films and shows that aren't here, to
+  request" in `muted`. Pressed, the address gains `/everywhere` and a
+  **Not here** section follows the libraries' own, its count ("6 titles")
+  in `muted`, as posters with Request; with nothing here the
+  count line reads "None here · 2 elsewhere", and with nothing elsewhere
+  either, one line says so. With no match here, the empty state leads
+  with **Search everywhere** (primary) and Edit search follows. Only for a profile that sees titles that aren't here.
+- **Requests** (`#requests`, `#requests/everyone`, `?rq=empty`): the page
+  icon and title, then, for administrators, a segmented **Yours ·
+  Everyone's** with counts. Three groups, each a `subheading` with its
+  count: Couldn't get, On the way, Ready to watch. A row is a 56px poster,
+  the title and year, what and where ("Season 2 · For TV Shows"), who and
+  when ("Requested by Simon and you, 2 hours ago"), the state with its
+  bar, and the actions (Play once ready, Request again when it failed,
+  Remove). The whole row opens the title; on touch screens its buttons
+  are 44px. Remove is immediate, announced, with no confirmation: asking
+  again undoes it. Under 860px the row stacks: poster and words, then the
+  state, then the actions. Empty: "Nothing requested yet" (Everyone's:
+  "Nobody has requested anything"), with Go to Discover. A profile that may not request gets Nothing here.
+- **Settings → Automation** (`#settings/automation`), in Media after Live
+  TV, listed once a connection exists or while the first is added; its
+  line "What fetches requested films and shows, and where they go.":
+  - *Radarr and Sonarr*: a row each, the kind's icon in a 40px `well`
+    square, the name and a health pill (Working; "Working, with a problem"
+    in `caution`; "Can't reach it" in `danger`), the address, quality
+    profile and root folder in `mono`, what's wrong in a line under them
+    (Radarr's or Sonarr's own words for a problem, "Requests for films
+    wait until it answers." when it can't be reached), "Checked 2 minutes
+    ago", and **Edit**. Then **Add Radarr** and **Add Sonarr** (quiet once
+    one of the kind exists). Can't reach it also counts in [the
+    administrator's indicator](#the-administrators-indicator).
+  - *Where requests go*: each library that can take requests, with its
+    connection and root folder ("Radarr · /kids"), "Requests wait for
+    Radarr" in `danger` while it can't be reached, and **Change**, a
+    dialog with two selects (connection, root folder) [saving in a
+    dialog](#saving-in-a-dialog).
+  - *Adding or editing* (`#settings/automation/new/radarr`,
+    `#settings/automation/radarr`): a page. Name, Address, API key (with
+    Show, and "In Radarr's Settings → General." under it), then **Test**.
+    Tested, a line says what it found ("Radarr 5.14 answered."), or why
+    not ("Radarr answered, but refused the key. Copy it again from
+    Radarr's Settings → General."); only then do Quality profile and
+    Root folder appear, as selects filled from Radarr, and **Add Radarr**
+    is enabled. Editing adds **Remove Radarr…** (quiet danger), which
+    [asks first](#confirming-before-what-cant-be-undone): requests for
+    films stop being followed, and what Radarr has, and the files, stay.
+  - *Before the first*: Connections (`?rq=off#settings/connections`) has a
+    **Radarr and Sonarr** section, "Let people request films and shows
+    that aren't here.", with Add Radarr and Add Sonarr; once one exists it
+    links to Automation instead.
+- **Discover** (`#discover`, `?rq=off#discover`, `?discover=thin`): the
+  page icon and title, no lede and no hero, then rows as Home's shelves:
+  Trending this week, Because you watched Tenet, Coming soon, Highly
+  rated, not seen yet, Popular, a genre (Thrillers) and a network (From
+  Albion One). Titles here and not here share each row, in TMDB's order;
+  the ones here are the library's own cards (progress, badges), the rest
+  are marked as above. With requests off, or for a profile that doesn't
+  see titles that aren't here, the rows hold only what's here, a row
+  needs six cards to show, and Coming soon goes. With fewer than three
+  rows Discover leaves the navigation, and its address answers "Not
+  enough to discover yet". It sits beside each library's Recommended,
+  which stays the library's own (an open question).
+- **In the navigation**: Discover and Requests after Live TV, compass and
+  list icons; on phones, at the head of the Libraries sheet, which stays
+  highlighted on their pages ([The shell](#the-shell)).
+- **TV**: the same pages at the TV's sizes. Request, Request season and
+  each card's Request are reached by the arrows (a card's from its
+  poster, down); the choice opens as a centered panel, its radios moving
+  with up and down; Requests' row actions sit to the right of the state.
 
 ### Buttons
 
@@ -5466,3 +5646,35 @@ What the mockup uses, and the rules for the client:
   (`?wide=columns`).
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.
+- **Requests and Discover** ([Requests and Discover](#requests-and-discover)),
+  each drawn as recommended:
+  - *Discover beside Recommended*: Discover is the whole server's, across
+    libraries and beyond them; a library's Recommended stays its own
+    (recommended), rather than Discover replacing it.
+  - *On phones*, Discover and Requests at the head of the Libraries sheet
+    (recommended), rather than a sixth item in the bottom bar, which would
+    crowd it to 11px labels on every phone.
+  - *"On its way"* for downloading (recommended), so it isn't taken for
+    offline Downloads; "Downloading" is the other choice.
+  - *Marking*: "Not here" and Request on what isn't here, and plain posters
+    for what is (recommended); not a badge on the poster, which would
+    cover the art the library's own cards show.
+  - *The not-here page* leads with the poster over a blur of itself
+    (recommended), as a work without a backdrop does; TMDB's backdrop
+    would mean fetching another picture per title.
+  - *Discover has no hero* and leads with Trending (recommended); a hero
+    would push the rows down for one title.
+  - *Requests grouped* Couldn't get, On the way, Ready to watch
+    (recommended), what needs a decision first; not one list by date.
+  - *Automation in Media* (recommended), beside Libraries and Live TV,
+    since it fills the libraries; [web.md](specs/web.md#administration) had it in
+    Upkeep.
+  - *Where requests go* lives with each library's connection and root
+    folder on Automation (recommended), not on the library's own page.
+  - *The not-here page holds TMDB's basics* (title, year, poster,
+    overview) and ends at its hero (recommended for phase 7): cast and
+    More like this would cost a call per title opened; they could follow.
+  - *Failed, in words for the watcher*: Radarr's or Sonarr's own words only
+    for administrators (recommended), a plain line for everyone else.
+  - *A filter on Discover* (Everything, Here, To request) isn't drawn:
+    worth adding if the rows feel too mixed (recommended: not yet).

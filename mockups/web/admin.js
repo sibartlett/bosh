@@ -376,6 +376,7 @@
     dialogEl: () => dialog,
     closeX: () => closeX,
     sw,
+    addArea: (...a) => addArea(...a),
   };
 
   /* ---------- Settings ---------- */
@@ -394,6 +395,17 @@
     ["logs", "Logs", "What the server and the transcoder write, with secrets already removed."],
   ];
   const areaOf = (id) => areas.find((a) => a[0] === id);
+  // An area another script draws joins the list, and its group, when it's built
+  // and has something to show (requests.js: Automation, once Radarr or Sonarr is added).
+  function addArea(area, group, listed = true) {
+    const at = areas.findIndex((a) => a[0] === area[0]);
+    if (at < 0) areas.push(area);
+    const ids = groups.find((g) => g[0] === group)?.[1];
+    if (!ids) return;
+    const i = ids.indexOf(area[0]);
+    if (listed && i < 0) ids.push(area[0]);
+    if (!listed && i >= 0) ids.splice(i, 1);
+  }
   // The areas in four groups: what's watched,
   // who watches, the server itself, and keeping it going. An area joins
   // when it's built (Sharing, Servers, Automation, Notifications), never early.
@@ -444,6 +456,8 @@
     items.push(...(window.boshMovingIn?.attention() || []));
     // Forwarded requests from a proxy not on the list, for the owner (proxies.js).
     items.push(...(window.boshProxies?.attention() || []));
+    // A Radarr or Sonarr connection that can't be reached (requests.js).
+    items.push(...(window.boshRequests?.attention() || []));
     return items;
   }
 

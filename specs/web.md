@@ -201,7 +201,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   profile. Playlists is one entry alongside the media libraries. Opening
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
   the same list from the bottom bar and is highlighted on library and detail
-  pages. Home, My List, Downloads and Live TV are direct destinations.
+  pages. Home, My List, Downloads and Live TV are direct destinations;
+  Discover and Requests sit at the head of the Libraries sheet.
   On desk widths the sidebar collapses to its icons using the control by
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
@@ -956,8 +957,9 @@ and its `logo_tone`.
   their photo, name, what they're known for, birth and biography, then
   their works in the libraries the profile may see, newest first, each
   with their part ("as Neil", "Director"), and their jobs to filter by
-  when more than one. Works outside the libraries come with requests
-  (phase 7).
+  when more than one. From phase 7, their works outside the libraries
+  follow in a Not here section, each with Request
+  ([automation.md](automation.md#titles-that-arent-here)).
 
 ## A work's page
 
@@ -1176,9 +1178,10 @@ value when it showed.
   match's works follow, so searching a name finds what they made.
 - **Search everywhere** (phase 7, once a Radarr or Sonarr connection is
   added, for a profile that sees titles that aren't here and may request): an
-  action below the results looks beyond the libraries. Only then does the
-  query go to TMDB; titles that aren't here follow the libraries'
-  results, marked, each with Request
+  action below the results looks beyond the libraries, and leads the page
+  when nothing here matches. Only then does the query go to TMDB; titles
+  that aren't here follow the libraries' results under Not here, each with
+  Request
   ([automation.md](automation.md#titles-that-arent-here)).
 
 ## The player
@@ -1598,16 +1601,22 @@ version 1.
   [automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr) lists; a show by
   season, all of it, or its coming episodes. It goes straight to Radarr
   or Sonarr, and the work's page shows their progress until it arrives.
+  A title that isn't here has a page of its own (title, year, poster and
+  overview from TMDB) with Request; a card that isn't here says so, and
+  opens it. A downloading request reads "On its way", not to be taken
+  for offline downloads ([DESIGN.md](../DESIGN.md#requests-and-discover)).
 - **Requests page** (phase 7): the profile's requests and their state
   (requested, searching, downloading, importing, available, failed with
-  why); for administrators, everyone's, with Remove. Until notifications
+  why), grouped as couldn't get, on the way and ready to watch; for
+  administrators, everyone's too, with Remove. Until notifications
   are built it's where a person learns one is ready. From phase 8, also
   waiting for approval and declined, approving and declining, and the
   approval rules.
 - **Discover** (with phase 7): rows for finding something to watch, in
   the libraries and, with requests, beyond them
   ([catalog.md](catalog.md#discover)); in the navigation only when it has
-  enough to show. Designed first.
+  enough to show. It sits beside a library's Recommended, which stays
+  the library's own.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the
@@ -1759,8 +1768,9 @@ connection's settings from its integration's schema;
 four groups: Media (Libraries, Moving in, Playback, Live TV), People
 (Users), This server (Server, Network, Connections, Other apps) and Upkeep
 (Backups, Logs). An area is added to Settings when it's built,
-not shown early: Sharing joins People, Servers This server, and
-Automation and Notifications Upkeep, with their phases.
+not shown early: Sharing joins People, Servers This server, Automation
+Media (once a Radarr or Sonarr connection exists, or while the first is
+added from Connections), and Notifications Upkeep, with their phases.
 
 | Area                 | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
