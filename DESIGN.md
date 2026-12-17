@@ -503,7 +503,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 
 | Width | What changes |
 |---|---|
-| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
+| to 680px | Bottom bar; one column for pages; a work's picture above its title, which sits on a night band, and its actions and story on the page below; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
 | 681px and up | Sidebar, which collapses to its icons (72px) by its control or `[`; grids fill the width (`minmax(165px, 1fr)`) |
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
@@ -593,7 +593,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   playable movie and show arrivals across the profile's visible libraries.
   Each show appears once, for its newest eligible episode. The slide
   has a backdrop on night, the library label at the top left, previous
-  and next with a count at the top right, the title, a short synopsis,
+  and next with a count at the top right, the title (its logo, where it
+  has a light one: [Title logos](#title-logos)), a short synopsis,
   and **Details**. Swipe can also change slides on phones. TV shows
   the count alone and hides the paging buttons on shelves.
   After Continue Watching the carousel is compact, with a smaller title
@@ -603,20 +604,26 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   sits at the bottom so **Details** and the shelf below stay in place
   as the person swipes or uses the arrows. The compact carousel and its loading
   placeholder reserve three title lines on phones and two on larger screens.
-- A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
-  desktop the banner and detail sheet share a width of at most 1120px,
-  narrowed on short windows so the banner takes at most 40% of their
-  height. Available backdrops can be scaled up to fit. The backdrop sits
-  on `forest`, with the back link on art (on a
-  `night` pill there, so it reads over any picture; without a backdrop
-  it's a plain link). From a search, "← Search results" returns to the
+- A work's page is led by its backdrop, with no poster
+  (`index.html#title/film-6821732138`; [Title logos](#title-logos) has
+  every state). On desktop and TV the hero spans the page's column, as
+  Home's carousel does, and its height follows the screen (30 to 38% of
+  its width, at most 72% of its height) and grows with what it holds.
+  The picture runs under all of it, and `night` rises over its left and
+  foot, so the copy at the left sits on near-solid night. On phones the
+  picture sits on top, 16:9, fading into a night band. The back link
+  sits on a `night` pill at the top left, so it reads over any
+  picture. From a search, "← Search results" returns to the
   query, filter, scroll position and selected result, even after playback.
   The link names the library when the viewer opens a work from there.
   Leaving Search clears the visible field and keeps the query in history.
   People, collections, box sets and playlists also link back to the search
   that opened them. On TV the action row scrolls just far enough to keep
-  Play and its focus ring visible when a title wraps. The poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and
-  the side facts (`index.html#title/film-1538251548`). The side facts
+  Play and its focus ring visible when a title wraps. The hero holds the
+  `title` (or logo) and facts, and on wide screens the synopsis and
+  actions too; below it come the byline and the side facts, then the
+  page's rows. On phones the actions, story and side facts follow the
+  band on the page's surface. The side facts
   don't repeat the actions: no copy (the playback line has it) and
   Watch status only once it's watched (the bar under Resume says the
   rest).
@@ -777,6 +784,133 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   nothing about previews. The other kinds add their rows here as they're
   built ("Intro: from its chapters").
 
+### Title logos
+
+A film's or show's logo (TMDB's title art, a transparent PNG kept as its
+`logo` picture) stands in for its title where the title sits on night or
+over art: Home's carousel, and a work's page, which its backdrop leads
+(`index.html?fresh=1#home`, `index.html#title/film-6821732138`; the
+**Title logos** group in Mockup states holds every state below). Logos
+are drawn on night, never on paper: TMDB's are made for dark art, white
+or colored, and rarely come in a version for a light page. The player
+has no pause or details screen that shows the title over the picture,
+only its top bar's small title, so it shows no logo.
+
+- **Home's carousel**, full and compact, on every layout, TV's included:
+  the logo takes the title's place over the slide's art.
+- **A work's page** has no poster. Its hero is a night panel with the
+  backdrop under it, and the logo (or the title as text) and the facts
+  line sit on near-solid night, never on the picture.
+  - *Wide screens (desktop, TV)*: the hero spans the page's column, the
+    edges of the rows below it. The picture runs under the whole hero;
+    `night` covers its left 28%, then fades (86% at 42%, 40% at 60%,
+    none past 76%), with a lighter fade up from its foot. The copy is
+    the left 54% (at most 660px), bottom aligned: the logo or title,
+    the facts, three lines of the synopsis with **More** for the rest,
+    Play and its quiet actions in one row (when they can't all fit, as
+    on a TV with From the start, the quiet ones take a row of their own
+    under Play, never a half-wrapped row), and the playback line. Below
+    the hero, the byline (Directed by, Starring) and the side facts
+    (Released, Watched) sit in one row, then Cast & crew or Episodes.
+    The hero's height follows the screen, 38% of the width between 400
+    and 640px and at most 72% of the height (on a TV, divided by its
+    1.5 zoom), and grows with what it holds. What the night covers is
+    lost from the picture: The Sheep Detectives' three leftmost actors
+    sit under it.
+  - *The copy is a dark island*: it takes the dark theme's colors
+    (`color-scheme: dark`), so Play, the quiet actions, links and the
+    focus ring are their night versions in both themes.
+  - *Phones*: the picture sits at the top, 16:9, and fades into a
+    `night` band below it; the logo or title and the facts sit on the
+    band, so no face is under them. Play, the actions and the story
+    follow on the page's surface. In light mode it's a dark hero at the
+    top of a light page: a night surface, as art areas are in both
+    themes (the band is part of the art's frame, not a dark page). In
+    dark mode the band meets the page's dark surface, and the hero's
+    rounded frame still marks it.
+  - *No backdrop*: the poster, blurred (40px), enlarged and darkened to
+    half, fills the panel (`?backdrop=none`), so the work keeps its
+    colors; `&bfallback=plain` shows the plain `forest` to `night` panel
+    it was weighed against, which makes every work without art look
+    alike.
+  - *A plain backdrop with no logo* (Fall 2: Deadpoint, a climber on a
+    cliff): the serif title on the night names it at once.
+  - *Seasons keep their posters*: people know a season by its poster,
+    so a show's season row is poster tiles (2:3, `radius-sm`, the chosen
+    one ringed in `primary-soft`, its name below), scrolling sideways
+    past six. A show with a season that has no poster keeps the tabs
+    (`?seasons=tabs` shows them). A season page leads with the show's
+    backdrop.
+  - *What hung off the poster*: nothing did. Choose artwork and Edit
+    details stay in More → For administrators.
+  - *Considered*: the wide layout's other way, the hero holding only the
+    title and facts with two columns under it (actions, playback line and
+    story on the left, the side facts on the right; `?wide=columns`), is
+    in the mockup for the owner to compare ([Open
+    questions](#open-questions)). Also considered and set aside: a
+    logo on the backdrop beside the poster (it sat on faces on busy art,
+    over the poster's own title art), and logos on Home's carousel only,
+    keeping the poster page. The backdrop-led page covers no faces on a
+    busy backdrop, doesn't repeat the title art, and needs no light or
+    dark versions of a logo, as it's always drawn on night.
+- **The busy backdrop** (a cast lined up edge to edge on a bright sky,
+  The Sheep Detectives; `?busy=1` puts it first in the carousel):
+  - *Carousel*: the logo reads on desktop and TV, covering two faces
+    dimmed under the left gradient; on a phone it crosses the lead's
+    chin. The phone's gradient already gives 40 to 75% night where the
+    logo sits, so the logo reads; a stronger one was tried and changed
+    nothing but how dim the faces are, so it stays.
+  - *A work's page*: the logo covers no face on any layout.
+- **A dark logo** (`logo_tone: "dark"`) isn't drawn: the title shows as
+  text. Tried and rejected (`?darklogo=shadow`, `?darklogo=plate`): a
+  soft light shadow behind dark letters reads as a smudge on the art,
+  and the light plate channel logos use reads as a sticker on a picture
+  made to be cinematic.
+- **No logo**: the title as text. A carousel can mix the two from slide
+  to slide; the size rules below keep their weight close.
+- **Size**: every logo gets the same area, whatever its shape, so a wide,
+  short logo and a tall, square one weigh the same; then it's held inside
+  a maximum width and height. Its width is the least of the maximum
+  width, the copy's width, the maximum height times its ratio, and the
+  area's side times the square root of its ratio. Left aligned, its
+  bottom where the title's baseline was.
+
+  | Where | Area (side of the square) | Max width | Max height |
+  |---|---|---|---|
+  | Carousel, full | 200px | 500px | 150px |
+  | Carousel, compact (after Continue Watching) | 160px | 440px | 112px |
+  | Carousel on phones (to 680px) | 150px (136px compact) | 300px, and the copy's width | 104px (96px compact) |
+  | A work's hero | 190px | 420px, and the copy's width | 140px |
+  | A work's band on phones | 130px | 72% of the band | 76px |
+
+  A TV lays out 1920 as 1280, so the same rules draw the logo half as
+  large again (a 2.6:1 logo about 480 pixels wide on the screen), with
+  its text sized as the TV's `title` is. The sample logos come out: The
+  Odyssey 322 × 124, Stick 140 × 150, Dark Matter (15:1) 500 × 33.
+- **A soft shadow** under every logo (`night` at 45%, 10px) keeps thin,
+  light strokes off bright patches of art; it isn't a glow.
+- **Arriving**: the picture's width and height come with the work, so
+  the title's box is held at the logo's size before it comes and nothing
+  below it moves; the logo fades in (200 ms) once decoded. Not there
+  after 2 seconds, or failed, the text title fades in in its place,
+  growing upward from the same baseline (the carousel's height and
+  Details don't move), and a logo that comes later crossfades over it
+  (300 ms). Under "reduce motion" each swaps at once
+  (`?logoload=wait|slow|fail`).
+- **For screen readers** the heading is always the title as text, kept
+  in the heading while the logo shows; the logo is `alt=""`, so the name
+  never waits on a picture. In the carousel the title's link wraps the
+  logo, and its focus ring goes around the logo's box (8px out,
+  `radius-sm`). On a TV the logo is no stop: focus lands on **Details**
+  in the carousel and on Play on a work's page, as without one.
+- **Choose artwork** gets a **Logo** tab after Poster and Backdrop: each
+  logo the provider offers on a night tile, as it shows over art, with
+  its tone, size and language ("Light · 612 × 236 · Automatic choice";
+  a dark one says "over art, the title shows as text"); then **No logo**
+  ("The title as text"), drawn as the serif title on night; then Add a
+  picture (a PNG, see-through around the words). More's item says
+  "Poster, backdrop and logo".
+
 ### Person page
 
 `index.html#person/robert-pattinson`, from a credit or from search. The
@@ -854,8 +988,9 @@ The row's states:
 What 1b2's shows add to a show's page, its cards and Continue Watching
 (the mock's "Shows (phase 1b2)" group links each):
 
-- **Seasons** are tabs in the show's order, opening on the season of
-  Play's episode and kept in the address (`/season-2`). A change on the
+- **Seasons** are their posters, as tiles in the show's order (tabs when
+  a season has no poster: [Title logos](#title-logos)), opening on the
+  season of Play's episode and kept in the address (`/season-2`). A change on the
   page (a mark, Undo) redraws it on the season in view.
 - **Specials** (season 0) are the last tab, **Specials**, after the show's
   own seasons (`#show/show-ted-lasso/season-0`). They aren't counted
@@ -4906,6 +5041,7 @@ What the mockup uses, and the rules for the client:
 | Menus and panels opening, controls showing and hiding; the sidebar collapsing or expanding | 200 ms |
 | Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
 | Pictures fading in over their color | 450–600 ms, ease-out |
+| A title logo arriving; crossfading over the text title | 200 ms ease-out; 300 ms |
 | Progress bars | 400 ms ease-out, or linear while time runs |
 | Spinners | 1 s linear, repeating |
 | Skeleton shimmer | 1.6 s linear, repeating |
@@ -5203,5 +5339,9 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
+- **A work's page on wide screens** ([Title logos](#title-logos)): the
+  synopsis and actions in the hero (recommended, the mockup's default),
+  or two columns under a hero holding only the title and facts
+  (`?wide=columns`).
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

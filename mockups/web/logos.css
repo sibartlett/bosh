@@ -1,0 +1,471 @@
+/* Title logos, and a work's page led by its backdrop (DESIGN.md#title-logos;
+   logos.js). Night surfaces only: a logo is never drawn on paper. */
+
+/* The title's box: the text title and the logo stacked in one cell, bottom
+   aligned, so the box is held at the logo's own size (from its width and
+   height) before it comes, and grows only upward if the text takes over. */
+.title-box > a {
+  display: inline-grid;
+  align-items: end;
+  justify-items: start;
+  vertical-align: bottom;
+}
+.title-box .title-text,
+.title-box .title-logo {
+  grid-area: 1 / 1;
+}
+/* While the logo shows or is coming, the text is the heading's name only. */
+.title-box:not([data-logo="text"], [data-logo="crossfade"], [data-logo="failed"]) .title-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.title-box[data-logo="text"] .title-text,
+.title-box[data-logo="failed"] .title-text {
+  animation: logo-in 0.2s ease-out both;
+}
+.title-box[data-logo="crossfade"] .title-text {
+  animation: logo-out 0.3s ease-in both;
+}
+.title-box[data-logo="failed"] .title-logo {
+  display: none;
+}
+
+/* Size: the same area for every shape (so a wide, short logo and a tall,
+   square one weigh the same), then held inside a maximum width and height.
+   --side is the side of a square logo of that area. */
+.title-box .title-logo {
+  position: static;
+  --side: 200px;
+  --max-w: 500px;
+  --max-h: 150px;
+  display: block;
+  width: min(var(--max-w), 100cqi, calc(var(--max-h) * var(--ratio)), calc(var(--side) * sqrt(var(--ratio))));
+  max-width: none;
+  height: auto;
+  aspect-ratio: var(--ratio);
+  opacity: 0;
+  /* A soft night shadow keeps a light logo's thin strokes off bright art. */
+  filter: drop-shadow(0 1px 10px color-mix(in srgb, var(--color-night) 45%, transparent));
+  transition: opacity 0.2s ease-out;
+}
+.title-box[data-logo="shown"] .title-logo,
+.title-box[data-logo="crossfade"] .title-logo {
+  opacity: 1;
+}
+.title-box[data-logo="crossfade"] .title-logo {
+  transition-duration: 0.3s;
+}
+@keyframes logo-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes logo-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-box .title-logo {
+    transition: none;
+  }
+  .title-box .title-text {
+    animation: none !important;
+  }
+  .title-box[data-logo="crossfade"] .title-text {
+    visibility: hidden;
+  }
+}
+
+/* Home's carousel. The copy is the container its logo is held inside. */
+.feature-hero .hero-copy {
+  container-type: inline-size;
+}
+.feature-hero .hero-title.title-box {
+  margin-block: 12px 14px;
+  line-height: 1.04;
+}
+.hero-title.title-box a:focus-visible {
+  outline-offset: 8px;
+  border-radius: var(--radius-sm);
+}
+/* The compact carousel, after Continue Watching. */
+.home-continue:has(.resume-item) + .home-feature .title-logo {
+  --side: 160px;
+  --max-w: 440px;
+  --max-h: 112px;
+}
+@media (max-width: 680px) {
+  .feature-hero .title-logo {
+    --side: 150px;
+    --max-w: 300px;
+    --max-h: 104px;
+  }
+  .home-continue:has(.resume-item) + .home-feature .title-logo {
+    --side: 136px;
+    --max-h: 96px;
+  }
+}
+
+/* A dark logo, tried and rejected (?darklogo=): a soft light shadow reads
+   as a smudge, and a light plate as a sticker on the art. */
+.title-logo.is-dark.try-shadow {
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.7)) drop-shadow(0 0 14px rgb(255 255 255 / 0.55));
+}
+.title-logo.is-dark.try-plate {
+  box-sizing: content-box;
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--color-plate-light);
+  filter: none;
+}
+
+/* A work's page, led by its backdrop with no poster. The hero spans the
+   page's column, as Home's carousel does; the picture runs under all of it,
+   with night rising over its left and foot, and the copy (the logo or
+   title, the facts, and with ?wide=hero the story and actions) sits on
+   the near-solid night at its left. Its height follows the screen, and
+   grows with what it holds. */
+.title .film-banner.b-lead.b-lead {
+  --lead-inset: clamp(24px, 3.4vw, 48px);
+  max-width: none;
+  aspect-ratio: auto;
+  display: grid;
+  align-items: end;
+  /* The TV zooms the page by 1.5, so a share of the screen is divided by it. */
+  --vw: calc(1vw / var(--tv-zoom, 1));
+  --vh: calc(1vh / var(--tv-zoom, 1));
+  min-height: min(clamp(320px, calc(30 * var(--vw)), 520px), calc(60 * var(--vh)));
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--radius-lg);
+  background: var(--color-night);
+  color: var(--color-on-night);
+  margin-bottom: 0;
+}
+.title .film-banner.b-lead.b-hero {
+  min-height: min(clamp(400px, calc(38 * var(--vw)), 640px), calc(72 * var(--vh)));
+}
+.b-lead > img {
+  z-index: -2;
+}
+.b-lead.b-art > img:not(.b-blur) {
+  object-position: center 25%;
+}
+.b-lead::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-night) 28%,
+      color-mix(in srgb, var(--color-night) 86%, transparent) 42%,
+      color-mix(in srgb, var(--color-night) 40%, transparent) 60%,
+      transparent 76%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--color-night) 55%, transparent), transparent 45%);
+}
+.b-lead .back,
+.b-lead.poster-only .back {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 14px;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 87%, transparent);
+  color: var(--color-on-night);
+}
+/* The copy is a dark island: the theme's dark colors (light-dark()) give
+   the actions, links and focus ring their night versions. */
+.b-copy {
+  color-scheme: dark;
+  width: min(54%, 660px);
+  padding: 64px 0 var(--lead-inset) var(--lead-inset);
+  container-type: inline-size;
+  color: var(--color-on-night);
+}
+.b-copy .sheet-info {
+  padding: 0;
+}
+/* The actions' menus open over the page, so they keep the page's theme. */
+.b-copy [popover] {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] .b-copy [popover] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .b-copy [popover] {
+  color-scheme: dark;
+}
+.b-copy h1 {
+  color: var(--color-on-night);
+  font-size: clamp(30px, 3.4vw, 52px);
+  line-height: 1.04;
+}
+.b-copy h1.title-box {
+  display: grid;
+  align-items: end;
+  justify-items: start;
+}
+.b-copy .title-logo {
+  --side: 190px;
+  --max-w: min(100cqi, 420px);
+  --max-h: 140px;
+}
+.b-copy .sheet-facts,
+.b-copy .sheet-facts .media-meta {
+  color: var(--color-on-night-soft);
+}
+.b-copy .sheet-facts {
+  margin-top: 14px;
+}
+.b-copy .following-mark {
+  color: var(--color-spring);
+}
+.b-copy .link-button {
+  color: var(--color-on-night);
+}
+/* ?wide=hero: three lines of the synopsis, More for the rest. */
+.b-blurb {
+  margin-top: 14px;
+  max-width: 60ch;
+}
+.b-blurb p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--color-on-night);
+  text-wrap: pretty;
+}
+.b-blurb.is-open p {
+  display: block;
+}
+.b-blurb .b-more {
+  margin-top: 2px;
+  color: var(--color-on-night-soft);
+  font-size: var(--text-sm);
+}
+.b-copy .sheet-actions {
+  margin-top: 20px;
+}
+/* In the hero the actions keep their one-row layout: the phone's stacked
+   one (the actions container query) is for the page's own column. If the
+   row can't hold them all, the quiet actions take a row of their own. */
+@media (min-width: 681px) {
+  .b-copy .sheet-actions {
+    container-type: normal;
+  }
+}
+.b-break {
+  display: none;
+}
+.b-copy .sheet-actions.b-two-rows .b-break {
+  display: block;
+  flex-basis: 100%;
+  height: 0;
+}
+/* Without a backdrop: the poster, blurred and enlarged, or a plain night
+   panel with the missing art's glow. */
+.b-lead .b-blur {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  filter: blur(40px) saturate(1.15) brightness(0.5);
+}
+.b-lead[data-fallback="plain"] {
+  background: radial-gradient(
+    70% 110% at 78% 20%,
+    color-mix(in srgb, var(--color-forest) 75%, var(--color-night)),
+    var(--color-night) 70%
+  );
+}
+/* The page below the hero: its column, no poster, the side facts after
+   the story. */
+.title .film-sheet.b-sheet {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 0;
+}
+.b-sheet .sheet-poster {
+  display: none;
+}
+.b-sheet .sheet-main {
+  grid-column: 1;
+  grid-row: 1;
+}
+.b-sheet .sheet-side {
+  grid-column: 1;
+  grid-row: 2;
+}
+.b-sheet .sheet-actions {
+  margin-top: 20px;
+}
+.b-sheet .sheet-side dd {
+  margin: 0;
+}
+@media (min-width: 681px) {
+  .b-sheet .sheet-side dl {
+    display: grid;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    justify-content: start;
+    column-gap: 40px;
+    margin-top: 16px;
+  }
+  /* ?wide=hero: under the hero, only the byline and the facts, in a row. */
+  .b-sheet.b-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 12px clamp(32px, 5vw, 72px);
+    margin-top: 22px;
+  }
+  .b-sheet.b-hero .sheet-story {
+    margin: 0;
+  }
+  .b-sheet.b-hero .sheet-main {
+    order: -1;
+  }
+  .b-sheet.b-hero .sheet-byline {
+    margin: 0;
+  }
+  .b-sheet.b-hero .sheet-side dl {
+    margin: 0;
+  }
+  /* ?wide=columns: the actions, quality and story on the left, the facts
+     on the right. */
+  .film-sheet.b-sheet.b-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 280px);
+    column-gap: clamp(32px, 5vw, 80px);
+  }
+  .b-sheet.b-columns .sheet-side {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 20px;
+  }
+  .b-sheet.b-columns .sheet-side dl {
+    grid-template-rows: none;
+    grid-auto-flow: row;
+    margin-top: 0;
+    padding-left: 24px;
+    border-left: 1px solid var(--color-line);
+  }
+  .b-sheet.b-columns .sheet-side dd {
+    margin-bottom: 12px;
+  }
+}
+/* A show's seasons, as their posters. */
+.season-tabs.has-posters {
+  gap: 14px;
+  padding: 4px 4px 8px;
+  background: none;
+  border-radius: 0;
+}
+.season-tabs.has-posters button {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  width: clamp(88px, 9vw, 116px);
+  padding: 0;
+  min-height: 0;
+  background: none;
+  text-align: start;
+}
+.season-tabs.has-posters button:hover {
+  background: none;
+  color: var(--color-ink);
+}
+.season-tabs.has-posters img {
+  width: 100%;
+  aspect-ratio: 2/3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+.season-tabs.has-posters [aria-selected="true"] {
+  background: none;
+  box-shadow: none;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.season-tabs.has-posters [aria-selected="true"] img {
+  outline: 3px solid var(--color-primary-soft);
+  outline-offset: 2px;
+}
+.season-tabs.has-posters button:focus-visible {
+  outline: 0;
+}
+.season-tabs.has-posters button:focus-visible img {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+@media (max-width: 680px) {
+  /* A phone: the picture on top, fading into a night band that holds the
+     logo or title and the facts; the rest stays on the page below. */
+  .title .film-banner.b-lead.b-lead {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    border-radius: var(--radius-md);
+  }
+  .b-lead::after {
+    display: none;
+  }
+  .b-lead.b-art > img:not(.b-blur) {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16/9;
+    object-position: center;
+    mask-image: linear-gradient(180deg, #000 58%, transparent);
+  }
+  .title .film-banner.b-lead.b-fallback {
+    min-height: 210px;
+    justify-content: flex-end;
+  }
+  .b-lead .back,
+  .b-lead.poster-only .back {
+    top: 10px;
+    left: 10px;
+  }
+  .b-copy {
+    width: auto;
+    margin-top: -30px;
+    padding: 0 16px 18px;
+  }
+  .b-lead.b-fallback .b-copy {
+    margin-top: 0;
+  }
+  .b-copy h1 {
+    font-size: var(--text-heading);
+  }
+  .b-copy .title-logo {
+    --side: 130px;
+    --max-w: 72cqi;
+    --max-h: 76px;
+  }
+  .b-copy .sheet-facts {
+    margin-top: 10px;
+    font-size: var(--text-xs);
+  }
+  .title .film-sheet.b-sheet {
+    padding-inline: 4px;
+  }
+  .b-sheet .sheet-actions {
+    margin-top: 16px;
+  }
+}

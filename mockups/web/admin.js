@@ -1412,7 +1412,7 @@
     return `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
         ${show ? `<button type="button" data-open="order">${svg("list")}<span>Episode order<small>${orderNames[showOrders[id] || "aired"]}</small></span></button>` : ""}
         <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>
+        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster, backdrop and logo</small></span></button>
         ${scan}`;
   }
   window.boshCardManage = (id) =>
@@ -1678,7 +1678,7 @@
       : Boolean(draft) &&
         (draft.kind === "meta"
           ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
-          : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
+          : ["poster", "backdrop", "logo"].some((k) => draft.now[k] !== draft.saved[k]));
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
@@ -1712,7 +1712,11 @@
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
       if (changed.some((f) => f[0] === "title")) {
-        view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
+        // A heading holding a logo (logos.js) keeps it: only its text changes,
+        // in the <bdi> a title in another script has.
+        const h1 = view.querySelector(".sheet-info h1");
+        const text = h1?.querySelector(".title-text") || h1;
+        if (text) (text.querySelector("bdi") || text).replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: that work's cards show the new title at once
         // (in the <bdi> a title in another script has), and their names say it:
         // the link's starts with it, the ⋯'s ("More for …") ends with it.
@@ -1738,9 +1742,17 @@
       say(`Saved: ${title}'s ${list}.`);
       return;
     }
-    const kinds = ["poster", "backdrop"].filter((k) => draft.now[k] !== draft.saved[k]);
+    const kinds = ["poster", "backdrop", "logo"].filter((k) => draft.now[k] !== draft.saved[k]);
     S.art[draft.film[0]] ||= {};
     for (const k of kinds) S.art[draft.film[0]][k] = draft.now[k];
+    // A logo shows where the title sits over art (logos.js); "none" keeps the title as text.
+    if (kinds.includes("logo"))
+      window.boshLogos?.choose(
+        draft.film[0],
+        draft.now.logo === "none"
+          ? "none"
+          : window.boshLogos.offered(draft.film[0]).find((l) => l.src === draft.now.logo),
+      );
     const poster = view.querySelector(".sheet-poster");
     if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
     // Chosen from a card's ⋯: the card shows it at once, in place.
@@ -1749,12 +1761,22 @@
         const img = card.querySelector(".cover img");
         if (img) img.src = draft.now.poster;
       }
+    // No logo, or a dark one (never drawn over art): the title shows as text.
+    const asText =
+      kinds.includes("logo") &&
+      (draft.now.logo === "none" ||
+        !window.boshLogos?.drawn(window.boshLogos.offered(draft.film[0]).find((l) => l.src === draft.now.logo)));
     draft = null;
     dialog.close();
+    const pics = asText ? kinds.filter((k) => k !== "logo") : kinds;
+    const these = pics.length > 1 ? `${pics.slice(0, -1).join(", ")} and ${pics.at(-1)}` : pics[0];
+    const shown = pics.length ? `This ${these} show${pics.length > 1 ? "" : "s"} for everyone` : "";
     say(
-      kinds.length > 1
-        ? "Saved. This poster and backdrop show for everyone."
-        : `Saved. This ${kinds[0]} shows for everyone.`,
+      !asText
+        ? `Saved. ${shown}.`
+        : shown
+          ? `Saved. ${shown}, and the title shows as text.`
+          : "Saved. The title shows as text for everyone.",
     );
   }
 
@@ -1832,8 +1854,34 @@
     e.returnValue = "";
   });
 
+  // Choose artwork's Logo tab: each logo on night, as it shows over art, its
+  // tone said; a dark one shows the title as text there. Then the title as
+  // text by choice, and a picture of the owner's.
+  function logoGrid(logos, saved, name) {
+    const tile = (value, inner, from, what, i) => {
+      const on = saved === value;
+      return `<label class="art-opt logo-opt"><input type="radio" name="art-logo" value="${value}"${on ? " checked" : ""}><span class="logo-tile">${inner}</span><span><strong>${from}</strong><small>${what}${i === 0 ? " · Automatic choice" : ""}${on ? " · Shown now" : ""}</small></span></label>`;
+    };
+    return `<fieldset class="art-grid art-logo"><legend class="adm-sr">Logo</legend>${logos
+      .map((l, i) =>
+        tile(
+          l.src,
+          `<img src="${l.src}" alt="" style="--ratio: ${l.width} / ${l.height}">`,
+          l.from,
+          l.tone === "dark"
+            ? `Dark · ${l.width} × ${l.height}: over art, the title shows as text`
+            : `Light · ${l.width} × ${l.height}`,
+          i,
+        ),
+      )
+      .join(
+        "",
+      )}${tile("none", `<span class="logo-as-text">${esc(name)}</span>`, "No logo", "The title as text", logos.length ? -1 : 0)}<label class="art-opt logo-opt add"><input type="file" accept="image/png" class="adm-sr" data-art-file="logo"><span class="add-tile">${svg("plus")}Add a picture</span><span><strong>From this computer</strong><small>PNG, see-through around the words</small></span></label></fieldset>`;
+  }
+
   function artDialog(film) {
     const n = NUM(film[0]);
+    const name = String(film[1]).replace(/ \(\d{4}\)$/, "");
     const chosen = S.art[film[0]] || {};
     // A show's frame grab comes from its first episode's file.
     const grab = film.show ? film.show.seasons.find((s) => s.number !== 0)?.episodes[0]?.[5] : `stills/${n}.jpg`;
@@ -1841,7 +1889,13 @@
     const poster = [[film.show?.poster || `${film[0]}.jpg`, "TMDB · English", "2000 × 3000"], ...grabbed];
     const provided = providerBackdrops[film[0]]?.src || film.show?.backdrop?.src;
     const backdrop = [...(provided ? [[provided, "TMDB · No text", "3840 × 2160"]] : []), ...grabbed];
-    const saved = { poster: chosen.poster || poster[0][0], backdrop: chosen.backdrop || backdrop[0]?.[0] };
+    // Logos TMDB offers (logos.js), each with its tone; and the title as text.
+    const logos = window.boshLogos?.offered(film[0]) || [];
+    const saved = {
+      poster: chosen.poster || poster[0][0],
+      backdrop: chosen.backdrop || backdrop[0]?.[0],
+      logo: chosen.logo || logos[0]?.src || "none",
+    };
     draft = { kind: "art", film, saved, now: { ...saved } };
     const grid = (kind, opts) =>
       `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts
@@ -1854,9 +1908,10 @@
         )}<label class="art-opt add"><input type="file" accept="image/*" class="adm-sr" data-art-file="${kind}"><span class="add-tile">${svg("plus")}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>`;
     openDialog(`${closeX}<h2 id="adm-dialog-title">Choose artwork</h2>
       <p class="dialog-lede">Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language.</p>
-      <div class="art-tabs" role="tablist" aria-label="Kind of picture"><button type="button" role="tab" id="tab-poster" aria-selected="true" aria-controls="panel-poster">Poster</button><button type="button" role="tab" id="tab-backdrop" aria-selected="false" aria-controls="panel-backdrop" tabindex="-1">Backdrop</button></div>
+      <div class="art-tabs" role="tablist" aria-label="Kind of picture"><button type="button" role="tab" id="tab-poster" aria-selected="true" aria-controls="panel-poster">Poster</button><button type="button" role="tab" id="tab-backdrop" aria-selected="false" aria-controls="panel-backdrop" tabindex="-1">Backdrop</button><button type="button" role="tab" id="tab-logo" aria-selected="false" aria-controls="panel-logo" tabindex="-1">Logo</button></div>
       <div role="tabpanel" id="panel-poster" aria-labelledby="tab-poster">${grid("poster", poster)}</div>
       <div role="tabpanel" id="panel-backdrop" aria-labelledby="tab-backdrop" hidden>${grid("backdrop", backdrop)}</div>
+      <div role="tabpanel" id="panel-logo" aria-labelledby="tab-logo" hidden>${logoGrid(logos, saved.logo, name)}</div>
       ${saveFoot()}`);
   }
 
@@ -2201,7 +2256,8 @@
     if (!tab || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.preventDefault();
     const tabs = [...dialog.querySelectorAll(".art-tabs [role=tab]")];
-    selectArtTab(tabs[(tabs.indexOf(tab) + 1) % tabs.length]);
+    const step = (e.key === "ArrowLeft") === (getComputedStyle(tab).direction !== "rtl") ? -1 : 1;
+    selectArtTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]);
   });
 
   dialog.addEventListener("input", (e) => {
