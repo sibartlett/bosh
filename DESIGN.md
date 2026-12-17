@@ -48,6 +48,36 @@ topic links still work. See the [checklist mockup](mockups/marketing/feature-che
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 
+### Public documentation
+
+Open the [clickable docs mockup](mockups/marketing/docs.html) directly from
+a checkout. It shares the website’s Figtree, ticket logo and green header.
+Docs sits between Features and Try Bosh and stays underlined throughout.
+Start from the device theme. The moon button switches between warm paper
+and the site's dark green without changing the header or the reading position.
+
+**Home.** Put search under Documentation. Give Watching Bosh and Running
+Bosh equal width and a short list of task links separated by fine rules.
+On phones, align the heading and search to the left and put watching first.
+Links can go straight to a section, such as sending a movie to a tablet.
+
+**Guide.** Keep the text near 65 characters wide. Show the current guide
+underlined in the left navigation and section links on the right. Number
+procedures. Caption screenshots with what to look for, especially where
+a queued action still needs a step on another device. At 1100 px or less
+move On this page into a disclosure after the opening sentence. At 800 px
+or less replace the guide list with a Guides button opening a scrollable
+dialog. Keep search and the theme switch beside it.
+
+**Search.** The search button or slash opens a focused search field.
+Show suggested tasks before typing, then matching links. Enter takes the
+first match. Offer a shorter search or browsing if nothing matches.
+Both dialogs have a visible Close button and return focus on Escape.
+The mockup uses local sample content. The [spec](specs/user-documentation.md)
+defines published search and guide behavior.
+
+### Web client mockup
+
 To open the mockup, serve the folder (`python3 -m http.server 8765` in
 `mockups/web`) and open `index.html` or `signin.html`. Artwork isn't in git;
 without it, posters and stills show their placeholders. Every state below

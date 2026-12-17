@@ -1,0 +1,403 @@
+@font-face {
+  font-family: Figtree;
+  src: url(../../site/public/assets/figtree-latin.woff2);
+  font-weight: 300 900;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  --paper: #f6f4ea;
+  --ink: #162219;
+  --line: #b6bead;
+  --accent: #305d40;
+  --muted: #475c4a;
+  --field: #fffef8;
+  --green: #d8eea8;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    1rem/1.55 Figtree,
+    sans-serif;
+}
+body.dark {
+  color-scheme: dark;
+  --paper: #13221a;
+  --ink: #eef1e7;
+  --line: #4d6451;
+  --muted: #b7c9b8;
+  --field: #1c3225;
+  --accent: var(--green);
+}
+::selection {
+  color: #162219;
+  background: #f0bc78;
+}
+.wrap {
+  width: min(1320px, 89%);
+  margin: auto;
+}
+header {
+  background: var(--green);
+  color: #162219;
+}
+header .wrap,
+header nav,
+.tools,
+.row,
+button,
+.paths a,
+#results a {
+  display: flex;
+  align-items: center;
+}
+header .wrap {
+  min-height: 72px;
+  justify-content: space-between;
+}
+header nav {
+  gap: clamp(14px, 4vw, 44px);
+  font-size: 0.94rem;
+  font-weight: 730;
+}
+img {
+  display: block;
+  max-width: 100%;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 0.24em;
+}
+a:hover,
+a[aria-current],
+article a {
+  text-decoration: underline;
+}
+:is(a, button, input):focus-visible {
+  outline: 3px solid #b55c14;
+  outline-offset: 3px;
+}
+.dark :is(main, dialog, .tools) :focus-visible {
+  outline-color: #f0bc78;
+}
+main:focus,
+h2:focus {
+  outline: none;
+}
+.skip {
+  position: fixed;
+  top: -8rem;
+  background: var(--field);
+  padding: 12px;
+}
+.skip:focus {
+  top: 4px;
+}
+button,
+input {
+  color: inherit;
+  background: none;
+  font: inherit;
+  border: 0;
+  padding: 0;
+}
+button {
+  cursor: pointer;
+  gap: 9px;
+  min-height: 44px;
+  font-weight: 650;
+}
+button:hover {
+  color: var(--accent);
+}
+svg:not([hidden]) {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  flex: none;
+}
+.tools {
+  justify-content: flex-end;
+  gap: 20px;
+  margin-top: 14px;
+}
+#theme {
+  width: 44px;
+  justify-content: center;
+  border-radius: 50%;
+}
+#theme:hover,
+#theme[aria-pressed="true"] {
+  background: var(--field);
+}
+#menu,
+.compact,
+.layout,
+.reading #home {
+  display: none;
+}
+.reading .compact {
+  display: flex;
+}
+kbd {
+  font:
+    500 0.95rem Figtree,
+    sans-serif;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 8px;
+  margin-left: auto;
+}
+#home {
+  max-width: min(990px, 89%);
+  margin: clamp(2rem, 6vh, 6rem) auto 6rem;
+}
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.1;
+  text-wrap: balance;
+  letter-spacing: -0.03em;
+}
+#home h1 {
+  font-size: clamp(2.45rem, 6vw, 5rem);
+  font-weight: 760;
+  text-align: center;
+}
+.large {
+  width: min(650px, 100%);
+  margin: 30px auto clamp(48px, 9vh, 100px);
+  padding: 16px 20px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: var(--field);
+  font-size: 1.15rem;
+  font-weight: 500;
+  gap: 14px;
+  color: var(--muted);
+}
+.large:hover {
+  border-color: var(--accent);
+  box-shadow: 0 3px 0 var(--accent);
+}
+.paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9%;
+}
+.paths h2 {
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+  margin-bottom: 22px;
+}
+.paths a,
+#results a {
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  font-size: 1.12rem;
+  font-weight: 550;
+}
+.paths svg,
+#results svg,
+article a {
+  color: var(--accent);
+}
+.reading .layout {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 64ch) 1fr;
+  gap: 4vw;
+  align-items: start;
+  margin: 36px auto 100px;
+}
+.layout nav {
+  position: sticky;
+  top: 2rem;
+}
+nav[aria-label="Guides"] h2,
+#outline {
+  font-size: 1rem;
+  font-weight: 750;
+  letter-spacing: 0;
+}
+nav[aria-label="Guides"] h2 {
+  margin: 26px 0 8px;
+}
+nav[aria-label="Guides"] a,
+#outline a {
+  display: block;
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 0;
+}
+nav[aria-label="Guides"] a[aria-current] {
+  color: var(--accent);
+  font-weight: 760;
+}
+#outline a:first-child {
+  margin-top: 8px;
+}
+article {
+  font-size: 1.14rem;
+  line-height: 1.65;
+}
+article h1 {
+  font-size: clamp(2.5rem, 4vw, 3.7rem);
+}
+article h1 + p {
+  color: var(--muted);
+  font-size: 1.22rem;
+}
+article h2 {
+  font-size: 1.65rem;
+  margin: 2.1em 0 0.5em;
+  scroll-margin-top: 2rem;
+}
+article p {
+  margin: 0.75em 0;
+}
+ol {
+  padding-left: 1.35em;
+}
+li {
+  padding-left: 0.4em;
+  margin: 0.5em 0;
+}
+li::marker {
+  font-weight: 750;
+  color: var(--accent);
+}
+figure {
+  margin: 28px 0;
+}
+figure img {
+  border-radius: 8px;
+}
+figcaption {
+  font-size: 1rem;
+  color: var(--muted);
+  margin-top: 10px;
+}
+dialog {
+  width: min(610px, 94vw);
+  max-height: 80dvh;
+  margin: 10vh auto 0;
+  background: var(--field);
+  color: var(--ink);
+  border: none;
+  border-radius: 12px;
+  padding: 12px 24px 20px;
+}
+dialog::backdrop {
+  background: rgb(8 20 12/0.65);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.row {
+  gap: 12px;
+  margin-bottom: 12px;
+  justify-content: space-between;
+}
+input {
+  width: 100%;
+  min-width: 0;
+  font-size: 1.12rem;
+  padding: 4px;
+}
+#drawer nav a {
+  padding: 10px 0;
+}
+@media (max-width: 1100px) {
+  .reading .layout {
+    grid-template-columns: 210px 1fr;
+  }
+  #outline {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  #menu {
+    display: flex;
+    margin-right: auto;
+  }
+  .reading .layout {
+    display: block;
+    max-width: 64ch;
+    margin-top: 24px;
+  }
+  #topics,
+  kbd,
+  .compact span {
+    display: none;
+  }
+  .paths {
+    grid-template-columns: 1fr;
+    gap: 38px;
+  }
+  .paths h2 {
+    margin-bottom: 14px;
+  }
+  #home {
+    max-width: min(540px, 89%);
+    margin-top: 26px;
+  }
+  #home h1 {
+    text-align: left;
+  }
+  header img {
+    width: 76px;
+  }
+  header .wrap {
+    min-height: 60px;
+  }
+  header nav {
+    font-size: 0.87rem;
+  }
+  .large {
+    margin: 22px auto 42px;
+    padding: 13px 16px;
+  }
+  article {
+    font-size: 1.06rem;
+  }
+  article h2 {
+    margin-top: 1.65em;
+    font-size: 1.45rem;
+  }
+  .tools {
+    margin-top: 6px;
+  }
+  dialog {
+    padding-inline: 16px;
+    margin-top: 4vh;
+    max-height: 91dvh;
+  }
+}
+.sections {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .sections {
+    display: block;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding: 10px 0;
+  }
+  .sections a {
+    display: block;
+    padding: 8px 0;
+  }
+}
+svg[hidden] {
+  display: none;
+}

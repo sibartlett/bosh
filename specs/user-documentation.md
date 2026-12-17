@@ -1,0 +1,54 @@
+# User documentation
+
+DOC1 is a design. The [mockup](../mockups/marketing/docs.html) illustrates the
+[design decisions](../DESIGN.md#public-documentation). Publishing starts in DOC2.
+The [language requirement](overview.md#general-gen) (GEN-4) and
+[user docs policy](practices.md#docs) apply. The sample guide covers
+offline playback (PLAY-9). Work is tracked in
+[#646](https://github.com/sibartlett/bosh/issues/646).
+
+## Finding a guide
+
+Someone watching should be able to solve a playback problem without knowing
+who runs the server. Someone setting up Bosh should be able to reach first
+playback without reading the developer docs. Lead with those two paths.
+Organize guides under Getting started, Using Bosh, Managing your household,
+Managing your server, Troubleshooting and Reference. Link to one canonical
+guide from every relevant path. Say when an owner or a permission is needed.
+
+Use Astro Starlight inside the existing static site and deployment. Keep
+English Markdown under `site/src/content/docs/docs/`. The first directory
+names the collection, the second supplies the public `/docs/` prefix.
+Use MDX for components, images under `site/src/assets/docs/` and Starlight's
+navigation and search. Keep overrides small. DOC2 updates the contributor
+instructions and replaces the proposed root `user-docs/` directory.
+
+Use stable, lower-case, hyphenated task URLs such as
+`/docs/using-bosh/watch-offline/`. Preserve links from the app and bookmarks
+when titles or navigation change. Redirect moved pages and preserve linked
+section IDs. Keep English URLs when adding languages from 1.0. Give each
+translation its own locale prefix and label English fallbacks.
+
+Index published guide titles, headings and content in Pagefind for the
+selected language. Exclude navigation, marketing pages, demo data and drafts.
+A result opens the matching guide or section. Browsing must still work if
+search fails or JavaScript is unavailable.
+
+## Writing and checking
+
+Start with the outcome. Use the labels people see, state prerequisites,
+give the steps and show how to tell they worked. Include recovery for likely
+failures. Keep procedures in the guides. Use sample accounts and media in
+pictures, provide useful alt text and identify simulated demo actions.
+
+Before 0.1, identify development builds and verify which packages people can
+obtain. At release, document the current public version. Keep unreleased
+instructions out of published guides and search. Check the affected guides
+in each behavior change and publish them with the corresponding release.
+
+Follow each procedure from its stated starting point on the named build and
+device. Record the result and any untested platforms in the pull request.
+Check links, anchors, images, navigation and the sitemap in the built site.
+Test a known query, no results and a failed index load. Check keyboard use,
+focus return, both themes, a 390 px phone and wide screens. Verify the demo
+and existing site routes still work.
