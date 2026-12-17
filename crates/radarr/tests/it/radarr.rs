@@ -83,17 +83,9 @@ impl Fixture for RadarrFixture {
             "movieId": title, "status": "downloading", "trackedDownloadStatus": "ok",
             "trackedDownloadState": "downloading", "size": size, "sizeleft": left, "downloadId": "SAB_1",
         }));
-        let date = jiff_like(at);
+        let date = jiff::Timestamp::from_millisecond(at).unwrap().to_string();
         self.fake.add_history(json!({"movieId": title, "eventType": "grabbed", "date": date, "downloadId": "SAB_1"}));
     }
-}
-
-/// `at` (milliseconds since 1970) as the services write times.
-fn jiff_like(at: i64) -> String {
-    let (secs, ms) = (at / 1000, at % 1000);
-    let (days, rest) = (secs / 86_400, secs % 86_400);
-    assert_eq!(days, 0, "only the first day of 1970, for the suite's times");
-    format!("1970-01-01T{:02}:{:02}:{:02}.{ms:03}Z", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
 #[tokio::test]

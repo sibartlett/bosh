@@ -21,6 +21,7 @@ automation-api = { workspace = true, features = ["conformance"] }
 context = { workspace = true, features = ["test-util"] }
 db.workspace = true
 integrations = { workspace = true, features = ["test-util"] }
+jiff.workspace = true
 servarr = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true
 tempfile.workspace = true

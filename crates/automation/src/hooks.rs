@@ -56,9 +56,13 @@ impl Hooks {
     /// digits), made if it has none. The caller checks the connection is
     /// one a webhook is for.
     pub async fn key(&self, connection: Uuid) -> Result<String, HookError> {
+        if let Some(kept) = self.kept(connection).await? {
+            return Ok(hex(&kept));
+        }
         let made = self.inner.context.now_ms();
         let key = self.new_key();
         let mut tx = self.inner.db.write().await?;
+        // Another ask may have made one meanwhile: the first made stays.
         sqlx::query!(
             "INSERT INTO automation_hooks (connection_id, key, made) VALUES (?1, ?2, ?3)
              ON CONFLICT (connection_id) DO NOTHING",
@@ -73,6 +77,12 @@ impl Hooks {
             .await?;
         tx.commit().await?;
         Ok(hex(&kept))
+    }
+
+    async fn kept(&self, connection: Uuid) -> Result<Option<Vec<u8>>, HookError> {
+        Ok(sqlx::query_scalar!("SELECT key FROM automation_hooks WHERE connection_id = ?1", connection)
+            .fetch_optional(self.inner.db.read())
+            .await?)
     }
 
     /// Makes the connection's key again: the address with the old one
@@ -99,10 +109,7 @@ impl Hooks {
     /// constant time; anything but 32 hexadecimal digits is no key.
     pub async fn received(&self, connection: Uuid, key: &str) -> Result<bool, HookError> {
         let Some(given) = unhex(key) else { return Ok(false) };
-        let kept = sqlx::query_scalar!("SELECT key FROM automation_hooks WHERE connection_id = ?1", connection)
-            .fetch_optional(self.inner.db.read())
-            .await?;
-        let Some(kept) = kept else { return Ok(false) };
+        let Some(kept) = self.kept(connection).await? else { return Ok(false) };
         if !same(&given, &kept) {
             return Ok(false);
         }

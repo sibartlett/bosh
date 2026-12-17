@@ -194,14 +194,11 @@ pub(crate) async fn choices(
         tracing::info!(connection = %id, "a fulfiller's choices can't be read: {err}");
         ApiError::new(ErrorCode::Unavailable, "connections.fulfiller.unavailable").into_response()
     };
-    let folders = match fulfiller.root_folders().await {
-        Ok(folders) => folders,
-        Err(err) => return unreachable(err),
-    };
-    let profiles = match fulfiller.quality_profiles().await {
-        Ok(profiles) => profiles,
-        Err(err) => return unreachable(err),
-    };
+    let (folders, profiles) =
+        match futures_util::future::try_join(fulfiller.root_folders(), fulfiller.quality_profiles()).await {
+            Ok(both) => both,
+            Err(err) => return unreachable(err),
+        };
     Json(FulfillerChoices {
         root_folders: folders
             .into_iter()

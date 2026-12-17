@@ -161,13 +161,6 @@ impl FakeServarr {
         self.state.lock().unwrap().history.push(record);
     }
 
-    /// Every command queued ends.
-    pub fn finish_commands(&self) {
-        for command in &mut self.state.lock().unwrap().commands {
-            command["status"] = json!("completed");
-        }
-    }
-
     /// The commands queued, as sent.
     pub fn commands(&self) -> Vec<Value> {
         self.state.lock().unwrap().commands.clone()
@@ -181,14 +174,6 @@ impl FakeServarr {
     /// The series it has.
     pub fn series(&self) -> Vec<Value> {
         self.state.lock().unwrap().series.clone()
-    }
-
-    /// A movie's file arrives.
-    pub fn give_movie_file(&self, id: i64) {
-        let mut state = self.state.lock().unwrap();
-        if let Some(movie) = state.movies.iter_mut().find(|m| m["id"] == id) {
-            movie["hasFile"] = json!(true);
-        }
     }
 
     /// An episode's file arrives.

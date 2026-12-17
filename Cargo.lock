@@ -4245,6 +4245,7 @@ dependencies = [
  "context",
  "db",
  "integrations",
+ "jiff",
  "schemars",
  "serde",
  "serde_json",
@@ -4904,6 +4905,7 @@ version = "0.0.0"
 dependencies = [
  "automation-api",
  "axum",
+ "futures-util",
  "integrations",
  "jiff",
  "reqwest",
@@ -5061,6 +5063,7 @@ dependencies = [
  "context",
  "db",
  "integrations",
+ "jiff",
  "schemars",
  "serde",
  "serde_json",

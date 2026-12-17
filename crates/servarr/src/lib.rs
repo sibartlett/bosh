@@ -22,16 +22,15 @@ pub mod fake;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use automation_api::{
-    Event, EventKind, Failure, FulfillerError, HISTORY_AT_MOST, QUEUE_AT_MOST, QualityProfile, QueueState, Queued,
-    RootFolder, Searching, TEXT_AT_MOST,
+    Event, EventKind, Failure, Fulfiller, FulfillerError, HISTORY_AT_MOST, QUEUE_AT_MOST, QualityProfile, QueueState,
+    Queued, RootFolder, Searching, TEXT_AT_MOST,
 };
 use integrations::{
-    Call, Config, ConnectionContext, Fact, HeaderValue, Health, Limits, Method, OpenError, OutsideClient, OutsideError,
-    Reason, Secrets, StatusCode, Summary,
+    BoxFuture, Call, Config, Connection, ConnectionContext, Fact, HeaderValue, Health, Limits, Method, OpenError,
+    OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use reqwest::header::HeaderName;
 use schemars::Schema;
@@ -208,8 +207,6 @@ pub struct Client {
     http: OutsideClient,
     base: Url,
     key: HeaderValue,
-    /// The service refused the key at the last call.
-    refused: AtomicBool,
 }
 
 impl fmt::Debug for Client {
@@ -238,7 +235,7 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
     let key = key.ok_or_else(|| reason("settings_invalid"))?;
     let mut key = HeaderValue::from_str(&key).map_err(|_| reason("fulfiller.key_refused"))?;
     key.set_sensitive(true);
-    let client = Arc::new(Client { app, http: cx.http.clone(), base, key, refused: AtomicBool::new(false) });
+    let client = Arc::new(Client { app, http: cx.http.clone(), base, key });
     let failed = |err: FulfillerError| match err {
         FulfillerError::Refused => reason("fulfiller.key_refused"),
         // Something answered, but not as the service would.
@@ -254,13 +251,13 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
     if status.app_name.as_deref() != Some(app.name()) {
         return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name())));
     }
-    let folders = client.root_folders().await.map_err(failed)?;
+    let (folders, profiles) =
+        futures_util::future::try_join(client.root_folders(), client.quality_profiles()).await.map_err(failed)?;
     let root_folder = match settings.root_folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
         Some(chosen) if folders.iter().any(|f| f.path == chosen) => chosen,
         Some(_) => return Err(reason("fulfiller.no_such_root_folder")),
         None => folders.first().map(|f| f.path.clone()).ok_or_else(|| reason("fulfiller.no_root_folders"))?,
     };
-    let profiles = client.quality_profiles().await.map_err(failed)?;
     let quality = match settings.quality_profile {
         Some(chosen) => {
             profiles.iter().find(|p| p.id == chosen).ok_or_else(|| reason("fulfiller.no_such_quality_profile"))?
@@ -291,22 +288,40 @@ pub async fn health(client: &Client, chosen: &Chosen) -> Health {
         FulfillerError::Refused => Health::offline(Reason::new("fulfiller.key_refused")),
         _ => Health::offline(Reason::new("cant_connect")),
     };
-    let folders = match client.root_folders().await {
-        Ok(folders) => folders,
-        Err(err) => return offline(err),
+    let (folders, profiles, issues) =
+        futures_util::future::join3(client.root_folders(), client.quality_profiles(), client.issues()).await;
+    let (folders, profiles, errors) = match (folders, profiles, issues) {
+        (Ok(folders), Ok(profiles), Ok(errors)) => (folders, profiles, errors),
+        (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => return offline(err),
     };
     if !folders.iter().any(|f| f.path == chosen.root_folder && f.accessible) {
-        return Health::Degraded { reason: Reason::new("fulfiller.root_folder_gone") };
+        Health::Degraded { reason: Reason::new("fulfiller.root_folder_gone") }
+    } else if !profiles.iter().any(|p| p.id == chosen.quality_profile) {
+        Health::Degraded { reason: Reason::new("fulfiller.quality_profile_gone") }
+    } else if errors > 0 {
+        Health::Degraded { reason: Reason::new("fulfiller.errors").with("count", errors.to_string()) }
+    } else {
+        Health::Online
     }
-    match client.quality_profiles().await {
-        Ok(profiles) if profiles.iter().any(|p| p.id == chosen.quality_profile) => {}
-        Ok(_) => return Health::Degraded { reason: Reason::new("fulfiller.quality_profile_gone") },
-        Err(err) => return offline(err),
+}
+
+/// A connection to Radarr or Sonarr, whose `Fulfiller` role is `F`: its
+/// health is the service's ([`health`]).
+pub struct FulfillerConnection<F> {
+    pub fulfiller: Arc<F>,
+    pub client: Arc<Client>,
+    pub chosen: Chosen,
+    pub roles: Vec<Role>,
+}
+
+impl<F: Fulfiller + 'static> Connection for FulfillerConnection<F> {
+    fn health(&self) -> BoxFuture<'_, Health> {
+        Box::pin(health(&self.client, &self.chosen))
     }
-    match client.issues().await {
-        Ok(0) => Health::Online,
-        Ok(errors) => Health::Degraded { reason: Reason::new("fulfiller.errors").with("count", errors.to_string()) },
-        Err(err) => offline(err),
+
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        (role == Role::Fulfiller && self.roles.contains(&role))
+            .then(|| automation_api::fulfiller_handle(self.fulfiller.clone()))
     }
 }
 
@@ -520,19 +535,10 @@ impl WireCommand {
 }
 
 impl Client {
-    pub fn app(&self) -> App {
-        self.app
-    }
-
     /// The connection's outside client: its clock, for what's still to
     /// air.
     pub fn http(&self) -> &OutsideClient {
         &self.http
-    }
-
-    /// The service refused the key at the last call.
-    pub fn refused(&self) -> bool {
-        self.refused.load(Ordering::Relaxed)
     }
 
     fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Url, FulfillerError> {
@@ -573,18 +579,9 @@ impl Client {
         })?;
         let name = self.app.name();
         match answer.status {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                self.refused.store(true, Ordering::Relaxed);
-                Err(FulfillerError::Refused)
-            }
-            status if status.is_success() => {
-                self.refused.store(false, Ordering::Relaxed);
-                Ok(answer.body)
-            }
-            StatusCode::NOT_FOUND => {
-                self.refused.store(false, Ordering::Relaxed);
-                Err(FulfillerError::NotFound)
-            }
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(FulfillerError::Refused),
+            status if status.is_success() => Ok(answer.body),
+            StatusCode::NOT_FOUND => Err(FulfillerError::NotFound),
             StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => {
                 Err(FulfillerError::Unavailable(format!("{name} answered {}", answer.status.as_u16())))
             }

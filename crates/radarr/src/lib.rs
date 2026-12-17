@@ -13,13 +13,12 @@ use automation_api::{
     Searching, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId, TitleIds,
 };
 use integrations::{
-    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, Limits, Method, OpenError, Opened, Role,
-    RoleHandle, Secrets,
+    BoxFuture, Config, ConnectionContext, Integration, Limits, Method, OpenError, Opened, Role, Secrets,
 };
 use schemars::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use servarr::{ANSWER_AT_MOST, App, Chosen, Client, TITLES_ANSWER_AT_MOST, bounded, millis};
+use servarr::{ANSWER_AT_MOST, App, Chosen, Client, FulfillerConnection, TITLES_ANSWER_AT_MOST, bounded, millis};
 use url::Url;
 
 /// The `radarr` integration.
@@ -56,25 +55,15 @@ impl Integration for Radarr {
     ) -> BoxFuture<'a, Result<Opened, OpenError>> {
         Box::pin(async move {
             let opening = servarr::open(App::Radarr, &cx, &config, &secrets).await?;
-            let movies = Arc::new(Movies { client: opening.client, chosen: opening.chosen });
-            Ok(Opened { connection: Arc::new(RadarrConnection { movies, roles: cx.roles }), summary: opening.summary })
+            let movies = Arc::new(Movies { client: opening.client.clone(), chosen: opening.chosen.clone() });
+            let connection = FulfillerConnection {
+                fulfiller: movies,
+                client: opening.client,
+                chosen: opening.chosen,
+                roles: cx.roles,
+            };
+            Ok(Opened { connection: Arc::new(connection), summary: opening.summary })
         })
-    }
-}
-
-struct RadarrConnection {
-    movies: Arc<Movies>,
-    roles: Vec<Role>,
-}
-
-impl Connection for RadarrConnection {
-    fn health(&self) -> BoxFuture<'_, Health> {
-        Box::pin(servarr::health(&self.movies.client, &self.movies.chosen))
-    }
-
-    fn role(&self, role: Role) -> Option<RoleHandle> {
-        (role == Role::Fulfiller && self.roles.contains(&role))
-            .then(|| automation_api::fulfiller_handle(self.movies.clone()))
     }
 }
 

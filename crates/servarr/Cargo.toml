@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 automation-api.workspace = true
 axum = { workspace = true, optional = true }
+futures-util.workspace = true
 integrations.workspace = true
 jiff.workspace = true
 reqwest.workspace = true

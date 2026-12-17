@@ -110,8 +110,7 @@ impl Fixture for SonarrFixture {
             "status": "downloading", "trackedDownloadStatus": "ok", "trackedDownloadState": "downloading",
             "size": size, "sizeleft": left, "downloadId": "SAB_2",
         }));
-        assert!(at < 60_000, "the suite's times are in the first minute of 1970");
-        let date = format!("1970-01-01T00:00:{:02}.{:03}Z", at / 1000, at % 1000);
+        let date = jiff::Timestamp::from_millisecond(at).unwrap().to_string();
         self.0.fake.add_history(json!({
             "seriesId": title, "episodeId": 3, "episode": {"seasonNumber": 1, "episodeNumber": 1},
             "eventType": "grabbed", "date": date, "downloadId": "SAB_2",

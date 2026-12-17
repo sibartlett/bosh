@@ -18,13 +18,12 @@ use automation_api::{
     Queued, Result, RootFolder, Searching, SeasonState, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId, TitleIds,
 };
 use integrations::{
-    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, Limits, Method, OpenError, Opened, Reason,
-    Role, RoleHandle, Secrets,
+    BoxFuture, Config, ConnectionContext, Integration, Limits, Method, OpenError, Opened, Reason, Role, Secrets,
 };
 use schemars::Schema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use servarr::{ANSWER_AT_MOST, App, Chosen, Client, TITLES_ANSWER_AT_MOST, bounded, millis};
+use servarr::{ANSWER_AT_MOST, App, Chosen, Client, FulfillerConnection, TITLES_ANSWER_AT_MOST, bounded, millis};
 use url::Url;
 
 /// The most seasons read of a show: past this, it's misread.
@@ -77,25 +76,16 @@ impl Integration for Sonarr {
                 }
                 _ => None,
             };
-            let shows = Arc::new(Shows { client: opening.client, chosen: opening.chosen, language_profile });
-            Ok(Opened { connection: Arc::new(SonarrConnection { shows, roles: cx.roles }), summary: opening.summary })
+            let shows =
+                Arc::new(Shows { client: opening.client.clone(), chosen: opening.chosen.clone(), language_profile });
+            let connection = FulfillerConnection {
+                fulfiller: shows,
+                client: opening.client,
+                chosen: opening.chosen,
+                roles: cx.roles,
+            };
+            Ok(Opened { connection: Arc::new(connection), summary: opening.summary })
         })
-    }
-}
-
-struct SonarrConnection {
-    shows: Arc<Shows>,
-    roles: Vec<Role>,
-}
-
-impl Connection for SonarrConnection {
-    fn health(&self) -> BoxFuture<'_, Health> {
-        Box::pin(servarr::health(&self.shows.client, &self.shows.chosen))
-    }
-
-    fn role(&self, role: Role) -> Option<RoleHandle> {
-        (role == Role::Fulfiller && self.roles.contains(&role))
-            .then(|| automation_api::fulfiller_handle(self.shows.clone()))
     }
 }
 
@@ -353,7 +343,9 @@ impl Fulfiller for Shows {
             series.insert("seasonFolder".into(), json!(true));
             series.insert("monitored".into(), json!(true));
             series.insert("monitorNewItems".into(), json!(new_seasons));
-            set_seasons(&mut series, |n| monitor == "all" && n > 0, monitor == "all");
+            if add.part == Part::Whole {
+                set_seasons(&mut series, |n| n > 0, true);
+            }
             let search_now = add.search && add.part == Part::Whole;
             series.insert(
                 "addOptions".into(),
@@ -364,11 +356,14 @@ impl Fulfiller for Shows {
                 }),
             );
             let added: WireSeries = self.client.send(Method::POST, &["series"], &Value::Object(series)).await?;
-            if matches!(add.part, Part::Seasons(_) | Part::Episodes(_)) {
-                self.monitor(added.id, &add.part, true).await?;
-                if add.search {
-                    self.search(added.id, &add.part).await?;
-                }
+            if !matches!(add.part, Part::Seasons(_) | Part::Episodes(_)) {
+                return Ok(added.into_title());
+            }
+            // Added with nothing monitored: now what was asked for, and the
+            // series as that leaves it.
+            self.monitor(added.id, &add.part, true).await?;
+            if add.search {
+                self.search(added.id, &add.part).await?;
             }
             let id = added.id.to_string();
             let added: WireSeries = self.client.get(&["series", &id], &[], ANSWER_AT_MOST).await?;
@@ -378,12 +373,9 @@ impl Fulfiller for Shows {
 
     fn monitor<'a>(&'a self, title: TitleId, part: &'a Part, monitored: bool) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let mut series = self.series(title).await?;
-            if monitored {
-                series.insert("monitored".into(), json!(true));
-            }
             match part {
                 Part::Whole => {
+                    let mut series = self.series(title).await?;
                     series.insert("monitored".into(), json!(monitored));
                     if monitored {
                         set_seasons(&mut series, |n| n > 0, true);
@@ -391,13 +383,29 @@ impl Fulfiller for Shows {
                     self.put_series(title, series).await
                 }
                 Part::Seasons(numbers) => {
+                    let mut series = self.series(title).await?;
+                    if monitored {
+                        series.insert("monitored".into(), json!(true));
+                    }
                     set_seasons(&mut series, |n| numbers.iter().any(|s| u64::from(*s) == n), monitored);
                     self.put_series(title, series).await
                 }
-                Part::Episodes(_) | Part::Coming => {
-                    if matches!(part, Part::Coming) {
-                        series.insert("monitorNewItems".into(), json!(if monitored { "all" } else { "none" }));
+                Part::Episodes(_) => {
+                    // Only starting needs the show monitored too.
+                    if monitored {
+                        let mut series = self.series(title).await?;
+                        series.insert("monitored".into(), json!(true));
+                        self.put_series(title, series).await?;
                     }
+                    let ids = self.episode_ids(title, part).await?;
+                    self.monitor_episodes(ids, monitored).await
+                }
+                Part::Coming => {
+                    let mut series = self.series(title).await?;
+                    if monitored {
+                        series.insert("monitored".into(), json!(true));
+                    }
+                    series.insert("monitorNewItems".into(), json!(if monitored { "all" } else { "none" }));
                     self.put_series(title, series).await?;
                     let ids = self.episode_ids(title, part).await?;
                     self.monitor_episodes(ids, monitored).await

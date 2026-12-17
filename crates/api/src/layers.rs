@@ -159,16 +159,31 @@ pub(crate) fn from_this_site(request: &Request) -> bool {
     request.headers().get("x-requested-with").is_some_and(|v| v.as_bytes() == b"web")
 }
 
-/// Whether the request is a webhook's ([`crate::automation::receive`]):
-/// it opens nothing by a cookie, only by the key in its address, and comes
-/// from Radarr or Sonarr, never a page.
-fn is_webhook(path: &str) -> bool {
-    path.starts_with("/api/v1/automation/hooks/")
+/// Whether `route` (a matched route's pattern) is opened by a key in its
+/// address, as its operation declares (`x-access: key`): a cookie opens
+/// nothing there, so a call from elsewhere (Radarr's or Sonarr's webhook)
+/// needs none of the web client's headers.
+fn keyed(route: &str) -> bool {
+    static KEYED: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    KEYED
+        .get_or_init(|| {
+            let document: serde_json::Value = serde_json::from_str(&crate::openapi_json()).unwrap_or_default();
+            let paths = document["paths"].as_object().into_iter().flatten();
+            paths
+                .filter(|(_, operations)| {
+                    operations.as_object().into_iter().flatten().any(|(_, operation)| operation["x-access"] == "key")
+                })
+                .map(|(path, _)| path.clone())
+                .collect()
+        })
+        .contains(route)
 }
 
-/// Refuses an API change that isn't the web client's own.
+/// Refuses an API change that isn't the web client's own, but on a route
+/// opened by its key.
 async fn only_from_this_site(request: Request, next: Next) -> Response {
-    if is_api(request.uri().path()) && !is_webhook(request.uri().path()) && !from_this_site(&request) {
+    let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    if is_api(request.uri().path()) && !route.is_some_and(keyed) && !from_this_site(&request) {
         return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
     }
     next.run(request).await
@@ -184,7 +199,6 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
     route.starts_with("/api/v1/auth/")
         || matches!(route, "/api/v1/me" | "/api/v1/server" | "/api/v1/openapi.json" | "/api/v1/account/password")
         || matches!(route, "/api/v1/streams/{key}/{file}" | "/api/v1/cast/streams/{key}/{file}")
-        || route == "/api/v1/automation/hooks/{connection}/{key}"
         || (reading
             && matches!(route, "/api/v1/account" | "/api/v1/account/profiles" | "/api/v1/profiles/{id}/picture"))
 }
