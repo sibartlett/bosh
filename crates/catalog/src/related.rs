@@ -40,7 +40,8 @@ pub enum BoxSetFilms {
     First,
     /// Left out, wherever else they'd rank: a page that shows the set in a
     /// row of its own (the web client's Part of). A hidden set isn't shown
-    /// there, so its films rank as any others do.
+    /// there, so its films rank as any others do. Only TMDB gives box sets,
+    /// so a film is in one at most: the one Part of shows.
     LeftOut,
 }
 

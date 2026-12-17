@@ -214,10 +214,12 @@ async fn limits_hold_and_a_work_unseen_has_none() {
 #[tokio::test]
 async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     let mut f = fixture().await;
-    let first = f.add(film("Part One", "1"), LIBRARY).await;
-    let third = f.add(film("Part Three", "3"), LIBRARY).await;
-    let second = f.add(film("Part Two", "2"), LIBRARY).await;
-    let unknown = f.add(film("Unknown", "8"), LIBRARY).await;
+    // Sharing a genre too, so the catalog's score finds the set's films.
+    let part = |title, tmdb| Work { genres: &["Spy"], ..film(title, tmdb) };
+    let first = f.add(part("Part One", "1"), LIBRARY).await;
+    let third = f.add(part("Part Three", "3"), LIBRARY).await;
+    let second = f.add(part("Part Two", "2"), LIBRARY).await;
+    let unknown = f.add(part("Unknown", "8"), LIBRARY).await;
     f.add(film("Recommended", "4"), LIBRARY).await;
     f.add(Work { tmdb: None, ..film("Unrelated", "") }, LIBRARY).await;
     let mut tx = f.db.write().await.unwrap();
@@ -263,15 +265,16 @@ async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     let left_out = |work, limit| f.like_with(&all, work, limit, BoxSetFilms::LeftOut);
     assert_eq!(left_out(first, 20).await, ["Recommended"]);
     assert_eq!(left_out(first, 1).await, ["Recommended"]);
-    assert!(left_out(second, 20).await.is_empty(), "nothing like it but its set");
+    assert!(left_out(second, 20).await.is_empty(), "nor by the score: nothing like it but its set");
 
     // Hidden by an administrator: a set that counts for nothing.
     let mut tx = f.db.write().await.unwrap();
     sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(f.like(&all, first, 20).await, ["Recommended", "Part Three"]);
+    let as_any = ["Recommended", "Part Three", "Part Two", "Unknown"];
+    assert_eq!(f.like(&all, first, 20).await, as_any, "by TMDB's lists, then the score");
     // Not shown in Part of either: its films rank as any others.
-    assert_eq!(f.like_with(&all, first, 20, BoxSetFilms::LeftOut).await, ["Recommended", "Part Three"]);
+    assert_eq!(f.like_with(&all, first, 20, BoxSetFilms::LeftOut).await, as_any);
 }
 
 #[tokio::test]

@@ -1327,7 +1327,8 @@ From Pley's rules:
 
 A work's page lists up to 20 works like it (60 on request), of the same
 library and kind, best first, from one ranking every client shares (the
-web client's `GET /works/{id}/related`, Jellyfin apps' Similar):
+web client's `GET /works/{id}/related`, Jellyfin apps' Similar), apart
+from where a film's box set goes (1):
 
 1. **A film's box set**, the other films of it that are here, in release
    order, up to half the row: the sequels people look for first ("more

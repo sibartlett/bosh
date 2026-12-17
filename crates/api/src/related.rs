@@ -1,8 +1,9 @@
 //! A work's related works, "More like this" on its page
 //! (catalog.md#more-like-this, web.md#a-works-page): the catalog's one
-//! ranking, which the Jellyfin-compatible API's Similar uses too, as the
-//! poster cards Home's rows show. A film's box set is left out: the page
-//! shows it in its own row, Part of.
+//! ranking, which the Jellyfin-compatible API's Similar uses too, apart
+//! from a film's box set, as the poster cards Home's rows show. The box
+//! set is left out here, where Similar puts it first: the page shows it in
+//! its own row, Part of.
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
