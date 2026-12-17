@@ -1,0 +1,12 @@
+---
+import PageTitle from "@astrojs/starlight/components/PageTitle.astro";
+import MobileTableOfContents from "@astrojs/starlight/components/MobileTableOfContents.astro";
+const { entry, toc } = Astro.locals.starlightRoute;
+---
+<PageTitle />
+{toc && (
+  <>
+    <p class="lede">{entry.data.description}</p>
+    <div class="lg:sl-hidden" data-pagefind-ignore><MobileTableOfContents /></div>
+  </>
+)}

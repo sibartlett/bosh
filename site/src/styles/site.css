@@ -74,38 +74,11 @@ p {
 .skip:focus {
   transform: none;
 }
-.top,
 .hero {
   background: var(--green);
   color: var(--ink);
 }
-.top .shell {
-  min-height: 72px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  border-bottom: 1px solid #6e7c56;
-}
-.top img {
-  width: 101px;
-  height: auto;
-}
-.top nav {
-  display: flex;
-  align-items: center;
-  gap: clamp(14px, 4vw, 44px);
-}
-.top nav a {
-  font-size: 0.92rem;
-  font-weight: 730;
-  text-decoration: none;
-}
-.top nav a:hover,
-.top nav a[aria-current="page"] {
-  text-decoration: underline;
-}
-:is(.top, .hero, .foot, .setup, .ownership, .features-intro, .feature-migration, .checklist-intro) a:focus-visible {
+:is(.hero, .foot, .setup, .ownership, .features-intro, .feature-migration, .checklist-intro) a:focus-visible {
   outline-color: var(--ink);
 }
 .button {
@@ -570,19 +543,6 @@ h1 span {
   }
 }
 @media (max-width: 420px) {
-  .top img {
-    width: 81px;
-  }
-  .top nav {
-    gap: 12px;
-  }
-  .top nav a {
-    font-size: 0.84rem;
-  }
-  .top .shell {
-    min-height: 62px;
-    gap: 10px;
-  }
   .chapter-nav a {
     font-size: 0.9rem;
     gap: 5px;

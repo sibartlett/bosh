@@ -1,6 +1,26 @@
+import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
   site: "https://bosh.media",
   output: "static",
+  integrations: [
+    starlight({
+      title: "Bosh",
+      favicon: "/assets/bosh-icon.svg",
+      credits: false,
+      pagefind: { index: { excludeSelectors: ["main footer"] } },
+      customCss: ["./src/styles/docs.css"],
+      components: {
+        Header: "./src/components/docs/Header.astro",
+        PageTitle: "./src/components/docs/PageTitle.astro",
+        PageSidebar: "./src/components/docs/PageSidebar.astro",
+      },
+      sidebar: [
+        { label: "All guides", link: "/docs/" },
+        { label: "Watching Bosh", items: [{ autogenerate: { directory: "docs/using-bosh" } }] },
+        { label: "Running Bosh", items: [{ autogenerate: { directory: "docs/managing-your-server" } }] },
+      ],
+    }),
+  ],
 });

@@ -15,6 +15,7 @@ on:
       - .prettierrc.json5
       - .prettierignore
       - mockups/web/**
+      - site/**
       # The Tailwind classes' order follows the client's stylesheets.
       - web/src/*.css
       - tools/**/*.json
@@ -38,6 +39,7 @@ on:
       - .prettierrc.json5
       - .prettierignore
       - mockups/web/**
+      - site/**
       # The Tailwind classes' order follows the client's stylesheets.
       - web/src/*.css
       - tools/**/*.json

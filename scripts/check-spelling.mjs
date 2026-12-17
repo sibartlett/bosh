@@ -56,7 +56,7 @@ const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
   .split("\0")
   .filter(
     (f) =>
-      (f.endsWith(".md") && !/(^|\/)LICENSE/.test(f)) ||
+      (/\.mdx?$/.test(f) && !/(^|\/)LICENSE/.test(f)) ||
       /(^|\/)locales\/en(\/[^/]+)?\.json$/i.test(f) ||
       /(^|\/)res\/values\/strings[^/]*\.xml$/.test(f) ||
       /(^|\/)resource\.language\.en_gb\/strings\.po$/.test(f) ||

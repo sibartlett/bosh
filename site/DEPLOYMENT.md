@@ -14,11 +14,24 @@ cd site
 bun run build
 ```
 
-Astro emits the homepage, Features overview, and Feature checklist into `site/dist/`. The build puts the compiled demo
+Astro builds the marketing pages, `/docs/` and the Pagefind search index in `site/dist/`. The build puts the compiled demo
 under `site/dist/demo/` and excludes the separately hosted media. The homepage
 uses its checked-in screenshots. Use `bun run dev` from `site/` to work on the
 homepage or `bun run preview` after a build to exercise the combined routes
 with Wrangler.
+
+## Documentation
+
+Add Markdown guides under `src/content/docs/docs/` in the appropriate topic.
+Use MDX for Starlight components. The description becomes the opening
+sentence on guides. Register new sidebar groups in `astro.config.mjs`.
+See the [documentation spec](../specs/user-documentation.md) for URLs and checks.
+
+The MDX override keeps Starlight compatible with Astro 7.4. Revisit it when
+upgrading Astro. Search uses the production build. Run `bun run check:docs` from `site/` after
+building. It uses Playwright’s Chromium (install once with
+`node node_modules/playwright-core/cli.js install chromium`). The check
+reads the built files locally without contacting the live site.
 
 ## Cloudflare
 

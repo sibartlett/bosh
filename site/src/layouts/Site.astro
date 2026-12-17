@@ -1,9 +1,9 @@
 ---
 import "../styles/site.css";
+import SiteNav from "../components/SiteNav.astro";
 
 const { title, description, image, imageAlt, structuredData } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
-const onFeatures = /^\/features\/?$/.test(Astro.url.pathname);
 const imageUrl = image && new URL(image, Astro.site).href;
 // JSON.stringify leaves "<" alone, which could close the script element early.
 const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", "\\u003c");
@@ -43,12 +43,7 @@ const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", 
   <symbol id="icon-external" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
   <symbol id="icon-cast" viewBox="0 0 24 24"><path d="M3 10V5h18v13h-7M3 14a6 6 0 0 1 6 6m-6-9a9 9 0 0 1 9 9m-9-2v2h2"/></symbol>
 </svg>
-<header class="top">
-  <div class="shell">
-    <a href="/"><img src="/assets/bosh-logo.svg" width="291" height="68" alt="Bosh home"></a>
-    <nav aria-label="Site"><a href="/features/" aria-current={onFeatures ? "page" : undefined}>Features</a><a href="/demo/">Try Bosh</a></nav>
-  </div>
-</header>
+<header><SiteNav /></header>
 <slot />
 <footer class="foot">
   <div class="shell">
@@ -57,6 +52,7 @@ const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", 
       <nav aria-label="Footer">
         <a href="/features/">Features</a>
         <a href="/features/checklist/">Feature checklist</a>
+        <a href="/docs/">Docs</a>
         <a href="/demo/">Live demo</a>
         <a href="https://github.com/sibartlett/bosh">Follow on GitHub <svg fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><use href="#icon-external"/></svg></a>
       </nav>

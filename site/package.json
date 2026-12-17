@@ -5,18 +5,24 @@
   "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "bun --bun astro dev",
-    "build": "bun --bun astro build && bun run build:demo",
+    "build": "bun run build:site && bun run build:demo",
+    "build:site": "bun --bun astro build",
+    "check:docs": "node scripts/check-docs.mjs",
     "build:demo": "bun run --cwd ../demo build:app && bun scripts/assemble-demo.mjs",
     "screenshots": "bun capture/screenshots.mjs",
     "preview": "wrangler dev",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@astrojs/starlight": "0.43.3",
     "astro": "7.4.14"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
     "playwright-core": "1.65.2",
     "wrangler": "4.171.1"
+  },
+  "overrides": {
+    "@astrojs/mdx": "8.1.6"
   }
 }

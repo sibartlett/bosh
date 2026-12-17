@@ -75,7 +75,7 @@ name:
 | `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api`; each crate's tests, fixtures, fakes and recorded answers with it |
 | `web/` | The web client |
 | `demo/` | The browser demo: the web client over a local stand-in for the API |
-| `site/` | The public website, which serves the demo |
+| `site/` | The public website, user guides and demo |
 | `mockups/` | The design mockups ([DESIGN.md](../DESIGN.md)) and the brand |
 | `deploy/` | Docker, Synology, systemd, launchd |
 | `scripts/` | Building, packaging and the repository's own checks |
@@ -85,8 +85,7 @@ name:
 | `docs/` | Docs for people who work on it (the transcoder's, so far) |
 
 Not there yet: native apps (from phase 6, each with its own version),
-packaging for Windows and Unraid, and docs for people who run it and
-watch on it.
+and packaging for Windows and Unraid.
 
 **Formatting**, Bosh's own rather than Pley's "no Prettier": Prettier for
 the web client, the mockups, the scripts and the YAML, at a width of 120
@@ -344,9 +343,11 @@ transcoder and the web app it embeds:
 - **Specs become docs**: when a part is built, its spec moves to `docs/`
   and describes what is, not what's planned; questions left go to an
   ignored file.
-- **User docs** in `user-docs/`, for people who run the server and watch
+- **User docs** in [the website collection](../site/src/content/docs/docs/), for people who run the server and watch
   on it, in English and, from version 1, the languages chosen for it,
-  updated in the same change as what they describe.
+  updated in the same change as what they describe. Use Markdown by
+  default and MDX for components. Follow the [writing and verification
+  rules](user-documentation.md#writing-and-checking).
 - **`AGENTS.md`** gives coding agents what Pley's does: the docs to read
   for each part, the checks for each change, and the rules that must
   hold.
