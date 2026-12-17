@@ -117,7 +117,7 @@
       add(f.studios?.length > 1 ? "Studios" : "Studio", f.studios && esc(f.studios.join(", ")));
     }
     add(f.countries?.length > 1 ? "Countries" : "Country", f.countries && esc(f.countries.join(", ")));
-    if (f.original) add("Original title", `<span${f.lang ? ` lang="${f.lang}"` : ""}>${esc(f.original)}</span>`);
+    if (f.original) add("Original title", `<span${f.lang ? ` lang="${esc(f.lang)}"` : ""}>${esc(f.original)}</span>`);
     // Only when it isn't the library's language (English here).
     if (f.language && f.language !== "English") add("Original language", f.language);
     // An outside score is named by where it's from, never a star: the star is the profile's own.
@@ -207,7 +207,10 @@
     document.title = `Bosh · Cast & crew · ${name}`;
     view.className = "title lo-cast-page";
     view.innerHTML = `<a class="back" href="#${route}/${id}">← ${esc(name)}</a>${castSection(cast)
-      .replace("<h2>Cast &amp; crew</h2>", `<h1 data-back-label="Cast &amp; crew · ${esc(name)}">Cast &amp; crew</h1>`)
+      .replace(
+        "<h2>Cast &amp; crew</h2>",
+        () => `<h1 data-back-label="Cast &amp; crew · ${esc(name)}">Cast &amp; crew</h1>`,
+      )
       .replace('class="credits"', 'class="credits lo-credits"')}`;
   }
 

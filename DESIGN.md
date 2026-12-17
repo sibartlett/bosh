@@ -1024,8 +1024,8 @@ is. The hero is unchanged ([Title logos](#title-logos)).
 `index.html#person/robert-pattinson`, from a credit or from search. The
 person's work in this house, the posters leading:
 
-- A back link to where they came from ("← Tenet"); opened from its
-  address, "← Search".
+- A back link to where they came from ("← Tenet"; from a work's See all,
+  "← Cast & crew · Tenet"); opened from its address, "← Search".
 - The head: a round photo (`clamp(112px, 11vw, 152px)`, `shadow-sm`; their
   initials on `tint-soft` without one) beside the name in the display
   face at `title`, then what they're known for, by how many titles
