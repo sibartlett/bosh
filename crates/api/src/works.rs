@@ -512,8 +512,9 @@ pub(crate) struct PageFactsInfo {
     /// an episode's or extra's is its show's or film's.
     #[serde(skip_serializing_if = "Option::is_none")]
     original_language: Option<String>,
-    /// Its provider's audience rating, 0 to 10, once matched: what a page
-    /// shows as an outside score, naming `audience_provider`.
+    /// Its provider's audience rating, 0 to 10, once matched and when
+    /// someone has voted: what a page shows as an outside score, naming
+    /// `audience_provider`.
     #[serde(skip_serializing_if = "Option::is_none")]
     audience_rating: Option<f64>,
     /// How many votes `audience_rating` is from, when the provider says.

@@ -864,7 +864,7 @@ watch AS MATERIALIZED (
         let wanted = ids_json(works);
         let mut read = self.db.read().begin().await?;
         let mut found: HashMap<Uuid, WorkDetails> = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", tagline, audience_rating FROM works
+            r#"SELECT id AS "id!: Uuid", tagline, audience_rating, audience_votes FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1))
                  AND (tagline IS NOT NULL OR audience_rating IS NOT NULL)"#,
             wanted
@@ -875,7 +875,7 @@ watch AS MATERIALIZED (
         .map(|r| {
             let details = WorkDetails {
                 tagline: r.tagline.filter(|t| !t.trim().is_empty()),
-                audience_rating: r.audience_rating,
+                audience_rating: scored(r.audience_rating, r.audience_votes),
                 studios: Vec::new(),
             };
             (r.id, details)
@@ -919,9 +919,7 @@ impl Catalog {
         else {
             return Ok(None);
         };
-        // A rating from no votes (TMDB's 0 for a title nobody has rated)
-        // is no score.
-        let rated = row.audience_votes != Some(0);
+        let rated = scored(row.audience_rating, row.audience_votes).is_some();
         let mut facts = PageFacts {
             tagline: row.tagline.filter(|t| !t.trim().is_empty()),
             audience_rating: row.audience_rating.filter(|_| rated),
@@ -949,12 +947,21 @@ impl Catalog {
     }
 }
 
+/// `rating` as a score, or `None` when it's from no votes: TMDB gives 0
+/// for a title nobody has rated, with a count of 0 or none.
+fn scored(rating: Option<f64>, votes: Option<i64>) -> Option<f64> {
+    rating.filter(|r| match votes {
+        Some(votes) => votes > 0,
+        None => *r > 0.0,
+    })
+}
+
 /// What a work's page shows below its hero beyond its facts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageFacts {
     pub tagline: Option<String>,
     /// The provider's audience rating, 0 to 10, from how many votes, and
-    /// which provider gave it (`tmdb`).
+    /// which provider gave it (`tmdb`); none from no votes.
     pub audience_rating: Option<f64>,
     pub audience_votes: Option<i64>,
     pub audience_provider: Option<String>,
@@ -971,7 +978,22 @@ pub struct PageFacts {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorkDetails {
     pub tagline: Option<String>,
-    /// The providers' audience rating, 0 to 10.
+    /// The providers' audience rating, 0 to 10; none from no votes.
     pub audience_rating: Option<f64>,
     pub studios: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scored;
+
+    #[test]
+    fn a_rating_from_no_votes_is_no_score() {
+        assert_eq!(scored(Some(7.2), Some(22_000)), Some(7.2));
+        assert_eq!(scored(Some(0.0), Some(0)), None, "TMDB's for a title nobody rated");
+        assert_eq!(scored(Some(6.0), Some(0)), None);
+        assert_eq!(scored(Some(0.0), None), None, "0 with its votes not given");
+        assert_eq!(scored(Some(6.5), None), Some(6.5), "a rating kept without its votes");
+        assert_eq!(scored(None, Some(10)), None);
+    }
 }

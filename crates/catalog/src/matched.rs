@@ -1264,7 +1264,8 @@ pub(crate) async fn apply(
         if replace {
             (found.rating, found.votes)
         } else {
-            (found.rating.or(current.audience_rating), found.votes.or(current.audience_votes))
+            // A pair: a new rating never goes with the old one's votes.
+            found.rating.map_or((current.audience_rating, current.audience_votes), |r| (Some(r), found.votes))
         }
     } else {
         (current.audience_rating, current.audience_votes)

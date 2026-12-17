@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", tagline, audience_rating FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (tagline IS NOT NULL OR audience_rating IS NOT NULL)",
+  "query": "SELECT id AS \"id!: Uuid\", tagline, audience_rating, audience_votes FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (tagline IS NOT NULL OR audience_rating IS NOT NULL)",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "audience_rating"
           }
         }
+      },
+      {
+        "name": "audience_votes",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "audience_votes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "7a82169a659f8581374270355517175c6f05ad40e4317babaa4074845a2d7fa2"
+  "hash": "120d42abfbe925641a83f7d77e27881b58b3e60b2f99344ee049c271373283ea"
 }
