@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO automation_hooks (connection_id, key, made) VALUES (?1, ?2, ?3)\n             ON CONFLICT (connection_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "040b6f5df7852850f126e32836f50d8260cf03546b6f8f20b0214fd3107e3e18"
+}

@@ -8,7 +8,8 @@ first role crate, `sources-api`, with the `local` integration
 (`crates/metadata-tmdb`); `live-api` with the `m3u`, `xtream`,
 `hdhomerun`, `xmltv` and `schedulesdirect` integrations (`crates/live-*`,
 `crates/schedulesdirect`), and `OutsideClient::stream` for answers read as
-they come; "Test" for a connection not yet saved (`Connections::test`); and
+they come; `automation-api` with the `radarr` and `sonarr` integrations
+(`crates/radarr`, `crates/sonarr`, sharing `crates/servarr`); "Test" for a connection not yet saved (`Connections::test`); and
 for administrators, adding, listing, changing and removing connections in
 the API. The other role crates and the read proxy come with the first
 integrations that use them.
@@ -309,6 +310,7 @@ pub enum Locator {
 |---|---|
 | `integrations` | `Integration`, `Connection`, `ConnectionContext`, the registry, settings and secrets, health, budgets, `OutsideClient`, `Locator`, the read proxy |
 | `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`), `notify-api` (`Notifier`) | Each role's traits and types, with no logic, so integrations depend only on them |
+| `servarr` | What Radarr's and Sonarr's v3 APIs share (settings, opening, health, root folders, quality profiles, the queue, history, commands), for their two integrations, and a fake of both for tests |
 | `sources`, `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, release choice, matching |
 | one crate per integration | Its implementation, behind a Cargo feature |
 
@@ -329,6 +331,48 @@ reach into the catalog, and the rules can change without touching it.
   answers, logs or errors; budgets hold under load; redirects to forbidden
   addresses fail.
 - An integration is done when it passes its roles' suites.
+
+### Radarr and Sonarr
+
+The `Fulfiller` role ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)),
+in `automation_api::Fulfiller`, says only how to talk to the service; which
+want asks for what, and what's unmonitored or taken out when, are
+`automation`'s:
+
+- **Settings**: the service's `address` (its URL base included, never a
+  sign-in in it), its `api_key` (a secret, sent as `X-Api-Key`), and the
+  `root_folder` and `quality_profile` titles are added in, each optional:
+  without one, the first the service lists (the first folder it can
+  reach). Opening reads the service's status (a key refused, or the other
+  service's address, says so at once) and looks for those chosen; "Test"
+  shows what it found and what titles go into. One chosen that's gone (or,
+  with none chosen, no folder it can reach) opens all the same, said in
+  what "Test" shows, and the connection is degraded until it's back or
+  another is chosen. The connection's address decides what it may reach,
+  so one on the local network may.
+- **What it does**: finds a title by the ids the catalog keeps (a movie by
+  its TMDB id; a show by its TVDB id, or its TMDB id); adds one from the
+  service's own look-up, monitoring the whole of it (a show's seasons but
+  its specials, and its new seasons), its coming episodes, or only the
+  seasons asked for, and searching for them if asked (Sonarr lists a new
+  show's episodes only once it has read them, and then monitors them as
+  the add said: so a show wanted for some episodes is added with none
+  monitored, and they're monitored and searched for once listed: until
+  then, monitoring them is unavailable, to try again); monitors
+  and unmonitors a movie, a show, its seasons or its episodes; searches
+  for them; takes a title out, its files always left where they are; lists
+  its titles and a show's episodes; and reads the queue, the history since
+  a time, and the searches running, for progress.
+- **Progress** is a state, never the service's words: waiting,
+  downloading with how much is done, importing, or failed with why
+  (`download_failed`, `import_blocked`, `ignored`). Health is offline while
+  the service can't be reached or refuses the key, and degraded while the
+  root folder or quality profile chosen is gone, or the service reports
+  errors of its own (`fulfiller.errors`, with their count).
+- **Sonarr 3** adds a series only with a language profile: its first.
+  Sonarr 4 has none.
+- A show's series is changed whole, as Sonarr takes it: read, its
+  monitoring set, and sent back with the rest as Sonarr gave it.
 
 ## Integrations outside the core
 

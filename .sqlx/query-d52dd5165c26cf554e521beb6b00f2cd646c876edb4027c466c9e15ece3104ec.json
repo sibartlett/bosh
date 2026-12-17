@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO automation_hooks (connection_id, key, made) VALUES (?1, ?2, ?3)\n             ON CONFLICT (connection_id) DO UPDATE SET key = excluded.key, made = excluded.made",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d52dd5165c26cf554e521beb6b00f2cd646c876edb4027c466c9e15ece3104ec"
+}

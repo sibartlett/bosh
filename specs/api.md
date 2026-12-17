@@ -1050,7 +1050,7 @@ not served yet.
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` and `/automation/hooks/…` (Radarr's and Sonarr's webhooks, without a token) from phase 7; *not built* | [automation.md](automation.md#the-api) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 7, *not built*; `/automation/hooks/…` (Radarr's and Sonarr's webhooks, without a token) and, for administrators, `/connections/{id}/webhook` and `/connections/{id}/fulfiller`, built | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |

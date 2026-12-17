@@ -26,6 +26,7 @@ pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
 ];
 
 pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
+    keyed_routes();
     router
         .route_layer(middleware::from_fn_with_state(state.clone(), password_first))
         .route_layer(middleware::from_fn_with_state(state.clone(), why_signed_out))
@@ -159,10 +160,43 @@ pub(crate) fn from_this_site(request: &Request) -> bool {
     request.headers().get("x-requested-with").is_some_and(|v| v.as_bytes() == b"web")
 }
 
-/// Refuses an API change that isn't the web client's own.
+/// The operations opened by a key in their address, as each declares
+/// (`x-access: key`), by method and route: a cookie opens nothing there,
+/// so a call from elsewhere (Radarr's or Sonarr's webhook) needs none of
+/// the web client's headers. Read from the API's own document once, when
+/// the router is built.
+fn keyed_routes() -> &'static std::collections::HashSet<(String, String)> {
+    static KEYED: std::sync::OnceLock<std::collections::HashSet<(String, String)>> = std::sync::OnceLock::new();
+    KEYED.get_or_init(|| {
+        let document: serde_json::Value = match serde_json::from_str(&crate::openapi_json()) {
+            Ok(document) => document,
+            Err(err) => {
+                tracing::error!("the API's document can't be read, so no route is opened by a key: {err}");
+                serde_json::Value::Null
+            }
+        };
+        let mut keyed = std::collections::HashSet::new();
+        for (path, operations) in document["paths"].as_object().into_iter().flatten() {
+            for (method, operation) in operations.as_object().into_iter().flatten() {
+                if operation["x-access"] == "key" {
+                    keyed.insert((method.to_ascii_uppercase(), path.clone()));
+                }
+            }
+        }
+        keyed
+    })
+}
+
+/// Refuses an API change that isn't the web client's own, but on an
+/// operation opened by its key.
 async fn only_from_this_site(request: Request, next: Next) -> Response {
     if is_api(request.uri().path()) && !from_this_site(&request) {
-        return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
+        let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+        let keyed = route
+            .is_some_and(|route| keyed_routes().contains(&(request.method().as_str().to_owned(), route.to_owned())));
+        if !keyed {
+            return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
+        }
     }
     next.run(request).await
 }

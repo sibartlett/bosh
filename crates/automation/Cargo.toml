@@ -1,0 +1,19 @@
+[package]
+name = "automation"
+description = "Automation's rules above the roles: so far, Radarr's and Sonarr's webhooks and the reads they prompt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+context.workspace = true
+db.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

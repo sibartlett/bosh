@@ -1,0 +1,32 @@
+[package]
+name = "radarr"
+description = "The Radarr fulfiller: movies added, monitored and taken out, and their downloads followed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+automation-api.workspace = true
+integrations.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+servarr.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+automation-api = { workspace = true, features = ["conformance"] }
+context = { workspace = true, features = ["test-util"] }
+db.workspace = true
+integrations = { workspace = true, features = ["test-util"] }
+jiff.workspace = true
+servarr = { workspace = true, features = ["test-util"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

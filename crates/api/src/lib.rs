@@ -43,6 +43,7 @@ mod activity;
 mod apps;
 mod artwork;
 mod auth;
+mod automation;
 mod background;
 pub mod backups;
 mod box_sets;
@@ -325,6 +326,8 @@ pub(crate) struct Inner {
     /// Search over the catalog, with its index of slips.
     pub(crate) search: catalog::Search,
     pub(crate) connections: Connections,
+    /// Radarr's and Sonarr's webhooks: set by [`Api::with_hooks`].
+    pub(crate) hooks: OnceLock<::automation::Hooks>,
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
@@ -457,6 +460,7 @@ impl Api {
             catalog,
             search,
             connections,
+            hooks: OnceLock::new(),
             jobs,
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
@@ -488,6 +492,13 @@ impl Api {
             openapi: openapi_json(),
         }));
         Self { state }
+    }
+
+    /// Takes Radarr's and Sonarr's webhooks into `hooks`, and makes their
+    /// keys there: without it, no webhook is taken.
+    pub fn with_hooks(self, hooks: ::automation::Hooks) -> Self {
+        let _ = self.state.hooks.set(hooks);
+        self
     }
 
     /// Serves pictures from `blobs`; without it, none are.
@@ -892,6 +903,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "collections", description = "Libraries' collections, smart rules, and the rows on Home and libraries' homes"),
         (name = "playlists", description = "The profile's own playlists"),
         (name = "connections", description = "Connections to what's outside the server"),
+        (name = "automation", description = "Automation: Radarr's and Sonarr's webhooks"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
         (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
@@ -1096,6 +1108,9 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::change, connections::remove))
         .routes(routes!(connections::integrations))
+        .routes(routes!(automation::get_webhook, automation::renew_webhook))
+        .routes(routes!(automation::choices))
+        .routes(routes!(automation::receive))
         .routes(routes!(play::report))
         .routes(routes!(play::read_ahead))
         .routes(routes!(backups::list, backups::back_up_now))

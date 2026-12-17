@@ -3547,6 +3547,52 @@
         "x-access": "public"
       }
     },
+    "/api/v1/automation/hooks/{connection}/{key}": {
+      "post": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "A webhook from Radarr or Sonarr: the connection is read again soon.",
+        "operationId": "receive_automation_hook",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "description": "The connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The connection's webhook key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taken: the connection is read again soon; what was sent isn't read"
+          },
+          "404": {
+            "description": "No such connection, or not its key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
+      }
+    },
     "/api/v1/box-sets/{id}": {
       "get": {
         "tags": [
@@ -5607,6 +5653,80 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/connections/{id}/fulfiller": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The root folders and quality profiles the connection's service has, to\nchoose where titles go and in what quality.",
+        "operationId": "get_connection_fulfiller_choices",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Radarr or Sonarr connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FulfillerChoices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Radarr or Sonarr connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, the service can't be reached, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/connections/{id}/schedules-direct": {
       "get": {
         "tags": [
@@ -6143,6 +6263,132 @@
           },
           "503": {
             "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/connections/{id}/webhook": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The connection's webhook address, its key made if it has none.",
+        "operationId": "get_connection_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Radarr or Sonarr connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its webhook address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Radarr or Sonarr connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Makes the connection's webhook key again: the old address stops\nworking.",
+        "operationId": "renew_connection_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Radarr or Sonarr connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its new webhook address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Radarr or Sonarr connection",
             "content": {
               "application/json": {
                 "schema": {
@@ -31693,6 +31939,28 @@
           "box_set"
         ]
       },
+      "FulfillerChoices": {
+        "type": "object",
+        "description": "What a Radarr or Sonarr connection can add titles in.",
+        "required": [
+          "root_folders",
+          "quality_profiles"
+        ],
+        "properties": {
+          "quality_profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityProfileView"
+            }
+          },
+          "root_folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RootFolderView"
+            }
+          }
+        }
+      },
       "GenreInfo": {
         "type": "object",
         "description": "A genre among a library's works.",
@@ -39262,6 +39530,24 @@
           "2m"
         ]
       },
+      "QualityProfileView": {
+        "type": "object",
+        "description": "A quality profile Radarr or Sonarr can get titles in.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `quality_profile` setting's value."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "QueueAnswer": {
         "type": "object",
         "description": "A session's queue, as its profile sees it.",
@@ -40874,6 +41160,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "RootFolderView": {
+        "type": "object",
+        "description": "A folder Radarr or Sonarr can put titles in.",
+        "required": [
+          "path",
+          "accessible"
+        ],
+        "properties": {
+          "accessible": {
+            "type": "boolean",
+            "description": "The service can reach it."
+          },
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "description": "As the service sees it: the `root_folder` setting's value."
+          }
+        }
       },
       "RowKind": {
         "type": "string",
@@ -45227,6 +45539,19 @@
           }
         }
       },
+      "WebhookView": {
+        "type": "object",
+        "description": "Where Radarr or Sonarr calls, for its Connect settings' webhook.",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The address's path on this server, with its key:\n`/api/v1/automation/hooks/{connection}/{key}`."
+          }
+        }
+      },
       "WhyName": {
         "type": "string",
         "description": "Why a kind's jobs wait.",
@@ -45848,6 +46173,10 @@
     {
       "name": "connections",
       "description": "Connections to what's outside the server"
+    },
+    {
+      "name": "automation",
+      "description": "Automation: Radarr's and Sonarr's webhooks"
     },
     {
       "name": "playback",

@@ -6,6 +6,7 @@ mod activity_now;
 mod artwork;
 mod attention;
 mod auth;
+mod automation;
 mod background;
 mod backups;
 mod bench;
