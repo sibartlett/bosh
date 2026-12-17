@@ -24,12 +24,16 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::{PictureBytes, answer, serve_blob};
+use crate::artwork::{LogoTone, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{invalid, manager, publish};
 
 /// The kinds of picture a work's page offers to choose.
-const CHOOSABLE: &[&str] = &["poster", "backdrop"];
+const CHOOSABLE: &[&str] = &["poster", "backdrop", "logo"];
+
+/// The kinds of picture a work may have none of, by the owner's choice: a
+/// work with no logo shows its title as text.
+const MAY_BE_NONE: &[&str] = &["logo"];
 
 fn internal(err: &dyn std::fmt::Display) -> Response {
     internal_error!("errors.internal", "a work can't be changed: {err}")
@@ -752,17 +756,21 @@ pub(crate) async fn change_fields(
 /// A work's pictures to choose from, by kind.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ArtworkChoices {
-    /// Posters, then backdrops.
+    /// Posters, then backdrops, then logos.
     kinds: Vec<ArtworkKind>,
 }
 
 /// The pictures of one kind.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ArtworkKind {
-    /// `poster` or `backdrop`.
+    /// `poster`, `backdrop` or `logo`.
     kind: String,
     /// Chosen by an administrator, rather than as the server chooses.
     by_owner: bool,
+    /// An administrator chose none of this kind (a logo: the title shows
+    /// as text); then no option is chosen.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    none: bool,
     /// In the order the server would choose them: local first, then the
     /// provider's best.
     options: Vec<ArtworkOptionInfo>,
@@ -785,11 +793,15 @@ pub(crate) struct ArtworkOptionInfo {
     width: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     height: Option<i64>,
+    /// A logo's tone, once read: over dark art a client shows the title as
+    /// text in place of a `dark` one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<LogoTone>,
     /// Shown now.
     chosen: bool,
 }
 
-/// A work's posters and backdrops to choose from.
+/// A work's posters, backdrops and logos to choose from.
 #[utoipa::path(
     get,
     path = "/works/{id}/artwork",
@@ -820,17 +832,19 @@ pub(crate) async fn artwork(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let options = match state.catalog.artwork_options(work, CHOOSABLE).await {
-        Ok(options) => options,
+    let (options, none) = match state.catalog.artwork_choices(work, CHOOSABLE).await {
+        Ok(choices) => choices,
         Err(err) => return internal(&err),
     };
     let kinds = CHOOSABLE
         .iter()
         .map(|kind| {
             let of_kind: Vec<_> = options.iter().filter(|o| o.kind == *kind).collect();
+            let none = none.iter().any(|k| k == kind);
             ArtworkKind {
                 kind: (*kind).to_owned(),
-                by_owner: of_kind.iter().any(|o| o.by_owner),
+                by_owner: none || of_kind.iter().any(|o| o.by_owner),
+                none,
                 options: of_kind
                     .into_iter()
                     .map(|o| ArtworkOptionInfo {
@@ -843,6 +857,7 @@ pub(crate) async fn artwork(
                         },
                         width: o.width,
                         height: o.height,
+                        tone: LogoTone::named(o.tone.as_deref()),
                         chosen: o.chosen,
                     })
                     .collect(),
@@ -930,7 +945,7 @@ pub(crate) struct ArtworkChoice {
     tag = "libraries",
     params(
         ("id" = Uuid, Path, description = "The work's id"),
-        ("kind" = String, Path, description = "`poster` or `backdrop`"),
+        ("kind" = String, Path, description = "`poster`, `backdrop` or `logo`"),
     ),
     request_body = ArtworkChoice,
     responses(
@@ -976,10 +991,28 @@ pub(crate) async fn choose_artwork(
 /// Choices of picture, of several kinds at once.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct ArtworkChange {
-    /// Each kind (`poster`, `backdrop`) to its picture's id, as the work's
-    /// pictures list it, or null to let the server choose again.
-    #[schema(value_type = BTreeMap<String, Option<Uuid>>)]
-    choose: BTreeMap<String, Option<Uuid>>,
+    /// Each kind (`poster`, `backdrop`, `logo`) to its picture's id, as the
+    /// work's pictures list it, null to let the server choose again, or
+    /// `"none"` for no logo (the title shows as text).
+    #[schema(value_type = BTreeMap<String, Option<String>>)]
+    choose: BTreeMap<String, Option<String>>,
+}
+
+impl ArtworkChange {
+    /// Each kind and what's chosen for it; `None` if a value isn't one.
+    fn choices(&self) -> Option<Vec<(&str, catalog::ArtworkChoice)>> {
+        self.choose
+            .iter()
+            .map(|(kind, value)| {
+                let choice = match value.as_deref() {
+                    None => catalog::ArtworkChoice::Automatic,
+                    Some("none") if MAY_BE_NONE.contains(&kind.as_str()) => catalog::ArtworkChoice::Nothing,
+                    Some(id) => catalog::ArtworkChoice::Picture(Uuid::parse_str(id).ok()?),
+                };
+                Some((kind.as_str(), choice))
+            })
+            .collect()
+    }
 }
 
 /// Chooses a work's pictures of several kinds, all or none, as
@@ -1018,7 +1051,9 @@ pub(crate) async fn choose_artworks(
     if request.choose.keys().any(|kind| !CHOOSABLE.contains(&kind.as_str())) {
         return ApiError::not_found().into_response();
     }
-    let choices: Vec<(&str, Option<Uuid>)> = request.choose.iter().map(|(k, o)| (k.as_str(), *o)).collect();
+    let Some(choices) = request.choices() else {
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAChoice").into_response();
+    };
     match state.catalog.choose_artworks(work, &choices).await {
         // Nothing chosen: nothing to fetch.
         Ok(true) if choices.is_empty() => StatusCode::NO_CONTENT.into_response(),

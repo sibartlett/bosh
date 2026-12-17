@@ -83,6 +83,8 @@ export function Episodes({
     row.scrollLeft = Math.max(0, row.scrollLeft + a.left - b.left - (row.clientWidth - a.width) / 2);
   }, [season]);
   if (seasons.length === 0) return null;
+  // People know a season by its poster: tiles when every season has one.
+  const tiles = seasons.every((s) => s.poster);
   return (
     <section className="episodes" aria-labelledby={heading}>
       <div className="episodes-head">
@@ -91,7 +93,13 @@ export function Episodes({
         </h2>
       </div>
       {seasons.length > 1 ? (
-        <div className="season-tabs" role="tablist" aria-label={t("episodes.seasons")} ref={tabs} onKeyDown={move}>
+        <div
+          className={tiles ? "season-tabs has-posters" : "season-tabs"}
+          role="tablist"
+          aria-label={t("episodes.seasons")}
+          ref={tabs}
+          onKeyDown={move}
+        >
           {seasons.map((s) => (
             <button
               key={s.number}
@@ -103,6 +111,14 @@ export function Episodes({
               tabIndex={s.number === season ? 0 : -1}
               onClick={() => choose(s.number)}
             >
+              {tiles && s.poster && (
+                <Picture
+                  src={s.poster.address}
+                  width={s.poster.width}
+                  height={s.poster.height}
+                  sizes="(max-width: 680px) 88px, 116px"
+                />
+              )}
               {seasonName(s.number)}
             </button>
           ))}

@@ -51,7 +51,10 @@ function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
         ])
       : kind === undefined || kind === "episode"
         ? [client.invalidateQueries({ queryKey: ["show"] }), client.invalidateQueries({ queryKey: ["season"] })]
-        : [];
+        : kind === "show"
+          ? // A show's own page (its artwork, chosen anew).
+            [client.invalidateQueries({ queryKey: ["show", work] })]
+          : [];
   return Promise.all([
     client.invalidateQueries({ queryKey: ["work", work] }),
     client.invalidateQueries({ queryKey: ["home"] }),

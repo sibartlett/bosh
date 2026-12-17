@@ -4,6 +4,279 @@
    Copies and files, and the person's head and works. Plain CSS on the
    tokens, as browse.css is. */
 
+/* ---- The hero: a work's page led by its backdrop (DESIGN.md#title-logos) ----
+   No poster. The hero spans the page's column, as Home's carousel does;
+   the picture runs under all of it, with night rising over its left and
+   foot, and the copy (the logo or title, the facts, and on a wide screen
+   the story and actions) sits on the near-solid night at its left. Its
+   height follows the screen and grows with what it holds. */
+.title .film-banner.lead {
+  --lead-inset: clamp(24px, 3.4vw, 48px);
+  /* A TV zooms the page by 1.5, so a share of the screen is divided by it. */
+  --vw: calc(1vw / var(--tv-zoom, 1));
+  --vh: calc(1vh / var(--tv-zoom, 1));
+  display: grid;
+  align-items: end;
+  aspect-ratio: auto;
+  min-height: min(clamp(400px, calc(38 * var(--vw)), 640px), calc(72 * var(--vh)));
+  /* The picture is clipped in its frame, not the hero, so the actions'
+     menus can open past its foot. */
+  overflow: visible;
+  border-radius: var(--radius-lg);
+  background: var(--color-night);
+  color: var(--color-on-night);
+}
+/* First in the hero, so what follows it paints over it: no stacking
+   context of the hero's own, as the actions' menus must rise over the
+   page's bars and rows. */
+.lead-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lead .lead-art {
+  object-position: center 25%;
+}
+.lead > .back.on-art {
+  z-index: 1;
+}
+.lead-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-night) 28%,
+      color-mix(in srgb, var(--color-night) 86%, transparent) 42%,
+      color-mix(in srgb, var(--color-night) 40%, transparent) 60%,
+      transparent 76%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--color-night) 55%, transparent), transparent 45%);
+}
+/* Without a backdrop: the poster, blurred, enlarged and darkened, so the
+   work keeps its colors; without a poster either, a plain night panel. */
+.lead-frame .lead-blur {
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  opacity: 1;
+  filter: blur(40px) saturate(1.15) brightness(0.5);
+}
+.lead.plain .lead-frame {
+  background: radial-gradient(
+    70% 110% at 78% 20%,
+    color-mix(in srgb, var(--color-forest) 75%, var(--color-night)),
+    var(--color-night) 70%
+  );
+}
+/* A dark island (tokens.css declares the tokens again on .dark-island):
+   Play, the quiet actions, links and the focus ring take their night
+   versions in both themes. On a wide screen it's the hero's copy; on a
+   phone its night band only, as the actions sit on the page. */
+.dark-island {
+  color-scheme: dark;
+}
+/* The actions' menus and dialogs open over the page, so they keep the
+   page's theme. */
+.dark-island :is([role="dialog"], dialog) {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] .dark-island :is([role="dialog"], dialog) {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .dark-island :is([role="dialog"], dialog) {
+  color-scheme: dark;
+}
+@media (width > 680px) {
+  .lead-copy .link-button {
+    color: var(--color-on-night);
+  }
+  /* In the hero the actions keep their one-row layout (the phone's
+     stacked one is for the page's own column). When the row can't hold
+     them all, the quiet actions take a row of their own (ActionRow). */
+  .lead-copy .sheet-actions {
+    container-type: normal;
+    margin-top: 20px;
+    margin-bottom: 0;
+  }
+}
+/* Positioned after the frame, so it paints over the picture; the back
+   link is raised over the copy's padding. */
+.lead-copy {
+  position: relative;
+  width: min(54%, 660px);
+  padding: 64px 0 var(--lead-inset) var(--lead-inset);
+  container-type: inline-size;
+}
+.lead-copy h1 {
+  font-size: clamp(30px, 3.4vw, 52px);
+  line-height: 1.04;
+}
+.lead-copy .title-logo {
+  --side: 190px;
+  --max-w: min(100cqi, 420px);
+  --max-h: 140px;
+}
+.lead-copy .sheet-facts {
+  margin-top: 14px;
+  color: var(--color-on-night-soft);
+}
+.lead-copy .watched-mark {
+  color: var(--color-spring);
+}
+/* Three lines of the story, More for the rest. */
+.lead-story {
+  margin-top: 14px;
+  max-width: 60ch;
+}
+.lead-story .story {
+  display: -webkit-box;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--color-on-night);
+  font-size: var(--text-base);
+  line-height: 1.55;
+}
+.lead-story.open .story {
+  display: block;
+}
+.lead-story .lead-more {
+  margin-top: 2px;
+  color: var(--color-on-night-soft);
+  font-size: var(--text-sm);
+}
+.row-break {
+  display: none;
+}
+.sheet-actions.two-rows .row-break {
+  display: block;
+  flex-basis: 100%;
+  height: 0;
+}
+/* Below the hero: the byline and the side facts in one row, then the
+   page's rows. */
+.title .film-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 12px clamp(32px, 5vw, 72px);
+  margin: 22px 0 var(--space-section);
+}
+.film-sheet > .sheet-main {
+  flex: 0 1 auto;
+}
+.film-sheet > .sheet-main:not(:has(> *)) {
+  display: none;
+}
+.film-sheet .sheet-story {
+  margin: 0;
+}
+.film-sheet .sheet-byline:first-child {
+  margin-top: 0;
+}
+.film-sheet > .side-facts {
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  justify-content: start;
+  column-gap: 40px;
+  margin: 0;
+}
+.film-sheet > .side-facts dd {
+  margin: 0;
+}
+@media (width <= 680px) {
+  /* A phone: the picture on top, fading into a night band that holds the
+     logo or title and the facts; the actions follow on the page. They're
+     the hero's still (the copy holds them at every width, so turning the
+     phone keeps a dialog they opened), drawn outside its night. */
+  .title .film-banner.lead {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+  }
+  .lead-frame {
+    position: relative;
+    inset: auto;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: var(--color-night);
+  }
+  .lead:not(.has-art) .lead-frame {
+    height: 150px;
+  }
+  .lead-frame::after {
+    display: none;
+  }
+  .lead-frame > img {
+    mask-image: linear-gradient(180deg, #000 58%, transparent);
+  }
+  .lead-frame .lead-art {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-position: center;
+  }
+  .lead-copy {
+    width: auto;
+    padding: 0;
+  }
+  .lead-copy > .sheet-info {
+    position: relative;
+    margin-top: -30px;
+    padding: 0 16px 18px;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    /* Clear where it overlaps the picture's fade, so the two meet unseen. */
+    background: linear-gradient(transparent 30px, var(--color-night) 30px);
+    color: var(--color-on-night);
+  }
+  .lead-copy > :not(.sheet-info) {
+    padding-inline: 4px;
+  }
+  .lead-copy h1 {
+    font-size: var(--text-heading);
+  }
+  .lead-copy .title-logo {
+    --side: 130px;
+    --max-w: 72cqi;
+    --max-h: 76px;
+  }
+  .lead-copy .sheet-facts {
+    margin-top: 10px;
+    font-size: var(--text-xs);
+  }
+  .title .film-sheet {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    margin-top: 0;
+    padding-inline: 4px;
+  }
+  .film-sheet > .side-facts {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-line);
+  }
+  .film-sheet > .side-facts dd {
+    margin-bottom: 8px;
+  }
+  .film-sheet .sheet-story {
+    margin-top: var(--space-stack);
+  }
+}
+
 /* ---- The sheet's side facts and byline ---- */
 .side-facts {
   display: grid;
@@ -658,6 +931,57 @@ html.tv .adm-dialog.wide {
 .art-opt small {
   display: block;
   color: var(--color-muted);
+}
+/* Choose artwork's Logo tab: each logo on night, as over art (logos.css). */
+.art-grid.art-logo {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.art-logo .art-opt .art-auto {
+  aspect-ratio: 16 / 9;
+}
+.logo-opt,
+.logo-tile {
+  min-width: 0;
+}
+.logo-tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  padding: 18px;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(
+    120% 120% at 30% 20%,
+    color-mix(in srgb, var(--color-forest) 70%, var(--color-night)),
+    var(--color-night)
+  );
+  box-shadow: var(--shadow-sm);
+}
+.art-opt.logo-opt .logo-tile img {
+  --ratio: 2.6;
+  width: min(100%, calc(72px * var(--ratio)), calc(96px * sqrt(var(--ratio))));
+  height: auto;
+  aspect-ratio: var(--ratio);
+  object-fit: contain;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+}
+.logo-as-text {
+  color: var(--color-on-night);
+  font: var(--font-display-weight) var(--text-subheading) / 1.1 var(--font-display);
+  letter-spacing: calc(-0.035em * var(--font-display-tracking));
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.logo-opt:has(:checked) .logo-tile {
+  outline: 3px solid var(--color-primary-soft);
+  outline-offset: 2px;
+}
+.logo-opt:has(:focus-visible) .logo-tile {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
 }
 /* Add a picture and From a link: tiles that act, not choices. */
 .art-add {

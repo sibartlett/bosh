@@ -565,6 +565,10 @@ the administrator turns it off.
   showing a work are told when a tone read changes its logo. The owner's choice and
   a logo beside the files win whatever their tone. Logos kept before
   tiers were keep their order until the work's next refresh.
+- **No logo, by choice.** An owner may choose to show no logo (Choose
+  artwork's **No logo**): the title shows as text, and no logo is
+  fetched, nor chosen by a refresh or local artwork, until the choice
+  is cleared.
 - When the provider's best changes (a refresh finds
   it ordering its pictures anew), the new best is fetched first and takes
   over once it's here, so a picture shown is never swapped for one that

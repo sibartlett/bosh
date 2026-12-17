@@ -141,6 +141,44 @@ test("Home keeps the full feature when there is nothing to resume", async () => 
   expect(hero.classList.contains("compact")).toBe(false);
 });
 
+test("Home's carousel draws a light logo for the title, keeps the title for screen readers, and shows a dark one's title as text", async () => {
+  const logo = (id: string) => ({
+    address: `/api/v1/works/${id}/artwork/logo?v=ab`,
+    width: 612,
+    height: 236,
+    hash: "ab",
+  });
+  const ronin = work("w2", "Ronin", 1998, { logo: logo("w2"), logo_tone: "dark" });
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        featured: [
+          { work: { ...heat, logo: logo("w1"), logo_tone: "light" }, library: "l1" },
+          { work: ronin, library: "l1" },
+        ],
+        rows: [],
+      },
+    }),
+  });
+  start();
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  const heading = within(hero).getAllByRole("heading", { level: 2, hidden: true })[0]!;
+  expect(heading.textContent).toBe("Heat");
+  const drawn = heading.querySelector("img.title-logo")!;
+  expect(drawn.getAttribute("alt")).toBe("");
+  expect(drawn.getAttribute("srcset")).toContain("/api/v1/works/w1/artwork/logo?v=ab&width=480 480w");
+  // Held at its own size while it comes: the box is laid out from its width and height.
+  expect((drawn as HTMLElement).style.getPropertyValue("--ratio")).toBe("612 / 236");
+  expect(heading.closest(".title-box")?.getAttribute("data-logo")).toBe("coming");
+  fireEvent.error(drawn);
+  expect(heading.getAttribute("data-logo")).toBe("failed");
+  // A dark logo is never drawn over art: the title as text.
+  const dark = within(hero).getAllByRole("heading", { level: 2, hidden: true })[1]!;
+  expect(dark.textContent).toBe("Ronin");
+  expect(dark.querySelector("img")).toBeNull();
+});
+
 test("Back restores the tapped poster and its shelf even when the tap did not move focus", async () => {
   signedIn({
     "GET /api/v1/home": () => ({

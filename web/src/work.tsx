@@ -1,7 +1,8 @@
 // A work's page (specs/web.md#a-works-page, DESIGN.md#hero-and-banner):
-// the backdrop with the way back to its library, the poster beside the
-// sheet (its title, facts, Play or Resume with the place, the playback
-// line, the story and who directed it), then Cast & crew. The playback
+// led by its backdrop with the way back to its library and no poster, its
+// logo or title and facts on the hero's night (and on a wide screen the
+// story, Play or Resume with the place and the playback line too), then
+// who directed it and the side facts, then Cast & crew. The playback
 // line says what will play here and opens How it plays: the copy, the
 // audio and the subtitles, chosen before playing. More marks it watched or
 // unwatched, for everyone, said under the actions with Undo;
@@ -15,9 +16,11 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -52,7 +55,7 @@ import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { useSetCurrentLibrary } from "./shell";
 import { languageName } from "./names";
 import { subtitleLabel } from "./subtitles";
-import { MissingArt, Picture } from "./browse";
+import { Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {
   announce,
@@ -64,7 +67,6 @@ import {
   Field,
   fieldsOf,
   Icon,
-  kindIcon,
   MenuButton,
   Notice,
   Problem,
@@ -72,7 +74,10 @@ import {
   Spinner,
   Stale,
   UndoNote,
+  useClamped,
+  useMediaQuery,
   usePageTitle,
+  PHONE,
   type Note,
   type NoticeTone,
 } from "./ui";
@@ -83,6 +88,7 @@ import { ListButton, RatingButton } from "./myList/actions";
 import { libraryHome } from "./libraryHome";
 import { FilmDownload } from "./downloads/Control";
 import { loadAhead } from "./ahead";
+import { drawnLogo, TitleBox } from "./titleLogo";
 import "./work.css";
 
 type Credit = components["schemas"]["CreditInfo"];
@@ -185,81 +191,69 @@ function Loaded({ work }: { work: WorkDetail }) {
   };
   const directors = uniqueBy(work.credits.filter((c) => c.role === "director"));
   const folders = useFolders(admin);
+  const wide = !useMediaQuery(PHONE);
+  const actions = (
+    <>
+      {flash && (
+        <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
+      )}
+      <ActionRow hero={wide}>
+        <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
+        {work.resume && (
+          <FromTheStart
+            work={work.id}
+            title={work.title}
+            label={t("fromStartOf", { title: work.title })}
+            available={work.available}
+            choice={choice}
+          />
+        )}
+        <RowBreak />
+        {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
+        {work.kind !== "show" && <FilmDownload work={work} />}
+        <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+        <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
+        {work.copies.length > 0 && (
+          <PlaybackLine
+            work={work}
+            chosen={chosen}
+            plays={pinned && shown ? shown.id : "best"}
+            onChoose={setChosen}
+            admin={admin}
+            folders={folders}
+          />
+        )}
+        <UndoNote className="work-note" note={note} />
+      </ActionRow>
+    </>
+  );
   return (
     <article className="title">
-      <WorkBanner backdrop={work.backdrop} library={work.library} />
+      <WorkHero
+        work={work}
+        wide={wide}
+        facts={
+          <p className="sheet-facts">
+            {facts.map((fact, i) => (
+              <span key={i}>{fact}</span>
+            ))}
+            {work.content_rating && (
+              <span className="sheet-rating" aria-label={t("rated", { rating: work.content_rating })}>
+                {work.content_rating}
+              </span>
+            )}
+            {work.genres.length > 0 && <span>{work.genres.join(t("common:list.separator"))}</span>}
+            {work.watched && <span className="watched-mark">{t("watched")}</span>}
+          </p>
+        }
+        actions={actions}
+      />
       <div className="film-sheet">
-        <div className="sheet-side">
-          {work.poster ? (
-            <img
-              className="sheet-poster"
-              src={work.poster.address}
-              alt=""
-              width={work.poster.width ?? undefined}
-              height={work.poster.height ?? undefined}
-            />
-          ) : (
-            <MissingArt className="sheet-poster" icon={kindIcon(work.library?.kind ?? "movies")} />
-          )}
-        </div>
         <div className="sheet-main">
-          <div className="sheet-info">
-            <h1>
-              <bdi>{work.title}</bdi>
-            </h1>
-            <p className="sheet-facts">
-              {facts.map((fact, i) => (
-                <span key={i}>{fact}</span>
-              ))}
-              {work.content_rating && (
-                <span className="sheet-rating" aria-label={t("rated", { rating: work.content_rating })}>
-                  {work.content_rating}
-                </span>
-              )}
-              {work.genres.length > 0 && <span>{work.genres.join(t("common:list.separator"))}</span>}
-              {work.watched && <span className="watched-mark">{t("watched")}</span>}
-            </p>
-          </div>
-          {flash && (
-            <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
-          )}
-          <div className="sheet-actions">
-            <PlayButton
-              work={work.id}
-              title={work.title}
-              resume={work.resume}
-              available={work.available}
-              choice={choice}
-            />
-            {work.resume && (
-              <FromTheStart
-                work={work.id}
-                title={work.title}
-                label={t("fromStartOf", { title: work.title })}
-                available={work.available}
-                choice={choice}
-              />
-            )}
-            {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
-            {work.kind !== "show" && <FilmDownload work={work} />}
-            <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
-            <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
-            {work.copies.length > 0 && (
-              <PlaybackLine
-                work={work}
-                chosen={chosen}
-                plays={pinned && shown ? shown.id : "best"}
-                onChoose={setChosen}
-                admin={admin}
-                folders={folders}
-              />
-            )}
-            <UndoNote className="work-note" note={note} />
-          </div>
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
-          {(work.summary || directors.length > 0) && (
+          {((!wide && work.summary) || directors.length > 0) && (
             <section className="sheet-story" aria-label={t("synopsis")}>
-              {work.summary && (
+              {!wide && work.summary && (
                 <p className="story" dir="auto">
                   {work.summary}
                 </p>
@@ -284,7 +278,7 @@ function Loaded({ work }: { work: WorkDetail }) {
             </section>
           )}
         </div>
-        {/* After the title and the story, as a screen reader reads it; drawn under the poster, or last on a phone. */}
+        {/* After the story, as a screen reader reads it: beside the byline, or last on a phone. */}
         {work.date && (
           <dl className="side-facts">
             <dt>{t("released")}</dt>
@@ -367,31 +361,180 @@ export function uniqueBy(credits: Credit[]): Credit[] {
   return credits.filter((c) => !seen.has(c.person) && seen.add(c.person));
 }
 
-export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | "library">) {
+type Lead = Pick<WorkDetail, "title" | "backdrop" | "poster" | "logo" | "logo_tone" | "library">;
+
+/** A work's logo's laid-out width on its page (DESIGN.md#title-logos). */
+const leadLogoSizes = "(max-width: 680px) 72vw, 420px";
+
+/**
+ * The hero a work's page leads with (DESIGN.md#title-logos): its backdrop
+ * with night over its left (on a phone, on top fading into a night band),
+ * or without one its poster blurred, and on that night its logo or title
+ * and `facts`; on a wide screen the story, three lines with More. Then
+ * `actions`, always here (on a phone drawn on the page under the night),
+ * so a dialog they opened lives through a turn of the phone. No poster.
+ */
+export function WorkHero({
+  work,
+  wide,
+  facts,
+  actions,
+}: {
+  work: Lead & { summary?: string | null };
+  wide: boolean;
+  facts: ReactNode;
+  actions: ReactNode;
+}) {
   const [failed, setFailed] = useState<string>();
-  const art = backdrop && backdrop.address !== failed ? backdrop : null;
+  const art = work.backdrop && work.backdrop.address !== failed ? work.backdrop : null;
+  const poster = work.poster;
   return (
-    <div className={art ? "film-banner" : "film-banner poster-only"}>
-      {art && (
-        <Picture
-          key={art.address}
-          src={art.address}
-          width={art.width}
-          height={art.height}
-          widths={wideWidths}
-          sizes="100vw"
-          eager
-          onError={() => setFailed(art.address)}
-        />
-      )}
-      <SearchBack art={!!art}>{library && <BackLink library={library} plain={!art} />}</SearchBack>
+    <div className={art ? "film-banner lead has-art" : poster ? "film-banner lead" : "film-banner lead plain"}>
+      <div className="lead-frame">
+        {art ? (
+          <Picture
+            key={art.address}
+            className="lead-art"
+            src={art.address}
+            width={art.width}
+            height={art.height}
+            widths={wideWidths}
+            sizes="100vw"
+            eager
+            onError={() => setFailed(art.address)}
+          />
+        ) : poster ? (
+          // Blurred away, so its smallest copy does.
+          <img
+            className="lead-blur"
+            src={`${poster.address}${poster.address.includes("?") ? "&" : "?"}width=240`}
+            alt=""
+          />
+        ) : null}
+      </div>
+      <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>
+      <div className={wide ? "lead-copy dark-island" : "lead-copy"}>
+        <div className={wide ? "sheet-info" : "sheet-info dark-island"}>
+          <TitleBox as="h1" title={work.title} logo={drawnLogo(work)} sizes={leadLogoSizes} />
+          {facts}
+        </div>
+        {wide && work.summary && <LeadStory summary={work.summary} />}
+        {actions}
+      </div>
     </div>
   );
 }
 
-function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
+/** The story in the hero: three lines, and More when the clamp hides some. */
+function LeadStory({ summary }: { summary: string }) {
+  const { t } = useTranslation("work");
+  const [open, setOpen] = useState(false);
+  const story = useRef<HTMLParagraphElement>(null);
+  const clamped = useClamped(story, open, summary);
+  const id = useId();
   return (
-    <Link className={plain ? "back" : "back on-art"} to={libraryHome(library)}>
+    <div className={open ? "lead-story open" : "lead-story"}>
+      <p ref={story} id={id} className="story" dir="auto">
+        {summary}
+      </p>
+      {(clamped || open) && (
+        <button
+          type="button"
+          className="link-button lead-more"
+          aria-controls={id}
+          aria-expanded={open}
+          // Named apart from the actions' More.
+          aria-label={open ? t("story.less") : t("story.more")}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? t("story.lessShort") : t("story.moreShort")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Play and its actions. In the hero the row never half wraps: when the
+ * quiet actions can't all sit beside Play (and From the start), they take
+ * a row of their own under it, after the `RowBreak`.
+ */
+export function ActionRow({ hero, children }: { hero: boolean; children: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null);
+  const [split, setSplit] = useState(false);
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!hero) return setSplit(false);
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      // Measured as one row: the class comes off, and goes back on (as the
+      // state says it) if the quiet actions wrap below Play.
+      element.classList.remove("two-rows");
+      const brk = element.querySelector(":scope > .row-break");
+      const lead = brk?.previousElementSibling;
+      // With nothing before the break (a show caught up), nothing to wrap below.
+      if (!(lead instanceof HTMLElement)) return setSplit(false);
+      const quiet: HTMLElement[] = [];
+      for (let next = brk?.nextElementSibling; next; next = next.nextElementSibling) {
+        if (next.matches(".play-line, .work-note, .next-note")) break;
+        if (next instanceof HTMLElement && next.offsetParent) quiet.push(next);
+      }
+      // From the start shows on a TV only: Play leads without it.
+      const first = lead.offsetParent ? lead : element.firstElementChild;
+      const bottom = first?.getBoundingClientRect().bottom ?? 0;
+      const wraps = quiet.some((q) => q.getBoundingClientRect().top >= bottom - 2);
+      element.classList.toggle("two-rows", wraps);
+      setSplit(wraps);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    // The row's width and each action's (Play becoming Resume, a label
+    // changing); splitting changes only the row's height, so its own
+    // height changing is passed over.
+    let width = -1;
+    const watch = new ResizeObserver((entries) => {
+      let resized = false;
+      for (const entry of entries) {
+        if (entry.target !== element) resized = true;
+        else if (entry.contentRect.width !== width) {
+          width = entry.contentRect.width;
+          resized = true;
+        }
+      }
+      if (resized) measure();
+    });
+    const observe = () => {
+      watch.disconnect();
+      watch.observe(element);
+      for (const child of element.children) if (!child.matches(".row-break")) watch.observe(child);
+    };
+    observe();
+    // An action coming or going (From the start, a note) is measured too.
+    const changes = new MutationObserver(() => {
+      observe();
+      measure();
+    });
+    changes.observe(element, { childList: true });
+    return () => {
+      watch.disconnect();
+      changes.disconnect();
+    };
+  }, [hero]);
+  return (
+    <div ref={row} className={split ? "sheet-actions two-rows" : "sheet-actions"}>
+      {children}
+    </div>
+  );
+}
+
+/** Where the action row breaks when its quiet actions take a row of their own. */
+export function RowBreak() {
+  return <span className="row-break" aria-hidden="true" />;
+}
+
+function BackLink({ library }: { library: NonNullable<WorkDetail["library"]> }) {
+  return (
+    <Link className="back on-art" to={libraryHome(library)}>
       <Icon name="left" />
       {library.name}
     </Link>
@@ -2043,10 +2186,29 @@ function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provid
   return `${named} · ${option.language ? languageName(option.language) : t("work:art.noText")}`;
 }
 
+/** Each kind of picture's tab ("Poster") and its name in a sentence ("poster"). */
+const kindWords = {
+  poster: ["work:art.poster", "work:art.kinds.poster"],
+  backdrop: ["work:art.backdrop", "work:art.kinds.backdrop"],
+  logo: ["work:art.logo", "work:art.kinds.logo"],
+} as const;
+
+function kindLabel(kind: string): string {
+  return t((kindWords[kind as keyof typeof kindWords] ?? kindWords.backdrop)[0]);
+}
+
+function kindName(kind: string): string {
+  return t((kindWords[kind as keyof typeof kindWords] ?? kindWords.backdrop)[1]);
+}
+
+/** The choice of none: the title as text, for a logo. */
+const NONE = "none";
+
 /**
- * Choose artwork: the poster and backdrop, each a grid of what the work
- * has, by language where the provider says, with the automatic choice
- * first. Choices are a draft, written together on Save.
+ * Choose artwork: the poster, backdrop and logo, each a grid of what the
+ * work has, by language where the provider says, with the automatic
+ * choice first; a logo also offers none, the title as text. Choices are a
+ * draft, written together on Save.
  */
 function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
   const { t } = useTranslation("work");
@@ -2057,12 +2219,14 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
     staleTime: 0,
   });
   const [tab, setTab] = useState("poster");
-  // Each kind chosen anew: a picture's id, or null for the automatic choice.
+  // Each kind chosen anew: a picture's id, null for the automatic choice,
+  // or none (a logo).
   const [draft, setDraft] = useState<Record<string, string | null>>({});
   const ids = useId();
   const provider = work.ids.find((id) => id.provider === "tmdb") ? "tmdb" : "provider";
   const kinds = art.data?.kinds ?? [];
-  const savedOf = (k: ArtworkKind) => (k.by_owner ? (k.options.find((o) => o.chosen)?.id ?? null) : null);
+  const savedOf = (k: ArtworkKind) =>
+    k.none ? NONE : k.by_owner ? (k.options.find((o) => o.chosen)?.id ?? null) : null;
   const changed = kinds.filter((k) => k.kind in draft && draft[k.kind] !== savedOf(k));
   const save = useMutation({
     mutationFn: () =>
@@ -2076,13 +2240,17 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
       void client.invalidateQueries({ queryKey: ["artwork", work.id] });
       // Its page, and every card that shows it, with its new poster.
       void refreshWatchState(client, work.id);
-      const shown = changed.filter((k) => draft[k.kind] != null).map((k) => k.kind);
-      const auto = changed.filter((k) => draft[k.kind] == null).map((k) => k.kind);
+      const chose = (k: ArtworkKind) => draft[k.kind];
+      // A logo that won't be drawn over art (none, or a dark one) shows the title as text.
+      const asText = changed.some(
+        (k) => k.kind === "logo" && (chose(k) === NONE || k.options.find((o) => o.id === chose(k))?.tone === "dark"),
+      );
+      const shown = changed.filter((k) => chose(k) != null && !(k.kind === "logo" && asText)).map((k) => k.kind);
+      const auto = changed.filter((k) => chose(k) == null).map((k) => k.kind);
       const words = [t("art.saved")];
-      if (shown.length > 1) words.push(t("art.bothShow"));
-      else if (shown[0]) words.push(shown[0] === "poster" ? t("art.posterShows") : t("art.backdropShows"));
-      if (auto.length > 1) words.push(t("art.bothAuto"));
-      else if (auto[0]) words.push(auto[0] === "poster" ? t("art.posterAuto") : t("art.backdropAuto"));
+      if (shown.length > 0) words.push(t("art.shows", { count: shown.length, pictures: andList(shown.map(kindName)) }));
+      if (asText) words.push(t("art.asText"));
+      if (auto.length > 0) words.push(t("art.auto", { pictures: andList(auto.map(kindName)) }));
       onClose();
       announce(words.join(" "));
     },
@@ -2129,7 +2297,7 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
                 tabIndex={tab === k.kind ? 0 : -1}
                 onClick={() => setTab(k.kind)}
               >
-                {k.kind === "poster" ? t("art.poster") : t("art.backdrop")}
+                {kindLabel(k.kind)}
               </button>
             ))}
           </div>
@@ -2143,6 +2311,7 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
             >
               <ArtGrid
                 kind={k}
+                title={work.title}
                 provider={provider}
                 busy={save.isPending}
                 chosen={k.kind in draft ? (draft[k.kind] ?? null) : savedOf(k)}
@@ -2161,27 +2330,35 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
   );
 }
 
+/** A logo's size and tone, as Choose artwork says it: "Light · 612 × 236". */
+function logoWords(option: components["schemas"]["ArtworkOptionInfo"]): string | null {
+  const size = option.width && option.height ? `${option.width} × ${option.height}` : null;
+  if (option.tone === "dark") return [t("work:art.darkHint"), size].filter(Boolean).join(" · ");
+  return [option.tone === "light" ? t("work:art.light") : null, size].filter(Boolean).join(" · ") || null;
+}
+
 function ArtGrid({
   kind,
+  title,
   provider,
   busy,
   chosen,
   onChoose,
 }: {
   kind: ArtworkKind;
+  title: string;
   provider: string;
   busy: boolean;
-  /** The picture checked in the draft, or null for the automatic choice. */
+  /** The picture checked in the draft, null for the automatic choice, or none. */
   chosen: string | null;
   onChoose: (option: string | null) => void;
 }) {
   const name = useId();
   const { t } = useTranslation("work");
   const poster = kind.kind === "poster";
-  const label = poster ? t("art.poster") : t("art.backdrop");
   return (
     <fieldset className={`art-grid art-${kind.kind}`} disabled={busy}>
-      <legend className="sr-only">{label}</legend>
+      <legend className="sr-only">{kindLabel(kind.kind)}</legend>
       <label className="art-opt">
         <input type="radio" name={name} checked={chosen === null} onChange={() => onChoose(null)} />
         <span className="art-auto">
@@ -2192,32 +2369,108 @@ function ArtGrid({
           <small>{t("art.automaticHint")}</small>
         </span>
       </label>
-      {kind.options.map((option) => (
-        <label key={option.id} className="art-opt">
-          <input
-            type="radio"
-            name={name}
-            checked={chosen === option.id}
-            onChange={() => onChoose(option.id)}
-            aria-label={`${pictureLabel(option, provider)}${option.width && option.height ? `, ${option.width} × ${option.height}` : ""}`}
-          />
-          <img src={option.address} alt="" loading="lazy" />
-          <span>
-            <strong>{pictureLabel(option, provider)}</strong>
-            <small>
-              {[
-                option.width && option.height ? `${option.width} × ${option.height}` : null,
-                !kind.by_owner && option.chosen ? t("art.shownNow") : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
-          </span>
-        </label>
-      ))}
-      {kind.options.length === 0 && (
-        <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>
+      {kind.kind === "logo" ? (
+        <LogoOptions kind={kind} name={name} title={title} provider={provider} chosen={chosen} onChoose={onChoose} />
+      ) : (
+        <>
+          {kind.options.map((option) => (
+            <label key={option.id} className="art-opt">
+              <input
+                type="radio"
+                name={name}
+                checked={chosen === option.id}
+                onChange={() => onChoose(option.id)}
+                aria-label={`${pictureLabel(option, provider)}${option.width && option.height ? `, ${option.width} × ${option.height}` : ""}`}
+              />
+              <img src={option.address} alt="" loading="lazy" />
+              <span>
+                <strong>{pictureLabel(option, provider)}</strong>
+                <small>
+                  {[
+                    option.width && option.height ? `${option.width} × ${option.height}` : null,
+                    !kind.by_owner && option.chosen ? t("art.shownNow") : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </span>
+            </label>
+          ))}
+          {kind.options.length === 0 && (
+            <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>
+          )}
+        </>
       )}
     </fieldset>
+  );
+}
+
+/**
+ * Choose artwork's Logo tab (DESIGN.md#title-logos): each logo on night,
+ * as it shows over art, with its tone and size (a dark one says the title
+ * shows as text over art); then no logo, the title as text.
+ */
+function LogoOptions({
+  kind,
+  name,
+  title,
+  provider,
+  chosen,
+  onChoose,
+}: {
+  kind: ArtworkKind;
+  name: string;
+  title: string;
+  provider: string;
+  chosen: string | null;
+  onChoose: (option: string | null) => void;
+}) {
+  const { t } = useTranslation("work");
+  const shown = (on: boolean) => (!kind.by_owner && on ? t("art.shownNow") : null);
+  return (
+    <>
+      {kind.options.map((option) => {
+        const said = logoWords(option);
+        const words = [said, shown(option.chosen)].filter(Boolean).join(" · ");
+        return (
+          <label key={option.id} className="art-opt logo-opt">
+            <input
+              type="radio"
+              name={name}
+              checked={chosen === option.id}
+              onChange={() => onChoose(option.id)}
+              aria-label={[pictureLabel(option, provider), said].filter(Boolean).join(", ")}
+            />
+            <span className="logo-tile">
+              <img
+                src={option.address}
+                alt=""
+                loading="lazy"
+                style={
+                  option.width && option.height
+                    ? ({ "--ratio": `${option.width} / ${option.height}` } as CSSProperties)
+                    : undefined
+                }
+              />
+            </span>
+            <span>
+              <strong>{pictureLabel(option, provider)}</strong>
+              {words && <small>{words}</small>}
+            </span>
+          </label>
+        );
+      })}
+      <label className="art-opt logo-opt">
+        <input type="radio" name={name} checked={chosen === NONE} onChange={() => onChoose(NONE)} />
+        <span className="logo-tile">
+          <bdi className="logo-as-text">{title}</bdi>
+        </span>
+        <span>
+          <strong>{t("art.noLogo")}</strong>
+          <small>{t("art.noLogoHint")}</small>
+        </span>
+      </label>
+      {kind.options.length === 0 && <p className="text-sm text-muted">{t("art.noLogos")}</p>}
+    </>
   );
 }

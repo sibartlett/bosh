@@ -2,7 +2,8 @@
 //! chosen in the library's language, then the work's own, then any, SVGs
 //! asked for as PNGs, all at their full size, a local `clearlogo.png`
 //! winning over them, each served with its see-through parts kept, and
-//! its tone given with the work. TMDB is a local stand-in.
+//! its tone given with the work and on Home's carousel; an administrator
+//! chooses one, or none. TMDB is a local stand-in.
 
 #![allow(clippy::unwrap_used)]
 
@@ -26,6 +27,8 @@ use uuid::Uuid;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+/// The header a request is made as an administrator with.
+const AS_ADMIN: &str = "x-test-admin";
 const TMDB: &str = "https://image.tmdb.org/t/p/original/";
 /// Logos with none in English.
 const NO_ENGLISH: &[(&str, Option<&str>)] =
@@ -39,8 +42,9 @@ const SVG_IN_ENGLISH: &[(&str, Option<&str>)] = &[("logo-none.png", None), ("log
 struct Signed;
 
 impl Auth for Signed {
-    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        Box::pin(std::future::ready(Some(MEMBER)))
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let admin = headers.contains_key(AS_ADMIN);
+        Box::pin(std::future::ready(Some(Viewer { admin, ..MEMBER })))
     }
 }
 
@@ -245,6 +249,26 @@ impl Server {
         let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
         self.api.router().oneshot(request).await.unwrap()
     }
+
+    /// `uri`'s JSON, asked for by an administrator.
+    async fn admin_json(&self, uri: &str) -> serde_json::Value {
+        let request = Request::builder().uri(uri).header(AS_ADMIN, "1").body(Body::empty()).unwrap();
+        let answer = self.api.router().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        serde_json::from_slice(&bytes(answer).await).unwrap()
+    }
+
+    async fn patch(&self, uri: &str, body: serde_json::Value) -> StatusCode {
+        let request = Request::builder()
+            .method("PATCH")
+            .uri(uri)
+            .header("x-requested-with", "web")
+            .header(AS_ADMIN, "1")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        self.api.router().oneshot(request).await.unwrap().status()
+    }
 }
 
 async fn bytes(response: Response) -> Vec<u8> {
@@ -344,4 +368,68 @@ async fn a_shows_logo_comes_in_the_librarys_language_then_its_own_then_any() {
     s.read_tones().await;
     let show = s.json(&format!("/api/v1/shows/{severance}")).await;
     assert_eq!(show["logo_tone"], "light", "{show}");
+}
+
+#[tokio::test]
+async fn homes_carousel_gives_each_work_its_logo_and_tone() {
+    let s = server().await;
+    let heat = s.work("Heat").await;
+    s.read_tones().await;
+    let home = s.json("/api/v1/home").await;
+    let featured = home["featured"].as_array().unwrap();
+    let card = featured.iter().find(|f| f["work"]["id"] == heat.to_string()).unwrap_or_else(|| panic!("{home}"));
+    let logo = &card["work"]["logo"];
+    assert!(logo["address"].as_str().unwrap().starts_with(&format!("/api/v1/works/{heat}/artwork/logo")), "{card}");
+    assert_eq!((logo["width"].as_i64(), logo["height"].as_i64()), (Some(400), Some(155)), "laid out before it comes");
+    assert_eq!(card["work"]["logo_tone"], "light");
+    // A grid of posters has no title over art: no logo.
+    let movies: Uuid =
+        sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'Movies'").fetch_one(s.db.read()).await.unwrap();
+    let grid = s.json(&format!("/api/v1/libraries/{movies}/works")).await;
+    let heat_card = grid["items"].as_array().unwrap().iter().find(|w| w["id"] == heat.to_string()).unwrap();
+    assert!(heat_card.get("logo").is_none() && heat_card.get("logo_tone").is_none(), "{heat_card}");
+}
+
+#[tokio::test]
+async fn an_administrator_chooses_a_logo_or_none_and_the_title_shows_as_text() {
+    let s = server().await;
+    let ronin = s.work("Ronin").await;
+    s.fetch_logo(ronin, see_through(1000, 387)).await;
+    s.read_tones().await;
+    let uri = format!("/api/v1/works/{ronin}/artwork");
+    // A member may not see them.
+    assert_eq!(s.get(&uri).await.status(), StatusCode::FORBIDDEN);
+    let choices = s.admin_json(&uri).await;
+    let logos = &choices["kinds"][2];
+    assert_eq!(logos["kind"], "logo", "{choices}");
+    assert!(logos.get("none").is_none(), "{logos}");
+    let options = logos["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2, "{logos}");
+    assert_eq!((options[0]["chosen"].as_bool(), options[0]["tone"].as_str()), (Some(true), Some("light")));
+    assert!(options[1].get("tone").is_none(), "not fetched, so not read: {logos}");
+    let second = options[1]["id"].as_str().unwrap().to_owned();
+
+    // None: the title shows as text, and the artwork job fetches none.
+    assert_eq!(s.patch(&uri, json!({ "choose": { "logo": "none" } })).await, StatusCode::NO_CONTENT);
+    let work = s.json(&format!("/api/v1/works/{ronin}")).await;
+    assert!(work.get("logo").is_none() && work.get("logo_tone").is_none(), "{work}");
+    let logos = s.admin_json(&uri).await["kinds"][2].clone();
+    assert_eq!((logos["none"].as_bool(), logos["by_owner"].as_bool()), (Some(true), Some(true)), "{logos}");
+    assert!(logos["options"].as_array().unwrap().iter().all(|o| o["chosen"] == false), "{logos}");
+    let to_fetch = s.catalog.artwork_to_fetch(&[], 100).await.unwrap();
+    assert!(!to_fetch.iter().any(|p| p.owner == catalog::ArtworkOwner::Work(ronin) && p.kind == "logo"));
+
+    // Only a logo may be none, and a choice is an id.
+    assert_eq!(s.patch(&uri, json!({ "choose": { "poster": "none" } })).await, StatusCode::BAD_REQUEST);
+    assert_eq!(s.patch(&uri, json!({ "choose": { "logo": "nonsense" } })).await, StatusCode::BAD_REQUEST);
+
+    // Another of its logos, then the automatic choice again.
+    assert_eq!(s.patch(&uri, json!({ "choose": { "logo": second } })).await, StatusCode::NO_CONTENT);
+    let logos = s.admin_json(&uri).await["kinds"][2].clone();
+    assert!(logos.get("none").is_none(), "{logos}");
+    let chosen: Vec<_> = logos["options"].as_array().unwrap().iter().filter(|o| o["chosen"] == true).collect();
+    assert_eq!(chosen.len(), 1, "{logos}");
+    assert_eq!(s.patch(&uri, json!({ "choose": { "logo": null } })).await, StatusCode::NO_CONTENT);
+    let work = s.json(&format!("/api/v1/works/{ronin}")).await;
+    assert_eq!(work["logo_tone"], "light", "{work}");
 }

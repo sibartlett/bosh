@@ -63,16 +63,23 @@ pub(crate) enum LogoTone {
     Dark,
 }
 
+impl LogoTone {
+    /// A tone as the catalog keeps it, if it's one.
+    pub(crate) fn named(tone: Option<&str>) -> Option<Self> {
+        tone.and_then(metadata::tone::Tone::named).map(|tone| match tone {
+            metadata::tone::Tone::Light => Self::Light,
+            metadata::tone::Tone::Dark => Self::Dark,
+        })
+    }
+}
+
 /// `work`'s chosen logo, once fetched, and its tone, once read.
 pub(crate) async fn logo_of(
     catalog: &catalog::Catalog,
     work: Uuid,
 ) -> Result<(Option<PictureInfo>, Option<LogoTone>), catalog::CatalogError> {
     let Some(picture) = catalog.chosen_picture(work, "logo").await? else { return Ok((None, None)) };
-    let tone = picture.tone.as_deref().and_then(metadata::tone::Tone::named).map(|tone| match tone {
-        metadata::tone::Tone::Light => LogoTone::Light,
-        metadata::tone::Tone::Dark => LogoTone::Dark,
-    });
+    let tone = LogoTone::named(picture.tone.as_deref());
     Ok((Some(PictureInfo::new(work, picture)), tone))
 }
 

@@ -18,7 +18,7 @@ use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::artwork::PictureInfo;
+use crate::artwork::{LogoTone, PictureInfo};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::Event;
 use crate::paging;
@@ -1358,6 +1358,14 @@ pub(crate) struct WorkInfo {
     /// Its backdrop, once fetched: in rows that show one (Home's first).
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop: Option<PictureInfo>,
+    /// Its title logo (catalog.md#artwork), once chosen and fetched: in
+    /// rows that show a backdrop, where the title sits over art.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo: Option<PictureInfo>,
+    /// Its logo's tone, once read: over dark art, a client shows the title
+    /// as text in place of a `dark` logo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo_tone: Option<LogoTone>,
     /// Whether the profile has watched it: for a show, every one of its
     /// own episodes aired and here (specials apart).
     watched: bool,
@@ -1373,7 +1381,7 @@ pub(crate) struct WorkInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     resume: Option<ResumeInfo>,
     /// An episode's place in its show, for a card that names it ("S5 E4 ·
-    /// Missiles"). Its `poster` and `backdrop` are its show's.
+    /// Missiles"). Its `poster`, `backdrop` and `logo` are its show's.
     #[serde(skip_serializing_if = "Option::is_none")]
     episode: Option<EpisodeCard>,
     /// Whether it's in the profile's My List.
@@ -1489,6 +1497,7 @@ pub(crate) async fn cards_with(
         .collect();
     let posters = catalog.chosen_pictures(&pictured, "poster").await?;
     let backdrop = if backdrops { catalog.chosen_pictures(&pictured, "backdrop").await? } else { HashMap::new() };
+    let logos = if backdrops { catalog.chosen_pictures(&pictured, "logo").await? } else { HashMap::new() };
     Ok(works
         .into_iter()
         .zip(pictured)
@@ -1540,6 +1549,8 @@ pub(crate) async fn cards_with(
                 ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
                 poster: posters.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
                 backdrop: backdrop.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
+                logo_tone: logos.get(&pictured).and_then(|p| LogoTone::named(p.tone.as_deref())),
+                logo: logos.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
                 watched,
                 left,
                 watched_episodes,

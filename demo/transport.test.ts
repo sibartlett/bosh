@@ -422,9 +422,10 @@ test("every title has an age rating and credits that link back to its work", asy
   });
   expect((await get("/shows/caminandes")).content_rating).toBe("7+");
   const artwork = await get("/works/tears-of-steel/artwork");
-  expect(artwork.kinds.map(({ kind, options }) => [kind, options[0].address])).toEqual([
+  expect(artwork.kinds.map(({ kind, options }) => [kind, options[0]?.address])).toEqual([
     ["poster", tears.poster.address],
     ["backdrop", tears.backdrop.address],
+    ["logo", undefined],
   ]);
 });
 

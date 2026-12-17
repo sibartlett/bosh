@@ -5,7 +5,7 @@
 // the jobs that narrow the list, with counts, kept in the address.
 import { SearchBack } from "./SearchBack";
 import { useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
@@ -14,7 +14,7 @@ import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
-import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
+import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, useClamped, usePageTitle } from "./ui";
 import { initials, roleWord } from "./work";
 import "./work.css";
 
@@ -222,20 +222,8 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
 function Biography({ text }: { text: string }) {
   const { t } = useTranslation("person");
   const [open, setOpen] = useState(false);
-  const [clamped, setClamped] = useState(false);
   const bio = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    const element = bio.current;
-    if (!element || open) return;
-    const fits = () => setClamped(element.scrollHeight > element.clientHeight + 2);
-    fits();
-    // Checked again once the fonts are in, and as the width changes.
-    void document.fonts?.ready.then(fits);
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(fits);
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [open, text]);
+  const clamped = useClamped(bio, open, text);
   return (
     <div className="person-story">
       <p ref={bio} id="person-bio" className={open ? "person-bio open" : "person-bio"} dir="auto">

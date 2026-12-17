@@ -70,7 +70,8 @@
     transform 300ms ease-out;
 }
 .cover img.loaded,
-.film-banner img.loaded,
+.film-banner > img.loaded,
+.lead-frame > img.loaded,
 .backdrop.loaded {
   opacity: 1;
 }
@@ -578,17 +579,6 @@ progress::-moz-progress-bar {
   width: 16px;
   height: 16px;
 }
-.title :is(.film-banner, .film-sheet) {
-  max-width: 1120px;
-  margin-inline: auto;
-}
-/* The banner fits the window's height, and its sheet keeps to its width;
-   a short window, as a phone on its side, keeps them full width. */
-@media (min-height: 501px) {
-  .title :is(.film-banner, .film-sheet) {
-    max-width: min(1120px, 108dvh);
-  }
-}
 .film-banner {
   position: relative;
   aspect-ratio: 27 / 10;
@@ -609,17 +599,8 @@ progress::-moz-progress-bar {
 .poster-only .back {
   margin: 0;
 }
-.poster-only + .film-sheet {
-  padding-inline: 0;
-}
-.poster-only + .film-sheet .sheet-poster {
-  margin-top: 0;
-  border: 0;
-}
-.poster-only + .film-sheet .sheet-info {
-  padding-top: 0;
-}
-.film-banner img {
+.film-banner > img,
+.lead-frame > img {
   position: absolute;
   inset: 0;
   display: block;
@@ -640,47 +621,8 @@ progress::-moz-progress-bar {
   background: color-mix(in srgb, var(--color-night) 87%, transparent);
   color: var(--color-on-night);
 }
-.film-sheet {
-  --inset: clamp(12px, 2vw, 30px);
-  display: grid;
-  grid-template-columns: clamp(125px, 16vw, 220px) minmax(0, 1fr);
-  /* The poster, then the side facts under it, beside the main column:
-     what the main column runs past the poster goes to the second row. */
-  grid-template-rows: auto 1fr;
-  column-gap: clamp(20px, 3vw, 48px);
-  padding: 0 var(--inset);
-  margin: 0 0 var(--space-section);
-  align-items: start;
-}
-.sheet-side {
-  grid-column: 1;
-  grid-row: 1;
-  min-width: 0;
-}
-.film-sheet > .side-facts {
-  grid-column: 1;
-  grid-row: 2;
-}
-.sheet-poster {
-  display: block;
-  position: relative;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  margin-top: -32px;
-  border: 3px solid var(--color-paper);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-md);
-  background: var(--color-tint-soft);
-}
 .sheet-main {
-  grid-column: 2;
-  grid-row: 1 / span 2;
   min-width: 0;
-}
-.sheet-info {
-  padding-top: 24px;
 }
 .sheet-info h1 {
   letter-spacing: calc(-0.04em * var(--font-display-tracking));
@@ -709,7 +651,7 @@ progress::-moz-progress-bar {
   align-items: flex-start;
   gap: 4px 8px;
   margin: 16px 0 12px;
-  container-type: inline-size;
+  container: actions / inline-size;
 }
 .play-line {
   flex-basis: 100%;
@@ -1029,9 +971,6 @@ progress::-moz-progress-bar {
   .poster-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .title :is(.film-banner, .film-sheet) {
-    max-width: none;
-  }
   .film-banner {
     aspect-ratio: 16 / 9;
     border-radius: var(--radius-md);
@@ -1040,45 +979,9 @@ progress::-moz-progress-bar {
     top: 10px;
     left: 10px;
   }
-  .film-sheet {
-    grid-template-columns: 96px minmax(0, 1fr);
-    grid-template-rows: none;
-    padding: 0;
-  }
-  .sheet-info h1 {
-    font-size: var(--text-heading);
-    line-height: var(--text-heading--line-height);
-  }
-  /* The poster and the title side by side; below them, across the
-     sheet, the actions, the story and the side facts (the mockup). */
-  .sheet-main,
-  .sheet-side {
-    display: contents;
-  }
-  .sheet-poster {
-    grid-column: 1;
-    grid-row: 1;
-    margin-top: -16px;
-  }
-  .sheet-info {
-    grid-column: 2;
-    grid-row: 1;
-    padding-top: 12px;
-  }
-  .sheet-main > :not(.sheet-info),
-  .film-sheet > .side-facts {
-    grid-column: 1 / -1;
-    grid-row: auto;
-  }
-  .film-sheet > .side-facts {
-    order: 1;
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid var(--color-line);
-  }
 }
 /* Where the row of actions is narrow, Play takes its width (DESIGN.md). */
-@container (max-width: 600px) {
+@container actions (max-width: 600px) {
   .sheet-actions .play-group {
     width: 100%;
   }

@@ -826,6 +826,112 @@ test("Choose artwork holds the choices until Save, then writes both kinds at onc
   );
 });
 
+test("a film's page leads with its backdrop and logo, no poster, the title kept for screen readers", async () => {
+  const picture = (kind: string) => ({ address: `/api/v1/works/w1/artwork/${kind}?v=ab`, hash: "ab" });
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        poster: { ...picture("poster"), width: 780, height: 1170 },
+        backdrop: { ...picture("backdrop"), width: 3840, height: 2160 },
+        logo: { ...picture("logo"), width: 612, height: 236 },
+        logo_tone: "light",
+      },
+    }),
+  });
+  start("/works/w1");
+  const heading = await screen.findByRole("heading", { level: 1, name: "Tenet" });
+  const logo = heading.querySelector("img.title-logo")!;
+  expect(logo.getAttribute("alt")).toBe("");
+  expect(logo.getAttribute("src")).toBe("/api/v1/works/w1/artwork/logo?v=ab");
+  const hero = heading.closest(".film-banner")!;
+  expect(hero.classList.contains("has-art")).toBe(true);
+  // The story and the actions sit in the hero on a wide screen; no poster anywhere.
+  expect(within(hero as HTMLElement).getByText(tenet.summary)).toBeTruthy();
+  expect(within(hero as HTMLElement).getByRole("button", { name: /^Play/ })).toBeTruthy();
+  expect(document.querySelector('img[src*="artwork/poster"]')).toBeNull();
+});
+
+test("a work without a backdrop leads with its poster blurred, and a dark logo shows the title as text", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        poster: { address: "/api/v1/works/w1/artwork/poster?v=ab", hash: "ab", width: 780, height: 1170 },
+        logo: { address: "/api/v1/works/w1/artwork/logo?v=ab", hash: "ab", width: 612, height: 236 },
+        logo_tone: "dark",
+      },
+    }),
+  });
+  start("/works/w1");
+  const heading = await screen.findByRole("heading", { level: 1, name: "Tenet" });
+  expect(heading.querySelector("img")).toBeNull();
+  const blurred = heading.closest(".film-banner")!.querySelector("img.lead-blur");
+  expect(blurred?.getAttribute("src")).toBe("/api/v1/works/w1/artwork/poster?v=ab&width=240");
+});
+
+test("Choose artwork's Logo tab shows each logo's tone, and No logo shows the title as text", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1/artwork": () => ({
+      status: 200,
+      body: {
+        kinds: [
+          { kind: "poster", by_owner: false, options: [] },
+          { kind: "backdrop", by_owner: false, options: [] },
+          {
+            kind: "logo",
+            by_owner: false,
+            options: [
+              {
+                id: "l1",
+                source: "provider",
+                language: "en",
+                width: 612,
+                height: 236,
+                tone: "light",
+                chosen: true,
+                address: "/api/v1/works/w1/artwork/options/l1",
+              },
+              {
+                id: "l2",
+                source: "provider",
+                language: "en",
+                width: 612,
+                height: 236,
+                tone: "dark",
+                chosen: false,
+                address: "/api/v1/works/w1/artwork/options/l2",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+    "PATCH /api/v1/works/w1/artwork": () => ({ status: 204 }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Choose artwork/ }));
+  const dialog = screen.getByRole("dialog", { name: "Choose artwork" });
+  await user.click(await within(dialog).findByRole("tab", { name: "Logo" }));
+  const logos = within(dialog).getByRole("tabpanel", { name: "Logo" });
+  expect(within(logos).getByText("Light · 612 × 236 · Shown now")).toBeTruthy();
+  expect(within(logos).getByText("Dark · over art, the title shows as text · 612 × 236")).toBeTruthy();
+  // No logo is drawn as the title on night.
+  expect(within(logos).getByText("Tenet")).toBeTruthy();
+  await user.click(within(logos).getByRole("radio", { name: /No logo/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/artwork")?.body).toEqual({ choose: { logo: "none" } }),
+  );
+  await vi.waitFor(() =>
+    expect(document.getElementById("announce")?.textContent).toBe("Saved. The title shows as text for everyone."),
+  );
+});
+
 test("Scan its folder asks for a scan, and says so", async () => {
   const sent = signedIn({ "POST /api/v1/works/w1/scan": () => ({ status: 202, body: {} }) });
   const user = userEvent.setup();

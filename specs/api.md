@@ -23,12 +23,16 @@ details, `GET` and `PATCH /works/{id}/fields` (every field sent written all or n
 from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
 choice, `PUT /works/{id}/artwork/{kind}`, or several kinds at once, all
 or none, `PATCH /works/{id}/artwork` with `{ "choose": { "poster": id |
-null, "backdrop": … } }`; and scanning its folder,
+null, "backdrop": …, "logo": id | null | "none" } }`, where `"none"`
+shows no logo, the title as text (the listing says so with `none`, and
+gives each logo its `tone`); and scanning its folder,
 `POST /works/{id}/scan`), a show with its facts, credits, order, air
 dates and seasons counted (`/api/v1/shows/{id}`; it and `/works/{id}`
 give the chosen title logo, `logo`, once fetched, and its tone,
 `logo_tone`, `light` or `dark`, once read: over dark art a client shows
-the title as text in place of a dark logo,
+the title as text in place of a dark logo; so do the cards of rows that
+show a backdrop, Home's carousel and Continue Watching, an episode's its
+show's,
 [catalog.md](catalog.md#artwork)) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place
 (`/api/v1/shows/{id}/seasons/{number}`; an episode is a work, so

@@ -15,6 +15,7 @@ export { FolderPicker } from "./FolderPicker";
 export { Icon, kindIcon, type IconName } from "./Icon";
 export { LoadBoundary } from "./LoadBoundary";
 export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
+export { useClamped } from "./useClamped";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
 export { Menu, MenuButton, menuItemClass } from "./Menu";

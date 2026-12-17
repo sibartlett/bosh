@@ -565,7 +565,10 @@ export function createTransport(
                   ]
                 : [],
             );
-            return json({ kinds } satisfies Schema["ArtworkChoices"]);
+            // The sample films' artwork has no title logos: their titles show as text.
+            return json({
+              kinds: [...kinds, { kind: "logo", by_owner: false, options: [] }],
+            } satisfies Schema["ArtworkChoices"]);
           }
           case "fields":
             return json({
