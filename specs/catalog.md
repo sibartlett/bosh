@@ -1332,7 +1332,11 @@ web client's `GET /works/{id}/related`, Jellyfin apps' Similar):
 1. **A film's box set**, the other films of it that are here, in release
    order, up to half the row: the sequels people look for first ("more
    in this set" in Jellyfin apps). The rest of a long series follows
-   TMDB's lists. A box set an administrator hid counts for nothing.
+   TMDB's lists. A box set an administrator hid counts for nothing. The
+   web client's More like this leaves the set's films out altogether,
+   wherever they'd rank, as its page shows them in Part of above it
+   ([web.md](web.md#a-works-page)), so its row starts with TMDB's
+   recommendations; a hidden set's films rank there as any others.
 2. **TMDB's recommendations** that are here, in TMDB's order: what people
    who liked it liked too.
 3. **TMDB's similar titles** that are here, in its order: alike by their

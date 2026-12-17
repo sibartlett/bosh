@@ -1017,11 +1017,11 @@ What it shows and in what order comes with the work from the server:
     person's page; **See all** opens the full list, searchable past 24,
     as a page of its own (`/works/{id}/cast`), which Back from a person
     returns to.
-  - **More like this**: a film's box set, then the provider's
-    recommendations and similar titles that are in the libraries, then
-    what's like it by the catalog's own score
-    ([catalog.md](catalog.md#more-like-this)), that the profile may see,
-    best first, at most 20; none, and the row is left out.
+  - **More like this**: the provider's recommendations and similar
+    titles that are in the libraries, then what's like it by the
+    catalog's own score ([catalog.md](catalog.md#more-like-this)), that
+    the profile may see, best first, at most 20, never a film of the box
+    set Part of shows; none, and the row is left out.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
   English 5.1 · Subtitles off"), and opens one menu to change them:

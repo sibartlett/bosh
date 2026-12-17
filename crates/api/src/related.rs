@@ -1,7 +1,8 @@
 //! A work's related works, "More like this" on its page
 //! (catalog.md#more-like-this, web.md#a-works-page): the catalog's one
 //! ranking, which the Jellyfin-compatible API's Similar uses too, as the
-//! poster cards Home's rows show.
+//! poster cards Home's rows show. A film's box set is left out: the page
+//! shows it in its own row, Part of.
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
@@ -38,9 +39,10 @@ pub(crate) struct RelatedWorks {
 }
 
 /// Movies like a movie, or shows like a show, that the profile sees, best
-/// first: a film's box set, then what TMDB recommends with it that's here,
-/// then its similar titles, then the rest by what they share (a
-/// collection, people, genres, years).
+/// first: what TMDB recommends with it that's here, then its similar
+/// titles, then the rest by what they share (a collection, people,
+/// genres, years). A film's box set is left out, as its page shows it in a
+/// row of its own; a hidden one's films rank as any others.
 #[utoipa::path(
     get,
     path = "/works/{id}/related",
@@ -74,7 +76,7 @@ pub(crate) async fn list(
     };
     let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
     let access = &effective.access;
-    let like = match state.catalog.works_like(access, work, limit).await {
+    let like = match state.catalog.works_like(access, work, limit, catalog::BoxSetFilms::LeftOut).await {
         Ok(like) => like,
         Err(err) => return internal(&err),
     };

@@ -166,6 +166,31 @@ async fn a_works_related_works_are_tmdbs_here_in_its_order_as_cards() {
     assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);
     assert_eq!(s.related("sam", heat, "").await, ["Collateral", "Arrival", "Alien"]);
     assert_eq!(s.related("sam", heat, "?limit=2").await, ["Collateral", "Arrival"]);
+
+    // In a box set with Collateral: Part of shows it, so it's left out
+    // here, though TMDB recommends it.
+    let collateral = s.work("Collateral").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '7', 'Crime', 'crime', 0, 0)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for work in [heat, collateral] {
+        sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '7', 'Crime')")
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(s.related("sam", heat, "").await, ["Arrival", "Alien"]);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM work_box_sets").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
     let page = s.ok("sam", Method::GET, &format!("/api/v1/works/{heat}/related"), None).await;
     let card = &page["items"][0];
     assert_eq!((card["kind"].as_str(), card["listable"].as_bool()), (Some("movie"), Some(true)), "{card}");

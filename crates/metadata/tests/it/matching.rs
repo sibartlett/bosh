@@ -834,7 +834,8 @@ async fn related_of(s: &Setup, work: Uuid) -> Vec<(String, i64, String)> {
 }
 
 async fn like(s: &Setup, work: Uuid) -> Vec<String> {
-    let like = s.catalog.works_like(&catalog::Access::everything(), work, 20).await.unwrap();
+    let like =
+        s.catalog.works_like(&catalog::Access::everything(), work, 20, catalog::BoxSetFilms::First).await.unwrap();
     like.into_iter().map(|w| w.title).collect()
 }
 

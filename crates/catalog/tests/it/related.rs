@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, Catalog, Related, Rule, WithoutRelated};
+use catalog::{Access, BoxSetFilms, Catalog, Related, Rule, WithoutRelated};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -129,8 +129,14 @@ impl Fixture {
         assert_eq!(self.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);
     }
 
+    /// As Jellyfin apps' Similar ranks them: a film's box set first.
     async fn like(&self, access: &Access, work: Uuid, limit: u32) -> Vec<String> {
-        self.catalog.works_like(access, work, limit).await.unwrap().into_iter().map(|w| w.title).collect()
+        self.like_with(access, work, limit, BoxSetFilms::First).await
+    }
+
+    async fn like_with(&self, access: &Access, work: Uuid, limit: u32, box_set: BoxSetFilms) -> Vec<String> {
+        let like = self.catalog.works_like(access, work, limit, box_set).await.unwrap();
+        like.into_iter().map(|w| w.title).collect()
     }
 }
 
@@ -252,11 +258,20 @@ async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     assert_eq!(f.like(&all, first, 2).await, ["Part Three", "Recommended"], "half the row, then TMDB's");
     assert_eq!(f.like(&all, second, 20).await, ["Part One", "Part Three", "Unknown"], "without TMDB's lists");
 
+    // Left out, as the web client's Part of shows them: TMDB's lists
+    // first, and a film of the set TMDB recommends ("3") left out too.
+    let left_out = |work, limit| f.like_with(&all, work, limit, BoxSetFilms::LeftOut);
+    assert_eq!(left_out(first, 20).await, ["Recommended"]);
+    assert_eq!(left_out(first, 1).await, ["Recommended"]);
+    assert!(left_out(second, 20).await.is_empty(), "nothing like it but its set");
+
     // Hidden by an administrator: a set that counts for nothing.
     let mut tx = f.db.write().await.unwrap();
     sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(f.like(&all, first, 20).await, ["Recommended", "Part Three"]);
+    // Not shown in Part of either: its films rank as any others.
+    assert_eq!(f.like_with(&all, first, 20, BoxSetFilms::LeftOut).await, ["Recommended", "Part Three"]);
 }
 
 #[tokio::test]

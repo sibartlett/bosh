@@ -450,8 +450,8 @@ sorted by name, with no folders on disk. No library is hidden, so
   and `PersonIds` lists their films and shows. A person in nothing the
   profile sees isn't there.
 - **`/Items/{id}/Similar`**: works of the same kind in the item's
-  libraries, as the web client's More like this ranks them: a film's box
-  set first, then TMDB's recommendations and similar titles that are
+  libraries, ranked as the web client's More like this is, but with a
+  film's box set first, then TMDB's recommendations and similar titles that are
   here, then what they share (a collection, a director or creator, the
   first five of the cast, genres, years near)
   ([catalog.md](catalog.md#more-like-this)).

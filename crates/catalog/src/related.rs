@@ -32,6 +32,18 @@ pub struct Related {
 /// The most ids each list keeps: a page of TMDB's.
 const RELATED_AT_MOST: usize = 20;
 
+/// Where the films of a work's box set go in the works like it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxSetFilms {
+    /// First, up to half the row: Jellyfin apps' Similar, which they read
+    /// "more in this set" from.
+    First,
+    /// Left out, wherever else they'd rank: a page that shows the set in a
+    /// row of its own (the web client's Part of). A hidden set isn't shown
+    /// there, so its films rank as any others do.
+    LeftOut,
+}
+
 /// A movie or show matched before its related lists were kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithoutRelated {
@@ -160,8 +172,16 @@ impl Catalog {
     /// its box set, then the rest by the catalog's own score, each once. Of
     /// its kind, in a library it's in that `access` sees, within the
     /// profile's limits; none for a work `access` doesn't see, or that
-    /// isn't a movie or a show. A hidden box set counts for nothing.
-    pub async fn works_like(&self, access: &Access, work: Uuid, limit: u32) -> Result<Vec<Queried>, CatalogError> {
+    /// isn't a movie or a show. A hidden box set counts for nothing. With
+    /// [`BoxSetFilms::LeftOut`], its box set's films are left out instead,
+    /// and the row starts with the provider's recommendations.
+    pub async fn works_like(
+        &self,
+        access: &Access,
+        work: Uuid,
+        limit: u32,
+        box_set: BoxSetFilms,
+    ) -> Result<Vec<Queried>, CatalogError> {
         if !matches!(self.work_kind(work).await?.as_deref(), Some("movie" | "show")) || !self.sees(access, work).await?
         {
             return Ok(Vec::new());
@@ -212,10 +232,18 @@ impl Catalog {
         // A long series (two dozen films) leaves room for TMDB's lists: the
         // rest of it follows them.
         let (set, lists): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.list == 0);
+        // Left out: marked seen, so they're passed over wherever they rank.
+        let mut seen = HashSet::new();
+        let set = match box_set {
+            BoxSetFilms::First => set,
+            BoxSetFilms::LeftOut => {
+                seen.extend(set.iter().map(|r| r.id));
+                Vec::new()
+            }
+        };
         let first = limit.div_ceil(2).min(set.len());
         let mut set = set.into_iter();
         let ordered = set.by_ref().take(first).collect::<Vec<_>>().into_iter().chain(lists).chain(set);
-        let mut seen = HashSet::new();
         let mut like: Vec<Queried> = ordered
             .filter(|r| seen.insert(r.id))
             .take(limit)
