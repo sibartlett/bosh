@@ -186,12 +186,19 @@ test("on TV, a menu comes into sight whole and focus moves within it, the page s
     // The choice takes focus where it is; the menu, not the choice, is brought into sight.
     expect(focused()).toBe("0");
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    expect(scrolled).toEqual([[menu, { block: "nearest", inline: "nearest" }]]);
+    const nearest = { block: "nearest", inline: "nearest" };
+    expect(scrolled).toEqual([
+      [menu, nearest],
+      [screen.getByLabelText("Best"), nearest],
+    ]);
     scrolled.length = 0;
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     expect(focused()).toBe("3");
     // Nearest, not centred: the menu's choices scroll, and the page under the top bar doesn't.
-    expect(scrolled).toEqual([[screen.getByLabelText("4K"), { block: "nearest", inline: "nearest" }]]);
+    expect(scrolled).toEqual([
+      [menu, nearest],
+      [screen.getByLabelText("4K"), nearest],
+    ]);
   } finally {
     // @ts-expect-error -- jsdom has none: the fake, gone again.
     delete Element.prototype.scrollIntoView;

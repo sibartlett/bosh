@@ -72,6 +72,18 @@ const starts = [
   "a[href], button:not(:disabled), input:not(:disabled), select, textarea",
 ];
 
+/**
+ * With a remote or a controller: brings a menu into sight whole, below the
+ * top bar and any bar held under it, which shell/tv.css sizes it to fit.
+ */
+export function showMenu(menu: HTMLElement) {
+  // In the page's own sizes: a TV's zoom scales what's measured.
+  const scale = menu.offsetHeight ? menu.getBoundingClientRect().height / menu.offsetHeight : 1;
+  const bars = [...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom);
+  menu.style.setProperty("--bars", `${Math.round(Math.max(0, ...bars) / scale)}px`);
+  menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 export function Menu(props: {
   label: string;
   open: boolean;
@@ -93,14 +105,27 @@ export function Menu(props: {
     const menu = panel.current;
     if (!props.open || !menu) return;
     // With a remote or a controller, the menu comes into sight whole, below
-    // the top bar (shell/tv.css), and focus then moves within it (shell/tv.ts).
+    // the top bar, and focus then moves within it (shell/tv.ts).
     const remote = document.documentElement.matches(".tv, [data-pad-focus]");
+    let start: HTMLElement | undefined;
     for (const selector of starts) {
-      const found = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
-      found?.focus({ preventScroll: remote });
-      if (found && document.activeElement === found) break;
+      start = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
+      start?.focus({ preventScroll: remote });
+      if (start && document.activeElement === start) break;
     }
-    if (remote) menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (!remote) return;
+    showMenu(menu);
+    // Then the choice, within the menu's own scroll.
+    start?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // A menu that grows while open (another level, another view) is shown whole again.
+    if (typeof ResizeObserver === "undefined") return;
+    let sized = false;
+    const grown = new ResizeObserver(() => {
+      if (sized) showMenu(menu);
+      sized = true;
+    });
+    grown.observe(menu);
+    return () => grown.disconnect();
   }, [props.open]);
   if (!props.open) return null;
   return (
