@@ -121,7 +121,8 @@ locations, its settings, and who may see it.
   work reads them ([scanning.md](scanning.md#strm-files)).
 - A work belongs to a library when one of its copies is in one of the
   library's locations, or automation wants it into that library, or
-  (from phase 8) a pending or approved request asks for it there. So a movie
+  (from phase 7) a request asks for it there (from phase 8, one waiting
+  for approval too). So a movie
   with a 4K copy in "Movies 4K" and an HD copy in "Movies" is one work, in
   both libraries.
 - Live TV isn't a library: it is one area per server
@@ -333,9 +334,9 @@ A work's state on this server comes from two places:
   *upgrade wanted* if built-in downloads are taken on, each with its target
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
-  from phase 7, people's own wants and Radarr and Sonarr connections do
-  too, requests from phase 8, and downloads would if taken on.
-- **Titles that aren't here** (phase 8): what Search everywhere,
+  from phase 7, people's requests and Radarr and Sonarr connections do
+  too, and downloads would if taken on.
+- **Titles that aren't here** (phase 7): what Search everywhere,
   Discover, a person's other work and More like this show of titles the
   server has no copy of ([automation.md](automation.md#titles-that-arent-here))
   are kept as TMDB references, not works, so browsing doesn't fill the
@@ -366,8 +367,8 @@ library's counts agree with what it sees.
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
 watch in history); it is a show's episode from metadata (so missing episodes
-show); a pending or approved request asks for it (phase 8; a declined or
-withdrawn one doesn't). Otherwise it goes 30 days after the later of its
+show); a request asks for it (from phase 7; from phase 8 one waiting for
+approval too, but not a declined or withdrawn one). Otherwise it goes 30 days after the later of its
 last copy and the last of these stopping (the owner can set 1 day to
 never), so a file moved between disks or briefly offline doesn't lose its
 edits, and a declined request's work doesn't stay for good.

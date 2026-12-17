@@ -645,8 +645,8 @@ Families of events: library and work changes, people's data (per
 profile), Home's rows (`home_changed`,
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
-`calendar_changed`; Radarr and Sonarr progress from phase 7; requests from
-phase 8;
+`calendar_changed`; Radarr and Sonarr progress and requests from phase 7;
+approvals from phase 8;
 [automation.md](automation.md#the-api)), sources (health, scans), moving in
 (progress, finished), server (starting, updates, settings, tasks), and
 `notification` for each new one
@@ -1048,7 +1048,7 @@ not served yet.
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 8; *not built* | [automation.md](automation.md#the-api) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 7; *not built* | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |

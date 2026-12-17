@@ -40,7 +40,7 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request approved, declined or ready to watch (phase 8, once notifications are built; requests may ship first, [automation.md](automation.md#phase-8-requests)); ready to watch takes the place of `list_available` for the same work | On |
+| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -342,8 +342,9 @@ pub trait Notifier: Send + Sync {
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
-- **Phase 8**: requests, or when notifications are built if requests
-  ship first ([automation.md](automation.md#phase-8-requests)).
+- **Requests**: ready to watch once notifications are built (requests
+  ship first, in phase 7); approved and declined with phase 8's
+  approvals ([automation.md](automation.md#phase-8-approvals)).
 - **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors

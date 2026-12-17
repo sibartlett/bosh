@@ -209,7 +209,7 @@ AUTO-2 to AUTO-4 and the rest of AUTO-8 are
 [under consideration](../PLAN.md#under-consideration).
 
 - **AUTO-1** Any work can be wanted: from its page or search, a show to
-  keep up to date, a request (phase 8), and, if they're taken on, a list.
+  keep up to date, a request, and, if they're taken on, a list.
 - **AUTO-2** Searches Torznab and Newznab indexers on a schedule and by RSS;
   chooses releases by quality profiles and custom formats.
 - **AUTO-3** Downloads through qBittorrent, Transmission, SABnzbd and NZBGet;
