@@ -270,13 +270,10 @@ impl Fetcher {
         // way for the next of its tier, fetched below (catalog.md#artwork).
         // One that can't be read now waits for the next run, and pictures
         // are fetched all the same.
-        let toned = match crate::tone::read_kept(&self.catalog, &self.blobs, &stop).await {
-            Ok(toned) => toned,
-            Err(err) => {
-                tracing::warn!("logos' tones can't be read now: {err}");
-                crate::tone::Toned::default()
-            }
-        };
+        let mut toned = crate::tone::Toned::default();
+        if let Err(err) = crate::tone::read_kept(&self.catalog, &self.blobs, &stop, &mut toned).await {
+            tracing::warn!("logos' tones can't be read now: {err}");
+        }
         self.announce(toned.works.into_iter().map(ArtworkOwner::Work).collect()).await;
         let mut fetched = Fetched { toned: toned.logos, ..Fetched::default() };
         // Works' pictures this run tried and left, or passed over.

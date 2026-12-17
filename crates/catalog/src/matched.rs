@@ -1114,7 +1114,8 @@ pub const LOGOS_TRIED: i64 = 3;
 /// Ranks `work`'s provider logos (catalog.md#artwork): by tier, then the
 /// light among the first [`LOGOS_TRIED`] of their tier ahead of the rest,
 /// then in the provider's order. One whose tone isn't known yet counts as
-/// light until it's failed to come, so it's fetched as the best and read;
+/// light, so it's fetched as the best and read; one that's failed to come
+/// (since it was last fetched) is held back, whatever its tone;
 /// one found dark, or failing, makes way for the next. Those past the
 /// first few are held back whatever their tone (one fetched for the owner
 /// to see doesn't change what's chosen). When every one tried is dark,
@@ -1125,7 +1126,7 @@ pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid
         "UPDATE artwork SET rank = ranked.n
          FROM (SELECT id AS this, ROW_NUMBER() OVER (ORDER BY tier, held_back, listed, id) - 1 AS n
                FROM (SELECT id, tier, listed,
-                            NOT (place < ?2 AND (tone IS 'light' OR (tone IS NULL AND fetch_tries = 0)))
+                            NOT (place < ?2 AND fetch_tries = 0 AND (tone IS 'light' OR tone IS NULL))
                                 AS held_back
                      FROM (SELECT id, tier, listed, tone, fetch_tries,
                                   ROW_NUMBER() OVER (PARTITION BY tier ORDER BY listed, id) - 1 AS place

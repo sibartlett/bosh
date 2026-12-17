@@ -84,19 +84,22 @@ fn of_pixels(pixels: &[u8]) -> Option<Tone> {
 /// `None` when it can't be read now (its copy is gone, reported to be
 /// fetched or read again; the store failed; or the pool is stopping).
 pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Option<Tone> {
-    let _permit = TONES.acquire().await.ok()?;
-    let bytes = match blobs.read(hash).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => {
-            blobs.report_missing(hash).await;
-            return None;
-        }
-        Err(err) => {
-            tracing::warn!("a logo's tone can't be read yet: {err}");
-            return None;
+    let read = {
+        let _permit = TONES.acquire().await.ok()?;
+        match blobs.read(hash).await {
+            Ok(Some(bytes)) => {
+                let tone = blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark));
+                return tone.await.ok();
+            }
+            read => read,
         }
     };
-    blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark)).await.ok()
+    // Reported once the turn is given up: the report writes to the catalog.
+    match read {
+        Ok(_) => blobs.report_missing(hash).await,
+        Err(err) => tracing::warn!("a logo's tone can't be read yet: {err}"),
+    }
+    None
 }
 
 /// What [`read_kept`] read.
@@ -109,18 +112,23 @@ pub struct Toned {
 }
 
 /// Reads the tone of every logo kept without one, from its copy in
-/// `blobs/`. One whose copy is gone is reported missing, so it's fetched
-/// or read again.
-pub async fn read_kept(catalog: &Catalog, blobs: &Blobs, stop: impl Fn() -> bool) -> Result<Toned, CatalogError> {
-    let mut toned = Toned::default();
+/// `blobs/`, into `toned`, which keeps what was read though it ends in
+/// failure. One whose copy is gone is reported missing, so it's fetched or
+/// read again.
+pub async fn read_kept(
+    catalog: &Catalog,
+    blobs: &Blobs,
+    stop: impl Fn() -> bool,
+    toned: &mut Toned,
+) -> Result<(), CatalogError> {
     let mut after: Option<Uuid> = None;
     loop {
         let page = catalog.logos_without_tone(after, PAGE).await?;
-        let Some(last) = page.last() else { return Ok(toned) };
+        let Some(last) = page.last() else { return Ok(()) };
         after = Some(last.id);
         for logo in &page {
             if stop() {
-                return Ok(toned);
+                return Ok(());
             }
             if let Some(tone) = read(blobs, &logo.hash).await
                 && catalog.logo_toned(logo, tone.as_str()).await?

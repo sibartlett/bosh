@@ -1145,3 +1145,18 @@ async fn a_logo_past_the_third_fetched_for_the_owner_to_see_isnt_chosen() {
     s.run_out().await;
     assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("dark".into())));
 }
+
+#[tokio::test]
+async fn a_light_logo_that_stops_coming_makes_way_too() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("a", 0, WHITE), ("b", 0, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("light".into())));
+    // Its copy gone (a restore without it), and no longer to be had.
+    let hash = s.catalog.chosen_picture(work, "logo").await.unwrap().unwrap().hash;
+    s.catalog.blob_missing(&hash).await.unwrap();
+    s.pictures.set("/a.png", StatusCode::NOT_FOUND, Vec::new());
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/b.png".into()), Some("light".into())));
+}

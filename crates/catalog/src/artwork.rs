@@ -369,6 +369,9 @@ impl Catalog {
         {
             crate::matched::rank_logos(&mut tx, work).await?;
             crate::matched::choose_best(&mut tx, work, "logo").await?;
+            // Its listings may show another logo now: the work is read again.
+            let seq = next_seq(&mut tx).await?;
+            sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(tries)

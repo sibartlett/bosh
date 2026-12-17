@@ -232,7 +232,7 @@ impl Server {
     /// Reads the tone of the logos kept without one, as the artwork job
     /// does.
     async fn read_tones(&self) {
-        metadata::tone::read_kept(&self.catalog, &self.blobs, || false).await.unwrap();
+        metadata::tone::read_kept(&self.catalog, &self.blobs, || false, &mut Default::default()).await.unwrap();
     }
 
     async fn json(&self, uri: &str) -> serde_json::Value {
