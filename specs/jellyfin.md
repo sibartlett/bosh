@@ -1475,6 +1475,13 @@ join the other's.
   ([playback.md](playback.md#converted-downloads)).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.
+- Titles that aren't here, and requests
+  ([automation.md](automation.md#titles-that-arent-here)): no TMDB
+  reference, Discover row or request reaches Jellyfin's apps, which have
+  nothing to show them with. A work with no copy here (wanted, or asked
+  for) isn't listed either, apart from a show's missing and to-air
+  episodes, given only with `IsMissing=true` ([Shows](#shows)); Similar
+  keeps to works here ([catalog.md](catalog.md#more-like-this)).
 - Podcasts.
 
 ## Security

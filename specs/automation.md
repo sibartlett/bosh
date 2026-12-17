@@ -6,7 +6,10 @@ Status: **draft**. Expect changes. Built so far: the minimal
 following and the calendar.
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 provides
-Radarr and Sonarr fulfillment for phase 8 requests. The movie release
+Radarr and Sonarr fulfillment for phase 8 requests. Requests may ship
+before notifications ([Phase 8](#phase-8-requests)). Discover, the page
+for finding something to watch in the libraries and, with requests,
+beyond them, is in [catalog.md](catalog.md#discover). The movie release
 calendar and a one-time import from Seerr follow separately. See the
 [automation requirements](overview.md#automation-auto).
 
@@ -119,7 +122,10 @@ AUTO-7. Nothing in the server depends on automation:
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added.
+  Radarr or Sonarr connection is added. Until then nothing offers to ask
+  for a title that isn't here, and Discover
+  shows only the libraries' own titles ([catalog.md](catalog.md#discover));
+  no one's search looks beyond the libraries.
 
 ## The API
 
@@ -159,17 +165,85 @@ Movie release dates are a separate calendar follow-up.
 
 Phase 8 scope and follow-up:
 
-- **Requests** (AUTO-5): Discover (TMDB's trending, popular and
-  upcoming), asking for a movie or a show's seasons, approval by
-  administrators or by rules, limits per profile (the Wanting limit,
-  [accounts.md](accounts.md#limits)), and notifications
-  ([notifications.md](notifications.md#for-everyone)). An approved
-  request makes a want with `reason: request`, sent to Radarr or Sonarr
-  as any want is in phase 7.
+- **Requests** (AUTO-5): asking for a movie or a show's seasons, and
+  approval by administrators or by rules; the Wanting limit says which
+  profiles may ask and the approval rules for theirs
+  ([accounts.md](accounts.md#limits)). An approved request
+  makes a want with `reason: request`, sent to Radarr or Sonarr as any
+  want is in phase 7. An administrator's own request is approved as it's
+  made, so a household where only the owner asks never waits on itself.
+- **Asked for where a title is met**, not from one page. These are the
+  places, and the other specs link here rather than list them: Search
+  everywhere ([web.md](web.md#search)); a show's missing seasons (Ask on
+  a missing episode asks for its season); a box set's films that aren't
+  here; a person's other work; More like this; Discover's rows
+  ([catalog.md](catalog.md#discover)); and a title that isn't here in My
+  List (shown, like the others, only while the profile sees titles that
+  aren't here: one narrowed later keeps the entry, hidden). Only once a
+  Radarr or Sonarr connection is added
+  ([Automation off](#automation-off)), and only for a profile that may
+  ask. A missing season is of a show the profile already sees, whose own
+  limits cover it, so any such profile may ask for one; the other places
+  are only for a profile that sees titles that aren't here
+  ([below](#titles-that-arent-here)).
+- **Where it goes**: to a library with an import target for automation
+  ([catalog.md](catalog.md#libraries)) that the profile sees: for a
+  missing season, one holding the show; otherwise one of the title's
+  kind. With more than one, the person picks; with none, Ask isn't
+  offered. From when it's made, a request
+  places its work in that library as a want does, so the person who
+  asked can open it; a declined or withdrawn request's work goes as
+  [catalog.md](catalog.md#when-works-go) says.
+- **Before notifications**: requests don't wait for phase 1d's
+  notifications. Until those are built, the person who asked follows a
+  request on the Requests page and the work's page, kept current by the
+  event stream, and administrators see requests waiting for approval in
+  the top bar's indicator ([web.md](web.md#shape)). The `requests`
+  notification kind (approved, declined, ready to watch) follows when
+  notifications are built ([notifications.md](notifications.md#phases)).
 - **Importing from Seerr** (AUTO-8, later): import existing requests once,
   preserving their states and matching requesters to Bosh profiles.
   The importer needs a way to handle unmatched accounts. Bosh handles
   new requests itself, without ongoing synchronization with Seerr.
+
+### Titles that aren't here
+
+What the places above show of titles the server has no copy of, and to
+whom:
+
+- **Only to a profile whose access is the whole server** (every library,
+  and no age or label limit of its own or its main profile's), as a box
+  set's missing films are ([catalog.md](catalog.md#who-sees-a-box-set)). A
+  limited profile can't be shown them safely: the server can't tell
+  whether a label limit would let through a title it doesn't have, and
+  leaving out the titles it holds but hides would let the profile compare
+  with TMDB and see what's kept from it. A limited profile's Discover,
+  search and pages show only what it may see here. Limited profiles
+  don't ask for titles that aren't here in phase 8, and wait for a
+  household that needs it (decided by the owner, #642): one whose only
+  limit is an age limit could be checked against TMDB's certification
+  for the server's country, but a label limit would still keep every
+  title that isn't here from it.
+- **A title the server has**, whether or not the profile sees it, is
+  never shown or asked for as one that isn't here: TMDB's results are
+  matched to works by their TMDB id first.
+- **What's fetched, and when**: a box set's parts and a show's episodes
+  are already kept with titles and years, and a box set's missing films
+  keep their empty frames, with no pictures fetched
+  ([DESIGN.md](../DESIGN.md#box-sets)). A work's recommendations are kept as TMDB
+  ids, from the call each refresh already makes, which also gives their
+  title, year, poster and kind: those are kept with the ids, at no
+  further call. A person's other credits aren't kept at all: they come in
+  one call with the person's details when their page is first opened.
+  These, and search's and Discover's results, are kept a week and fetched
+  again only when shown after that.
+  Posters come through the server, as every picture does, never from the
+  browser to TMDB. Search everywhere asks TMDB once per query sent;
+  Discover's lists once a day for the server.
+- **Kept as TMDB references** until asked for, not as works
+  ([catalog.md](catalog.md#availability-and-wants)).
+- **Not in the Jellyfin-compatible API**
+  ([jellyfin.md](jellyfin.md#not-offered)): asking is the web client's.
 
 ## Under consideration
 

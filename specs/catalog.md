@@ -75,7 +75,7 @@ Contents: [Principles](#principles) · [Libraries](#libraries) ·
 [Identity and ids](#identity-and-ids) · [Metadata](#metadata) ·
 [Artwork](#artwork) · [People](#people) · [People's data](#peoples-data) ·
 [Collections and playlists](#collections-and-playlists) ·
-[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) ·
+[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) · [Discover](#discover) ·
 [Live TV in the catalog](#live-tv-in-the-catalog) · [Search](#search) ·
 [Changes](#changes) · [Access](#access) · [Storage](#storage) ·
 [Open questions](#open-questions)
@@ -120,7 +120,8 @@ locations, its settings, and who may see it.
   allowed, whether players may fetch them directly, and whether background
   work reads them ([scanning.md](scanning.md#strm-files)).
 - A work belongs to a library when one of its copies is in one of the
-  library's locations, or automation wants it into that library. So a movie
+  library's locations, or automation wants it into that library, or
+  (from phase 8) a pending or approved request asks for it there. So a movie
   with a 4K copy in "Movies 4K" and an HD copy in "Movies" is one work, in
   both libraries.
 - Live TV isn't a library: it is one area per server
@@ -334,6 +335,14 @@ A work's state on this server comes from two places:
   changes them. In version 1 only Live TV's recording rules want works;
   from phase 7, people's own wants and Radarr and Sonarr connections do
   too, requests from phase 8, and downloads would if taken on.
+- **Titles that aren't here** (phase 8): what Search everywhere,
+  Discover, a person's other work and More like this show of titles the
+  server has no copy of ([automation.md](automation.md#titles-that-arent-here))
+  are kept as TMDB references, not works, so browsing doesn't fill the
+  catalog. One opens as a page drawn from the reference, and My List can
+  hold one. It becomes a work only when asked for, belonging to the
+  library its request goes to, and goes as
+  [When works go](#when-works-go) says (decided by the owner, #642).
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
@@ -357,9 +366,11 @@ library's counts agree with what it sees.
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
 watch in history); it is a show's episode from metadata (so missing episodes
-show). Otherwise it goes 30 days after its last copy (the owner can set
-1 day to never), so a file moved between disks or briefly offline doesn't
-lose its edits.
+show); a pending or approved request asks for it (phase 8; a declined or
+withdrawn one doesn't). Otherwise it goes 30 days after the later of its
+last copy and the last of these stopping (the owner can set 1 day to
+never), so a file moved between disks or briefly offline doesn't lose its
+edits, and a declined request's work doesn't stay for good.
 
 ## Identity and ids
 
@@ -655,7 +666,10 @@ the administrator turns it off.
   after works' pictures, with the same tries; their biography, dates and
   birthplace when their page is first opened, in the library's language.
 - A person's page lists only their works the profile can see; a person
-  with none there is not found.
+  with none there is not found. With requests on, a profile that sees
+  titles that aren't here also gets their other work, after what's here
+  and marked as not here, to ask for
+  ([automation.md](automation.md#titles-that-arent-here)).
 - A music **artist** is a work, not a person, since it holds albums and is
   browsed like a show, and groups and bands fit it. An artist that is also
   a credited person (a singer who acts) can be linked to that person, by
@@ -1114,7 +1128,8 @@ A box set shows to a profile only through the films it may see
   counted.
 - **The films the server doesn't have** are shown, as an empty frame
   with their title and year, only to a profile whose access is the whole
-  server: no limits of its own or its main profile's, every library. Its
+  server: every library, and no age or label limit of its own or its main
+  profile's. Its
   count is "3 of 4 films".
 - **Any other profile** reads only the films it may watch, and a count
   without the whole ("3 films"). The leak this closes: a missing film's
@@ -1364,6 +1379,47 @@ query on the indexes credits and genres already have.
   what they leave short (a small library, or a work TMDB knows little
   of), so the row is rarely empty. A collection someone made isn't
   ranked first as a box set is: one can hold hundreds of films.
+- **Titles that aren't here** stay out of the ranking, so Jellyfin apps'
+  Similar and every count keep to works here. With requests on, the web
+  client's More like this, for a profile that sees titles that aren't
+  here, follows the row with TMDB's recommendations that aren't here,
+  marked, to ask for
+  ([automation.md](automation.md#titles-that-arent-here)).
+
+## Discover
+
+A page of rows for finding something to watch, across every library the
+profile sees, composed by the server as Home is
+([Home and rows](#home-and-rows)). Its rows mix what's here, which plays,
+with titles that aren't, which a profile allowed to ask can request
+([automation.md](automation.md#titles-that-arent-here)). Not built; its design
+comes first, in a design pull request (the mockup and DESIGN.md).
+
+- **Rows** such as: Trending this week and Popular (TMDB's lists, what's
+  here marked); Coming soon (new seasons of shows the profile follows,
+  and upcoming films); Because you watched, from a title the profile
+  finished lately ([More like this](#more-like-this)); highly rated and
+  not yet watched; by genre, network or studio. The design settles the
+  set and their order.
+- **With requests off** (no Radarr or Sonarr connection, or a profile
+  that doesn't see titles that aren't here or may not ask), only what's here: Discover is then a way into the
+  libraries themselves, leaning on the rows the libraries make (TMDB's
+  trending list, cut to what's here, is often nearly empty).
+- **Shown when it has something to show**: which titles each row may
+  hold is worked out daily, so the page doesn't come and go as titles
+  do; the profile's [Access](#access) is applied on every visit, so a
+  limit changed at noon holds at once. Then, counted after Access: a row
+  with fewer titles than fill one line (6) is left out, and with fewer
+  than 3 rows left Discover isn't in that profile's navigation. With requests on, TMDB's rows fill it
+  however small the libraries are.
+- **Titles that aren't here** show only to profiles that may see them,
+  with what's fetched for them, as
+  [automation.md](automation.md#titles-that-arent-here) says.
+- **What goes out**: TMDB's lists, fetched once a day for the server and
+  the same for everyone; nothing of a profile's is sent.
+- **And Recommended**: a library's Recommended stays. Whether Discover's
+  rows from the libraries replace its rows or sit beside them is for
+  Discover's design.
 
 ## Live TV in the catalog
 
