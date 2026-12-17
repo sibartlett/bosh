@@ -27,6 +27,7 @@ pub mod machine;
 pub mod managed;
 pub mod network;
 pub mod offered;
+pub mod original;
 pub mod output;
 pub mod parts;
 pub mod previews;

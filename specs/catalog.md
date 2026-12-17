@@ -502,8 +502,9 @@ was last asked (`match_attempts`); a provider's error isn't "found
 nothing" ([scanning.md](scanning.md#needs-a-match)).
 
 A work's original language (`details.original_language`, for "The
-original language" audio, [playback.md](playback.md#audio), and a page's
-facts) is written with its other details, and left out when the provider
+original language" audio and which tracks are the original where a file
+marks none, [playback.md](playback.md#audio), and a page's facts) is
+written with its other details, and left out when the provider
 has none.
 
 ### Where to watch

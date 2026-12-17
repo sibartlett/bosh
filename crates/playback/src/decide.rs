@@ -987,7 +987,7 @@ fn is_default_audio(media: &MediaInfo, index: i64) -> bool {
 
 /// Commentary or audio description: as the file marks it, else by its
 /// title.
-fn is_extra(s: &MediaStream) -> bool {
+pub(crate) fn is_extra(s: &MediaStream) -> bool {
     s.is_audio_description() || s.is_commentary()
 }
 

@@ -287,7 +287,10 @@ pub struct MediaStream {
     pub hearing_impaired: bool,
     /// The file marks it as in the work's original language: ffprobe's
     /// `original` disposition (Matroska's FlagOriginal). No title says so
-    /// reliably ("Original Score"), so only the mark counts.
+    /// reliably ("Original Score"), so only the mark counts. Where a file
+    /// marks none, the server sets it on the tracks in the work's original
+    /// language as it reads the probe (playback.md#audio), so past that it
+    /// means "the original", marked or not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub original: bool,
 

@@ -289,10 +289,12 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
         .iter()
         .map(|a| (a["language"].as_str().unwrap(), a["channels"].as_i64().unwrap()))
         .collect();
+    // Each file's original leads: the first marks none, so its English is
+    // (the show's language); the second marks its French.
     assert_eq!(
         sound,
-        [("fre", 2), ("eng", 6)],
-        "the original first, English once, and neither the commentary nor the description"
+        [("eng", 6), ("fre", 2)],
+        "the originals first, English once, and neither the commentary nor the description"
     );
     assert_eq!(formats["audio_description"], true);
 
@@ -315,7 +317,7 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
     let heights: Vec<Option<i64>> = limited.pictures.iter().map(|p| p.height).collect();
     assert_eq!(heights, [Some(1080)], "the 4K episode is hidden");
     let heard: Vec<transcoder_api::MediaStream> =
-        limited.audio.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+        limited.audio.iter().map(|a| serde_json::from_str(&a.stream).unwrap()).collect();
     assert!(heard.iter().any(|s| s.language.as_deref() == Some("eng")), "the first episode's English: {heard:?}");
     assert!(
         heard.iter().all(|s| s.language.as_deref() != Some("fre") && !s.audio_description),
@@ -326,6 +328,75 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
     let office = s.work("show", "The Office").await;
     let office = s.get(&format!("/api/v1/shows/{office}")).await;
     assert_eq!(office["formats"], json!({ "pictures": [], "audio": [], "audio_description": false }));
+}
+
+/// Where an episode's file marks no track original, the show's original
+/// language says which are: its Picture and sound leads with them, and an
+/// episode's track says "Original" (playback.md#audio).
+#[tokio::test]
+async fn an_episodes_unmarked_tracks_in_the_shows_original_language_are_original() {
+    use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let episode = s.work("episode", "Good News About Hell").await;
+    let audio = |index: i64, language: &str, channels: i64| MediaStream {
+        index,
+        kind: StreamKind::Audio,
+        codec: "aac".into(),
+        language: Some(language.into()),
+        channels: Some(channels),
+        ..MediaStream::default()
+    };
+    // The first episode's English dub plays by default, and its French is
+    // unmarked; the second's file marks its English stereo original, not
+    // its French.
+    let video = MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() };
+    let dub = MediaStream { default: true, ..audio(1, "eng", 6) };
+    let first = MediaInfo { streams: vec![video.clone(), dub, audio(2, "fre", 6)], ..MediaInfo::default() };
+    let marked = MediaStream { original: true, ..audio(3, "eng", 2) };
+    let second = MediaInfo { streams: vec![video, marked, audio(4, "fre", 2)], ..MediaInfo::default() };
+    for file in s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap() {
+        let info = if file.path.contains("Severance S01E01") {
+            &first
+        } else if file.path.contains("Severance S01E02") {
+            &second
+        } else {
+            continue;
+        };
+        let probe = serde_json::to_string(info).unwrap();
+        let probed = catalog::Probed { probe, version: 1, media: playback::probe::summary(info) };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
+    }
+    let sound = |show: &Value| -> Vec<String> {
+        let audio = show["formats"]["audio"].as_array().unwrap();
+        audio.iter().map(|a| format!("{} {}", a["language"].as_str().unwrap(), a["channels"])).collect()
+    };
+    let originals = |episode: &Value| -> Vec<(bool, Value)> {
+        let tracks = episode["copies"][0]["audio_tracks"].as_array().unwrap();
+        tracks.iter().map(|t| (t["original"].as_bool().unwrap(), t["label_marks"].clone())).collect()
+    };
+    // Severance is English: the first episode's English is its original.
+    let english = ["eng 6", "eng 2", "fre 6", "fre 2"];
+    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), english);
+    let tracks = originals(&s.get(&format!("/api/v1/works/{episode}")).await);
+    assert_eq!(tracks, [(true, json!(["original"])), (false, json!([]))], "the English dub is the original");
+
+    // Made in French, as far as TMDB says: the French is the original.
+    {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET details = json_set(details, '$.original_language', 'fr') WHERE id = ?1")
+            .bind(show)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    // The first episode's French; the second's marked English, but not its
+    // French: its file's mark is all that counts.
+    let french = ["fre 6", "eng 2", "eng 6", "fre 2"];
+    assert_eq!(sound(&s.get(&format!("/api/v1/shows/{show}")).await), french);
+    let tracks = originals(&s.get(&format!("/api/v1/works/{episode}")).await);
+    assert_eq!(tracks, [(false, json!([])), (true, json!(["original"]))], "the episode's track says so");
 }
 
 #[tokio::test]

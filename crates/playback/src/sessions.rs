@@ -4328,13 +4328,7 @@ fn candidates<'a>(
         reachable = true;
         let Some(part) = copy.parts.first() else { continue };
         // Each part's probe; subtitle files beside a part are its tracks too.
-        let mut probes = copy.parts.iter().map(|part| {
-            let mut media: Option<MediaInfo> = part.probe.as_deref().and_then(|probe| serde_json::from_str(probe).ok());
-            if let Some(media) = media.as_mut() {
-                sidecars::join(media, &part.subtitles);
-            }
-            media
-        });
+        let mut probes = copy.parts.iter().map(|part| crate::offered::media(part, work.original_language.as_deref()));
         let media = probes.next().flatten();
         let rest: Vec<Option<MediaInfo>> = probes.collect();
         let several = !rest.is_empty();

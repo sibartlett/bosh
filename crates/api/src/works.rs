@@ -566,9 +566,10 @@ pub(crate) struct FormatsInfo {
     /// Their pictures' sizes and dynamic ranges, as read.
     pictures: Vec<PictureFormatInfo>,
     /// Their main audio's languages and channels: neither commentary nor
-    /// an audio description. What the file marks original first, then what
-    /// plays by default; then a work's copies newest first, each by place
-    /// in the file, and a show's by place in the file.
+    /// an audio description. The original first (what the file marks, else
+    /// what's in the work's original language), then what plays by
+    /// default; then a work's copies newest first, each by place in the
+    /// file, and a show's by place in the file.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
@@ -610,8 +611,8 @@ pub(crate) struct AudioFormatInfo {
 impl FormatsInfo {
     /// `pictures` and `tracks` summed up: each picture that says anything
     /// once, in the order given; each main track's language and channels
-    /// once, the main language first (what the file marks original, then
-    /// what plays by default, then in the order given); and whether any
+    /// once, the main language first (the original, then what plays by
+    /// default, then in the order given); and whether any
     /// track is an audio description.
     fn of<'a>(
         pictures: impl IntoIterator<Item = PictureFormatInfo>,
@@ -645,12 +646,23 @@ impl FormatsInfo {
     }
 
     /// A show's ([`catalog::Catalog::show_formats`]): each audio stream
-    /// read as a copy's own are ([`playback::offered::audio_track`]), by
-    /// their place in the file. A stream that isn't read as one is left
+    /// read as a copy's own are ([`playback::offered::audio_track`]), as
+    /// original where its file marks none and it's in the show's
+    /// `original_language` ([`playback::original::in_original_language`]),
+    /// by their place in the file. A stream that isn't read as one is left
     /// out.
-    pub(crate) fn of_show(formats: catalog::ShowFormats) -> Self {
-        let mut streams: Vec<transcoder_api::MediaStream> =
-            formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
+    pub(crate) fn of_show(formats: catalog::ShowFormats, original_language: Option<&str>) -> Self {
+        let mut streams: Vec<transcoder_api::MediaStream> = formats
+            .audio
+            .iter()
+            .filter_map(|audio| {
+                let mut s: transcoder_api::MediaStream = serde_json::from_str(&audio.stream).ok()?;
+                if !audio.file_marks {
+                    s.original = playback::original::in_original_language(&s, original_language);
+                }
+                Some(s)
+            })
+            .collect();
         streams.sort_by_key(|s| s.index);
         let tracks: Vec<_> = streams.iter().map(playback::offered::audio_track).collect();
         Self::of(formats.pictures.into_iter().map(PictureFormatInfo::from), &tracks)
@@ -751,7 +763,9 @@ pub(crate) struct AudioTrackInfo {
     /// For the deaf and hard of hearing (clearer dialogue): as the file
     /// marks it, else as its title says.
     hearing_impaired: bool,
-    /// The file marks it as in the work's original language.
+    /// It's the work's original sound: the file marks it so, or marks none
+    /// and it's the main sound in the work's original language (a show's,
+    /// for an episode; playback.md#audio).
     original: bool,
     /// The marks its label names after its language and title, in order:
     /// `audio_description`, `commentary`, `hearing_impaired`, `original`,
@@ -826,8 +840,9 @@ async fn detail(
     let audio_languages = settings.audio.languages(work.original_language.as_deref());
     let library = catalog.libraries_of(access, id).await?.into_iter().next();
     let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
+    let original = work.original_language.as_deref();
     let offers: Vec<_> =
-        work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages)).collect();
+        work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages, original)).collect();
     let formats = FormatsInfo::of_copies(&offers);
     let copies: Vec<CopyInfo> = work
         .copies
@@ -1007,6 +1022,34 @@ mod tests {
             copy(1920, 1080, "sdr", vec![track(1, "ja", 2)]),
         ]);
         assert_eq!(formats.audio, [sound("en", 6), sound("fr", 6), sound("ja", 2)]);
+    }
+
+    #[test]
+    fn a_shows_unmarked_files_lead_with_its_original_language() {
+        let stream =
+            |index: i64, language: &str, channels: i64, (default, original): (bool, bool), file_marks: bool| {
+                let stream = serde_json::json!({
+                    "index": index, "kind": "audio", "codec": "", "language": language, "channels": channels,
+                    "default": default, "original": original,
+                });
+                catalog::ShowAudio { stream: stream.to_string(), file_marks }
+            };
+        // One episode's English stereo dub plays by default before its
+        // French; the other's file marks its English 5.1 original, so its
+        // French 5.1 isn't.
+        let formats = |original_language| {
+            let audio = vec![
+                stream(1, "eng", 2, (true, false), false),
+                stream(2, "fre", 2, (false, false), false),
+                stream(1, "eng", 6, (false, true), true),
+                stream(2, "fre", 6, (false, false), true),
+            ];
+            FormatsInfo::of_show(catalog::ShowFormats { pictures: Vec::new(), audio }, original_language).audio
+        };
+        let originals = [sound("eng", 6), sound("fre", 2), sound("eng", 2), sound("fre", 6)];
+        assert_eq!(formats(Some("fr")), originals, "the marked English, then the unmarked file's French");
+        let marked = [sound("eng", 6), sound("eng", 2), sound("fre", 2), sound("fre", 6)];
+        assert_eq!(formats(None), marked, "only the marks");
     }
 
     #[test]

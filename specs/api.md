@@ -14,7 +14,8 @@ and each library's Recently Added), a work with its copies, the tracks
 each offers and the profile's place (`/api/v1/works/{id}`, with its
 release date, genres, age rating, ids and credits, each audio track's
 marks, `audio_description`, `commentary`, `hearing_impaired` and
-`original`, and each subtitle track's `hearing_impaired` and `commentary`
+`original` (the file's mark, else the work's original language,
+[playback.md](playback.md#audio)), and each subtitle track's `hearing_impaired` and `commentary`
 ([scanning.md](scanning.md#reading-a-file)), with `label_marks`, the
 marks a track's label names after its language and title, those its
 title doesn't already say, in a label's order ([web.md](web.md#the-player)),
@@ -48,7 +49,8 @@ show's,
 its episodes' copies the profile may see hold, each different one once:
 their `pictures` (size and dynamic range), their main audio's languages
 and channels (`audio`, neither commentary nor audio description; the
-original's first, then the default's, then by place in the file) and
+original's first, the file's mark or else the show's original language,
+then the default's, then by place in the file) and
 whether any has an `audio_description`, read from each copy's first file
 in one query, for its page's Picture and sound) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place

@@ -59,11 +59,20 @@ pub struct WorkToPlay {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShowFormats {
     pub pictures: Vec<PictureFormat>,
-    /// Each different audio stream, JSON, with only what a track's marks,
-    /// words and order are read from: its index, language, title, channels,
-    /// and whether the file marks it default, original, an audio
-    /// description or commentary.
-    pub audio: Vec<String>,
+    /// Each different audio stream of a file.
+    pub audio: Vec<ShowAudio>,
+}
+
+/// An audio stream of a show's episode's file ([`ShowFormats`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowAudio {
+    /// JSON, with only what a track's marks, words and order are read
+    /// from: its index, language, title, channels, and whether the file
+    /// marks it default, original, an audio description or commentary.
+    pub stream: String,
+    /// Whether its file marks any of its audio original: where none is,
+    /// the show's original language says which is (playback.md#audio).
+    pub file_marks: bool,
 }
 
 /// A copy's picture, as its first file was read.
@@ -203,7 +212,7 @@ impl Catalog {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                )
-               SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String"
+               SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String", NULL AS "file_marks?: bool"
                FROM seen JOIN files f ON f.id = seen.id
                WHERE f.width IS NOT NULL OR f.dynamic_range IS NOT NULL
                UNION
@@ -215,7 +224,8 @@ impl Catalog {
                                   'original', json(CASE WHEN a.value ->> '$.original' THEN 'true' ELSE 'false' END),
                                   'audio_description',
                                   json(CASE WHEN a.value ->> '$.audio_description' THEN 'true' ELSE 'false' END),
-                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END))
+                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END)),
+                      MAX(CASE WHEN a.value ->> '$.original' THEN 1 ELSE 0 END) OVER (PARTITION BY f.id)
                FROM seen JOIN files f ON f.id = seen.id,
                     json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
                WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'"#,
@@ -228,7 +238,7 @@ impl Catalog {
         let mut formats = ShowFormats::default();
         for row in rows {
             match row.stream {
-                Some(stream) => formats.audio.push(stream),
+                Some(stream) => formats.audio.push(ShowAudio { stream, file_marks: row.file_marks.unwrap_or(false) }),
                 None => formats.pictures.push(PictureFormat {
                     width: row.width,
                     height: row.height,

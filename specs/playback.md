@@ -376,9 +376,21 @@ Without a track asked for, the server chooses, as Pley does:
   rather than converted (its codec, with no more channels than the device
   decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
-  cheapest to convert; then the one the file marks as the original
-  language (a film's own English over one recorded again); then the
-  file's default.
+  cheapest to convert; then the original (a film's own English over one
+  recorded again); then the file's default.
+- **The original**: the track the file marks original (Matroska's
+  FlagOriginal, [scanning.md](scanning.md#reading-a-file)). Most files
+  mark none: then the main sound in the work's original language (TMDB's,
+  an episode its show's, as for **Original** above) is, every such track,
+  so an English dub that plays by default doesn't pass for a French
+  film's original. TMDB's two-letter code matches a track's either
+  three-letter one (`fr` is `fre` and `fra`). An undetermined track never
+  is, commentary and audio description aren't unless marked, and a file
+  that marks any track has only the marks; a work whose original language
+  isn't known has only the marks too. One rule for the track that plays,
+  a download's, the work's page (its Picture and sound and a track's
+  "Original", [web.md](web.md#a-works-page)) and the Jellyfin-compatible
+  API's default track.
 - **The default track keeps a file playing as it is**: on a device that
   plays only a file's default track (`audio_track_switching` false), a
   file it would otherwise play as it is keeps its default track when the

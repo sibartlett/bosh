@@ -6,7 +6,7 @@
 //! choice or setting finds (else the file's flags), as
 //! [`crate::subtitles::choose`] decides at play.
 
-use catalog::CopyToPlay;
+use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
 use crate::sessions::SubtitleTrack;
@@ -58,7 +58,8 @@ pub struct AudioTrack {
     /// Whether it's for the hearing impaired
     /// ([`MediaStream::is_hearing_impaired`]).
     pub hearing_impaired: bool,
-    /// Whether the file marks it as in the work's original language.
+    /// Whether it's the work's original sound
+    /// ([`crate::original::mark`]).
     pub original: bool,
     /// The marks its label names ([`label_marks`]).
     pub label_marks: Vec<Mark>,
@@ -100,19 +101,31 @@ pub fn label_marks(stream: &MediaStream) -> Vec<Mark> {
     marks.iter().filter_map(|&(mark, said)| said.then_some(mark)).collect()
 }
 
+/// `part`'s tracks as playback numbers and marks them: its probe's, the
+/// subtitle files beside it joined ([`crate::sidecars::join`]) and the
+/// audio marked original ([`crate::original::mark`]). None for a part not
+/// yet read.
+pub fn media(part: &PartToPlay, original_language: Option<&str>) -> Option<MediaInfo> {
+    let mut media: MediaInfo = serde_json::from_str(part.probe.as_deref()?).ok()?;
+    crate::sidecars::join(&mut media, &part.subtitles);
+    crate::original::mark(&mut media, original_language);
+    Some(media)
+}
+
 /// What `copy` offers, with `wanted` the subtitles the profile wants of
-/// the work ([`Wanted::kept`]: its choice, else its setting) and
+/// the work ([`Wanted::kept`]: its choice, else its setting),
 /// `audio_languages` the audio's languages it wants
-/// ([`catalog::AudioWanted::languages`]). A copy of several files offers its first file's, whose track
-/// numbers a play request names (the parts are made alike, as
-/// [`crate::parts::same_track`] matches them). A copy not yet read offers
-/// its size as the scan found it and no tracks.
-pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String]) -> Offer {
+/// ([`catalog::AudioWanted::languages`]) and `original_language` the
+/// work's, which marks its tracks original where the file marks none
+/// ([`crate::original::mark`]). A copy of several files offers its first
+/// file's, whose track numbers a play request names (the parts are made
+/// alike, as [`crate::parts::same_track`] matches them). A copy not yet
+/// read offers its size as the scan found it and no tracks.
+pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], original_language: Option<&str>) -> Offer {
     let Some(part) = copy.parts.first() else { return Offer::default() };
-    let Some(mut media) = part.probe.as_deref().and_then(|probe| serde_json::from_str::<MediaInfo>(probe).ok()) else {
+    let Some(media) = media(part, original_language) else {
         return Offer { width: part.width, height: part.height, ..Offer::default() };
     };
-    crate::sidecars::join(&mut media, &part.subtitles);
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
     let shown = shown.map(|c| c.track);
@@ -234,7 +247,7 @@ mod tests {
             language: Some("ger".into()),
             ..SubtitleSidecar::default()
         };
-        let offer = offer(&copy(Some(&media()), vec![sidecar], 1), &Wanted::Unchosen, &[]);
+        let offer = offer(&copy(Some(&media()), vec![sidecar], 1), &Wanted::Unchosen, &[], None);
         assert_eq!((offer.width, offer.height), (Some(3840), Some(1600)), "the video's own size");
         assert_eq!(offer.dynamic_range.as_deref(), Some("sdr"));
         assert_eq!(offer.audio.iter().map(|a| a.index).collect::<Vec<_>>(), [1, 2]);
@@ -249,25 +262,41 @@ mod tests {
     #[test]
     fn the_profiles_choice_finds_its_track() {
         let like = TrackLike { language: Some("fre".into()), ..TrackLike::default() };
-        let offer = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Like(like), &[]);
+        let offer = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Like(like), &[], None);
         assert_eq!(offer.subtitles_show, Some(3));
-        let off = super::offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Off, &[]);
+        let off = super::offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Off, &[], None);
         assert_eq!(off.subtitles_show, None);
     }
 
     #[test]
     fn a_copy_not_read_offers_no_tracks() {
-        let unread = offer(&copy(None, Vec::new(), 1), &Wanted::Unchosen, &[]);
+        let unread = offer(&copy(None, Vec::new(), 1), &Wanted::Unchosen, &[], None);
         assert_eq!((unread.width, unread.height), (Some(1920), Some(800)), "as the scan found it");
         assert!(unread.audio.is_empty() && unread.subtitles.is_empty());
     }
 
     #[test]
     fn a_copy_of_several_files_offers_the_firsts_tracks() {
-        let one = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Unchosen, &[]);
-        let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[]);
+        let one = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Unchosen, &[], None);
+        let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[], None);
         assert_eq!(parts, one);
         assert!(!parts.audio.is_empty());
+    }
+
+    #[test]
+    fn unmarked_tracks_in_the_works_original_language_are_offered_as_original() {
+        let mut dub = stream(1, StreamKind::Audio, "aac", "eng");
+        dub.default = true;
+        let media = MediaInfo {
+            streams: vec![stream(0, StreamKind::Video, "h264", ""), dub, stream(2, StreamKind::Audio, "aac", "fre")],
+            ..MediaInfo::default()
+        };
+        let copy = copy(Some(&media), Vec::new(), 1);
+        let offer = offer(&copy, &Wanted::Unchosen, &[], Some("fr"));
+        let originals = |o: &Offer| o.audio.iter().map(|a| (a.original, a.label_marks.clone())).collect::<Vec<_>>();
+        assert_eq!(originals(&offer), [(false, vec![]), (true, vec![Mark::Original])], "the menu says so too");
+        let unknown = super::offer(&copy, &Wanted::Unchosen, &[], None);
+        assert_eq!(originals(&unknown), [(false, vec![]), (false, vec![])], "no original language: as the file has it");
     }
 
     fn titled(kind: StreamKind, title: Option<&str>) -> MediaStream {
