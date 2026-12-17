@@ -310,6 +310,35 @@ impl Client {
             None => Ok(None),
         }
     }
+
+    /// The work's original language as its pictures are tagged, with its
+    /// logos in that language added to `images` (catalog.md#artwork):
+    /// those at `path` (`movie/{id}/images`), asked for only when its own
+    /// answer has no logo in the library's language (`primary`) and didn't
+    /// ask for the original's (`asked`). None are added when their answer
+    /// can't be read; a failure that may pass fails the work, as any of its
+    /// requests does, so a refresh keeps what it has and tries again.
+    async fn with_original_logos(
+        &self,
+        path: &[&str],
+        original: Option<&str>,
+        primary: &str,
+        asked: &str,
+        images: &mut Option<Images>,
+    ) -> Result<Option<String>, ProviderError> {
+        let original = image_language(original);
+        let has_own = images.as_ref().is_some_and(|images| {
+            images.logos.iter().any(|logo| logo.iso_639_1.as_deref() == Some(primary) && logo.is_usable())
+        });
+        if !has_own && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o)) {
+            match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
+                Ok(found) => images.get_or_insert_default().logos.extend(found.map(|f| f.logos).unwrap_or_default()),
+                Err(ProviderError::Malformed(_)) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(original)
+    }
 }
 
 impl MetadataProvider for Client {
@@ -322,17 +351,20 @@ impl MetadataProvider for Client {
             if !is_id(id) {
                 return Ok(None);
             }
-            // Pictures in the language asked for, then without text, then
-            // English's, which most have.
-            let primary = language.split('-').next().unwrap_or_default();
-            let pictures = if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") };
+            let primary = primary_language(language);
+            let pictures = picture_languages(primary);
             let query = [
                 ("language", language),
                 ("append_to_response", "credits,release_dates,images"),
                 ("include_image_language", pictures.as_str()),
             ];
             let found: Option<TmdbMovie> = self.get_json_up_to(&["movie", id], &query, MOVIE_AT_MOST).await?;
-            Ok(found.map(TmdbMovie::into_movie))
+            let Some(mut found) = found else { return Ok(None) };
+            let path = ["movie", id, "images"];
+            let original = self
+                .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
+                .await?;
+            Ok(Some(found.into_movie(primary, original.as_deref())))
         })
     }
 
@@ -397,15 +429,20 @@ impl MetadataProvider for Client {
             if !is_id(id) {
                 return Ok(None);
             }
-            let primary = language.split('-').next().unwrap_or_default();
-            let pictures = if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") };
+            let primary = primary_language(language);
+            let pictures = picture_languages(primary);
             let query = [
                 ("language", language),
                 ("append_to_response", "credits,content_ratings,images,external_ids"),
                 ("include_image_language", pictures.as_str()),
             ];
             let found: Option<tv::TmdbShow> = self.get_json_up_to(&["tv", id], &query, MOVIE_AT_MOST).await?;
-            Ok(found.map(tv::TmdbShow::into_show))
+            let Some(mut found) = found else { return Ok(None) };
+            let path = ["tv", id, "images"];
+            let original = self
+                .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
+                .await?;
+            Ok(Some(found.into_show(primary, original.as_deref())))
         })
     }
 
@@ -740,19 +777,29 @@ struct Release {
 }
 
 #[derive(Deserialize, Default)]
-struct Images {
+pub(crate) struct Images {
     #[serde(default)]
     posters: Vec<Image>,
     #[serde(default)]
     backdrops: Vec<Image>,
+    #[serde(default)]
+    pub(crate) logos: Vec<Image>,
 }
 
 #[derive(Deserialize)]
-struct Image {
+pub(crate) struct Image {
     #[serde(default)]
     file_path: Option<String>,
     #[serde(default)]
     iso_639_1: Option<String>,
+}
+
+impl Image {
+    /// One that can be kept: not an SVG, which TMDB serves as it is at
+    /// every size, as only JPEG, PNG, WebP and GIF are kept.
+    fn is_usable(&self) -> bool {
+        self.file_path.as_deref().is_some_and(|p| is_picture_path(p) && !p.to_ascii_lowercase().ends_with(".svg"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -892,7 +939,9 @@ impl ReleaseDates {
 }
 
 impl TmdbMovie {
-    fn into_movie(self) -> Movie {
+    /// The movie, its pictures ordered for a library in `primary`'s
+    /// language and the movie's `original` one, as pictures are tagged.
+    fn into_movie(self, primary: &str, original: Option<&str>) -> Movie {
         let mut ids = vec![("tmdb", self.id.to_string())];
         if let Some(imdb) = self.imdb_id.filter(|id| is_imdb(id)) {
             ids.push(("imdb", imdb));
@@ -907,30 +956,13 @@ impl TmdbMovie {
             names
         };
         let date = self.release_date.filter(|d| year_of(d).is_some() && d.len() == 10);
-        let mut pictures = Vec::new();
-        let images = self.images.unwrap_or_default();
-        for (kind, chosen, others, size) in [
-            ("poster", &self.poster_path, &images.posters, "w780"),
-            ("backdrop", &self.backdrop_path, &images.backdrops, "w1280"),
-        ] {
-            let language_of = |path: &str| {
-                others
-                    .iter()
-                    .find(|i| i.file_path.as_deref() == Some(path))
-                    .and_then(|i| i.iso_639_1.clone())
-                    .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
-            };
-            // TMDB's own choice first, then the rest as it ranks them.
-            let paths = chosen.iter().chain(others.iter().filter_map(|i| i.file_path.as_ref()));
-            let mut seen: Vec<&str> = Vec::new();
-            for path in paths.filter(|p| is_picture_path(p)) {
-                if seen.contains(&path.as_str()) || seen.len() >= PICTURES_AT_MOST {
-                    continue;
-                }
-                seen.push(path);
-                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
-            }
-        }
+        let pictures = work_pictures(
+            self.poster_path.as_ref(),
+            self.backdrop_path.as_ref(),
+            self.images.unwrap_or_default(),
+            primary,
+            original,
+        );
         let title = self.title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
         let original_title = self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
         Movie {
@@ -970,6 +1002,69 @@ impl TmdbMovie {
     }
 }
 
+/// A language tag's language: `fr` of `fr-CA`.
+fn primary_language(language: &str) -> &str {
+    language.split('-').next().unwrap_or_default()
+}
+
+/// The languages a work's pictures are asked in (`include_image_language`):
+/// the library's, then without text, then English's, which most have.
+fn picture_languages(primary: &str) -> String {
+    if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") }
+}
+
+/// The width a logo is fetched at: a title over a backdrop, never wider.
+const LOGO_SIZE: &str = "w500";
+
+/// A work's pictures, each kind's best first: TMDB's own choice of poster
+/// and backdrop, then the rest as it ranks them. Logos have no choice of
+/// TMDB's and carry words, so they go by language: the library's, then the
+/// work's original one, then any (catalog.md#artwork). An SVG logo is
+/// left out: TMDB serves it as it is at every size, and only JPEG, PNG,
+/// WebP and GIF are kept.
+fn work_pictures(
+    poster: Option<&String>,
+    backdrop: Option<&String>,
+    images: Images,
+    primary: &str,
+    original: Option<&str>,
+) -> Vec<Picture> {
+    let mut logos = images.logos;
+    logos.retain(Image::is_usable);
+    logos.sort_by_key(|logo| match logo.iso_639_1.as_deref() {
+        Some(l) if l == primary => 0,
+        Some(l) if Some(l) == original => 1,
+        _ => 2,
+    });
+    let mut pictures = Vec::new();
+    for (kind, chosen, others, size) in [
+        ("poster", poster, &images.posters, "w780"),
+        ("backdrop", backdrop, &images.backdrops, "w1280"),
+        ("logo", None, &logos, LOGO_SIZE),
+    ] {
+        let language_of = |path: &str| {
+            others
+                .iter()
+                .find(|i| i.file_path.as_deref() == Some(path))
+                .and_then(|i| i.iso_639_1.clone())
+                .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
+        };
+        let paths = chosen.into_iter().chain(others.iter().filter_map(|i| i.file_path.as_ref()));
+        let mut seen: Vec<&str> = Vec::new();
+        for path in paths.filter(|p| is_picture_path(p)) {
+            if seen.len() >= PICTURES_AT_MOST {
+                break;
+            }
+            if seen.contains(&path.as_str()) {
+                continue;
+            }
+            seen.push(path);
+            pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
+        }
+    }
+    pictures
+}
+
 /// An IMDb name id: `nm` and digits.
 fn is_imdb_name(id: &str) -> bool {
     id.strip_prefix("nm")
@@ -1006,9 +1101,15 @@ fn year_of(date: &str) -> Option<i32> {
 /// tracks' languages; none for its `xx` (no language), or a code that
 /// isn't one. TMDB's `cn` is Cantonese (`yue`).
 pub(crate) fn original_language(code: Option<&str>) -> Option<String> {
+    image_language(code).map(|code| if code == "cn" { "yue".to_owned() } else { code })
+}
+
+/// TMDB's original language as its pictures are tagged (`cn` kept as
+/// it is); none for `xx`, or a code that isn't one.
+fn image_language(code: Option<&str>) -> Option<String> {
     let code = code?.trim().to_ascii_lowercase();
     let ok = (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase()) && code != "xx";
-    ok.then(|| if code == "cn" { "yue".to_owned() } else { code })
+    ok.then_some(code)
 }
 
 #[cfg(test)]
@@ -1030,6 +1131,71 @@ mod tests {
         for none in [None, Some(""), Some("xx"), Some("english"), Some("e1")] {
             assert_eq!(original_language(none), None, "{none:?}");
         }
+    }
+
+    /// A logo in `language`, named after it.
+    fn logo(name: &str, language: Option<&str>) -> Image {
+        Image { file_path: Some(format!("/{name}")), iso_639_1: language.map(str::to_owned) }
+    }
+
+    fn logos(pictures: &[Picture]) -> Vec<(&str, Option<&str>)> {
+        pictures
+            .iter()
+            .filter(|p| p.kind == "logo")
+            .map(|p| (p.url.strip_prefix("https://image.tmdb.org/t/p/w500/").unwrap(), p.language.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn logos_go_by_the_librarys_language_then_the_works_then_any() {
+        let images = || Images {
+            posters: Vec::new(),
+            backdrops: Vec::new(),
+            logos: vec![
+                logo("none.png", None),
+                logo("de.png", Some("de")),
+                logo("ja.png", Some("ja")),
+                logo("en.png", Some("en")),
+                logo("en2.png", Some("en")),
+            ],
+        };
+        let pictures = work_pictures(None, None, images(), "en", Some("ja"));
+        assert_eq!(
+            logos(&pictures),
+            [
+                ("en.png", Some("en")),
+                ("en2.png", Some("en")),
+                ("ja.png", Some("ja")),
+                ("none.png", None),
+                ("de.png", Some("de")),
+            ],
+            "the library's, then the work's, then the rest in TMDB's order",
+        );
+        let pictures = work_pictures(None, None, images(), "ja", Some("ja"));
+        assert_eq!(logos(&pictures)[0], ("ja.png", Some("ja")));
+        let pictures = work_pictures(None, None, images(), "fr", None);
+        assert_eq!(logos(&pictures)[0], ("none.png", None), "TMDB's order, with none in either language");
+    }
+
+    #[test]
+    fn svg_logos_are_left_out_and_posters_stay_first() {
+        let images = Images {
+            posters: vec![logo("p.jpg", Some("en"))],
+            backdrops: Vec::new(),
+            logos: vec![logo("a.svg", Some("en")), logo("b.SVG", Some("en")), logo("c.png", Some("en"))],
+        };
+        let pictures = work_pictures(Some(&"/p.jpg".to_owned()), None, images, "en", None);
+        let kinds: Vec<&str> = pictures.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, ["poster", "logo"]);
+        assert_eq!(logos(&pictures), [("c.png", Some("en"))]);
+    }
+
+    #[test]
+    fn pictures_are_asked_in_the_librarys_language_then_none_then_english() {
+        assert_eq!(picture_languages(primary_language("fr-CA")), "fr,null,en");
+        assert_eq!(picture_languages("en"), "en,null");
+        assert_eq!(image_language(Some("cn")).as_deref(), Some("cn"), "as pictures are tagged");
+        assert_eq!(image_language(Some("xx")), None);
     }
 
     #[test]

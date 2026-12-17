@@ -535,7 +535,10 @@ the administrator turns it off.
   covers), each with its source and language.
 - One of each kind is chosen: the owner's choice, else local artwork, else
   embedded, else the provider's best in the library's language, else a
-  generated frame grab. When the provider's best changes (a refresh finds
+  generated frame grab. A logo, whose words matter, is the provider's
+  best in the library's language, else the work's original language,
+  else any ([scanning.md](scanning.md#fetching)); a `logo` or
+  `clearlogo` beside the files wins over it, as local artwork does. When the provider's best changes (a refresh finds
   it ordering its pictures anew), the new best is fetched first and takes
   over once it's here, so a picture shown is never swapped for one that
   may not come. When the provider no longer lists any picture of a kind
@@ -544,8 +547,8 @@ the administrator turns it off.
   takes over as above, and another match replaces it at once.
 - What's seen first is fetched first: posters of works at the top of
   their tree (a movie's, a show's, an artist's or podcast's cover) and
-  of box sets, then their other pictures (a box set's backdrop with
-  them), then posters of what holds others (seasons,
+  of box sets, then their other pictures (backdrops and logos, a box
+  set's backdrop with them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
   after ([People](#people)). Ahead of the rest of the first, a run fetches

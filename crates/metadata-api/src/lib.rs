@@ -120,7 +120,7 @@ pub struct MovieSearch {
 /// A picture of a work, where the provider keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
-    /// `poster`, `backdrop` (catalog.md#artwork).
+    /// `poster`, `backdrop`, `logo` (catalog.md#artwork).
     pub kind: &'static str,
     /// Where to fetch it, at the size the server serves from.
     pub url: String,

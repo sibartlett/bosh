@@ -1,0 +1,290 @@
+//! Title logos from TMDB (catalog.md#artwork): a movie's and a show's
+//! chosen in the library's language, then the work's own, then any, SVGs
+//! left out, a local `clearlogo.png` winning over them, and each served
+//! with its see-through parts kept. TMDB is a local stand-in.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::response::Response;
+use catalog::{Catalog, FileFacts, Guess, NewLibrary, NewLocation, NewPart};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use integrations::{Connections, Role};
+use metadata::Blobs;
+use metadata_tmdb::fake::{FakeMovie, FakeShow, FakeTmdb, LOGOS};
+use serde_json::json;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+const TMDB: &str = "https://image.tmdb.org/t/p/w500/";
+/// Logos with none in English that can be kept: its one is an SVG.
+const NO_ENGLISH: &[(&str, Option<&str>)] =
+    &[("logo-fr.png", Some("fr")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-en.svg", Some("en"))];
+/// Logos with none in French that can be kept.
+const NO_FRENCH: &[(&str, Option<&str>)] =
+    &[("logo-en.png", Some("en")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-fr.svg", Some("fr"))];
+
+struct Signed;
+
+impl Auth for Signed {
+    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(std::future::ready(Some(MEMBER)))
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    db: db::Db,
+    api: Api,
+    catalog: Catalog,
+    blobs: Blobs,
+    fake: FakeTmdb,
+}
+
+/// A PNG of `width` by `height`, see-through on its left half.
+fn see_through(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(width, height, |x, _| {
+        image::Rgba([240, 200, 40, if x < width / 2 { 0 } else { 255 }])
+    });
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+/// A movie library in English with Heat (a `clearlogo.png` in its folder,
+/// and [`LOGOS`]), Ronin and The Raid (with [`NO_ENGLISH`]; The Raid's
+/// Japanese logos can't be read), and a show library in French with
+/// Severance ([`NO_FRENCH`]), Bluey ([`LOGOS`]) and Dark ([`NO_FRENCH`],
+/// its Japanese logos can't be read), all matched on TMDB. Each is made in
+/// Japanese, for the test, so the library's language never is.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let fake = FakeTmdb::start(
+        KEY,
+        vec![
+            FakeMovie { logos: LOGOS, original_language: "ja", ..FakeMovie::new(949, "Heat", "1995-12-15") },
+            FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(8195, "Ronin", "1998-09-25") },
+            FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(94329, "The Raid", "2011-09-08") },
+        ],
+    )
+    .await;
+    fake.garble_images("movie", "94329");
+    fake.garble_images("tv", "70523");
+    for (id, name, logos) in [(95396, "Severance", NO_FRENCH), (82728, "Bluey", LOGOS), (70523, "Dark", NO_FRENCH)] {
+        fake.add_show(FakeShow {
+            logos,
+            original_language: "ja",
+            ..FakeShow::new(id, name, "2018-10-01").with_season(1, 1)
+        });
+    }
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(metadata_tmdb::Tmdb::at(fake.api()))).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let local = sources_local::this_computer(&connections).await.unwrap();
+    let tmdb = connections.registry().get("tmdb").unwrap().clone();
+    let info = connections
+        .store()
+        .create(tmdb.as_ref(), "TMDB", &[Role::MetadataProvider], json!({ "api_key": KEY }))
+        .await
+        .unwrap();
+    connections.open(info.id).await.unwrap();
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let blobs = Blobs::new(dir.path().join("blobs"));
+
+    let media = tempfile::tempdir().unwrap();
+    std::fs::create_dir(media.path().join("Heat (1995)")).unwrap();
+    std::fs::write(media.path().join("Heat (1995)/Heat (1995).mkv"), b"heat").unwrap();
+    std::fs::write(media.path().join("Heat (1995)/clearlogo.png"), see_through(400, 155)).unwrap();
+    std::fs::write(media.path().join("Ronin (1998).mkv"), b"ronin").unwrap();
+    std::fs::write(media.path().join("The Raid (2011).mkv"), b"raid").unwrap();
+    let movies = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: local, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    scan::Scanner::with_follow_ups(
+        context.clone(),
+        catalog.clone(),
+        connections.clone(),
+        Vec::new(),
+        Some(blobs.clone()),
+    )
+    .scan(movies.locations[0].id, || false)
+    .await
+    .unwrap();
+
+    let shows = catalog
+        .add_library(NewLibrary {
+            name: "Séries".into(),
+            kind: "shows".into(),
+            language: "fr".into(),
+            country: "FR".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/shows".into() }],
+        })
+        .await
+        .unwrap();
+    for (n, show) in ["Severance", "Bluey", "Dark"].into_iter().enumerate() {
+        let part = NewPart {
+            file: FileFacts {
+                path: format!("{show}/Season 1/{show} S01E01.mkv"),
+                size: i64::try_from(n).unwrap() + 1,
+                modified: None,
+                version: None,
+                fingerprint: None,
+            },
+            position: 0,
+        };
+        let guess = Guess {
+            kind: "episode",
+            title: show.into(),
+            year: None,
+            ids: Vec::new(),
+            edition: None,
+            episode: Some(catalog::EpisodeGuess { season: Some(1), numbers: vec![1], ..Default::default() }),
+        };
+        catalog.add_copy(shows.locations[0].id, vec![part], &guess).await.unwrap();
+    }
+
+    let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
+    for library in [movies.library.id, shows.library.id] {
+        let matched = matcher.match_library(library, || false).await.unwrap();
+        assert!(matched.matched > 0, "{matched:?}");
+    }
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections, jobs, Arc::new(Signed))
+        .with_blobs(blobs.clone());
+    Server { _dir: dir, _media: media, db, api, catalog, blobs, fake }
+}
+
+impl Server {
+    async fn work(&self, title: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM works WHERE title = ?1 AND parent_id IS NULL")
+            .bind(title)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    /// A work's logos: source, address and whether it's chosen, best first.
+    async fn logos(&self, work: Uuid) -> Vec<(String, Option<String>, bool)> {
+        sqlx::query_as(
+            "SELECT source, url, chosen FROM artwork WHERE work_id = ?1 AND kind = 'logo'
+             ORDER BY source = 'provider', rank",
+        )
+        .bind(work)
+        .fetch_all(self.db.read())
+        .await
+        .unwrap()
+    }
+
+    /// Fetches `work`'s chosen logo as `bytes`, as the artwork job would.
+    async fn fetch_logo(&self, work: Uuid, bytes: Vec<u8>) {
+        let to_fetch = self.catalog.artwork_to_fetch(&[], 100).await.unwrap();
+        let logo =
+            to_fetch.into_iter().find(|p| p.owner == catalog::ArtworkOwner::Work(work) && p.kind == "logo").unwrap();
+        let hash = self.blobs.put(bytes).await.unwrap();
+        assert!(self.catalog.artwork_fetched(&logo, &hash, Some(1000), Some(387)).await.unwrap());
+    }
+
+    async fn get(&self, uri: &str) -> Response {
+        let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        self.api.router().oneshot(request).await.unwrap()
+    }
+}
+
+async fn bytes(response: Response) -> Vec<u8> {
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+/// The provider's logos' addresses, best first.
+fn tmdb(names: &[&str]) -> Vec<(String, Option<String>, bool)> {
+    names.iter().enumerate().map(|(n, name)| ("provider".to_owned(), Some(format!("{TMDB}{name}")), n == 0)).collect()
+}
+
+/// Serves `work`'s logo as it is and made smaller: a PNG each time, its
+/// see-through half kept.
+async fn served_with_its_see_through_parts(s: &Server, work: Uuid) {
+    for uri in [format!("/api/v1/works/{work}/artwork/logo"), format!("/api/v1/works/{work}/artwork/logo?width=300")] {
+        let served = s.get(&uri).await;
+        assert_eq!(served.status(), StatusCode::OK, "{uri}");
+        assert_eq!(served.headers()[header::CONTENT_TYPE], "image/png", "{uri}");
+        let picture = image::load_from_memory(&bytes(served).await).unwrap().into_rgba8();
+        assert_eq!(picture.get_pixel(0, 0).0[3], 0, "{uri}: see-through still");
+        assert_eq!(picture.get_pixel(picture.width() - 1, 0).0[3], 255, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served() {
+    let s = server().await;
+    let ronin = s.work("Ronin").await;
+    // No English one but an SVG, so Japanese (asked for apart), then the
+    // one without words; the SVG and the French one are left out.
+    assert_eq!(s.logos(ronin).await, tmdb(&["logo-ja.png", "logo-none.png"]));
+    assert!(s.fake.paths().contains(&"/3/movie/8195/images".to_owned()), "its own language's logos asked for");
+    let heat = s.work("Heat").await;
+    assert!(!s.fake.paths().contains(&"/3/movie/949/images".to_owned()), "it has an English one");
+    // The Raid's Japanese logos can't be read: it comes without them.
+    let raid = s.work("The Raid").await;
+    assert!(s.fake.paths().contains(&"/3/movie/94329/images".to_owned()));
+    assert_eq!(s.logos(raid).await, tmdb(&["logo-none.png"]));
+
+    let missing = s.get(&format!("/api/v1/works/{ronin}/artwork/logo")).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND, "not fetched yet");
+    s.fetch_logo(ronin, see_through(1000, 387)).await;
+    served_with_its_see_through_parts(&s, ronin).await;
+
+    // Heat's own clearlogo.png is chosen over TMDB's, and served.
+    let logos = s.logos(heat).await;
+    assert_eq!((logos[0].0.as_str(), logos[0].2), ("local", true), "{logos:?}");
+    assert!(logos[1..].iter().all(|(source, _, chosen)| source == "provider" && !chosen), "{logos:?}");
+    served_with_its_see_through_parts(&s, heat).await;
+}
+
+#[tokio::test]
+async fn a_shows_logo_comes_in_the_librarys_language_then_its_own_then_any() {
+    let s = server().await;
+    let severance = s.work("Severance").await;
+    // No French one but an SVG, so Japanese, then the rest as TMDB ranks
+    // them.
+    assert_eq!(s.logos(severance).await, tmdb(&["logo-ja.png", "logo-en.png", "logo-none.png"]));
+    assert!(s.fake.paths().contains(&"/3/tv/95396/images".to_owned()));
+    // Bluey has a French one, so its Japanese ones aren't asked for.
+    let bluey = s.work("Bluey").await;
+    assert!(!s.fake.paths().contains(&"/3/tv/82728/images".to_owned()));
+    assert_eq!(s.logos(bluey).await, tmdb(&["logo-fr.png", "logo-none.png", "logo-en.png"]));
+    // Dark's Japanese ones can't be read: it comes without them.
+    let dark = s.work("Dark").await;
+    assert!(s.fake.paths().contains(&"/3/tv/70523/images".to_owned()));
+    assert_eq!(s.logos(dark).await, tmdb(&["logo-en.png", "logo-none.png"]));
+    s.fetch_logo(severance, see_through(1000, 387)).await;
+    served_with_its_see_through_parts(&s, severance).await;
+}

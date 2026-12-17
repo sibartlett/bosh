@@ -20,6 +20,7 @@ mod live;
 mod live_recordings;
 mod live_watch;
 mod log_secrets;
+mod logos;
 mod logs;
 mod moving_in;
 mod my_list;
