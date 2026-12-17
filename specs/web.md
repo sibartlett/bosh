@@ -1018,8 +1018,10 @@ What it shows and in what order comes with the work from the server:
     as a page of its own (`/works/{id}/cast`), which Back from a person
     returns to.
   - **More like this**: the provider's recommendations and similar
-    titles that are in the libraries and that the profile may see,
-    best first, at most 20; none, and the row is left out.
+    titles that are in the libraries, then what's like it by the
+    catalog's own score ([catalog.md](catalog.md#more-like-this)), that
+    the profile may see, best first, at most 20, never a film of the box
+    set Part of shows; none, and the row is left out.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
   English 5.1 · Subtitles off"), and opens one menu to change them:

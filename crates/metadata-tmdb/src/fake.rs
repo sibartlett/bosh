@@ -2,8 +2,9 @@
 //! are never called in CI ([practices.md](../../../specs/practices.md#testing)).
 //! It knows the movies, shows and people it's given, answers
 //! `configuration`, `movie/{id}` (with its credits, age ratings and
-//! pictures), `tv/{id}` (the same, its other ids, and the seasons asked for
-//! as `season/{n}`), `movie/{id}/images` and `tv/{id}/images` (their
+//! pictures, and its `recommendations` and `similar` when asked for),
+//! `tv/{id}` (the same, its other ids, and the seasons asked for as
+//! `season/{n}`), `movie/{id}/images` and `tv/{id}/images` (their
 //! logos), `tv/{id}/season/{n}`,
 //! `person/{id}`, `find/{id}` (IMDb's and TheTVDB's), `search/movie` and
 //! `search/tv` as TMDB does, in shape, and refuses any other key than its
@@ -219,7 +220,13 @@ struct State {
     unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
     /// How long each answer waits, as TMDB's would across the internet.
     delay: Mutex<Duration>,
+    /// What `movie/{id}` and `tv/{id}` relate a work to.
+    related: Mutex<Vec<RelatedLists>>,
 }
+
+/// A work's related lists: (`movie` or `tv`, id, recommendations,
+/// similar).
+type RelatedLists = (&'static str, u64, Vec<u64>, Vec<u64>);
 
 /// The running fake. It stops when the test's runtime does.
 #[derive(Clone)]
@@ -246,6 +253,7 @@ impl FakeTmdb {
             failing_images: Mutex::new(Vec::new()),
             unmade: Mutex::new(Vec::new()),
             delay: Mutex::new(Duration::ZERO),
+            related: Mutex::new(Vec::new()),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -348,6 +356,15 @@ impl FakeTmdb {
         shows.push(show);
     }
 
+    /// From now on, the movie (`kind` `movie`) or show (`tv`) `id` has
+    /// `recommendations` and `similar` titles, by their ids, in place of
+    /// those it had (none at first).
+    pub fn set_related(&self, kind: &'static str, id: u64, recommendations: &[u64], similar: &[u64]) {
+        let mut related = self.state.related.lock().unwrap();
+        related.retain(|(k, i, ..)| !(*k == kind && *i == id));
+        related.push((kind, id, recommendations.to_vec(), similar.to_vec()));
+    }
+
     /// From now on, it knows `person` too.
     pub fn add_person(&self, person: FakePerson) {
         self.state.people.lock().unwrap().push(person);
@@ -391,7 +408,10 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         }
         ["3", "movie", id] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
             Some(movie) => {
-                (200, details(movie, query("language").as_deref(), query("include_image_language").as_deref()))
+                let mut details =
+                    details(movie, query("language").as_deref(), query("include_image_language").as_deref());
+                appended_related(state, "movie", movie.id, query("append_to_response").as_deref(), &mut details);
+                (200, details)
             }
             None => not_found(),
         },
@@ -481,6 +501,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
             Some(show) => {
                 let mut details = show_details(show, query("include_image_language").as_deref());
+                appended_related(state, "tv", show.id, query("append_to_response").as_deref(), &mut details);
                 // Seasons appended as `season/{n}`, each as its own call
                 // answers; one the show hasn't is left out, as TMDB does.
                 for asked in query("append_to_response").unwrap_or_default().split(',') {
@@ -534,6 +555,24 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
         }
         _ => not_found(),
+    }
+}
+
+/// The work's `recommendations` and `similar` titles, each a page as
+/// TMDB's, added to its `details` where they're asked for (`appended`).
+fn appended_related(state: &State, kind: &str, id: u64, appended: Option<&str>, details: &mut Value) {
+    let related = state.related.lock().unwrap();
+    let lists = related.iter().find(|(k, i, ..)| *k == kind && *i == id);
+    let page = |ids: &[u64]| {
+        let results: Vec<Value> = ids.iter().map(|id| json!({"id": id, "media_type": kind})).collect();
+        json!({"page": 1, "results": results, "total_pages": 1, "total_results": ids.len()})
+    };
+    for asked in appended.unwrap_or_default().split(',') {
+        match asked {
+            "recommendations" => details[asked] = page(lists.map(|l| l.2.as_slice()).unwrap_or_default()),
+            "similar" => details[asked] = page(lists.map(|l| l.3.as_slice()).unwrap_or_default()),
+            _ => {}
+        }
     }
 }
 

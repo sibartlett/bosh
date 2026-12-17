@@ -450,8 +450,11 @@ sorted by name, with no folders on disk. No library is hidden, so
   and `PersonIds` lists their films and shows. A person in nothing the
   profile sees isn't there.
 - **`/Items/{id}/Similar`**: works of the same kind in the item's
-  libraries, by what they share (a collection, a director or creator, the
-  first five of the cast, genres, years near), in one query.
+  libraries, ranked as More like this is
+  ([catalog.md](catalog.md#more-like-this)), with a film's box set
+  first: then TMDB's recommendations and similar titles that are here,
+  then what they share (a collection, a director or creator, the first
+  five of the cast, genres, years near).
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
   movies, shows, episodes, and (for profiles that watch Live TV) channels
   and programs; `BoxSet` finds collections and box sets, and `Playlist`

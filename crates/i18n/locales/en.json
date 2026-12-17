@@ -846,6 +846,9 @@
     "notKept": "The change couldn't be kept.",
     "badQuery": "That page of My List can't be read: `limit` is a number, and each is given once."
   },
+  "related": {
+    "badQuery": "`limit` must be a number from 1 to 60."
+  },
   "boxSets": {
     "unreadable": "Box sets couldn't be read or written.",
     "notAChange": "The body isn't a change to a box set.",

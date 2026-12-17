@@ -1,5 +1,5 @@
-//! TMDB's shows: a search, a show with its credits, age ratings, pictures
-//! and other ids (`append_to_response`), and its seasons one by one, each
+//! TMDB's shows: a search, a show with its credits, age ratings, pictures,
+//! other ids and related shows (`append_to_response`), and its seasons one by one, each
 //! with its episodes, their guest stars and stills.
 
 use metadata_api::{
@@ -9,8 +9,8 @@ use metadata_api::{
 use serde::Deserialize;
 
 use crate::{
-    CastMember, Credits, CrewMember, IMAGES, Images, Named, crew_role, is_imdb, is_picture_path, photo_url,
-    work_pictures, year_of,
+    CastMember, Credits, CrewMember, IMAGES, Images, Named, RelatedPage, crew_role, is_imdb, is_picture_path,
+    photo_url, work_pictures, year_of,
 };
 
 /// A page of shows found.
@@ -110,6 +110,10 @@ pub(crate) struct TmdbShow {
     pub(crate) images: Option<Images>,
     #[serde(default)]
     external_ids: Option<ExternalIds>,
+    #[serde(default)]
+    recommendations: Option<RelatedPage>,
+    #[serde(default)]
+    similar: Option<RelatedPage>,
 }
 
 #[derive(Deserialize)]
@@ -269,6 +273,7 @@ impl TmdbShow {
             content_ratings,
             credits,
             seasons,
+            related: crate::related(self.recommendations, self.similar),
         }
     }
 }

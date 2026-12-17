@@ -28,6 +28,8 @@ pub const CAST_AT_MOST: usize = 50;
 /// The most crew credits a movie keeps: its directors, writers, producers
 /// and composers.
 pub const CREW_AT_MOST: usize = 30;
+/// The most titles each of a work's related lists keeps: a page of TMDB's.
+pub const RELATED_AT_MOST: usize = 20;
 /// The most pictures of a kind a movie lists, to choose from.
 pub const PICTURES_AT_MOST: usize = 24;
 /// The most seasons a show lists: past this, a show is misread.
@@ -168,6 +170,19 @@ pub struct Movie {
     /// The collection (box set) it belongs to: the provider's id for it,
     /// and its name.
     pub collection: Option<(String, String)>,
+    /// The movies the provider relates it to; `None` when it didn't say.
+    pub related: Option<Related>,
+}
+
+/// The works of its kind the provider relates a movie or show to
+/// (catalog.md#more-like-this), each by the provider's own id, in the
+/// provider's order, at most [`RELATED_AT_MOST`] of each.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Related {
+    /// What people who liked it liked too (TMDB's `recommendations`).
+    pub recommended: Vec<String>,
+    /// What's like it by its genres and keywords (TMDB's `similar`).
+    pub similar: Vec<String>,
 }
 
 /// A box set (a film series) as the provider lists it, in the language
@@ -218,6 +233,8 @@ pub struct Show {
     pub credits: Vec<Credit>,
     /// Its seasons, by number: `0` for specials.
     pub seasons: Vec<SeasonSummary>,
+    /// The shows the provider relates it to; `None` when it didn't say.
+    pub related: Option<Related>,
 }
 
 /// A season as its show lists it.
@@ -320,6 +337,15 @@ pub trait MetadataProvider: Send + Sync {
     /// Shows that may be the one `search` describes, best first, at most a
     /// page of them.
     fn search_shows<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
+
+    /// What the provider relates the movie (`kind` `movie`) or show
+    /// (`show`) with its own `id` to, on its own: for works matched before
+    /// [`Movie::related`] and [`Show::related`] were kept. `None` if it has
+    /// no such work, or keeps no such lists.
+    fn related<'a>(&'a self, kind: &'a str, id: &'a str) -> BoxFuture<'a, Result<Option<Related>>> {
+        let _ = (kind, id);
+        Box::pin(async { Ok(None) })
+    }
 
     /// Where the provider keeps the picture named `file` (the last part of
     /// a picture's address, `abc.jpg`), small, for choosing among
