@@ -26,7 +26,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
-const OWNER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: true };
+const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+/// The header a request is made as an administrator with.
+const AS_ADMIN: &str = "x-test-admin";
 const TMDB: &str = "https://image.tmdb.org/t/p/original/";
 /// Logos with none in English.
 const NO_ENGLISH: &[(&str, Option<&str>)] =
@@ -40,8 +42,9 @@ const SVG_IN_ENGLISH: &[(&str, Option<&str>)] = &[("logo-none.png", None), ("log
 struct Signed;
 
 impl Auth for Signed {
-    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        Box::pin(std::future::ready(Some(OWNER)))
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let admin = headers.contains_key(AS_ADMIN);
+        Box::pin(std::future::ready(Some(Viewer { admin, ..MEMBER })))
     }
 }
 
@@ -247,11 +250,20 @@ impl Server {
         self.api.router().oneshot(request).await.unwrap()
     }
 
+    /// `uri`'s JSON, asked for by an administrator.
+    async fn admin_json(&self, uri: &str) -> serde_json::Value {
+        let request = Request::builder().uri(uri).header(AS_ADMIN, "1").body(Body::empty()).unwrap();
+        let answer = self.api.router().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        serde_json::from_slice(&bytes(answer).await).unwrap()
+    }
+
     async fn patch(&self, uri: &str, body: serde_json::Value) -> StatusCode {
         let request = Request::builder()
             .method("PATCH")
             .uri(uri)
             .header("x-requested-with", "web")
+            .header(AS_ADMIN, "1")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
@@ -385,7 +397,9 @@ async fn an_administrator_chooses_a_logo_or_none_and_the_title_shows_as_text() {
     s.fetch_logo(ronin, see_through(1000, 387)).await;
     s.read_tones().await;
     let uri = format!("/api/v1/works/{ronin}/artwork");
-    let choices = s.json(&uri).await;
+    // A member may not see them.
+    assert_eq!(s.get(&uri).await.status(), StatusCode::FORBIDDEN);
+    let choices = s.admin_json(&uri).await;
     let logos = &choices["kinds"][2];
     assert_eq!(logos["kind"], "logo", "{choices}");
     assert!(logos.get("none").is_none(), "{logos}");
@@ -399,7 +413,7 @@ async fn an_administrator_chooses_a_logo_or_none_and_the_title_shows_as_text() {
     assert_eq!(s.patch(&uri, json!({ "choose": { "logo": "none" } })).await, StatusCode::NO_CONTENT);
     let work = s.json(&format!("/api/v1/works/{ronin}")).await;
     assert!(work.get("logo").is_none() && work.get("logo_tone").is_none(), "{work}");
-    let logos = s.json(&uri).await["kinds"][2].clone();
+    let logos = s.admin_json(&uri).await["kinds"][2].clone();
     assert_eq!((logos["none"].as_bool(), logos["by_owner"].as_bool()), (Some(true), Some(true)), "{logos}");
     assert!(logos["options"].as_array().unwrap().iter().all(|o| o["chosen"] == false), "{logos}");
     let to_fetch = s.catalog.artwork_to_fetch(&[], 100).await.unwrap();
@@ -411,7 +425,7 @@ async fn an_administrator_chooses_a_logo_or_none_and_the_title_shows_as_text() {
 
     // Another of its logos, then the automatic choice again.
     assert_eq!(s.patch(&uri, json!({ "choose": { "logo": second } })).await, StatusCode::NO_CONTENT);
-    let logos = s.json(&uri).await["kinds"][2].clone();
+    let logos = s.admin_json(&uri).await["kinds"][2].clone();
     assert!(logos.get("none").is_none(), "{logos}");
     let chosen: Vec<_> = logos["options"].as_array().unwrap().iter().filter(|o| o["chosen"] == true).collect();
     assert_eq!(chosen.len(), 1, "{logos}");

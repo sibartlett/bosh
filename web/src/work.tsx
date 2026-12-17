@@ -250,7 +250,6 @@ function Loaded({ work }: { work: WorkDetail }) {
       />
       <div className="film-sheet">
         <div className="sheet-main">
-          {!wide && actions}
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {((!wide && work.summary) || directors.length > 0) && (
             <section className="sheet-story" aria-label={t("synopsis")}>
@@ -371,8 +370,9 @@ const leadLogoSizes = "(max-width: 680px) 72vw, 420px";
  * The hero a work's page leads with (DESIGN.md#title-logos): its backdrop
  * with night over its left (on a phone, on top fading into a night band),
  * or without one its poster blurred, and on that night its logo or title
- * and `facts`; on a wide screen the story, three lines with More, and
- * `actions` too. No poster.
+ * and `facts`; on a wide screen the story, three lines with More. Then
+ * `actions`, always here (on a phone drawn on the page under the night),
+ * so a dialog they opened lives through a turn of the phone. No poster.
  */
 export function WorkHero({
   work,
@@ -390,26 +390,28 @@ export function WorkHero({
   const poster = work.poster;
   return (
     <div className={art ? "film-banner lead has-art" : poster ? "film-banner lead" : "film-banner lead plain"}>
-      {art ? (
-        <Picture
-          key={art.address}
-          className="lead-art"
-          src={art.address}
-          width={art.width}
-          height={art.height}
-          widths={wideWidths}
-          sizes="100vw"
-          eager
-          onError={() => setFailed(art.address)}
-        />
-      ) : poster ? (
-        // Blurred away, so its smallest copy does.
-        <img
-          className="lead-blur"
-          src={`${poster.address}${poster.address.includes("?") ? "&" : "?"}width=240`}
-          alt=""
-        />
-      ) : null}
+      <div className="lead-frame">
+        {art ? (
+          <Picture
+            key={art.address}
+            className="lead-art"
+            src={art.address}
+            width={art.width}
+            height={art.height}
+            widths={wideWidths}
+            sizes="100vw"
+            eager
+            onError={() => setFailed(art.address)}
+          />
+        ) : poster ? (
+          // Blurred away, so its smallest copy does.
+          <img
+            className="lead-blur"
+            src={`${poster.address}${poster.address.includes("?") ? "&" : "?"}width=240`}
+            alt=""
+          />
+        ) : null}
+      </div>
       <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>
       <div className="lead-copy dark-island">
         <div className="sheet-info">
@@ -417,7 +419,7 @@ export function WorkHero({
           {facts}
         </div>
         {wide && work.summary && <LeadStory summary={work.summary} />}
-        {wide && actions}
+        {actions}
       </div>
     </div>
   );
@@ -464,20 +466,21 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
     const element = row.current;
     if (!hero) return setSplit(false);
     if (!element || typeof ResizeObserver === "undefined") return;
-    let width = -1;
     const measure = () => {
       // Measured as one row: the class comes off, and goes back on (as the
       // state says it) if the quiet actions wrap below Play.
       element.classList.remove("two-rows");
       const brk = element.querySelector(":scope > .row-break");
       const lead = brk?.previousElementSibling;
+      // With nothing before the break (a show caught up), nothing to wrap below.
+      if (!(lead instanceof HTMLElement)) return setSplit(false);
       const quiet: HTMLElement[] = [];
       for (let next = brk?.nextElementSibling; next; next = next.nextElementSibling) {
         if (next.matches(".play-line, .work-note, .next-note")) break;
         if (next instanceof HTMLElement && next.offsetParent) quiet.push(next);
       }
       // From the start shows on a TV only: Play leads without it.
-      const first = lead instanceof HTMLElement && lead.offsetParent ? lead : element.firstElementChild;
+      const first = lead.offsetParent ? lead : element.firstElementChild;
       const bottom = first?.getBoundingClientRect().bottom ?? 0;
       const wraps = quiet.some((q) => q.getBoundingClientRect().top >= bottom - 2);
       element.classList.toggle("two-rows", wraps);
@@ -485,15 +488,31 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
     };
     measure();
     void document.fonts?.ready.then(measure);
-    // Its width only: splitting changes its height, which needs no measuring.
-    const watch = new ResizeObserver(([entry]) => {
-      const now = entry?.contentRect.width ?? 0;
-      if (now === width) return;
-      width = now;
+    // The row's width and each action's (Play becoming Resume, a label
+    // changing); splitting changes only the row's height, so its own
+    // height changing is passed over.
+    let width = element.getBoundingClientRect().width;
+    const watch = new ResizeObserver((entries) => {
+      const resized = entries.some((entry) => entry.target !== element || entry.contentRect.width !== width);
+      width = element.getBoundingClientRect().width;
+      if (resized) measure();
+    });
+    const observe = () => {
+      watch.disconnect();
+      watch.observe(element);
+      for (const child of element.children) if (!child.matches(".row-break")) watch.observe(child);
+    };
+    observe();
+    // An action coming or going (From the start, a note) is measured too.
+    const changes = new MutationObserver(() => {
+      observe();
       measure();
     });
-    watch.observe(element);
-    return () => watch.disconnect();
+    changes.observe(element, { childList: true });
+    return () => {
+      watch.disconnect();
+      changes.disconnect();
+    };
   }, [hero]);
   return (
     <div ref={row} className={split ? "sheet-actions two-rows" : "sheet-actions"}>

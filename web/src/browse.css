@@ -71,6 +71,7 @@
 }
 .cover img.loaded,
 .film-banner > img.loaded,
+.lead-frame > img.loaded,
 .backdrop.loaded {
   opacity: 1;
 }
@@ -598,7 +599,8 @@ progress::-moz-progress-bar {
 .poster-only .back {
   margin: 0;
 }
-.film-banner > img {
+.film-banner > img,
+.lead-frame > img {
   position: absolute;
   inset: 0;
   display: block;

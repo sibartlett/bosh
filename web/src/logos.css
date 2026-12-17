@@ -73,8 +73,9 @@
   .title-box .title-text {
     animation: none !important;
   }
+  /* Hidden from sight only: it stays the heading's name. */
   .title-box[data-logo="crossfade"] .title-text {
-    visibility: hidden;
+    opacity: 0;
   }
 }
 

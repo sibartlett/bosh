@@ -303,7 +303,6 @@ function Loaded({
       />
       <div className="film-sheet">
         <div className="sheet-main">
-          {!wide && actions}
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {((!wide && show.summary) || starring.length > 0 || creators.length > 0) && (
             <section className="sheet-story" aria-label={t("work:synopsis")}>

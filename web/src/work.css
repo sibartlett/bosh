@@ -19,24 +19,29 @@
   align-items: end;
   aspect-ratio: auto;
   min-height: min(clamp(400px, calc(38 * var(--vw)), 640px), calc(72 * var(--vh)));
-  overflow: hidden;
+  /* The picture is clipped in its frame, not the hero, so the actions'
+     menus can open past its foot. */
+  overflow: visible;
   isolation: isolate;
   border-radius: var(--radius-lg);
   background: var(--color-night);
   color: var(--color-on-night);
 }
-.lead > img {
-  z-index: -2;
+.lead-frame {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
 }
 .lead .lead-art {
   object-position: center 25%;
 }
-.lead::after {
+.lead-frame::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -1;
-  pointer-events: none;
   background:
     linear-gradient(
       90deg,
@@ -49,7 +54,7 @@
 }
 /* Without a backdrop: the poster, blurred, enlarged and darkened, so the
    work keeps its colors; without a poster either, a plain night panel. */
-.film-banner.lead .lead-blur {
+.lead-frame .lead-blur {
   inset: -12%;
   width: 124%;
   height: 124%;
@@ -57,29 +62,40 @@
   opacity: 1;
   filter: blur(40px) saturate(1.15) brightness(0.5);
 }
-.film-banner.lead.plain {
+.lead.plain .lead-frame {
   background: radial-gradient(
     70% 110% at 78% 20%,
     color-mix(in srgb, var(--color-forest) 75%, var(--color-night)),
     var(--color-night) 70%
   );
 }
-/* The copy is a dark island (tokens.css declares the tokens again on
-   .dark-island): Play, the quiet actions, links and the focus ring take
-   their night versions in both themes. */
-.dark-island {
-  color-scheme: dark;
-}
-/* The actions' menus and dialogs open over the page, so they keep the
-   page's theme. */
-.dark-island :is([popover], dialog) {
-  color-scheme: light dark;
-}
-:root[data-theme="light"] .dark-island :is([popover], dialog) {
-  color-scheme: light;
-}
-:root[data-theme="dark"] .dark-island :is([popover], dialog) {
-  color-scheme: dark;
+/* On a wide screen the copy is a dark island (tokens.css declares the
+   tokens again on .dark-island): Play, the quiet actions, links and the
+   focus ring take their night versions in both themes. A phone's actions
+   sit on the page, in its theme. */
+@media (min-width: 681px) {
+  .dark-island {
+    color-scheme: dark;
+  }
+  /* The actions' menus and dialogs open over the page, so they keep the
+     page's theme. */
+  .dark-island :is([role="dialog"], dialog) {
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] .dark-island :is([role="dialog"], dialog) {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] .dark-island :is([role="dialog"], dialog) {
+    color-scheme: dark;
+  }
+  /* In the hero the actions keep their one-row layout (the phone's
+     stacked one is for the page's own column). When the row can't hold
+     them all, the quiet actions take a row of their own (ActionRow). */
+  .lead-copy .sheet-actions {
+    container-type: normal;
+    margin-top: 20px;
+    margin-bottom: 0;
+  }
 }
 .lead-copy {
   width: min(54%, 660px);
@@ -128,14 +144,6 @@
   color: var(--color-on-night-soft);
   font-size: var(--text-sm);
 }
-/* In the hero the actions keep their one-row layout (the phone's stacked
-   one is for the page's own column). When the row can't hold them all,
-   the quiet actions take a row of their own (ActionRow). */
-.lead-copy .sheet-actions {
-  container-type: normal;
-  margin-top: 20px;
-  margin-bottom: 0;
-}
 .row-break {
   display: none;
 }
@@ -177,38 +185,56 @@
 }
 @media (max-width: 680px) {
   /* A phone: the picture on top, fading into a night band that holds the
-     logo or title and the facts; the rest stays on the page below. */
+     logo or title and the facts; the actions follow on the page. They're
+     the hero's still (the copy holds them at every width, so turning the
+     phone keeps a dialog they opened), drawn outside its night. */
   .title .film-banner.lead {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     min-height: 0;
     border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
   }
-  .lead::after {
+  .lead-frame {
+    position: relative;
+    inset: auto;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    background: var(--color-night);
+  }
+  .lead:not(.has-art) .lead-frame {
+    height: 150px;
+  }
+  .lead-frame::after {
     display: none;
   }
-  .film-banner.lead .lead-art {
+  .lead-frame > img {
+    mask-image: linear-gradient(180deg, #000 58%, transparent);
+  }
+  .lead-frame .lead-art {
     position: relative;
     inset: auto;
     width: 100%;
     height: auto;
     aspect-ratio: 16 / 9;
     object-position: center;
-    mask-image: linear-gradient(180deg, #000 58%, transparent);
-  }
-  .title .film-banner.lead:not(.has-art) {
-    min-height: 210px;
-    justify-content: flex-end;
   }
   .lead-copy {
     width: auto;
+    padding: 0;
+  }
+  .lead-copy > .sheet-info {
+    position: relative;
     margin-top: -30px;
     padding: 0 16px 18px;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    /* Clear where it overlaps the picture's fade, so the two meet unseen. */
+    background: linear-gradient(transparent 30px, var(--color-night) 30px);
+    color: var(--color-on-night);
   }
-  .lead:not(.has-art) .lead-copy {
-    margin-top: 0;
-    padding-top: 64px;
+  .lead-copy > :not(.sheet-info) {
+    padding-inline: 4px;
   }
   .lead-copy h1 {
     font-size: var(--text-heading);

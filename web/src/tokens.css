@@ -165,7 +165,7 @@
 :root,
 [data-palette="bosh"],
 .dark-island,
-.dark-island :is([popover], dialog) {
+.dark-island :is([role="dialog"], dialog) {
   /* Surfaces, lowest to highest. In light they get lighter as they rise;
      in dark, too, so a menu always sits above the page. */
   --color-paper: light-dark(#f5f5ed, #0f1a16); /* the page */
@@ -227,7 +227,7 @@
 
 :root,
 .dark-island,
-.dark-island :is([popover], dialog) {
+.dark-island :is([role="dialog"], dialog) {
   /* Profiles without a picture, beside tint, under primary-strong initials */
   --color-profile-sky: light-dark(#d8e4ef, #22364a);
   --color-profile-sand: light-dark(#ecdcc4, #45372a);
@@ -689,7 +689,7 @@
 
 /* Tide: sea blues, cool and calm. */
 [data-palette="tide"],
-[data-palette="tide"] :is(.dark-island, .dark-island [popover], .dark-island dialog) {
+[data-palette="tide"] :is(.dark-island, .dark-island [role="dialog"], .dark-island dialog) {
   --color-paper: light-dark(#eff6f7, #12181d);
   --color-sunken: light-dark(#e4eef1, #192026);
   --color-well: light-dark(#dce8ec, #1f272e);
@@ -722,7 +722,7 @@
 
 /* Plum: dusky purples, for evenings. */
 [data-palette="plum"],
-[data-palette="plum"] :is(.dark-island, .dark-island [popover], .dark-island dialog) {
+[data-palette="plum"] :is(.dark-island, .dark-island [role="dialog"], .dark-island dialog) {
   --color-paper: light-dark(#f4f3fb, #1c151b);
   --color-sunken: light-dark(#eeeaf4, #241c23);
   --color-well: light-dark(#e8e3ef, #2c232c);
@@ -755,7 +755,7 @@
 
 /* Cocoa: warm browns on cream. */
 [data-palette="cocoa"],
-[data-palette="cocoa"] :is(.dark-island, .dark-island [popover], .dark-island dialog) {
+[data-palette="cocoa"] :is(.dark-island, .dark-island [role="dialog"], .dark-island dialog) {
   --color-paper: light-dark(#f9f3ef, #1b1610);
   --color-sunken: light-dark(#f2eae3, #241e16);
   --color-well: light-dark(#ede4db, #2c251c);
@@ -788,7 +788,7 @@
 
 /* Slate: grays with no hue at all, for people who want the art alone to bring color. */
 [data-palette="slate"],
-[data-palette="slate"] :is(.dark-island, .dark-island [popover], .dark-island dialog) {
+[data-palette="slate"] :is(.dark-island, .dark-island [role="dialog"], .dark-island dialog) {
   --color-paper: light-dark(#f3f5f5, #161719);
   --color-sunken: light-dark(#eaeced, #1e1f21);
   --color-well: light-dark(#e3e6e7, #252628);
