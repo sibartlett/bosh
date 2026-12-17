@@ -189,16 +189,6 @@ async fn a_work_has_its_facts_and_credits() {
     tx.commit().await.unwrap();
     let tagged = s.json(SAM, Method::GET, &format!("/api/v1/works/{}", s.heat), None).await;
     assert_eq!(tagged["tagline"], "A Los Angeles crime saga");
-    // TMDB's 0 for a title nobody has voted on is no score.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE works SET audience_rating = 0, audience_votes = 0 WHERE id = ?1")
-        .bind(s.heat)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    let unrated = s.json(SAM, Method::GET, &format!("/api/v1/works/{}", s.heat), None).await;
-    assert!(["audience_rating", "audience_votes", "audience_provider"].iter().all(|k| unrated.get(k).is_none()));
     let credits: Vec<(&str, &str, Option<&str>)> = heat["credits"]
         .as_array()
         .unwrap()

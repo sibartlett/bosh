@@ -176,7 +176,7 @@ Every work has the common fields; kinds add their own:
 | `content_rating`, `rating_country` | all | For age limits (ACC-1) |
 | `genres`, `labels` | all | Labels are set by administrators, and seen only by them and an account's main profile; for limits, rules and collections ([accounts.md](accounts.md#limits)) |
 | `studios`, `networks`, `countries`, `languages` | `movie`, `show` | |
-| `audience_rating`, `audience_votes`, `critic_rating` | `movie`, `show`, `episode` | The provider's, 0 to 10, for sorting, rules, Top Rated and a page's outside score (none from no votes); the provider the audience rating is from is kept with it (`details.audience_provider`) |
+| `audience_rating`, `audience_votes`, `critic_rating` | `movie`, `show`, `episode` | The provider's, 0 to 10, for sorting, rules, Top Rated, Jellyfin's `CommunityRating` and a page's outside score. One from no votes (TMDB's 0 for a title nobody has rated) isn't kept, and a refresh without a score keeps the one kept; the provider the audience rating is from is kept with it (`details.audience_provider`) |
 | `status` | `show`, `podcast` | Continuing, ended, canceled |
 | `extra_type` | `extra` | |
 | `origin` | all | `provider` (matched online), `owners_own`, or `unidentified` |

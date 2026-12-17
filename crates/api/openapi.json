@@ -35641,7 +35641,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Its provider's audience rating, 0 to 10, once matched and when\nsomeone has voted: what a page shows as an outside score, naming\n`audience_provider`."
+            "description": "Its provider's audience rating, 0 to 10, once matched (none from no\nvotes, catalog.md#fields): what a page shows as an outside score,\nnaming `audience_provider`."
           },
           "audience_votes": {
             "type": [
