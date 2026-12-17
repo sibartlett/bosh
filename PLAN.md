@@ -39,6 +39,7 @@ overview it meets, and its opening says what of it is built. Status as of 2026-1
 |---|---|---|
 | [overview.md](specs/overview.md) | Goals, media, quality targets, requirements, architecture, glossary | Draft |
 | [practices.md](specs/practices.md) | How it's built: what comes from Pley, the repository, Rust, migrations, API stability, testing, CI, versions, releases, security reports, docs, review | In use |
+| [user-documentation.md](specs/user-documentation.md) | Public guides for watching and running Bosh, search, publishing and verification | Design |
 | [hand-checks.md](specs/hand-checks.md) | Checks run by hand on real machines (Synology, Linux, Windows, Raspberry Pi, Mac, network shares, clients), and where their results go | Draft; none run yet |
 | [ops.md](specs/ops.md) | Running the server: the programs, platforms, ports, configuration, the data folder and keys, backups, restoring, moving to another computer, upgrades, starting and stopping, logs, health, metrics, disk space, the command line, support bundles, no telemetry | Partly built |
 | [catalog.md](specs/catalog.md) | Libraries, works of every kind, files and copies, availability and wants, ids, metadata sources, people's data, access | Partly built |
