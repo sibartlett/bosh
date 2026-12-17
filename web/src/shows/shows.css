@@ -40,7 +40,6 @@ html:not(.tv) .tv-start-status {
 
 .episodes {
   container-type: inline-size;
-  padding: 0 var(--inset, clamp(12px, 2vw, 30px));
   margin-block: var(--space-section);
 }
 .episodes-head {

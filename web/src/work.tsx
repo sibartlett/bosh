@@ -266,7 +266,7 @@ function Loaded({ work }: { work: WorkDetail }) {
         ]}
       />
       {work.kind === "movie" && <PartOf work={work.id} />}
-      <CastRow work={work} />
+      <CastRow work={work} kind="movie" />
       <MoreLikeThis work={work} />
       <InCollections work={work.id} libraryKind={work.library?.kind} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && (
@@ -691,7 +691,8 @@ export function PlaybackLine(props: {
         {offlineWords && <span className="off">{`(${offlineWords})`}</span>}
       </Fragment>
     ) : null,
-    audio ? audioLabel(audio) : null,
+    // The menu says which track is the original; the line says what plays.
+    audio ? audioLabel({ ...audio, original: false }) : null,
     copy.subtitle_tracks.length === 0 ? null : subtitlesWords,
   ].filter(Boolean);
   /** Where a copy is: its folder, once the libraries' folders are known. */

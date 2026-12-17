@@ -249,6 +249,46 @@ test("a sparse film's details have only what it has, and no row of faces", async
   expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
 });
 
+test("a film whose only people are its bylines' has no Cast & crew row, its director a link", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        credits: [{ person: "p3", name: "Christopher Nolan", role: "director", photo: photo("p3") }],
+      },
+    }),
+  });
+  start("/works/w1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  expect(within(details).getByRole("link", { name: "Christopher Nolan" }).getAttribute("href")).toBe("/people/p3");
+  expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /See all/ })).toBeNull();
+});
+
+test("How it plays doesn't say a track is the original, which its menu does", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: {
+        ...tenet,
+        copies: [
+          {
+            ...tenet.copies[0],
+            audio: 1,
+            audio_tracks: [
+              { id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true, original: true },
+            ],
+          },
+        ],
+      },
+    }),
+  });
+  start("/works/w1");
+  await waitFor(() => expect(document.querySelector(".play-settings")?.textContent).toMatch(/English 5\.1/));
+  expect(document.querySelector(".play-settings")?.textContent).not.toMatch(/Original/);
+});
+
 test("More like this is a shelf of poster cards, left out when there's nothing like it", async () => {
   const card = (id: string, title: string, year: number) => ({
     id,

@@ -922,7 +922,8 @@ is. The hero is unchanged ([Title logos](#title-logos)).
 - **One rhythm.** The details sit right under the hero (28px; 20px on
   phones). After them every part of the page is a row: its heading at
   `subheading`, its link ("See all 29") and paging buttons on the right,
-  then the row, with `space-section` between rows and no rules. Episodes,
+  then the row, with `space-section` between rows and no rules, every
+  row on the same left edge (Episodes has no inset of its own). Episodes,
   Extras and Cast & crew used to be page sections at `heading` with a
   rule above; now they're rows like Home's. Only **Copies and files**
   keeps its rule: it's a fold for administrators, not one of the page's
@@ -971,7 +972,10 @@ is. The hero is unchanged ([Title logos](#title-logos)).
 - **Cast & crew** is a row of faces: the cast in billing order, then the
   directors, writers and creators (at most four), 20 in all, each person
   once (who acts in what they made shows their part); producers and the
-  rest wait in See all, and lead the row only when there's no one else. Each face is round (people are round in
+  rest wait in See all, and lead the row only when there's no one else.
+  A row with no cast that only repeats the bylines (a film with only its
+  director) is left out, See all with it: the byline is the way to them.
+  Each face is round (people are round in
   Bosh, works are rectangular), 100 to 132px wide (92px on phones), with
   the name in `md` and the character or jobs in `sm` `media-meta`, each
   at most two lines. A person with no photo gets their initials in the

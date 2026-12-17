@@ -139,6 +139,17 @@ function Byline({
   );
 }
 
+/** The roles a page's bylines name, besides Starring. */
+const BYLINED = { movie: ["director", "writer"], show: ["creator"] } as const;
+
+/** Whether a row of faces has no cast and only people the bylines already name. */
+function onlyBylines(credits: readonly Credit[], row: readonly { person: string }[], kind: "movie" | "show"): boolean {
+  if (credits.some((c) => c.role === "cast")) return false;
+  const roles: readonly string[] = BYLINED[kind];
+  const named = new Set(credits.filter((c) => roles.includes(c.role)).map((c) => c.person));
+  return row.every((face) => named.has(face.person));
+}
+
 /** The bylines a page leads with: a film's director, writers and stars; a show's creators and stars. */
 export function bylines(work: { id: string; title: string; credits: readonly Credit[] }, kind: "movie" | "show") {
   // Each person once (an actor credited twice is one of the three).
@@ -309,11 +320,22 @@ export function faces(credits: readonly Credit[]): { row: Entry[]; total: number
   return { row, total: all.length, more: all.some((e) => !faced.has(e.person)) };
 }
 
-/** Cast & crew: a row of faces, each opening the person; See all opens the full list. */
-export function CastRow({ work }: { work: { id: string; title: string; credits: readonly Credit[] } }) {
+/**
+ * Cast & crew: a row of faces, each opening the person; See all opens the
+ * full list. Left out, See all with it, when it has no cast and only
+ * faces the bylines already name.
+ */
+export function CastRow({
+  work,
+  kind,
+}: {
+  work: { id: string; title: string; credits: readonly Credit[] };
+  kind: "movie" | "show";
+}) {
   const { t } = useTranslation("work");
   if (work.credits.length === 0) return null;
   const { row, total, more } = faces(work.credits);
+  if (onlyBylines(work.credits, row, kind)) return null;
   return (
     <Shelf
       title={t("credits.title")}

@@ -1017,8 +1017,10 @@ What it shows and in what order comes with the work from the server:
     directors, writers and creators, 20 at most, each person once (who
     acts in what they made shows their part), or with neither, the crew;
     each a face (or initials) with the name and the character or jobs,
-    opening the person's page; **See all**, when it lists someone the
-    row doesn't, opens the full list, searchable past 24,
+    opening the person's page; left out, See all with it, when it has
+    no cast and only people the bylines already name (a film with only
+    its director); **See all**, when it lists someone the row doesn't,
+    opens the full list, searchable past 24,
     as a page of its own (`/works/{id}/cast`), which Back from a person
     returns to.
   - **More like this**: the provider's recommendations and similar
@@ -1028,7 +1030,8 @@ What it shows and in what order comes with the work from the server:
     set Part of shows; none, and the row is left out.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
-  English 5.1 · Subtitles off"), and opens one menu to change them:
+  English 5.1 · Subtitles off"; the audio's original mark is left to the
+  menu), and opens one menu to change them:
   - **Copy**, when there are several, starting with "Best for each
     device", where the server chooses. Watchers see each copy in plain
     words (its resolution, its edition when they differ, and what it's
