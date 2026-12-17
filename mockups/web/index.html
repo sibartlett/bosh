@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="proxies.css" />
   <link rel="stylesheet" href="downloads.css" />
   <link rel="stylesheet" href="logos.css" />
+  <link rel="stylesheet" href="title-body.css" />
   <link rel="stylesheet" href="mock.css" />
   <link rel="stylesheet" href="rail.css" />
   <link rel="stylesheet" href="tv.css" />
@@ -9465,7 +9466,7 @@
           "show-slow-horses": "A team of MI5 misfits works under the exasperating Jackson Lamb.",
         }[item.id] || item.summary;
       return `<div class="hero-copy"${index ? " inert" : ""}>
-     <h2 class="hero-title"><a href="${item.href}">${escapeText(item.title)}</a></h2>
+     <h2 class="hero-title">${escapeText(item.title)}</h2>
      <p class="film-meta">${escapeText(item.meta)}</p>
      ${excerpt ? `<p class="summary" dir="auto">${escapeText(excerpt)}</p>` : ""}
      <div class="hero-actions"><a class="detail-link" href="${item.href}">Details</a></div>
@@ -10355,4 +10356,5 @@
   <script src="moving-in.js"></script>
   <script src="downloads.js"></script>
   <script src="logos.js"></script>
+  <script src="title-body.js"></script>
 </html>

@@ -1,0 +1,252 @@
+/* A film's and a show's page below the hero (DESIGN.md#below-the-hero;
+   title-body.js). One rhythm: the details right under the hero, then
+   every row as a shelf (a `subheading`, its link, its row), the same
+   space between each, no rules. */
+
+/* ---------- One shelf style for every row ---------- */
+.lo-body :is(.movie-shelf, .episodes, .lo-where, .adm-files) {
+  margin: 0 0 var(--space-section);
+}
+.lo-body :is(.movie-shelf, .episodes) h2,
+.lo-body .lo-where h2,
+.lo-body .movie-shelf.extras h2 {
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
+}
+/* No rules between rows: the space does it. Copies and files keeps its
+   rule, as a fold that isn't one of the page's rows. */
+.lo-body .episodes {
+  border-top: 0;
+  padding-top: 0;
+}
+.lo-body .bs-strip {
+  margin-top: 0;
+}
+.lo-body .movie-shelf.extras {
+  margin-top: 0;
+}
+.lo-body .heading {
+  gap: 12px;
+}
+.lo-body .movie-shelf .heading > a {
+  margin-left: auto;
+}
+.lo-body .heading:has(.shelf-controls) > a {
+  margin-left: auto;
+}
+.lo-body .heading .lo-slot + .shelf-controls,
+.lo-body .heading h2 + .shelf-controls {
+  margin-left: auto;
+}
+
+/* ---------- The details: tagline and bylines beside the facts ---------- */
+/* On a wide screen the hero holds the story and actions: the sheet under
+   it held only the byline and side facts, now the details. */
+@media (min-width: 681px) {
+  .title .film-sheet.b-sheet.b-hero:has(+ .lo-about):not(:has(.unmatched, .notice)) {
+    display: none;
+  }
+}
+.lo-about {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px clamp(32px, 5vw, 72px);
+  align-items: start;
+  margin: 28px 0 var(--space-section);
+}
+.lo-about.no-lead {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lo-lead {
+  display: grid;
+  gap: 10px;
+  max-width: 60ch;
+}
+.lo-lead .sheet-byline {
+  margin: 0;
+  text-wrap: pretty;
+  color: var(--color-ink-soft);
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+.lo-tagline {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.lo-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
+  gap: 16px 28px;
+  margin: 0;
+}
+.lo-about.no-lead .lo-facts {
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 230px));
+}
+.lo-facts div {
+  min-width: 0;
+}
+/* Picture and sound is a line, not a word: it takes two columns where there are two. */
+.lo-facts .lo-wide {
+  grid-column: span 2;
+}
+.lo-facts dt {
+  margin: 0 0 3px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.lo-facts dd {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.4;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.lo-of {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Cast & crew: a row of faces ---------- */
+.lo-body .movie-shelf .lo-faces,
+.lo-faces {
+  list-style: none;
+  margin-block: 0;
+  grid-auto-columns: clamp(100px, 9vw, 132px);
+  gap: 18px;
+}
+.lo-faces li {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.lo-face {
+  display: grid;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+.lo-face :is(img, .lo-initials) {
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  background: var(--color-tint-soft);
+}
+.lo-initials {
+  display: grid;
+  place-items: center;
+  color: var(--color-ink-soft);
+  font-family: var(--font-display);
+  font-size: clamp(26px, 2.4vw, 36px);
+}
+.lo-face strong {
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.lo-face small {
+  font-size: var(--text-sm);
+  color: var(--color-media-meta);
+  line-height: 1.35;
+}
+.lo-face :is(strong, small) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.lo-face:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lo-face:focus-visible {
+  outline: 0;
+}
+.lo-face:focus-visible :is(img, .lo-initials) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* ---------- Extras: the mockup marks the slot ---------- */
+.lo-slot {
+  padding: 3px 9px;
+  border: 1px dashed var(--color-line-strong, var(--color-line));
+  border-radius: var(--radius-full);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* ---------- Where to watch: words, not buttons ---------- */
+.lo-where p {
+  margin: 0;
+}
+.lo-where p:first-of-type {
+  margin: var(--space-stack) 0 6px;
+  font-size: var(--text-md);
+  color: var(--color-ink);
+}
+.lo-how {
+  color: var(--color-ink-soft);
+}
+.lo-source {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+/* ---------- See all: Cast & crew as a page ---------- */
+.lo-cast-page .lo-credits {
+  border-top: 0;
+  padding-top: 8px;
+}
+.lo-cast-page .lo-credits h1 {
+  margin: 0;
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 680px) {
+  .lo-about {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 20px;
+  }
+  .lo-facts,
+  .lo-about.no-lead .lo-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+  }
+  .lo-body .movie-shelf .lo-faces {
+    grid-auto-columns: 92px;
+    gap: 14px;
+  }
+  .lo-face strong {
+    font-size: var(--text-sm);
+  }
+  .lo-face small {
+    font-size: var(--text-xs);
+  }
+  /* The phone keeps its story on the page; the details follow it. */
+  .lo-body .film-sheet.b-sheet .sheet-side {
+    display: none;
+  }
+}
+
+/* ---------- TV and a controller: the ring goes round the face, as a
+   card's goes round its poster, and the name takes its color. ---------- */
+html:is(.tv, .pad) .lo-face:focus {
+  outline: 0;
+}
+html:is(.tv, .pad) .lo-face:focus :is(img, .lo-initials) {
+  outline: 4px solid var(--color-focus);
+  outline-offset: 4px;
+}
+html:is(.tv, .pad) .lo-face:focus strong {
+  color: var(--color-primary-strong);
+}

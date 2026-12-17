@@ -171,7 +171,7 @@
     return [...scope().querySelectorAll(focusable)].filter(
       (el) =>
         el !== from &&
-        !el.closest(".skip-link, .shelf-controls, .feature-controls, .home-feature .hero-title") &&
+        !el.closest(".skip-link, .shelf-controls, .feature-controls") &&
         shown(el) &&
         (inMock ? el.closest("details.mock") : !el.closest("details.mock")),
     );

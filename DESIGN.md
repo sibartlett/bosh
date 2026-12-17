@@ -342,8 +342,8 @@ in the display face:
 |---|---|---|
 | `display` | 56 → 96 | The Home hero's title only |
 | `title` | 36 → 64 | Every page's title: a library, a work, My List |
-| `heading` | 26 → 40 | A page's section headings (Cast & crew, Episodes, Extras), not shelves; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
-| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, so the posters lead; menu headings, collection labels, serif body text |
+| `heading` | 26 → 40 | A work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
+| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, and every row below a work's hero (Episodes, Cast & crew, Extras), so the posters lead; a work's tagline; menu headings, collection labels, serif body text |
 
 Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
 and balance; numbers that change in place (times, counts) are tabular.
@@ -621,12 +621,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   that opened them. On TV the action row scrolls just far enough to keep
   Play and its focus ring visible when a title wraps. The hero holds the
   `title` (or logo) and facts, and on wide screens the synopsis and
-  actions too; below it come the byline and the side facts, then the
-  page's rows. On phones the actions, story and side facts follow the
-  band on the page's surface. The side facts
-  don't repeat the actions: no copy (the playback line has it) and
-  Watch status only once it's watched (the bar under Resume says the
-  rest).
+  actions too; below it come the details (tagline, bylines and facts),
+  then the page's rows ([Below the hero](#below-the-hero)). On phones the
+  actions and story follow the band on the page's surface, then the
+  details. The facts don't repeat the actions: Watch status only once
+  it's watched (the bar under Resume says the rest).
   One action is filled (Play or Resume); the rest are quiet, `ink-soft`
   with their icons, and no more than three sit beside it: My List, the
   rating, and **More**. A show has no Follow beside them: adding it to My
@@ -737,7 +736,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   playback line instead: "You're caught up. S2 E5, “Go Time!”, arrives
   tomorrow." or "You've watched every episode." On a TV, a show part
   way through an episode gets From the start after Play, as a film does.
-  A show's side facts keep **Watched** ("27 of 36 episodes") in every
+  A show's facts keep **Watched** ("27 of 36 episodes") in every
   state, since the bar under Play is one episode's; and, when the library
   lacks some aired episodes, **In the library** ("18 of 20 aired
   episodes").
@@ -810,8 +809,8 @@ only its top bar's small title, so it shows no logo.
     Play and its quiet actions in one row (when they can't all fit, as
     on a TV with From the start, the quiet ones take a row of their own
     under Play, never a half-wrapped row), and the playback line. Below
-    the hero, the byline (Directed by, Starring) and the side facts
-    (Released, Watched) sit in one row, then Cast & crew or Episodes.
+    the hero come the details, then the rows ([Below the
+    hero](#below-the-hero)).
     The hero's height follows the screen, 38% of the width between 400
     and 640px and at most 72% of the height (on a TV, divided by its
     1.5 zoom), and grows with what it holds. What the night covers is
@@ -899,10 +898,10 @@ only its top bar's small title, so it shows no logo.
   (`?logoload=wait|slow|fail`).
 - **For screen readers** the heading is always the title as text, kept
   in the heading while the logo shows; the logo is `alt=""`, so the name
-  never waits on a picture. In the carousel the title's link wraps the
-  logo, and its focus ring goes around the logo's box (8px out,
-  `radius-sm`). On a TV the logo is no stop: focus lands on **Details**
-  in the carousel and on Play on a work's page, as without one.
+  never waits on a picture. In the carousel the title is a heading, not
+  a link: **Details** is the slide's one link and holds its focus ring,
+  so the logo has none. On a TV focus lands on **Details** in the
+  carousel and on Play on a work's page, as without a logo.
 - **Choose artwork** gets a **Logo** tab after Poster and Backdrop: each
   logo the provider offers on a night tile, as it shows over art, with
   its tone, size and language ("Light · 612 × 236 · Automatic choice";
@@ -910,6 +909,115 @@ only its top bar's small title, so it shows no logo.
   ("The title as text"), drawn as the serif title on night; then Add a
   picture (a PNG, see-through around the words). More's item says
   "Poster, backdrop and logo".
+
+### Below the hero
+
+What follows a film's or show's hero (`index.html#title/film-521035514`,
+`#show/show-slow-horses`; the **The page below the hero** group in Mockup
+states holds every state, and `?body=before` shows the page as it was).
+The page reads from this work out to others: first what it is and who's
+in it, then what goes with it, then what's like it, then where else it
+is. The hero is unchanged ([Title logos](#title-logos)).
+
+- **One rhythm.** The details sit right under the hero (28px; 20px on
+  phones). After them every part of the page is a row: its heading at
+  `subheading`, its link ("See all 29") and paging buttons on the right,
+  then the row, with `space-section` between rows and no rules. Episodes,
+  Extras and Cast & crew used to be page sections at `heading` with a
+  rule above; now they're rows like Home's. Only **Copies and files**
+  keeps its rule: it's a fold for administrators, not one of the page's
+  rows. A row with nothing in it is left out, never an empty state.
+- **A film's order**: the details, **Part of** (its box set: [Box
+  sets](#box-sets)), **Cast & crew**, **Extras**, **More like this**,
+  **In collections**, **Where to watch**, then **Copies and files** for
+  administrators. Part of comes first because it can change what someone
+  watches tonight (the first film before this one).
+- **A show's order**: the details, **Episodes**, **Cast & crew**,
+  **Extras**, **More like this**, **In collections**, **Where to watch**.
+  Episodes stays first: it's what a show's page is for, and Play's
+  episode is in it.
+- **The details** are two columns on wide screens, the lead on the left
+  (5 parts) and the facts on the right (7 parts), one column on phones:
+  - *The lead*: the tagline in the serif at `subheading`, `ink` (none
+    when the work has none), then the bylines, each a sentence of linked
+    names at `base` in `ink-soft`: Directed by, Written by and Starring
+    (the first three cast) for a film; Created by and Starring for a
+    show. On a wide screen the story is in the hero above, so the tagline
+    reads as a line under it; on a phone the story comes first, after the
+    actions, then the tagline.
+  - *The facts*: a grid of term and value (`xs` `muted` over `base`
+    `ink`), as many columns of at least 170px as fit (two on phones), in
+    this order, each only when there's a value: **Released** (a show:
+    **First aired**, **Status**: Continuing, Ended or Canceled, and
+    **Network**), **Studio** or Studios, **Country** or Countries,
+    **Original title** (only when it isn't the title, in its own
+    language: `lang`), **Original language** (only when it isn't the
+    library's), **TMDB score** ("7.2 out of 10 · 22k votes", the source
+    named and no star, since the star among the actions is the profile's
+    own), **Picture and sound**, two columns wide, and for a show
+    **Watched** and **In the library**, and for a film **Watch status**
+    once it's watched.
+  - *Picture and sound* is for everyone, in plain words: what the library
+    holds, not what will play (the playback line in the hero says that).
+    Each copy's picture, best first, then the languages it can be heard
+    in and audio description when there is one: "4K HDR, 1080p · English
+    and French 5.1 · Audio description". Format names (Dolby Vision,
+    HDR10, codecs, bit rates) stay in Copies and files.
+  - *A sparse work* (`?body=sparse`) has only what it has: no lead, the
+    facts in fixed 230px columns so two facts don't spread across the
+    page (Released and Picture and sound, for a film with nothing else).
+    The page is then the hero, a line of facts and, for administrators,
+    Copies and files; it doesn't pad itself out.
+- **Cast & crew** is a row of faces: the cast in billing order, then the
+  directors, writers and creators (at most four), 20 in all; producers
+  and the rest wait in See all. Each face is round (people are round in
+  Bosh, works are rectangular), 100 to 132px wide (92px on phones), with
+  the name in `md` and the character or jobs in `sm` `media-meta`, each
+  at most two lines. A person with no photo gets their initials in the
+  serif on `tint-soft`. The whole card is one link to the person; its
+  focus ring goes round the face (3px out; 4px on a TV, where the name
+  takes `primary-strong`, as a poster card's does). The heading's link
+  says **See all 29** when there are more than the row shows.
+- **See all** opens the full list as a page of its own
+  (`#title/film-521035514/cast`): "← The Hunger Games", **Cast & crew**
+  as the page's `title` with its count, the search field past 24
+  credits, then Cast and Crew in columns, every row a link with its
+  chevron (the list the page used to hold, unchanged). A page, not a
+  dialog, so opening a person and coming back returns to the list where
+  it was, and a TV's Back works as everywhere else.
+- **Extras** is a slot: the owner hasn't decided what extras and
+  trailers are. The row sits after Cast & crew, 16:9 stills with the
+  name and length, as a show's extras are today; the mockup marks it
+  "Slot · undecided".
+- **More like this** (built in RW1): TMDB's recommendations and similar
+  titles that are in the libraries and that the profile may see, best
+  first, at most 20, as poster cards like Home's. Films for a film, shows
+  for a show. With none, the row is left out (`?like=none`), as Home
+  leaves out an empty row: a sentence saying there's nothing like it
+  would only take the place of the next row.
+- **In collections** is the shelf of collection covers it already was,
+  at the row's heading size.
+- **Where to watch** is words, not buttons: each service in `ink` with
+  how ("Northlight+ with a subscription · Reelbox to rent or buy"), then
+  "Elsewhere, in the United States, from JustWatch" in `xs` `muted`. It
+  sits last before Copies and files, as it's about watching somewhere
+  other than here. Left out when there are none, or when an
+  administrator turned it off.
+- **TV**: every row is a shelf like Home's, reached with Down; a face is
+  a stop like a poster, and See all is reached as a shelf's own link is
+  (Up from the row). The details hold no stops but the bylines' names.
+- **Phones**: the night band (logo or title, facts) and the actions are
+  one block in the client (`WorkHero`), so a menu or sheet opened from
+  the actions lives through a turn of the phone. That fixes only that the
+  actions follow the band, which this order keeps: band, actions, story,
+  the details, then the rows. Nothing below the hero needs to sit between
+  them, so it doesn't matter to this page.
+- **The facts line in the hero** is one piece for films and shows, built
+  once (today each page builds its own): the year (a show's years,
+  "2022–2026"), the length (a film's runtime; a show's seasons, a link to
+  Episodes), the age rating in its box, up to two genres, then the
+  profile's state (Watched; a show's Following). The original title
+  leaves it for the details.
 
 ### Person page
 
@@ -1011,7 +1119,7 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   "12 of 24 episodes"), isn't next up and isn't marked with its season;
   its own toggle marks it. A season only partly here says so in its
   summary ("10 episodes · 2024–2025 · 2 not in the library",
-  `#show/show-silo/season-2`), and the side facts add In the library.
+  `#show/show-silo/season-2`), and the facts add In the library.
 - **Two episodes in one file** with no chapters to split them are one
   row, numbered "1–2", the titles joined with a slash, the runtime the
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
@@ -1053,7 +1161,7 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   the first scan runs), its episodes numbered rows from their files. For
   administrators the notice ends "Choose the match from More, or with the
   others in Needs a match", linked, and More holds Choose the match and
-  Scan its folder; its side facts give the folder and how many episodes.
+  Scan its folder; its facts give the folder and how many episodes.
   To others its details are on the way.
 
 ### Collections and playlists
@@ -1230,8 +1338,8 @@ but plainly a collection of films. Administrators also read what keeps it, under
 - **Change the order** turns the grid into the ordered list ([Reordering a
   list](#reordering-a-list)) with "Drag a film, or use its arrows.
   Changes save as you go, and everyone sees the new order." and **Done**.
-- A work's page lists the collections it's in after its cast, as a shelf
-  of their posters, "In a collection" or "In collections"
+- A work's page lists the collections it's in after More like this, as a
+  row of their covers, "In a collection" or "In collections"
   (`#title/film-521035514`). Its box set isn't one of them: it has its
   own strip ([Box sets](#box-sets)).
 
@@ -1607,8 +1715,8 @@ people make.
   (`?bs=hidden#box-set/home-alone`).
 
 **On a film's page** (`#title/film-521035514`): "Part of **The Hunger
-Games Collection**" right under the details, above the cast, at the shelf
-heading's size, the set's name a link to its page, and "2 of 6 films"
+Games Collection**" right under the details, the first row, above the
+cast, at the row heading's size, the set's name a link to its page, and "2 of 6 films"
 beside it in `muted`. Under it, a shelf of the films here only, in release
 order, smaller than a library's (`clamp(112px, 11vw, 150px)`): this film
 outlined in `primary-soft` with "2012 · This film" in `primary-strong`,
@@ -5339,6 +5447,12 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
+- **Below a work's hero** ([Below the hero](#below-the-hero)), each drawn
+  as recommended: Part of before Cast & crew; round faces, not portrait
+  cards; See all as a page, not a dialog; the tagline under the hero, not
+  in it; Picture and sound as what the library holds, not the one copy
+  that plays; an empty More like this left out; Where to watch kept, last,
+  as words; every row at `subheading` with no rules.
 - **A work's page on wide screens** ([Title logos](#title-logos)): the
   synopsis and actions in the hero (recommended, the mockup's default),
   or two columns under a hero holding only the title and facts
