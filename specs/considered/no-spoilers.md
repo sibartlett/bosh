@@ -80,6 +80,10 @@ picture.
 - **A person's page** leaves out the hidden episodes they're credited in,
   for a reality show; the show itself stays listed.
 - Seek previews inside the episode playing stay.
+- **Jellyfin's apps** hide the same way, since a profile turns this on to be
+  safe on every screen: the blurred thumbnail, no overview, and "Episode 7"
+  and no cast for reality shows. They can't reveal one item, so there an
+  episode shows once it's seen (played past its first minute).
 
 ## How it's built
 
@@ -92,9 +96,9 @@ picture.
   with the resized pictures in `cache/pictures`, so Clean-up and the
   picture cache's limits treat them as they do the others.
 - **Every picture route** serves a hidden episode's blurred thumbnail to
-  the profile: `/api/v1`'s artwork by the work's id, as well as an answer's
-  addresses. The blurred picture has its own tag. Asked for by the real
-  still's tag, the answer for a profile it's hidden from is a temporary
+  the profile: `/api/v1`'s artwork by the work's id, the
+  Jellyfin-compatible `Images`, and an answer's addresses. The blurred
+  picture has its own tag. Asked for by the real still's tag, the answer for a profile it's hidden from is a temporary
   redirect (`307`, `private, no-store`, as it depends on the profile) to
   the blurred tag's address, never blurred bytes under the real tag, which
   is cached a year ([catalog.md](../catalog.md#artwork)). The real still is
@@ -118,11 +122,3 @@ picture.
   previews.
 - Posters and summaries of later seasons (an all-stars season names who
   comes back).
-
-## Open questions
-
-- **The Jellyfin-compatible API**: Jellyfin's apps can't reveal one item.
-  Recommended: the same hiding there (its `Images` served as above, no
-  overview, "Episode 7" for reality shows), since a profile turned it on to
-  be safe on every screen; an episode is seen by playing it past its first
-  minute.
