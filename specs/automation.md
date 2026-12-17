@@ -218,8 +218,12 @@ whom:
   whether a label limit would let through a title it doesn't have, and
   leaving out the titles it holds but hides would let the profile compare
   with TMDB and see what's kept from it. A limited profile's Discover,
-  search and pages show only what it may see here. Letting limited
-  profiles ask is an [open question](#open-questions).
+  search and pages show only what it may see here. Limited profiles
+  don't ask for titles that aren't here in phase 8, and wait for a
+  household that needs it (decided by the owner, #642): one whose only
+  limit is an age limit could be checked against TMDB's certification
+  for the server's country, but a label limit would still keep every
+  title that isn't here from it.
 - **A title the server has**, whether or not the profile sees it, is
   never shown or asked for as one that isn't here: TMDB's results are
   matched to works by their TMDB id first.
@@ -236,7 +240,10 @@ whom:
   Posters come through the server, as every picture does, never from the
   browser to TMDB. Search everywhere asks TMDB once per query sent;
   Discover's lists once a day for the server.
-- How they're stored is an [open question](catalog.md#open-questions).
+- **Kept as TMDB references** until asked for, not as works
+  ([catalog.md](catalog.md#availability-and-wants)).
+- **Not in the Jellyfin-compatible API**
+  ([jellyfin.md](jellyfin.md#not-offered)): asking is the web client's.
 
 ## Under consideration
 
@@ -282,11 +289,4 @@ so the design leaves room:
 
 ## Open questions
 
-- **Limited profiles asking.** Titles that aren't here show only to
-  profiles whose access is the whole server
-  ([Titles that aren't here](#titles-that-arent-here)), so a limited
-  profile with the Wanting limit on has nowhere to ask from. It could ask
-  where an age limit is its only limit, checked against TMDB's
-  certification for the server's country, an unrated title as its choice
-  for unrated works; a label limit would still keep everything that isn't
-  here from it. Recommended: leave it until a household asks.
+None.

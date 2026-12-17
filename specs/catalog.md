@@ -335,6 +335,14 @@ A work's state on this server comes from two places:
   changes them. In version 1 only Live TV's recording rules want works;
   from phase 7, people's own wants and Radarr and Sonarr connections do
   too, requests from phase 8, and downloads would if taken on.
+- **Titles that aren't here** (phase 8): what Search everywhere,
+  Discover, a person's other work and More like this show of titles the
+  server has no copy of ([automation.md](automation.md#titles-that-arent-here))
+  are kept as TMDB references, not works, so browsing doesn't fill the
+  catalog. One opens as a page drawn from the reference, and My List can
+  hold one. It becomes a work only when asked for, belonging to the
+  library its request goes to, and goes as
+  [When works go](#when-works-go) says (decided by the owner, #642).
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
@@ -1595,13 +1603,4 @@ since a number knows to read it again.
 
 ## Open questions
 
-- **Titles that aren't here.** Search everywhere, Discover, a person's
-  other work and More like this show titles the server has no copy of
-  ([automation.md](automation.md#titles-that-arent-here)). Either each
-  becomes a work without copies when first shown (the catalog already
-  keeps works without files: missing episodes, wanted works), or they're
-  kept as TMDB references (My List can hold one), opened as a page drawn
-  from the reference, and become works only when asked for.
-  Recommended: references, so browsing, opening included, doesn't fill
-  the catalog. A work made that way belongs to the library its request
-  goes to, and goes as [When works go](#when-works-go) says.
+None at the moment.
