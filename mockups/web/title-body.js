@@ -57,6 +57,7 @@
       countries: ["United Kingdom", "Germany"],
       language: "German",
       original: "Die Schafsdetektive",
+      lang: "de",
       score: [6.9, "870"],
     },
     "show-slow-horses": {
@@ -116,7 +117,7 @@
       add(f.studios?.length > 1 ? "Studios" : "Studio", f.studios && esc(f.studios.join(", ")));
     }
     add(f.countries?.length > 1 ? "Countries" : "Country", f.countries && esc(f.countries.join(", ")));
-    if (f.original) add("Original title", `<span lang="de">${esc(f.original)}</span>`);
+    if (f.original) add("Original title", `<span lang="${f.lang}">${esc(f.original)}</span>`);
     // Only when it isn't the library's language (English here).
     if (f.language && f.language !== "English") add("Original language", f.language);
     // An outside score is named by where it's from, never a star: the star is the profile's own.
@@ -251,14 +252,14 @@
     if (show) {
       cards = shows
         .filter((s) => s.id !== id && s.genres.some((g) => show.genres.includes(g)))
-        .slice(0, 12)
+        .slice(0, 20)
         .map(showEntry);
     } else {
       const film = films.find((f) => f[0] === id);
       const own = filmCredits[id];
       const same = films.filter((f) => f[0] !== id && f[3] === film[3]);
       const rest = films.filter((f) => f[0] !== id && f[3] !== film[3] && filmCredits[f[0]]?.rating === own.rating);
-      cards = [...same, ...rest].slice(0, 12).map(entry);
+      cards = [...same, ...rest].slice(0, 20).map(entry);
     }
     if (!cards.length) return "";
     return `<section class="movie-shelf lo-like" aria-labelledby="lo-like-h"><div class="heading"><h2 id="lo-like-h">More like this</h2>${shelfControls("More like this")}</div><div class="poster-row">${cards.join("")}</div></section>`;
@@ -323,8 +324,16 @@
     return t.content.firstElementChild;
   }
 
+  // Placeholder works (waiting for a match, or not fetched yet: states.js)
+  // keep their own page, and nothing is drawn while the page is loading.
+  const leaveAlone = (id) =>
+    window.boshPlaceholderKind?.(id) ||
+    view.getAttribute("aria-busy") === "true" ||
+    view.querySelector(".raw-sheet") ||
+    (id.startsWith("film-") && !filmCredits[id]);
   renderHooks.push((parts) => {
     const [route, id, sub] = parts;
+    if (id && leaveAlone(id)) return;
     if ((route === "title" || route === "show") && id && sub === "cast") return castPage(id, route);
     if ((route === "title" || route === "show") && id) body(route, id);
   });

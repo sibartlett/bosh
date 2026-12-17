@@ -218,9 +218,10 @@
       if (key === "ArrowLeft") return all.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ?? null;
     }
     const shelf = from.closest(".movie-shelf");
-    if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
+    if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card, .lo-face")) {
       const cards = all.filter(
-        (el) => shelf.contains(el) && el.matches(".entry, .resume-card") && !el.matches("[aria-disabled=true]"),
+        (el) =>
+          shelf.contains(el) && el.matches(".entry, .resume-card, .lo-face") && !el.matches("[aria-disabled=true]"),
       );
       const adjacent = closest(from, key, cards);
       if (adjacent || key === "ArrowRight") return adjacent;
@@ -256,7 +257,7 @@
       let found = closest(from, key, set);
       if (
         vertical &&
-        found?.matches(".entry, .resume-card") &&
+        found?.matches(".entry, .resume-card, .lo-face") &&
         found.closest(".poster-row") !== from.closest(".poster-row")
       )
         return remembered(found);
@@ -332,7 +333,7 @@
             row &&
             r.left >= c.right &&
             el.closest(".movie-shelf")?.contains(row) &&
-            [...row.querySelectorAll(".entry, .resume-card")]
+            [...row.querySelectorAll(".entry, .resume-card, .lo-face")]
               .filter(
                 (card) => card.matches(focusable) && !card.matches(":disabled, [aria-disabled=true]") && shown(card),
               )
@@ -366,7 +367,7 @@
       if (head) lastResult.set(head, { query: location.hash, link: previous });
     }
     const row = previous?.closest(".poster-row");
-    if (row && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
+    if (row && previous.matches(".entry, .resume-card, .lo-face")) lastCard.set(row, previous);
     if (part(el) !== "rail") railReturn = null;
     else if (previous && part(previous) === "page") railReturn = previous;
     el.focus({ preventScroll: true });

@@ -44,7 +44,7 @@
 /* On a wide screen the hero holds the story and actions: the sheet under
    it held only the byline and side facts, now the details. */
 @media (min-width: 681px) {
-  .title .film-sheet.b-sheet.b-hero:has(+ .lo-about):not(:has(.unmatched, .notice)) {
+  .title .film-sheet.b-sheet.b-hero:has(+ .lo-about):not(:has(.state-notice)) {
     display: none;
   }
 }
@@ -80,6 +80,7 @@
   text-wrap: balance;
 }
 .lo-facts {
+  container: lo-facts / inline-size;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
   gap: 16px 28px;
@@ -94,6 +95,12 @@
 /* Picture and sound is a line, not a word: it takes two columns where there are two. */
 .lo-facts .lo-wide {
   grid-column: span 2;
+}
+/* A narrow facts column (one track) gives it the row instead. */
+@container lo-facts (max-width: 380px) {
+  .lo-facts .lo-wide {
+    grid-column: 1 / -1;
+  }
 }
 .lo-facts dt {
   margin: 0 0 3px;

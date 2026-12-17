@@ -10034,13 +10034,15 @@
         searchBox.select();
         return;
       }
-      if (e.target.closest(".credit-link, .person-card") && !location.hash.startsWith("#person/"))
+      // A person opened from a work's credits, faces, bylines or See all comes back there.
+      const personLink = e.target.closest(".credit-link, .person-card, .lo-face, .byline-link");
+      if (personLink && !location.hash.startsWith("#person/"))
         personFrom = {
-          id: (e.target.closest(".credit-link, .person-card").getAttribute("href") || "").split("/")[1],
+          id: (personLink.getAttribute("href") || "").split("/")[1],
           href: location.hash,
           label: location.hash.startsWith("#search")
             ? "Search"
-            : document.querySelector(".sheet-info h1")?.textContent || "Back",
+            : document.querySelector(".sheet-info h1, .lo-cast-page h1")?.textContent || "Back",
         };
       const bioMore = e.target.closest(".bio-more");
       if (bioMore) {
