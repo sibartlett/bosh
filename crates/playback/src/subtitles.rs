@@ -175,7 +175,8 @@ fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a Med
 /// undetermined one only for an undetermined one) and as forced; then the
 /// closest to its tag by RFC 4647 lookup (`zh-Hant-TW`, else `zh-Hant`,
 /// else `zh`: [`crate::language::closeness`]); then of its title, for the
-/// hearing impaired or not, in its codec; then text over pictures, which
+/// hearing impaired or not, in its codec; then not a commentary's (one
+/// chosen is found by its title); then text over pictures, which
 /// needn't be drawn into the video; then the file's default, then the
 /// first.
 fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStream> {
@@ -190,6 +191,7 @@ fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStre
                 t.title.is_some() && t.title == like.title,
                 is_hearing_impaired(t) == like.hearing_impaired,
                 like.codec.as_deref() == Some(t.codec.as_str()),
+                !t.is_commentary(),
                 is_text(t),
                 t.default,
                 -t.index,
@@ -356,6 +358,13 @@ mod tests {
         assert_eq!(chosen(&m, &Wanted::Like(like(&plain)), None), Some(2), "not for the hearing impaired");
         let any_english = TrackLike { language: Some("eng".into()), ..TrackLike::default() };
         assert_eq!(chosen(&m, &Wanted::Like(any_english), None), Some(2), "neither forced nor SDH");
+        // An untitled commentary's subtitles never take the place of the
+        // main ones a choice was like.
+        let mut commentary = subtitle(3, "subrip", "eng");
+        commentary.commentary = true;
+        let main = subtitle(4, "subrip", "eng");
+        let episode = media(vec![commentary, main.clone()]);
+        assert_eq!(chosen(&episode, &Wanted::Like(like(&main)), None), Some(4));
         assert_eq!(chosen(&m, &Wanted::Like(TrackLike::default()), None), Some(4), "undetermined for undetermined");
         let german = TrackLike { language: Some("ger".into()), ..TrackLike::default() };
         assert_eq!(chosen(&m, &Wanted::Like(german), None), None);

@@ -366,12 +366,13 @@ impl MediaStream {
     }
 
     /// Whether its title names it for the hearing impaired: the word `SDH`,
-    /// or "hearing impaired".
+    /// or `hearing` ("Hearing Impaired", "Hearing-Impaired", "Hard of
+    /// Hearing").
     pub fn titled_hearing_impaired(&self) -> bool {
         self.kind != StreamKind::Video
             && self.title.as_deref().is_some_and(|t| {
                 let t = t.to_lowercase();
-                t.split(|c: char| !c.is_alphanumeric()).any(|word| word == "sdh") || t.contains("hearing impaired")
+                t.split(|c: char| !c.is_alphanumeric()).any(|word| word == "sdh" || word == "hearing")
             })
     }
 

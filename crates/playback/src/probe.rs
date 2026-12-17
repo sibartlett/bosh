@@ -798,6 +798,8 @@ mod tests {
         };
         assert!(titled("English SDH").is_hearing_impaired());
         assert!(titled("Hearing Impaired").is_hearing_impaired());
+        assert!(titled("English (Hearing-Impaired)").is_hearing_impaired());
+        assert!(titled("Hard of Hearing").is_hearing_impaired());
         assert!(!titled("Swedish").is_hearing_impaired());
         assert!(!titled("sdhx").is_hearing_impaired());
         let marked = MediaStream { kind: StreamKind::Subtitle, hearing_impaired: true, ..MediaStream::default() };

@@ -374,8 +374,9 @@ Without a track asked for, the server chooses, as Pley does:
   rather than converted (its codec, with no more channels than the device
   decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
-  cheapest to convert; then the one the file marks as the original
-  language (a film's own English over one recorded again); then the
+  cheapest to convert; then one not for the hearing impaired (clearer
+  dialogue, as the file marks it or its title says); then the one the
+  file marks as the original language (a film's own English over one recorded again); then the
   file's default.
 - **The default track keeps a file playing as it is**: on a device that
   plays only a file's default track (`audio_track_switching` false), a
