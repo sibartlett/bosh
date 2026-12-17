@@ -134,9 +134,12 @@ impl Fulfiller for Movies {
     fn title<'a>(&'a self, ids: &'a TitleIds) -> BoxFuture<'a, Result<Option<Title>>> {
         Box::pin(async move {
             let Some(tmdb) = ids.tmdb else { return Ok(None) };
-            let tmdb = tmdb.to_string();
-            let found: Vec<WireMovie> = self.client.get(&["movie"], &[("tmdbId", &tmdb)], ANSWER_AT_MOST).await?;
-            Ok(found.into_iter().next().map(WireMovie::into_title))
+            let query = tmdb.to_string();
+            // A Radarr that doesn't filter answers every movie: what it
+            // answers is checked against what was asked for.
+            let found: Vec<WireMovie> =
+                self.client.get(&["movie"], &[("tmdbId", &query)], TITLES_ANSWER_AT_MOST).await?;
+            Ok(found.into_iter().find(|m| m.tmdb_id == Some(tmdb)).map(WireMovie::into_title))
         })
     }
 
@@ -147,8 +150,13 @@ impl Fulfiller for Movies {
         })
     }
 
-    fn episodes(&self, _title: TitleId) -> BoxFuture<'_, Result<Vec<EpisodeState>>> {
-        Box::pin(std::future::ready(Ok(Vec::new())))
+    /// None, of a movie it has.
+    fn episodes(&self, title: TitleId) -> BoxFuture<'_, Result<Vec<EpisodeState>>> {
+        Box::pin(async move {
+            let id = title.to_string();
+            self.client.get::<Value>(&["movie", &id], &[], ANSWER_AT_MOST).await?;
+            Ok(Vec::new())
+        })
     }
 
     /// From Radarr's own look-up by TMDB id, monitored, searched for at

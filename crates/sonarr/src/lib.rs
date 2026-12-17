@@ -228,7 +228,7 @@ impl Shows {
             .into_iter()
             .filter(|e| match part {
                 Part::Episodes(named) => named.contains(&(e.season, e.number)),
-                Part::Coming => e.airs.is_none_or(|airs| airs > now),
+                Part::Coming => e.season > 0 && e.airs.is_none_or(|airs| airs > now),
                 Part::Whole | Part::Seasons(_) => false,
             })
             .map(|e| e.id)
@@ -273,10 +273,14 @@ impl Fulfiller for Shows {
     /// has.
     fn title<'a>(&'a self, ids: &'a TitleIds) -> BoxFuture<'a, Result<Option<Title>>> {
         Box::pin(async move {
+            // Sonarr may not filter, as older builds don't: what it
+            // answers is checked against what was asked for.
             let found: Vec<WireSeries> = match (ids.tvdb, ids.tmdb) {
                 (Some(tvdb), _) => {
-                    let tvdb = tvdb.to_string();
-                    self.client.get(&["series"], &[("tvdbId", &tvdb)], ANSWER_AT_MOST).await?
+                    let query = tvdb.to_string();
+                    let found: Vec<WireSeries> =
+                        self.client.get(&["series"], &[("tvdbId", &query)], TITLES_ANSWER_AT_MOST).await?;
+                    found.into_iter().filter(|s| s.tvdb_id == Some(tvdb)).collect()
                 }
                 (None, Some(tmdb)) => {
                     let all: Vec<WireSeries> = self.client.get(&["series"], &[], TITLES_ANSWER_AT_MOST).await?;
@@ -309,8 +313,12 @@ impl Fulfiller for Shows {
     }
 
     /// From Sonarr's own look-up by TVDB id (or TMDB id): the whole show
-    /// and its new seasons, what's still to air, or none of it and then
-    /// the seasons or episodes asked for.
+    /// and its new seasons, what's still to air, or the seasons asked for.
+    /// Sonarr reads a show's episodes only after adding it, and then
+    /// monitors them as the add said, over any change made sooner: so
+    /// seasons go in the add itself, and episodes asked for are added
+    /// with none monitored, for the caller to monitor and look for once
+    /// [`Fulfiller::episodes`] lists them.
     fn add<'a>(&'a self, add: &'a Add) -> BoxFuture<'a, Result<Title>> {
         Box::pin(async move {
             if let Some(there) = self.title(&add.ids).await? {
@@ -329,10 +337,12 @@ impl Fulfiller for Shows {
             let Some(Value::Object(mut series)) = found.into_iter().find(matches) else {
                 return Err(FulfillerError::NotFound);
             };
+            // Without a `monitor`, Sonarr monitors the episodes of the
+            // seasons monitored here.
             let (monitor, new_seasons) = match add.part {
-                Part::Whole => ("all", "all"),
-                Part::Coming => ("future", "all"),
-                Part::Seasons(_) | Part::Episodes(_) => ("none", "none"),
+                Part::Whole => (Some("all"), "all"),
+                Part::Coming => (Some("future"), "all"),
+                Part::Seasons(_) | Part::Episodes(_) => (None, "none"),
             };
             series.remove("id");
             series.insert("qualityProfileId".into(), json!(self.chosen.quality_profile));
@@ -343,30 +353,25 @@ impl Fulfiller for Shows {
             series.insert("seasonFolder".into(), json!(true));
             series.insert("monitored".into(), json!(true));
             series.insert("monitorNewItems".into(), json!(new_seasons));
-            if add.part == Part::Whole {
-                set_seasons(&mut series, |n| n > 0, true);
+            match &add.part {
+                Part::Whole => set_seasons(&mut series, |n| n > 0, true),
+                Part::Seasons(numbers) => {
+                    set_seasons(&mut series, |n| numbers.iter().any(|s| u64::from(*s) == n), true);
+                    set_seasons(&mut series, |n| !numbers.iter().any(|s| u64::from(*s) == n), false);
+                }
+                Part::Episodes(_) => set_seasons(&mut series, |_| true, false),
+                Part::Coming => {}
             }
-            let search_now = add.search && add.part == Part::Whole;
-            series.insert(
-                "addOptions".into(),
-                json!({
-                    "monitor": monitor,
-                    "searchForMissingEpisodes": search_now,
-                    "searchForCutoffUnmetEpisodes": false,
-                }),
-            );
+            let search_now = add.search && matches!(add.part, Part::Whole | Part::Seasons(_));
+            let mut options = json!({
+                "searchForMissingEpisodes": search_now,
+                "searchForCutoffUnmetEpisodes": false,
+            });
+            if let Some(monitor) = monitor {
+                options["monitor"] = json!(monitor);
+            }
+            series.insert("addOptions".into(), options);
             let added: WireSeries = self.client.send(Method::POST, &["series"], &Value::Object(series)).await?;
-            if !matches!(add.part, Part::Seasons(_) | Part::Episodes(_)) {
-                return Ok(added.into_title());
-            }
-            // Added with nothing monitored: now what was asked for, and the
-            // series as that leaves it.
-            self.monitor(added.id, &add.part, true).await?;
-            if add.search {
-                self.search(added.id, &add.part).await?;
-            }
-            let id = added.id.to_string();
-            let added: WireSeries = self.client.get(&["series", &id], &[], ANSWER_AT_MOST).await?;
             Ok(added.into_title())
         })
     }
@@ -379,6 +384,7 @@ impl Fulfiller for Shows {
                     series.insert("monitored".into(), json!(monitored));
                     if monitored {
                         set_seasons(&mut series, |n| n > 0, true);
+                        series.insert("monitorNewItems".into(), json!("all"));
                     }
                     self.put_series(title, series).await
                 }

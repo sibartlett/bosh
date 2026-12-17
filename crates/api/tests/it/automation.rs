@@ -189,7 +189,7 @@ async fn an_administrator_sees_where_titles_can_go() {
     );
     assert_eq!(choices["quality_profiles"], json!([{ "id": 1, "name": "Any" }, { "id": 4, "name": "HD-1080p" }]));
 
-    // Chosen, they're where titles go; one it hasn't isn't saved.
+    // Chosen, they're where titles go; one it hasn't is saved, and said.
     let (address, uri) = (s.fake.address().to_string(), format!("/api/v1/connections/{id}"));
     let change = |mut settings: Value| {
         settings["address"] = json!(address);
@@ -199,9 +199,8 @@ async fn an_administrator_sees_where_titles_can_go() {
     assert_eq!(changed.status(), StatusCode::OK);
     let changed = json(changed).await;
     assert_eq!(changed["facts"][1], json!({ "key": "fulfiller.root_folder", "values": { "path": "/media/two" } }));
-    let refused = change(json!({ "root_folder": "/elsewhere" })).await;
-    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(json(refused).await["details"]["reason"], "fulfiller.no_such_root_folder");
+    let gone = json(change(json!({ "root_folder": "/elsewhere" })).await).await;
+    assert_eq!(gone["facts"][1], json!({ "key": "fulfiller.root_folder_gone", "values": { "path": "/elsewhere" } }));
 
     s.fake.set_down(true);
     let down = s.send(Method::GET, &format!("/api/v1/connections/{id}/fulfiller"), None).await;

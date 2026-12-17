@@ -48,11 +48,10 @@ pub const ROOT_FOLDER: &str = "root_folder";
 /// The setting that holds the quality profile titles are added in.
 pub const QUALITY_PROFILE: &str = "quality_profile";
 
-/// The largest answer read: a title, a list of folders, a page of the
-/// queue.
+/// The largest answer read: a title, a list of folders or profiles.
 pub const ANSWER_AT_MOST: usize = 8 * 1024 * 1024;
-/// The largest list of titles read: a large library's, with each title's
-/// pictures and other names.
+/// The largest list read: a large library's titles, with each title's
+/// pictures and other names, the queue, or a history.
 pub const TITLES_ANSWER_AT_MOST: usize = 64 * 1024 * 1024;
 /// How long one call may take: adding a title waits on the service's
 /// look-up.
@@ -248,34 +247,52 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         }
     };
     let status = client.status().await.map_err(failed)?;
-    if status.app_name.as_deref() != Some(app.name()) {
+    // Builds of v3 before it named itself say nothing: taken on trust.
+    if status.app_name.as_deref().is_some_and(|name| !name.eq_ignore_ascii_case(app.name())) {
         return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name())));
     }
     let (folders, profiles) =
         futures_util::future::try_join(client.root_folders(), client.quality_profiles()).await.map_err(failed)?;
-    let root_folder = match settings.root_folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
-        Some(chosen) if folders.iter().any(|f| f.path == chosen) => chosen,
-        Some(_) => return Err(reason("fulfiller.no_such_root_folder")),
-        None => folders.first().map(|f| f.path.clone()).ok_or_else(|| reason("fulfiller.no_root_folders"))?,
-    };
-    let quality = match settings.quality_profile {
-        Some(chosen) => {
-            profiles.iter().find(|p| p.id == chosen).ok_or_else(|| reason("fulfiller.no_such_quality_profile"))?
-        }
-        None => profiles.first().ok_or_else(|| reason("fulfiller.no_quality_profiles"))?,
-    };
+    // A folder or profile chosen that's gone opens all the same: the
+    // connection is degraded, by its health, until it's back or another
+    // is chosen.
     let mut found = Fact::new("fulfiller.found").with("service", app.name());
     if let Some(version) = &status.version {
         found = found.with("version", bounded(version, 40));
     }
-    let summary = Summary {
-        facts: vec![
-            found,
-            Fact::new("fulfiller.root_folder").with("path", root_folder.clone()),
-            Fact::new("fulfiller.quality_profile").with("name", quality.name.clone()),
-        ],
+    let mut facts = vec![found];
+    let root_folder = match settings.root_folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
+        Some(chosen) if folders.iter().any(|f| f.path == chosen && f.accessible) => {
+            facts.push(Fact::new("fulfiller.root_folder").with("path", chosen.clone()));
+            chosen
+        }
+        Some(chosen) => {
+            facts.push(Fact::new("fulfiller.root_folder_gone").with("path", chosen.clone()));
+            chosen
+        }
+        None => {
+            let first = folders.iter().find(|f| f.accessible).or(folders.first());
+            let first = first.map(|f| f.path.clone()).ok_or_else(|| reason("fulfiller.no_root_folders"))?;
+            facts.push(Fact::new("fulfiller.root_folder").with("path", first.clone()));
+            first
+        }
     };
-    let chosen = Chosen { root_folder, quality_profile: quality.id };
+    let quality_profile = match settings.quality_profile {
+        Some(chosen) => {
+            match profiles.iter().find(|p| p.id == chosen) {
+                Some(profile) => facts.push(Fact::new("fulfiller.quality_profile").with("name", profile.name.clone())),
+                None => facts.push(Fact::new("fulfiller.quality_profile_gone").with("id", chosen.to_string())),
+            }
+            chosen
+        }
+        None => {
+            let first = profiles.first().ok_or_else(|| reason("fulfiller.no_quality_profiles"))?;
+            facts.push(Fact::new("fulfiller.quality_profile").with("name", first.name.clone()));
+            first.id
+        }
+    };
+    let summary = Summary { facts };
+    let chosen = Chosen { root_folder, quality_profile };
     Ok(Opening { client, chosen, status, summary })
 }
 
@@ -337,8 +354,11 @@ pub fn bounded(text: &str, chars: usize) -> String {
 /// An ISO 8601 time, as both services write them, in milliseconds since
 /// 1970; `None` for none, or for .NET's "no date" (year 1).
 pub fn millis(text: Option<&str>) -> Option<i64> {
+    /// 1900-01-01: both say "never" with the year 1, and nothing they
+    /// date comes before this.
+    const EARLIEST: i64 = -2_208_988_800_000;
     let ms = jiff::Timestamp::from_str(text?).ok()?.as_millisecond();
-    (ms > 0).then_some(ms)
+    (ms >= EARLIEST).then_some(ms)
 }
 
 /// What both services say a root folder is.
@@ -667,7 +687,7 @@ impl Client {
         let size = QUEUE_AT_MOST.to_string();
         let include = self.app.include();
         let query = [("page", "1"), ("pageSize", size.as_str()), include];
-        let queue: WireQueue = self.get(&["queue"], &query, ANSWER_AT_MOST).await?;
+        let queue: WireQueue = self.get(&["queue"], &query, TITLES_ANSWER_AT_MOST).await?;
         Ok(queue.records.into_iter().take(QUEUE_AT_MOST).filter_map(WireQueued::read).collect())
     }
 
@@ -677,11 +697,12 @@ impl Client {
             .map_err(|_| FulfillerError::Malformed("a time out of range".into()))?
             .to_string();
         let query = [("date", since.as_str()), self.app.include()];
-        let events: Vec<WireEvent> = self.get(&["history", "since"], &query, ANSWER_AT_MOST).await?;
+        let events: Vec<WireEvent> = self.get(&["history", "since"], &query, TITLES_ANSWER_AT_MOST).await?;
         let mut events: Vec<Event> = events.into_iter().filter_map(WireEvent::read).collect();
         events.sort_by_key(|e| e.at);
-        let skip = events.len().saturating_sub(HISTORY_AT_MOST);
-        Ok(events.split_off(skip))
+        // The oldest: the next read starts from the last of them.
+        events.truncate(HISTORY_AT_MOST);
+        Ok(events)
     }
 
     /// Queues a command: `{ "name": "MoviesSearch", "movieIds": [1] }`.
@@ -719,6 +740,7 @@ mod tests {
         assert_eq!(millis(Some("1970-01-01T00:00:01Z")), Some(1000));
         assert_eq!(millis(Some("2026-12-17T10:00:00.5Z")), Some(1_797_501_600_500));
         assert_eq!(millis(Some("0001-01-01T00:00:00Z")), None, ".NET's no date");
+        assert_eq!(millis(Some("1969-12-31T23:59:59Z")), Some(-1000), "a film from before 1970");
         assert_eq!(millis(Some("soon")), None);
         assert_eq!(millis(None), None);
     }

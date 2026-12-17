@@ -153,8 +153,9 @@ async fn seasons_asked_for_are_the_only_ones_monitored_and_searched_for() {
     let id = s.add(Part::Seasons(vec![2]), true).await;
     assert_eq!(s.monitored(id).await, vec![(2, 1), (2, 2), (2, 3)]);
     assert_eq!(s.fake.series()[0]["monitorNewItems"], "none");
-    assert_eq!(s.commands(), vec![json!({"name": "SeasonSearch", "seriesId": id, "seasonNumber": 2})]);
-    assert!(s.shows.searching().await.unwrap().contains(&Searching::Season(id, 2)));
+    // Sonarr looks for what it monitors once it has read the episodes.
+    assert_eq!(s.commands(), vec![json!({"name": "SeriesSearch", "seriesId": id})]);
+    assert!(s.shows.searching().await.unwrap().contains(&Searching::Title(id)));
 
     // Another season, then none of the first.
     s.shows.monitor(id, &Part::Seasons(vec![1]), true).await.unwrap();
@@ -180,7 +181,14 @@ async fn coming_episodes_are_those_still_to_air() {
 #[tokio::test]
 async fn episodes_asked_for_are_searched_for_once_aired() {
     let s = setup().await;
-    let id = s.add(Part::Episodes(vec![(1, 2), (2, 2)]), true).await;
+    let part = Part::Episodes(vec![(1, 2), (2, 2)]);
+    let id = s.add(part.clone(), true).await;
+    // Added with none monitored: Sonarr lists the episodes only once it
+    // has read them, and they're monitored and looked for then.
+    assert_eq!(s.monitored(id).await, Vec::<(u32, u32)>::new());
+    assert!(s.commands().is_empty());
+    s.shows.monitor(id, &part, true).await.unwrap();
+    s.shows.search(id, &part).await.unwrap();
     assert_eq!(s.monitored(id).await, vec![(1, 2), (2, 2)]);
     let episodes = s.shows.episodes(id).await.unwrap();
     let aired = episodes.iter().find(|e| (e.season, e.number) == (1, 2)).unwrap();

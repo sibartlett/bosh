@@ -128,7 +128,7 @@ async fn opening_says_what_it_found_and_what_titles_go_into() {
 }
 
 #[tokio::test]
-async fn a_connection_that_isnt_radarr_or_whose_choices_are_gone_doesnt_open() {
+async fn a_connection_that_isnt_radarr_doesnt_open() {
     let setup = setup().await;
     let open = |settings: Value| async {
         let id = setup.add(settings).await;
@@ -144,12 +144,21 @@ async fn a_connection_that_isnt_radarr_or_whose_choices_are_gone_doesnt_open() {
         open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
         "fulfiller.not_the_service"
     );
-    assert_eq!(open(setup.settings(json!({ "root_folder": "/elsewhere" }))).await, "fulfiller.no_such_root_folder");
-    assert_eq!(open(setup.settings(json!({ "quality_profile": 99 }))).await, "fulfiller.no_such_quality_profile");
     let signed_in = json!({ "address": "http://user:secret@127.0.0.1:1/", "api_key": KEY });
     assert_eq!(open(signed_in).await, "fulfiller.address_not_web");
     setup.fake.set_root_folders(&[]);
     assert_eq!(open(setup.settings(json!({}))).await, "fulfiller.no_root_folders");
+}
+
+#[tokio::test]
+async fn choices_that_are_gone_open_degraded() {
+    let setup = setup().await;
+    let id = setup.add(setup.settings(json!({ "root_folder": "/elsewhere", "quality_profile": 99 }))).await;
+    let summary = setup.connections.open(id).await.unwrap();
+    let keys: Vec<&str> = summary.facts.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, vec!["fulfiller.found", "fulfiller.root_folder_gone", "fulfiller.quality_profile_gone"]);
+    let health = setup.connections.get(id).unwrap().health().await;
+    assert!(matches!(health, Health::Degraded { reason } if reason.key == "fulfiller.root_folder_gone"));
 }
 
 #[tokio::test]

@@ -342,16 +342,21 @@ want asks for what, and what's unmonitored or taken out when, are
 - **Settings**: the service's `address` (its URL base included, never a
   sign-in in it), its `api_key` (a secret, sent as `X-Api-Key`), and the
   `root_folder` and `quality_profile` titles are added in, each optional:
-  without one, the first the service lists. Opening reads the service's
-  status (a key refused, or the other service's address, says so at once)
-  and checks those chosen are still there; "Test" shows what it found and
-  what titles go into. The connection's address decides what it may reach,
+  without one, the first the service lists (the first folder it can
+  reach). Opening reads the service's status (a key refused, or the other
+  service's address, says so at once) and looks for those chosen; "Test"
+  shows what it found and what titles go into. One chosen that's gone
+  opens all the same, said in what "Test" shows, and the connection is
+  degraded until it's back or another is chosen. The connection's address decides what it may reach,
   so one on the local network may.
 - **What it does**: finds a title by the ids the catalog keeps (a movie by
   its TMDB id; a show by its TVDB id, or its TMDB id); adds one from the
   service's own look-up, monitoring the whole of it (a show's seasons but
   its specials, and its new seasons), its coming episodes, or only the
-  seasons or episodes asked for, and searching for them if asked; monitors
+  seasons asked for, and searching for them if asked (Sonarr lists a new
+  show's episodes only once it has read them, and then monitors them as
+  the add said: so a show wanted for some episodes is added with none
+  monitored, and they're monitored and searched for once listed); monitors
   and unmonitors a movie, a show, its seasons or its episodes; searches
   for them; takes a title out, its files always left where they are; lists
   its titles and a show's episodes; and reads the queue, the history since

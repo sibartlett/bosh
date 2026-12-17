@@ -13,7 +13,8 @@
 //!   by series, `episode/monitor`, and, as Sonarr 3, `languageprofile`.
 //!
 //! Adding and changing a series monitors its episodes as Sonarr does: by
-//! `addOptions.monitor` (`all`, `future`, `none`) when added, and a
+//! `addOptions.monitor` (`all`, `future`, `none`, or, with none, the
+//! seasons' own flags) when added, and a
 //! season's episodes with the season when its monitoring changes.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test server")]
@@ -373,7 +374,7 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
             series["id"] = json!(id);
             series["path"] = json!(format!("{}/{}", body["rootFolderPath"].as_str().unwrap_or(""), known.title));
             series["added"] = json!("2026-12-17T10:00:00Z");
-            let monitor = options["monitor"].as_str().unwrap_or("all").to_owned();
+            let monitor = options["monitor"].as_str().unwrap_or_default().to_owned();
             let now = state.now;
             for (season, airs) in &known.seasons {
                 for (n, airs) in airs.iter().enumerate() {

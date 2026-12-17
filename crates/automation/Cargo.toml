@@ -15,10 +15,5 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 uuid.workspace = true
 
-[dev-dependencies]
-context = { workspace = true, features = ["test-util"] }
-tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-
 [lints]
 workspace = true

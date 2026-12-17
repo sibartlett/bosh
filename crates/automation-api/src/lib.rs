@@ -322,7 +322,8 @@ pub trait Fulfiller: Send + Sync {
     fn queue(&self) -> BoxFuture<'_, Result<Vec<Queued>>>;
 
     /// What happened since `since` (milliseconds since 1970), oldest
-    /// first, at most [`HISTORY_AT_MOST`].
+    /// first, at most [`HISTORY_AT_MOST`]: the oldest, so the next read
+    /// goes on from the last.
     fn history(&self, since: i64) -> BoxFuture<'_, Result<Vec<Event>>>;
 
     /// The searches it has queued or is running.
