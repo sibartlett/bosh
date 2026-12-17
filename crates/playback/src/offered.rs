@@ -6,7 +6,7 @@
 //! choice or setting finds (else the file's flags), as
 //! [`crate::subtitles::choose`] decides at play.
 
-use catalog::CopyToPlay;
+use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
 use crate::sessions::SubtitleTrack;
@@ -59,7 +59,7 @@ pub struct AudioTrack {
     /// ([`MediaStream::is_hearing_impaired`]).
     pub hearing_impaired: bool,
     /// Whether it's the work's original sound
-    /// ([`crate::original::counts`]).
+    /// ([`crate::original::mark`]).
     pub original: bool,
     /// The marks its label names ([`label_marks`]).
     pub label_marks: Vec<Mark>,
@@ -101,6 +101,17 @@ pub fn label_marks(stream: &MediaStream) -> Vec<Mark> {
     marks.iter().filter_map(|&(mark, said)| said.then_some(mark)).collect()
 }
 
+/// `part`'s tracks as playback numbers and marks them: its probe's, the
+/// subtitle files beside it joined ([`crate::sidecars::join`]) and the
+/// audio marked original ([`crate::original::mark`]). None for a part not
+/// yet read.
+pub fn media(part: &PartToPlay, original_language: Option<&str>) -> Option<MediaInfo> {
+    let mut media: MediaInfo = serde_json::from_str(part.probe.as_deref()?).ok()?;
+    crate::sidecars::join(&mut media, &part.subtitles);
+    crate::original::mark(&mut media, original_language);
+    Some(media)
+}
+
 /// What `copy` offers, with `wanted` the subtitles the profile wants of
 /// the work ([`Wanted::kept`]: its choice, else its setting),
 /// `audio_languages` the audio's languages it wants
@@ -112,11 +123,9 @@ pub fn label_marks(stream: &MediaStream) -> Vec<Mark> {
 /// its size as the scan found it and no tracks.
 pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], original_language: Option<&str>) -> Offer {
     let Some(part) = copy.parts.first() else { return Offer::default() };
-    let Some(mut media) = part.probe.as_deref().and_then(|probe| serde_json::from_str::<MediaInfo>(probe).ok()) else {
+    let Some(media) = media(part, original_language) else {
         return Offer { width: part.width, height: part.height, ..Offer::default() };
     };
-    crate::sidecars::join(&mut media, &part.subtitles);
-    crate::original::mark(&mut media, original_language);
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
     let shown = shown.map(|c| c.track);

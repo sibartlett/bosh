@@ -2088,13 +2088,9 @@ pub(crate) fn media_source(
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work.id, copy.id);
     let part = copy.parts.first();
-    let mut info: Option<MediaInfo> = part.and_then(|p| p.probe.as_deref()).and_then(|p| serde_json::from_str(p).ok());
     // The subtitle files beside it are tracks too, numbered as playback
     // numbers them.
-    if let (Some(info), Some(part)) = (info.as_mut(), part) {
-        playback::sidecars::join(info, &part.subtitles);
-        playback::original::mark(info, work.original_language.as_deref());
-    }
+    let info: Option<MediaInfo> = part.and_then(|p| playback::offered::media(p, work.original_language.as_deref()));
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
     let (audio, subtitle) =
         info.as_ref().map(|i| playback::offered::defaults(i, subtitles, audio_languages)).unwrap_or_default();

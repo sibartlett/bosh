@@ -4,51 +4,37 @@
 //! show's for its episodes). One rule for Picture and sound, the audio that
 //! plays, a download's and the "Original" a track's label names.
 
-use transcoder_api::{MediaInfo, StreamKind};
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
 use crate::language;
 
-/// Whether an audio track counts as original, with `file_marks` whether
-/// the file marks any of its audio original: the mark alone where it does;
-/// else whether the track's `language` is `original_language` (`fr` is
-/// `fre` and `fra`), and the main sound (`extra` is commentary or an audio
-/// description). A track of no language (`und`, none) never is, nor any
+/// Whether `stream` is the original sound by its language alone, as it is
+/// where the file marks none of its audio original: the main sound (not
+/// commentary or an audio description) in `original_language` (`fr` is
+/// `fre` and `fra`). A track of no language (`und`, none) never is, nor any
 /// where the original language isn't known.
-pub fn counts(
-    marked: bool,
-    extra: bool,
-    language: Option<&str>,
-    file_marks: bool,
-    original_language: Option<&str>,
-) -> bool {
-    if file_marks {
-        return marked;
-    }
+pub fn in_original_language(stream: &MediaStream, original_language: Option<&str>) -> bool {
     let normalized = |code: Option<&str>| code.and_then(language::normalized);
-    match (normalized(language), normalized(original_language)) {
-        (Some(track), Some(original)) => !extra && language::same_spoken(&track, &original),
+    match (normalized(stream.language.as_deref()), normalized(original_language)) {
+        (Some(track), Some(original)) => !crate::decide::is_extra(stream) && language::same_spoken(&track, &original),
         _ => false,
     }
 }
 
-/// `media`'s audio marked original as [`counts`] has it: where the file
-/// marks none, each main track in `original_language` is marked.
+/// `media`'s audio marked original: where the file marks none, each track
+/// [`in_original_language`].
 pub fn mark(media: &mut MediaInfo, original_language: Option<&str>) {
     let audio = |kind: StreamKind| kind == StreamKind::Audio;
-    let file_marks = media.streams.iter().any(|s| audio(s.kind) && s.original);
-    if file_marks || original_language.is_none() {
+    if media.streams.iter().any(|s| audio(s.kind) && s.original) {
         return;
     }
     for stream in media.streams.iter_mut().filter(|s| audio(s.kind)) {
-        let extra = stream.is_commentary() || stream.is_audio_description();
-        stream.original = counts(false, extra, stream.language.as_deref(), false, original_language);
+        stream.original = in_original_language(stream, original_language);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use transcoder_api::MediaStream;
-
     use super::*;
 
     fn audio(index: i64, language: Option<&str>) -> MediaStream {
@@ -95,7 +81,7 @@ mod tests {
     fn a_track_of_no_language_is_never_original() {
         let tracks = || vec![audio(1, Some("und")), audio(2, None), audio(3, Some("")), audio(4, Some("mul"))];
         assert_eq!(originals(tracks(), Some("fr")), [] as [i64; 0]);
-        assert!(!counts(false, false, Some("und"), false, Some("und")), "nor where the original's undetermined");
+        assert!(!in_original_language(&audio(1, Some("und")), Some("und")), "nor where the original's undetermined");
     }
 
     #[test]

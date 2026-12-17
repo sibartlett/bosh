@@ -225,9 +225,7 @@ impl Catalog {
                                   'audio_description',
                                   json(CASE WHEN a.value ->> '$.audio_description' THEN 'true' ELSE 'false' END),
                                   'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END)),
-                      EXISTS (SELECT 1 FROM json_each(f.probe, '$.streams') b
-                              WHERE CASE WHEN b.type = 'object' THEN b.value ->> '$.kind' END = 'audio'
-                                AND b.value ->> '$.original')
+                      MAX(CASE WHEN a.value ->> '$.original' THEN 1 ELSE 0 END) OVER (PARTITION BY f.id)
                FROM seen JOIN files f ON f.id = seen.id,
                     json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
                WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'"#,
