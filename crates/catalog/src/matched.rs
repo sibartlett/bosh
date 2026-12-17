@@ -997,7 +997,7 @@ pub(crate) async fn merge(
         .execute(&mut **tx)
         .await?;
     availability(tx, into, now).await?;
-    let mut earlier = false;
+    let mut earlier = None;
     for row in added {
         let moved = sqlx::query!(
             "UPDATE library_works SET added = ?3
@@ -1008,10 +1008,12 @@ pub(crate) async fn merge(
         )
         .execute(&mut **tx)
         .await?;
-        earlier |= moved.rows_affected() > 0;
+        if moved.rows_affected() > 0 {
+            earlier = Some(earlier.map_or(row.added, |e: i64| e.min(row.added)));
+        }
     }
     // An episode's season and show follow it.
-    if earlier
+    if let Some(at) = earlier
         && let Some(tree) = sqlx::query!(
             r#"SELECT parent_id AS "parent?: Uuid", root_id AS "root!: Uuid" FROM works WHERE id = ?1 AND kind = 'episode'"#,
             into
@@ -1023,6 +1025,15 @@ pub(crate) async fn merge(
             crate::shows::tree_availability(tx, parent, now).await?;
         }
         crate::shows::tree_availability(tx, tree.root, now).await?;
+        sqlx::query!(
+            "UPDATE works SET added = min(coalesce(added, ?3), ?3), seq = ?4 WHERE id IN (?1, ?2)",
+            tree.parent,
+            tree.root,
+            at,
+            seq
+        )
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(())
 }
@@ -1666,5 +1677,8 @@ mod tests {
                 .unwrap();
             assert_eq!(added, 100, "{what}");
         }
+        let (added, seq): (i64, i64) =
+            sqlx::query_as("SELECT added, seq FROM works WHERE id = ?1").bind(show).fetch_one(db.read()).await.unwrap();
+        assert_eq!((added, seq), (100, 1), "first had a copy then, and marked changed");
     }
 }
