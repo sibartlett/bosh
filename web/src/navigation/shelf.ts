@@ -41,9 +41,7 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if (slot && (slot === from || slot.matches(".card, .resume-item"))) {
     const forward = toward(row, key);
     const sibling = forward ? slot.nextElementSibling : slot.previousElementSibling;
-    const adjacent = sibling?.matches(card)
-      ? sibling
-      : sibling?.querySelector(":scope > :is(.entry, .resume-card, .face)");
+    const adjacent = sibling?.matches(card) ? sibling : sibling?.querySelector(`:scope > :is(${card})`);
     if (adjacent instanceof HTMLElement && playable(adjacent) && nearest([adjacent])) return adjacent;
   }
   const next = nearest(cards(row).filter((el) => el !== from));

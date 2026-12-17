@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { Failure, isAdmin, type WorkDetail, workQuery } from "../api";
 import { showFolder, useFolders } from "../folders";
-import { duration, timeLeft } from "../format";
+import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
@@ -35,10 +35,9 @@ import {
 import {
   bylines,
   CastRow,
-  dateFact,
   Details,
   FactsLine,
-  facts as factList,
+  facts,
   MoreLikeThis,
   pictureAndSound,
   sharedFacts,
@@ -314,13 +313,13 @@ function Loaded({
         tagline={show.tagline}
         bylines={bylines(show, "show")}
         facts={[
-          ...factList(
+          ...facts(
             !!folder && { term: t("side.folder"), value: <Folder path={folder} /> },
-            dateFact(t("side.firstAired"), show.first_aired),
+            !!show.first_aired && { term: t("side.firstAired"), value: longDate(show.first_aired) },
             !!status && { term: t("side.status"), value: t(`side.statuses.${status as "continuing"}`) },
           ),
           ...sharedFacts(show, "show", libraryLanguage),
-          ...factList(
+          ...facts(
             !!sound && { term: t("work:about.pictureAndSound"), value: sound, wide: true },
             unidentified
               ? count.episodes > 0 && {

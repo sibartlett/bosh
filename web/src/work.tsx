@@ -30,7 +30,6 @@ import { InCollections, useWorkListItems } from "./collections/WorkItems";
 import {
   bylines,
   CastRow,
-  dateFact,
   Details,
   FactsLine,
   facts,
@@ -52,6 +51,7 @@ import {
   decimal,
   duration,
   isHdr,
+  longDate,
   percent,
   rangeName,
   resolution,
@@ -257,7 +257,7 @@ function Loaded({ work }: { work: WorkDetail }) {
         tagline={work.tagline}
         bylines={bylines(work, "movie")}
         facts={[
-          ...facts(dateFact(t("released"), work.date)),
+          ...facts(!!work.date && { term: t("released"), value: longDate(work.date) }),
           ...sharedFacts(work, "movie", libraryLanguage),
           ...facts(
             !!sound && { term: t("about.pictureAndSound"), value: sound, wide: true },

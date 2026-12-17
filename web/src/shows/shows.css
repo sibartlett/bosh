@@ -40,9 +40,8 @@ html:not(.tv) .tv-start-status {
 
 .episodes {
   container-type: inline-size;
-  border-top: 1px solid var(--color-line);
-  padding: 24px var(--inset, clamp(12px, 2vw, 30px)) 0;
-  margin-bottom: var(--space-section);
+  padding: 0 var(--inset, clamp(12px, 2vw, 30px));
+  margin-block: var(--space-section);
 }
 .episodes-head {
   display: flex;
@@ -53,8 +52,9 @@ html:not(.tv) .tv-start-status {
 }
 .episodes-head h2 {
   margin: 0;
-  font-size: var(--text-heading);
-  line-height: var(--text-heading--line-height);
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
 }
 .season-tabs {
   display: flex;

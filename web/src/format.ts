@@ -70,11 +70,12 @@ export function channels(count?: number | null): string | null {
  * Whether a track's title already says what a mark says, as the server reads
  * titles (`MediaStream::titled_*`): then the mark isn't said twice.
  */
-export const titleSays = {
-  audioDescription: /descripti(?:on|ve)/i,
+const titleSays = {
+  audio_description: /descripti(?:on|ve)/i,
   commentary: /commentary/i,
-  hearingImpaired: /\bsdh\b|hearing[\s-]*impaired|hard of hearing/i,
+  hearing_impaired: /\bsdh\b|hearing[\W_]*impaired|hard[\W_]*of[\W_]*hearing/i,
   original: /\boriginal\b/i,
+  forced: /forced/i,
 };
 
 /** The marks a track's title doesn't already say, in words. */
@@ -106,16 +107,18 @@ export function audioLabel(track: {
     .filter(Boolean)
     .join(" ");
   const titled = track.title && language && caseless(track.title) !== caseless(language);
-  const marks = markWords(
-    { ...track, audioDescription: track.audio_description, hearingImpaired: track.hearing_impaired },
-    {
-      audioDescription: t("audio.description"),
-      commentary: t("audio.commentary"),
-      hearingImpaired: t("audio.hearingImpaired"),
-      original: t("audio.original"),
-    },
-  );
+  const marks = markWords(track, {
+    audio_description: t("audio.description"),
+    commentary: t("audio.commentary"),
+    hearing_impaired: t("audio.hearingImpaired"),
+    original: t("audio.original"),
+  });
   return [first, titled ? track.title : null, ...marks].filter(Boolean).join(" · ");
+}
+
+/** A number as it's said short: "22K", "870". */
+export function compact(n: number): string {
+  return n.toLocaleString(locale(), { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /** A list as it's said: "A, B and C". */

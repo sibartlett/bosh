@@ -10,7 +10,7 @@ import { Link, useParams } from "react-router";
 import { api, call, type CopyInfo, Failure, type WorkDetail, workQuery } from "./api";
 import { PosterCard, Shelf } from "./browse";
 import { caseless } from "./caseless";
-import { andList, channels, decimal, isHdr, longDate, resolution } from "./format";
+import { andList, channels, compact, decimal, isHdr, resolution } from "./format";
 import { libraryQuery } from "./folders";
 import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
@@ -22,7 +22,7 @@ import { Icon, Problem, Skeleton, usePageTitle } from "./ui";
 type Credit = components["schemas"]["CreditInfo"];
 type PageFacts = components["schemas"]["PageFactsInfo"];
 
-/** Where a person's page goes back to: this work's page, or its See all. */
+/** Where a person's page goes back to: this work's page. */
 export function fromWork(work: { id: string; title: string }) {
   return { from: { href: `/works/${work.id}`, label: work.title } };
 }
@@ -223,20 +223,10 @@ export function providerName(provider?: string | null): string {
     : provider.toLocaleUpperCase(locale());
 }
 
-/** A number as it's said short: "22K", "870". */
-function compact(n: number): string {
-  return n.toLocaleString(locale(), { notation: "compact", maximumFractionDigits: 1 });
-}
-
 /** The library's language, for Original language: unknown until asked. */
 export function useLibraryLanguage(library: string | null | undefined): string | null {
   const detail = useQuery({ ...libraryQuery(library ?? ""), enabled: !!library, staleTime: 60_000 });
   return detail.data?.language ?? null;
-}
-
-/** A release date as the facts say it. */
-export function dateFact(term: string, day: string | null | undefined): Fact | null {
-  return day ? { term, value: longDate(day) } : null;
 }
 
 /**
@@ -273,7 +263,7 @@ export function pictureAndSound(copies: readonly CopyInfo[]): string | null {
     .map(languageName);
   const most = channels(Math.max(0, ...main.map((track) => track.channels ?? 0)));
   const sound = [languages.length > 0 ? andList(languages) : null, most].filter(Boolean).join(" ");
-  const described = tracks.some((track) => track.audio_description) ? tAll("work:about.audioDescription") : null;
+  const described = tracks.some((track) => track.audio_description) ? tAll("common:audio.description") : null;
   const parts = [pictures.join(tAll("common:list.separator")), sound, described].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -289,48 +279,18 @@ const ROW = 20;
 /** How many of those who made it the row shows, after the cast. */
 const MAKERS = 4;
 
-/** A face: one person, with every part they had in it. */
-interface Face {
-  person: string;
-  name: string;
-  photo?: Credit["photo"];
-  part: string;
-}
-
 /**
  * The faces of Cast & crew: the cast in billing order, then its directors,
  * writers and creators (four at most), twenty in all; and how many people
  * See all lists.
  */
-export function faces(credits: readonly Credit[]): { row: Face[]; total: number } {
-  const people = new Map<string, Face & { parts: string[]; cast: boolean; makes: number }>();
-  const rank = { director: 0, creator: 1, writer: 2 } as Record<string, number>;
-  for (const credit of credits) {
-    // The cast and the crew are each a person's entry in See all.
-    const key = `${credit.role === "cast" ? "cast" : "crew"}:${credit.person}`;
-    const entry = people.get(key) ?? {
-      person: credit.person,
-      name: credit.name,
-      photo: credit.photo,
-      part: "",
-      parts: [],
-      cast: credit.role === "cast",
-      makes: Infinity,
-    };
-    const part = credit.role === "cast" ? (credit.character ?? "") : roleWord(credit.role);
-    if (part && !entry.parts.includes(part)) entry.parts.push(part);
-    if (credit.role in rank) entry.makes = Math.min(entry.makes, rank[credit.role]!);
-    entry.photo ??= credit.photo;
-    people.set(key, entry);
-  }
-  const all = [...people.values()].map((e) => ({ ...e, part: e.parts.join(e.cast ? " / " : ", ") }));
-  const cast = all.filter((e) => e.cast);
-  const makers = all
-    .filter((e) => !e.cast && e.makes !== Infinity)
+export function faces(credits: readonly Credit[]): { row: Entry[]; total: number } {
+  const { cast, crew } = entries(credits);
+  const makers = crew
+    .filter((e) => e.makes !== Infinity)
     .sort((a, b) => a.makes - b.makes)
     .slice(0, MAKERS);
-  const row = [...cast.slice(0, ROW - makers.length), ...makers];
-  return { row, total: all.length };
+  return { row: [...cast.slice(0, ROW - makers.length), ...makers], total: cast.length + crew.length };
 }
 
 /** Cast & crew: a row of faces, each opening the person; See all opens the full list. */
@@ -354,13 +314,7 @@ export function CastRow({ work }: { work: { id: string; title: string; credits: 
           state={fromWork(work)}
           aria-label={face.part ? t("about.face", { name: face.name, part: face.part }) : face.name}
         >
-          {face.photo ? (
-            <img src={face.photo.address} alt="" loading="lazy" />
-          ) : (
-            <span className="face-initials" aria-hidden="true">
-              {initials(face.name)}
-            </span>
-          )}
+          <Portrait name={face.name} photo={face.photo} className="face-photo" />
           <strong aria-hidden="true">{face.name}</strong>
           {face.part && <small aria-hidden="true">{face.part}</small>}
         </Link>
@@ -401,11 +355,7 @@ export function CastPage() {
         <Icon name="left" />
         {whole.title}
       </Link>
-      <Credits
-        work={whole}
-        page
-        from={{ from: { href: `/works/${whole.id}/cast`, label: t("about.castOf", { title: whole.title }) } }}
-      />
+      <Credits work={whole} />
     </article>
   );
 }
@@ -423,13 +373,17 @@ export function roleWord(role: string): string {
     : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
 }
 
-/** A row in Cast & crew: one person, with every part they had in it. */
+/** One person in Cast & crew, with every part they had in it. */
 interface Entry {
   person: string;
   name: string;
   photo?: Credit["photo"];
   part: string;
+  /** How they made it, for the row of faces: director 0, creator 1, writer 2; anything else Infinity. */
+  makes: number;
 }
+
+const MAKES: Record<string, number> = { director: 0, creator: 1, writer: 2 };
 
 /**
  * Cast in the order credited, each person once with all their
@@ -437,7 +391,7 @@ interface Entry {
  * first.
  */
 function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
-  type Gathered = { person: string; name: string; photo?: Credit["photo"]; parts: string[]; directs: boolean };
+  type Gathered = Omit<Entry, "part"> & { parts: string[] };
   const cast = new Map<string, Gathered>();
   const crew = new Map<string, Gathered>();
   for (const credit of credits) {
@@ -447,23 +401,18 @@ function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
       name: credit.name,
       photo: credit.photo,
       parts: [],
-      directs: false,
+      makes: Infinity,
     };
     const part = credit.role === "cast" ? (credit.character ?? "") : roleWord(credit.role);
     if (part && !entry.parts.includes(part)) entry.parts.push(part);
-    if (credit.role === "director") entry.directs = true;
+    entry.makes = Math.min(entry.makes, MAKES[credit.role] ?? Infinity);
     entry.photo ??= credit.photo;
     into.set(credit.person, entry);
   }
-  const done = (entry: Gathered, by: string): Entry => ({
-    person: entry.person,
-    name: entry.name,
-    photo: entry.photo,
-    part: entry.parts.join(by),
-  });
+  const done = ({ parts, ...entry }: Gathered, by: string): Entry => ({ ...entry, part: parts.join(by) });
   return {
     cast: [...cast.values()].map((e) => done(e, " / ")),
-    crew: [...crew.values()].sort((a, b) => Number(b.directs) - Number(a.directs)).map((e) => done(e, ", ")),
+    crew: [...crew.values()].sort((a, b) => Number(b.makes === 0) - Number(a.makes === 0)).map((e) => done(e, ", ")),
   };
 }
 
@@ -476,20 +425,29 @@ export function initials(name: string): string {
     .toLocaleUpperCase(locale());
 }
 
-/**
- * The whole Cast & crew, searchable past 24: See all's page (`page`, its
- * heading the page's), each person opening with Back to `from`.
- */
-export function Credits({
-  work,
-  page = false,
-  from,
+/** A round photo, or their initials. */
+export function Portrait({
+  name,
+  photo,
+  className,
 }: {
-  work: { id: string; title: string; credits: readonly Credit[] };
-  page?: boolean;
-  from: ReturnType<typeof fromWork>;
+  name: string;
+  photo?: components["schemas"]["PhotoInfo"] | null;
+  className: string;
 }) {
+  return photo ? (
+    <img className={className} src={photo.address} alt="" loading="lazy" />
+  ) : (
+    <span className={`${className} person-initials`} aria-hidden="true">
+      {initials(name)}
+    </span>
+  );
+}
+
+/** The whole Cast & crew, searchable past 24, each person opening with Back to See all. */
+function Credits({ work }: { work: { id: string; title: string; credits: readonly Credit[] } }) {
   const { t } = useTranslation("work");
+  const from = { from: { href: `/works/${work.id}/cast`, label: t("about.castOf", { title: work.title }) } };
   const [find, setFind] = useState("");
   const heading = useId();
   if (work.credits.length === 0) return null;
@@ -508,7 +466,7 @@ export function Credits({
   return (
     <section className="credits" aria-labelledby={heading}>
       <div className="credit-heading">
-        {page ? <h1 id={heading}>{t("credits.title")}</h1> : <h2 id={heading}>{t("credits.title")}</h2>}
+        <h1 id={heading}>{t("credits.title")}</h1>
         <span className="credit-count" role="status">
           {words ? t("credits.someOf", { count: total, shown, total }) : t("credits.count", { count: total })}
         </span>
@@ -531,13 +489,7 @@ export function Credits({
           <ul className="cast-list">
             {list.map((entry) => (
               <li key={entry.person}>
-                {entry.photo ? (
-                  <img src={entry.photo.address} alt="" loading="lazy" />
-                ) : (
-                  <span className="cast-initial" aria-hidden="true">
-                    {initials(entry.name)}
-                  </span>
-                )}
+                <Portrait name={entry.name} photo={entry.photo} className="cast-photo" />
                 <div className="credit-name">
                   <Link className="credit-link" to={`/people/${entry.person}`} state={from}>
                     {entry.name}
@@ -567,7 +519,8 @@ export function Credits({
 /** What's like a work, in the libraries, as the profile may see it: best first. */
 export function relatedQuery(work: string) {
   return {
-    queryKey: ["work", work, "related"],
+    // Not under ["work", id], which playing or marking it asks again.
+    queryKey: ["related", work],
     queryFn: () => call(api.GET("/api/v1/works/{id}/related", { params: { path: { id: work } } })),
   };
 }

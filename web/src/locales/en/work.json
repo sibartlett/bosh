@@ -32,7 +32,6 @@
     "outOfVotes_other": " out of 10 · {{votes}} votes",
     "pictureAndSound": "Picture and sound",
     "hdr": "{{picture}} HDR",
-    "audioDescription": "Audio description",
     "watchStatus": "Watch status",
     "seeAll_one": "See all {{count, number}}",
     "seeAll_other": "See all {{count, number}}",

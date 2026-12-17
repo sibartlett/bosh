@@ -23,13 +23,13 @@ export function subtitleLabel(track: SubtitleTrack): string {
   );
   // A title that is the language's name, in capitals or not ("ENGLİSH"), isn't said twice.
   if (track.title && language && caseless(track.title) !== caseless(language)) parts.push(track.title);
-  if (track.forced && !/forced/i.test(track.title ?? "")) parts.push(t("subtitles.forced"));
-  // The marks the title doesn't say: SDH, and a commentary's.
+  // The marks the title doesn't say: forced, SDH, and a commentary's.
   parts.push(
-    ...markWords(
-      { title: track.title, hearingImpaired: track.hearing_impaired, commentary: track.commentary },
-      { hearingImpaired: t("subtitles.sdh"), commentary: t("subtitles.commentary") },
-    ),
+    ...markWords(track, {
+      forced: t("subtitles.forced"),
+      hearing_impaired: t("subtitles.sdh"),
+      commentary: t("subtitles.commentary"),
+    }),
   );
   if (track.external) parts.push(t("subtitles.file"));
   return parts.join(" · ");

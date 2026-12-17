@@ -15,12 +15,11 @@ import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, useClamped, usePageTitle } from "./ui";
-import { initials, roleWord } from "./aboutWork";
+import { Portrait, roleWord } from "./aboutWork";
 import "./work.css";
 
 type PersonDetail = components["schemas"]["PersonDetail"];
 type PersonWork = components["schemas"]["PersonWorkInfo"];
-type Photo = components["schemas"]["PhotoInfo"];
 
 /** The jobs a person's work is chosen by, in the order the choice lists them; their names are `person:departments`. */
 const departments = ["acting", "directing", "writing", "producing", "music"] as const;
@@ -71,17 +70,6 @@ function partIn(work: PersonWork): string {
         ? t("person:as", { characters: characters.join(" / ") })
         : t("person:cast");
   return [playing, [...new Set(jobs)].join(", ")].filter(Boolean).join(" · ");
-}
-
-/** A round photo, or their initials. */
-export function Portrait({ name, photo, className }: { name: string; photo?: Photo | null; className: string }) {
-  return photo ? (
-    <img className={className} src={photo.address} alt="" loading="lazy" />
-  ) : (
-    <span className={`${className} person-initials`} aria-hidden="true">
-      {initials(name)}
-    </span>
-  );
 }
 
 export function PersonPage() {
