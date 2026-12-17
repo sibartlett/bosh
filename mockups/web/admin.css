@@ -1959,3 +1959,50 @@ dialog.ask-discard {
 .pb-budget .hint {
   max-width: 60ch;
 }
+/* Choose artwork's Logo tab: each logo on night, as over art (logos.css). */
+.art-grid.art-logo {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.logo-tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/9;
+  padding: 18px;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(
+    120% 120% at 30% 20%,
+    color-mix(in srgb, var(--color-forest) 70%, var(--color-night)),
+    var(--color-night)
+  );
+  box-shadow: var(--shadow-sm);
+}
+.logo-tile img {
+  width: min(100%, calc(72px * var(--ratio)), calc(96px * sqrt(var(--ratio))));
+  height: auto;
+  aspect-ratio: var(--ratio);
+  box-shadow: none;
+  background: none;
+  border-radius: 0;
+}
+.logo-as-text {
+  color: var(--color-on-night);
+  font: var(--font-display-weight) var(--text-heading) / 1.05 var(--font-display);
+  letter-spacing: calc(-0.035em * var(--font-display-tracking));
+  text-align: center;
+  text-wrap: balance;
+}
+.logo-opt .add-tile {
+  aspect-ratio: 16/9;
+}
+.logo-opt:has(:checked) .logo-tile {
+  outline: 3px solid var(--color-primary-soft);
+  outline-offset: 2px;
+}
+.logo-opt:has(:focus-visible) .logo-tile {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.art-opt.logo-opt .logo-tile img {
+  outline: 0;
+  object-fit: contain;
+}

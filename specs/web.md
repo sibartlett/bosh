@@ -32,8 +32,9 @@ watched part way through keeps its place, and Mark as unwatched says
 "Back to Resume" with the time left), and for administrators also
 Fix the match (the candidates with their scores and why, searching again,
 or an id from TMDB or IMDb), Edit details (a draft of its fields, written together on Save,
-with the value each replaced and a way back), Choose artwork (poster and
-backdrop, each picture with its language, or the automatic choice,
+with the value each replaced and a way back), Choose artwork (poster,
+backdrop and logo, each picture with its language, a logo with its tone,
+or the automatic choice; a logo also offers none, the title as text,
 written together on Save) and
 Scan its folder, and Copies and files folded at the foot (each copy's
 files, and its seek previews: made, being made and how far, in line,
@@ -825,6 +826,45 @@ time left on the end's status.
   with Details to its stages in Settings for administrators; with several,
   the one with the most left and how many more; works arrive in Recently
   Added as they're found); a pairing waiting to be confirmed.
+
+## Title logos
+
+A film's or show's `logo` picture ([catalog.md](catalog.md#artwork))
+stands in for its title where the title sits over art. Draw what the
+server sends: its chosen logo, the picture's width and height, and its
+`logo_tone`.
+
+- **Where**: Home's carousel, full and compact, on every layout and on a
+  TV. A film's or show's page keeps its title as text on the page's
+  surface, beside the poster, in both themes and on a TV. The player
+  shows none. (This is option C; option A, also putting the logo on a
+  work's backdrop, waits on the owner's choice,
+  [DESIGN.md](../DESIGN.md#title-logos).)
+- **Fallbacks**: the title as text when the work has no logo, when its
+  `logo_tone` is `dark` (a dark logo is never drawn over art, nor put on
+  a plate), and when the logo fails to load or hasn't come within 2
+  seconds; a logo that comes after that replaces the text. An owner's
+  choice in Choose artwork's Logo tab, a logo or **No logo**, is the
+  server's chosen logo like any other picture.
+- **No movement**: the logo's box is laid out from the picture's width
+  and height before it loads, bottom aligned where the title's baseline
+  is, so nothing below it moves when it comes or when the text takes its
+  place. The carousel's height is set by its tallest slide with its logo
+  or title, as before.
+- **Size**: the same area for every shape, held inside a maximum width
+  and height per layout ([DESIGN.md](../DESIGN.md#title-logos)): at most
+  500 by 150 CSS pixels in the full carousel, 440 by 112 in the compact
+  one, 300 by 104 on phones.
+- **Widths asked for**: the logo is offered to the browser at 480, 720,
+  1080 and 1600 pixels as a PNG (`srcset`, with its laid-out width in
+  `sizes`), so a phone at 3× (300 CSS pixels) and a desktop at 2× (500)
+  fetch 1080, a desktop at 1× fetches 720 and a 1920 TV (500 laid out as
+  750) fetches 1080; a 4K TV fetches 1600, or the largest the server
+  keeps ([scanning.md](scanning.md#fetching)).
+- **Screen readers** read the heading's text, which stays in the heading
+  while the logo shows; the logo's picture is `alt=""`. The title's link
+  keeps its focus ring around the logo; on a TV, focus lands on Details
+  as without one.
 
 ## Libraries
 

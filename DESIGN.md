@@ -593,7 +593,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   playable movie and show arrivals across the profile's visible libraries.
   Each show appears once, for its newest eligible episode. The slide
   has a backdrop on night, the library label at the top left, previous
-  and next with a count at the top right, the title, a short synopsis,
+  and next with a count at the top right, the title (its logo, where it
+  has a light one: [Title logos](#title-logos)), a short synopsis,
   and **Details**. Swipe can also change slides on phones. TV shows
   the count alone and hides the paging buttons on shelves.
   After Continue Watching the carousel is compact, with a smaller title
@@ -776,6 +777,82 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   unit on its line (`38&nbsp;%`), tabular. Watchers see none of this: a work's page says
   nothing about previews. The other kinds add their rows here as they're
   built ("Intro: from its chapters").
+
+### Title logos
+
+A film's or show's logo (TMDB's title art, a transparent PNG kept as its
+`logo` picture) stands in for its title **only where the title already
+sits over art** (`index.html?fresh=1#home`; the **Title logos** group in
+Mockup states holds every state below). Logos are drawn on night, never
+on paper: TMDB's are made for dark art, white or colored, and rarely come
+in a version for a light page.
+
+- **Where** (option C, recommended and pending the owner's choice):
+  Home's carousel, full and compact, on every layout, TV's included. A
+  film's or show's page keeps its serif `title` on the page's surface,
+  beside the poster, in both themes; on a TV too, since its page is the
+  same banner and sheet, not full-bleed art. The player has no pause or
+  details screen that shows the title over the picture, only its top
+  bar's small title, so it shows no logo.
+- **Option A, the alternative**: also on a work's page, the logo goes on
+  the backdrop, bottom left, its left edge on the title's column (the
+  poster's edge on phones), over a night gradient from that corner
+  (`?logos=a`). The serif title stays as the page's `h1` for screen
+  readers only, and the facts move up beside the poster (on phones, one
+  to a line). What it costs: the logo lands on whatever is in that corner
+  (Stick's tall logo sits on a man's chest, Slow Horses' beside
+  Jackson Lamb), the poster under it often carries the same title art
+  (Slow Horses, Stick, The Odyssey), and the block beside the poster
+  loses its heading, so Play has no title above it. A work with no logo,
+  a dark one or no backdrop keeps its text title, as in option C.
+- **A dark logo** (`logo_tone: "dark"`) isn't drawn over art: the title
+  shows as text. Tried and rejected (`?darklogo=shadow`,
+  `?darklogo=plate`): a soft light shadow behind dark letters reads as a
+  smudge on the art, and the light plate channel logos use reads as a
+  sticker on a picture made to be cinematic.
+- **No logo**: the title as text, as today. A carousel can mix the two
+  from slide to slide; the size rules below keep their weight close.
+- **Size**: every logo gets the same area, whatever its shape, so a wide,
+  short logo and a tall, square one weigh the same; then it's held inside
+  a maximum width and height. Its width is the least of the maximum
+  width, the copy's width, the maximum height times its ratio, and the
+  area's side times the square root of its ratio. Left aligned, its
+  bottom where the title's baseline was.
+
+  | Where | Area (side of the square) | Max width | Max height |
+  |---|---|---|---|
+  | Carousel, full | 200px | 500px | 150px |
+  | Carousel, compact (after Continue Watching) | 160px | 440px | 112px |
+  | Carousel on phones (to 680px) | 150px (136px compact) | 300px, and the copy's width | 104px (96px compact) |
+  | Option A's backdrop | 190px | 440px, or 46% of the banner | 130px, or 12% of the banner's width |
+  | Option A's backdrop on phones | 120px | 60% of the banner | 64px |
+
+  A TV lays out 1920 as 1280, so the same rules draw the logo half as
+  large again (a 2.6:1 logo about 480 pixels wide on the screen), with
+  its text sized as the TV's `title` is. The sample logos come out: The
+  Odyssey 322 × 124, Stick 140 × 150, Dark Matter (15:1) 500 × 33.
+- **A soft shadow** under every logo (`night` at 45%, 10px) keeps thin,
+  light strokes off bright patches of art; it isn't a glow.
+- **Arriving**: the picture's width and height come with the work, so
+  the title's box is held at the logo's size before it comes and nothing
+  below it moves; the logo fades in (200 ms) once decoded. Not there
+  after 2 seconds, or failed, the text title fades in in its place,
+  growing upward from the same baseline (the carousel's height and
+  Details don't move), and a logo that comes later crossfades over it
+  (300 ms). Under "reduce motion" each swaps at once
+  (`?logoload=wait|slow|fail`).
+- **For screen readers** the heading is always the title as text, kept
+  in the heading while the logo shows; the logo is `alt=""`, so the name
+  never waits on a picture. The title's link wraps the logo, and its
+  focus ring goes around the logo's box (8px out, `radius-sm`). On a TV
+  the logo is no stop: focus lands on **Details**, as without one.
+- **Choose artwork** gets a **Logo** tab after Poster and Backdrop: each
+  logo the provider offers on a night tile, as it shows over art, with
+  its tone, size and language ("Light · 612 × 236 · Automatic choice";
+  a dark one says "over art, the title shows as text"); then **No logo**
+  ("The title as text"), drawn as the serif title on night; then Add a
+  picture (a PNG, see-through around the words). More's item says
+  "Poster, backdrop and logo".
 
 ### Person page
 
@@ -4906,6 +4983,7 @@ What the mockup uses, and the rules for the client:
 | Menus and panels opening, controls showing and hiding; the sidebar collapsing or expanding | 200 ms |
 | Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
 | Pictures fading in over their color | 450–600 ms, ease-out |
+| A title logo arriving; crossfading over the text title | 200 ms ease-out; 300 ms |
 | Progress bars | 400 ms ease-out, or linear while time runs |
 | Spinners | 1 s linear, repeating |
 | Skeleton shimmer | 1.6 s linear, repeating |
@@ -5203,5 +5281,8 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
+- **Title logos: option A or C** ([Title logos](#title-logos)). C,
+  recommended, keeps a work's page on its serif title; A puts the logo on
+  its backdrop. The mockup shows both (`?logos=a`, `?logos=c`).
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

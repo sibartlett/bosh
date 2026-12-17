@@ -1,0 +1,215 @@
+/* Title logos: a work's logo in place of its title where the title sits
+   over art (DESIGN.md#title-logos; logos.js). Night surfaces only: a logo is
+   never drawn on paper. */
+
+/* The title's box: the text title and the logo stacked in one cell, bottom
+   aligned, so the box is held at the logo's own size (from its width and
+   height) before it comes, and grows only upward if the text takes over. */
+.title-box > a,
+.banner-logo {
+  display: inline-grid;
+  align-items: end;
+  justify-items: start;
+  vertical-align: bottom;
+}
+.title-box .title-text,
+.title-box .title-logo {
+  grid-area: 1 / 1;
+}
+/* While the logo shows or is coming, the text is the heading's name only. */
+.title-box:not([data-logo="text"], [data-logo="crossfade"], [data-logo="failed"]) .title-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.title-box[data-logo="text"] .title-text,
+.title-box[data-logo="failed"] .title-text {
+  animation: logo-in 0.2s ease-out both;
+}
+.title-box[data-logo="crossfade"] .title-text {
+  animation: logo-out 0.3s ease-in both;
+}
+.title-box[data-logo="failed"] .title-logo {
+  display: none;
+}
+
+/* Size: the same area for every shape (so a wide, short logo and a tall,
+   square one weigh the same), then held inside a maximum width and height.
+   --side is the side of a square logo of that area. */
+.title-box .title-logo {
+  position: static;
+  --side: 200px;
+  --max-w: 500px;
+  --max-h: 150px;
+  display: block;
+  width: min(var(--max-w), 100cqi, calc(var(--max-h) * var(--ratio)), calc(var(--side) * sqrt(var(--ratio))));
+  max-width: none;
+  height: auto;
+  aspect-ratio: var(--ratio);
+  opacity: 0;
+  /* A soft night shadow keeps a light logo's thin strokes off bright art. */
+  filter: drop-shadow(0 1px 10px color-mix(in srgb, var(--color-night) 45%, transparent));
+  transition: opacity 0.2s ease-out;
+}
+.title-box[data-logo="shown"] .title-logo,
+.title-box[data-logo="crossfade"] .title-logo {
+  opacity: 1;
+}
+.title-box[data-logo="crossfade"] .title-logo {
+  transition-duration: 0.3s;
+}
+@keyframes logo-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes logo-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-box .title-logo {
+    transition: none;
+  }
+  .title-box .title-text {
+    animation: none !important;
+  }
+  .title-box[data-logo="crossfade"] .title-text {
+    visibility: hidden;
+  }
+}
+
+/* Home's carousel. The copy is the container its logo is held inside. */
+.feature-hero .hero-copy {
+  container-type: inline-size;
+}
+.feature-hero .hero-title.title-box {
+  margin-block: 12px 14px;
+  line-height: 1.04;
+}
+.hero-title.title-box a:focus-visible {
+  outline-offset: 8px;
+  border-radius: var(--radius-sm);
+}
+/* The compact carousel, after Continue Watching. */
+.home-continue:has(.resume-item) + .home-feature .title-logo {
+  --side: 160px;
+  --max-w: 440px;
+  --max-h: 112px;
+}
+@media (max-width: 680px) {
+  .feature-hero .title-logo {
+    --side: 150px;
+    --max-w: 300px;
+    --max-h: 104px;
+  }
+  .home-continue:has(.resume-item) + .home-feature .title-logo {
+    --side: 136px;
+    --max-h: 96px;
+  }
+}
+
+/* A dark logo, tried and rejected (?darklogo=): a soft light shadow reads
+   as a smudge, and a light plate as a sticker on the art. */
+.title-logo.is-dark.try-shadow {
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.7)) drop-shadow(0 0 14px rgb(255 255 255 / 0.55));
+}
+.title-logo.is-dark.try-plate {
+  box-sizing: content-box;
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--color-plate-light);
+  filter: none;
+}
+
+/* Option A: the logo on a work's backdrop, bottom left over a dark
+   gradient, its left edge on the title's column. */
+.title .film-banner {
+  container-type: inline-size;
+}
+.film-banner .banner-logo {
+  position: absolute;
+  z-index: 2;
+  left: calc(clamp(12px, 2vw, 30px) + clamp(125px, 16vw, 220px) + clamp(20px, 3vw, 48px));
+  bottom: clamp(20px, 2.6vw, 34px);
+  display: none;
+}
+.film-banner.has-logo .banner-logo {
+  display: inline-grid;
+}
+.film-banner .banner-logo .title-logo {
+  --side: 190px;
+  --max-w: min(440px, 46cqi);
+  --max-h: min(130px, 12cqi);
+}
+.film-banner.has-logo::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      70% 120% at 30% 100%,
+      color-mix(in srgb, var(--color-night) 86%, transparent),
+      color-mix(in srgb, var(--color-night) 58%, transparent) 45%,
+      transparent 80%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--color-night) 55%, transparent), transparent 50%);
+}
+.film-banner.has-logo .back {
+  z-index: 2;
+}
+.sheet-info h1.logo-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.has-banner-logo .sheet-info {
+  padding-top: 18px;
+}
+.has-banner-logo .sheet-facts {
+  margin-top: 0;
+}
+@media (max-width: 680px) {
+  .film-banner .banner-logo {
+    left: 14px;
+    bottom: 26px;
+  }
+  .film-banner .banner-logo .title-logo {
+    --side: 120px;
+    --max-w: 60cqi;
+    --max-h: 64px;
+  }
+  .film-banner.has-logo::after {
+    background:
+      radial-gradient(
+        110% 120% at 0% 100%,
+        color-mix(in srgb, var(--color-night) 80%, transparent),
+        color-mix(in srgb, var(--color-night) 40%, transparent) 45%,
+        transparent 78%
+      ),
+      linear-gradient(0deg, color-mix(in srgb, var(--color-night) 40%, transparent), transparent 50%);
+  }
+  /* Beside the poster, the facts alone: one to a line, so the block isn't a
+     lone line at the top. */
+  .has-banner-logo .sheet-info {
+    padding-top: 10px;
+  }
+  .has-banner-logo .sheet-facts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: var(--text-sm);
+  }
+  .has-banner-logo .sheet-facts > [aria-hidden="true"] {
+    display: none;
+  }
+}

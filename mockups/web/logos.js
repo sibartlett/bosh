@@ -1,0 +1,219 @@
+// Title logos (DESIGN.md#title-logos; specs/web.md#title-logos): a work's
+// logo in place of its title where the title already sits over art. Loaded
+// after the feature scripts; it redraws the titles index.html drew, after
+// every page (renderHooks).
+//
+// The mockup's switches, in the address:
+//   ?logos=c        Option C (the default, recommended): Home's carousel only.
+//                   A work's page keeps its serif title on the page's surface.
+//   ?logos=a        Option A: Home's carousel, and a work's page puts its logo
+//                   on the backdrop (bottom left, over a dark gradient), its
+//                   title kept as a heading for screen readers only.
+//   ?logoload=wait  Each logo comes 1.2 s after the page: its box is held at
+//                   its own size, and it fades in.
+//   ?logoload=slow  Each logo comes 3.5 s after the page: the title shows as
+//                   text after 2 s, and the logo crossfades over it.
+//   ?logoload=fail  No logo comes: the title shows as text after 2 s.
+//   ?darklogo=shadow|plate  A dark logo drawn over art with a soft light
+//                   shadow, or on a light plate: both tried and rejected, so
+//                   the owner can see why (by default a dark logo isn't drawn).
+//   ?slide=N        Home's carousel opens on slide N (1 to 6).
+//
+// The logos are fictional lettering made for the mockup (logos/), not the
+// films' own: the server's are TMDB's transparent PNGs.
+(() => {
+  const params = new URLSearchParams(location.search);
+  const option = params.get("logos") === "a" ? "a" : "c";
+  const load = ["wait", "slow", "fail"].includes(params.get("logoload")) ? params.get("logoload") : "";
+  const darkTry = ["shadow", "plate"].includes(params.get("darklogo")) ? params.get("darklogo") : "";
+  document.documentElement.dataset.logos = option;
+
+  // What the server gives with a work: its chosen logo's picture (address,
+  // width and height, as every picture comes) and `logo_tone`. Stick's is
+  // the tall, square one; Dark Matter's the wide, short one; Heart of the
+  // Beast's is dark; Spider-Man: Brand New Day has none.
+  const LOGOS = {
+    "film-6821732138": { src: "logos/the-odyssey.png", width: 612, height: 236, tone: "light" },
+    "show-stick": { src: "logos/stick.png", width: 488, height: 521, tone: "light" },
+    "film-6808370288": { src: "logos/heart-of-the-beast.png", width: 487, height: 250, tone: "dark" },
+    "show-dark-matter": { src: "logos/dark-matter.png", width: 1041, height: 69, tone: "light" },
+    "show-slow-horses": { src: "logos/slow-horses.png", width: 660, height: 241, tone: "light" },
+  };
+  // Other logos TMDB offers, for Choose artwork's Logo tab (admin.js).
+  const OTHERS = {
+    "film-6821732138": [
+      { src: "logos/the-odyssey-dark.png", width: 612, height: 236, tone: "dark", from: "TMDB · English" },
+    ],
+  };
+  const chosen = {};
+  // The logo shown for a work: the owner's choice (Choose artwork), else the server's.
+  function logoOf(id) {
+    if (chosen[id] === "none") return null;
+    return chosen[id] || LOGOS[id] || null;
+  }
+  window.boshLogos = {
+    option,
+    of: logoOf,
+    offered: (id) => [...(LOGOS[id] ? [{ ...LOGOS[id], from: "TMDB · English" }] : []), ...(OTHERS[id] || [])],
+    // Choose artwork saved a logo, or "none" for the title as text.
+    choose(id, logo) {
+      if (logo) chosen[id] = logo;
+      else delete chosen[id];
+      route();
+    },
+    chosen: (id) => chosen[id],
+  };
+
+  // Whether a logo is drawn over art: a dark one isn't (unless the mockup
+  // is showing what was tried), so the title shows as text.
+  const drawn = (logo) => logo && (logo.tone !== "dark" || darkTry);
+
+  // The logo's picture at the widths offered (the server's fixed widths;
+  // the browser picks by the laid-out width in `sizes` and the screen's density).
+  const srcset = (logo) => [480, 720, 1080, 1600].map((w) => `${logo.src}?width=${w} ${w}w`).join(", ");
+
+  // The title's box: the text title and the logo stacked in one cell, so
+  // the logo's box is held at its own size (from its width and height)
+  // before it comes, and the text can take its place. The heading's name
+  // is always the text: the logo is drawn, not read (alt="").
+  function logoMarkup(logo, sizes) {
+    return `<img class="title-logo${logo.tone === "dark" ? ` is-dark try-${darkTry}` : ""}" src="${logo.src}" srcset="${srcset(logo)}" sizes="${sizes}" width="${logo.width}" height="${logo.height}" alt="" style="--ratio: ${logo.width} / ${logo.height}" decoding="async">`;
+  }
+
+  // Bring a logo in: held until the mockup's delay, then faded in once
+  // decoded. Not here after 2 s (or failed), the text title fades in, and a
+  // late logo crossfades over it.
+  function arrive(box) {
+    const img = box.querySelector(".title-logo");
+    if (!img) return;
+    const src = img.getAttribute("src");
+    if (load) {
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+    }
+    box.dataset.logo = "coming";
+    const text = setTimeout(() => {
+      if (box.dataset.logo === "coming") box.dataset.logo = "text";
+    }, 2000);
+    const shown = () => {
+      clearTimeout(text);
+      box.dataset.logo = box.dataset.logo === "text" ? "crossfade" : "shown";
+    };
+    img.addEventListener("error", () => {
+      clearTimeout(text);
+      box.dataset.logo = "text";
+    });
+    if (load === "fail") return;
+    const bring = () => {
+      if (load) img.src = src;
+      img
+        .decode()
+        .then(shown)
+        .catch(() => {
+          if (!img.complete || !img.naturalWidth) box.dataset.logo = "text";
+        });
+    };
+    if (load === "wait") setTimeout(bring, 1200);
+    else if (load === "slow") setTimeout(bring, 3500);
+    else bring();
+  }
+
+  // Home's carousel: each slide's title becomes its logo.
+  function heroLogos() {
+    const compact = !!document.querySelector(".home-continue .resume-item");
+    view.querySelectorAll(".home-feature .hero-copy").forEach((copy) => {
+      const title = copy.querySelector(".hero-title");
+      const link = title?.querySelector("a");
+      if (!link || title.classList.contains("title-box")) return;
+      const id = link.getAttribute("href").split("/")[1];
+      const logo = logoOf(id);
+      if (!drawn(logo)) return;
+      const name = link.textContent;
+      title.classList.add("title-box");
+      link.innerHTML = `<span class="title-text">${escapeText(name)}</span>${logoMarkup(
+        logo,
+        compact ? "(max-width: 680px) min(80vw, 300px), 440px" : "(max-width: 680px) min(80vw, 300px), 500px",
+      )}`;
+      arrive(title);
+    });
+    const slide = Number(params.get("slide"));
+    if (slide > 1 && !heroLogos.moved) {
+      heroLogos.moved = true;
+      const next = view.querySelector('.home-feature [data-feature-step="1"]');
+      for (let i = 1; i < slide; i++) next?.click();
+    }
+  }
+
+  // Option A: a work's page puts its logo on the backdrop, and its title
+  // becomes a heading for screen readers. With no logo, a dark one, or no
+  // backdrop, the page keeps its title as text, as in option C.
+  function pageLogo(id) {
+    if (option !== "a") return;
+    const banner = view.querySelector(".title .film-banner");
+    const heading = view.querySelector(".title .sheet-info h1");
+    const logo = logoOf(id);
+    if (!banner || !heading || !drawn(logo) || banner.querySelector(".banner-logo")) return;
+    const place = () => {
+      const art = !banner.classList.contains("poster-only");
+      banner.classList.toggle("has-logo", art);
+      heading.classList.toggle("logo-heading", art);
+      view.querySelector(".film-sheet")?.classList.toggle("has-banner-logo", art);
+    };
+    banner.insertAdjacentHTML(
+      "beforeend",
+      `<div class="banner-logo title-box" aria-hidden="true">${logoMarkup(logo, "(max-width: 680px) 60vw, 440px")}</div>`,
+    );
+    arrive(banner.querySelector(".banner-logo"));
+    place();
+    // The backdrop is attached after the page draws (attachBackdrop).
+    new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  renderHooks.push((parts) => {
+    const [route0, id] = parts;
+    if (!route0 || route0 === "home") heroLogos();
+    if ((route0 === "title" || route0 === "show") && id) pageLogo(id);
+  });
+
+  // The mockup's controls.
+  const here = (q, hash) => {
+    const url = new URL(location.href);
+    if (hash !== undefined) url.hash = hash;
+    for (const [k, v] of Object.entries(q)) {
+      if (v) url.searchParams.set(k, v);
+      else url.searchParams.delete(k);
+    }
+    return url.href;
+  };
+  const group = addMock(
+    "Title logos",
+    `<label>Option <select data-logo-option>
+      <option value="c"${option === "c" ? " selected" : ""}>C: over art only (recommended)</option>
+      <option value="a"${option === "a" ? " selected" : ""}>A: also on a work's backdrop</option>
+    </select></label>
+    <label>Arriving <select data-logo-load>
+      <option value=""${!load ? " selected" : ""}>With the page</option>
+      <option value="wait"${load === "wait" ? " selected" : ""}>After 1.2 s: box held, fades in</option>
+      <option value="slow"${load === "slow" ? " selected" : ""}>After 3.5 s: text first, crossfades</option>
+      <option value="fail"${load === "fail" ? " selected" : ""}>Never: the text title</option>
+    </select></label>
+    <label>A dark logo <select data-logo-dark>
+      <option value=""${!darkTry ? " selected" : ""}>The text title (chosen)</option>
+      <option value="shadow"${darkTry === "shadow" ? " selected" : ""}>Tried: a soft light shadow</option>
+      <option value="plate"${darkTry === "plate" ? " selected" : ""}>Tried: on a light plate</option>
+    </select></label>
+    <a href="${here({ fresh: "1", slide: "" }, "home")}">Home, full carousel (light logo)</a>
+    <a href="${here({ fresh: "1", slide: "2" }, "home")}">Home, a tall logo (Stick)</a>
+    <a href="${here({ fresh: "1", slide: "3" }, "home")}">Home, a dark logo (Heart of the Beast)</a>
+    <a href="${here({ fresh: "1", slide: "4" }, "home")}">Home, a wide logo (Dark Matter)</a>
+    <a href="${here({ fresh: "1", slide: "5" }, "home")}">Home, no logo (Spider-Man)</a>
+    <a href="#title/film-6821732138">A film with a light logo</a>
+    <a href="#title/film-6808370288">A film with a dark logo</a>
+    <a href="#show/show-dark-matter">A show with a wide logo</a>
+    <a href="#show/show-stick">A show with a tall logo</a>`,
+  );
+  const reload = (k, v) => (location.href = here({ [k]: v }));
+  group.querySelector("[data-logo-option]").onchange = (e) => reload("logos", e.target.value === "a" ? "a" : "");
+  group.querySelector("[data-logo-load]").onchange = (e) => reload("logoload", e.target.value);
+  group.querySelector("[data-logo-dark]").onchange = (e) => reload("darklogo", e.target.value);
+})();
