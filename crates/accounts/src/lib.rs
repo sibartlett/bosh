@@ -958,10 +958,15 @@ impl Accounts {
             .await?;
         let user_agent: String = device.user_agent.chars().take(256).collect();
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
+        let hint = match (start.link, start.sign_out_hint.as_deref()) {
+            (Some(link), Some(hint)) => self.seal_sign_out_hint(tx, link, id, hint).await?,
+            _ => None,
+        };
+        let (hint_nonce, hint_sealed) = hint.map(|h| (h.nonce, h.sealed)).unzip();
         sqlx::query!(
             "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,
-                                   address, link_id, confirmed_by_link, sign_out_hint)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             id,
             hash,
             account,
@@ -972,7 +977,8 @@ impl Accounts {
             address,
             start.link,
             start.confirmed_by_link,
-            start.sign_out_hint
+            hint_nonce,
+            hint_sealed
         )
         .execute(&mut **tx)
         .await?;

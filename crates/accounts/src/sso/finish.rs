@@ -340,6 +340,23 @@ impl Accounts {
                 )
                 .execute(&mut *tx)
                 .await?;
+                // The provider's newer ID token is the hint from now on, for
+                // a session it signed in.
+                if let Some(hint) = start.sign_out_hint.as_deref()
+                    && let Some(sealed) = self.seal_sign_out_hint(&mut tx, link, session, hint).await?
+                {
+                    sqlx::query!(
+                        "UPDATE sessions SET sign_out_hint_nonce = ?2, sign_out_hint_sealed = ?3
+                         WHERE id = ?1 AND account_id = ?4 AND link_id = ?5",
+                        session,
+                        sealed.nonce,
+                        sealed.sealed,
+                        account,
+                        link
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 tx.commit().await?;
                 audit(provider.id, Some(account), "confirmed through the provider");
                 Ok(Finished::Confirmed { return_to })
@@ -666,7 +683,8 @@ impl Accounts {
     pub async fn sso_sign_out_address(&self, token: &str) -> Result<Option<String>, AccountsError> {
         let Some(hash) = crate::session_hash(token) else { return Ok(None) };
         let row = sqlx::query!(
-            r#"SELECT p.id AS "provider!: Uuid", s.sign_out_hint FROM sessions s
+            r#"SELECT p.id AS "provider!: Uuid", s.id AS "session!: Uuid", s.sign_out_hint_nonce, s.sign_out_hint_sealed
+               FROM sessions s
                JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id
                WHERE s.token_hash = ?1 AND p.sign_out_there = 1 AND p.enabled = 1"#,
             hash
@@ -674,13 +692,49 @@ impl Accounts {
         .fetch_optional(self.inner.db.read())
         .await?;
         let Some(row) = row else { return Ok(None) };
+        // A hint that doesn't open (sealed with another secret.key) is
+        // let go: the provider is asked to sign out without one.
+        let hint = match (row.sign_out_hint_nonce, row.sign_out_hint_sealed) {
+            (Some(nonce), Some(sealed)) => {
+                let opened =
+                    super::open_text(&self.sso().hint_sealer, row.session.as_bytes(), &seal::Sealed { nonce, sealed });
+                if opened.is_none() {
+                    tracing::info!(provider = %row.provider, "a session's sign-out hint couldn't be opened: signing out there without it");
+                }
+                opened
+            }
+            _ => None,
+        };
         let Some(provider) = self.provider_row(row.provider).await? else { return Ok(None) };
         let Some(kind) = self.kind(&provider.kind) else { return Ok(None) };
         let redirect = redirect_address(&provider.address);
         let kind_provider =
             KindProvider { id: provider.id, settings: &provider.settings, secret: None, redirect: &redirect };
         let back_to = format!("{}{SIGN_IN_PAGE}", provider.address);
-        Ok(kind.sign_out_address(kind_provider, row.sign_out_hint.as_deref(), &back_to).await)
+        Ok(kind.sign_out_address(kind_provider, hint.as_ref().map(|h| h.as_str()), &back_to).await)
+    }
+
+    /// The sign-out hint the session `session`, signed in through `link`,
+    /// keeps: sealed, bound to the session, and only while the link's
+    /// provider signs out there too. None without `secret.key`.
+    pub(crate) async fn seal_sign_out_hint(
+        &self,
+        tx: &mut Tx,
+        link: Uuid,
+        session: Uuid,
+        hint: &str,
+    ) -> Result<Option<seal::Sealed>, AccountsError> {
+        let there = sqlx::query_scalar!(
+            r#"SELECT p.sign_out_there AS "there: bool" FROM sign_in_links l
+               JOIN sign_in_providers p ON p.id = l.provider_id WHERE l.id = ?1"#,
+            link
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if there != Some(true) {
+            return Ok(None);
+        }
+        Ok(self.seal_text(&self.sso().hint_sealer, session.as_bytes(), hint))
     }
 }
 

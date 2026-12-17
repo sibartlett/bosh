@@ -30,6 +30,7 @@ pub(crate) const STARTS_WINDOW: std::time::Duration = std::time::Duration::from_
 pub(crate) struct Sso {
     pub(super) kinds: Mutex<Vec<Arc<dyn Kind>>>,
     pub(super) sealer: OnceLock<seal::Sealer>,
+    pub(super) hint_sealer: OnceLock<seal::Sealer>,
     flows: Mutex<HashMap<Vec<u8>, Flow>>,
     joins: Mutex<HashMap<Vec<u8>, Join>>,
     tries: Mutex<HashMap<Uuid, (Tried, i64)>>,
