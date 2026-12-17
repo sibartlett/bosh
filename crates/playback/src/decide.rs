@@ -890,9 +890,10 @@ pub(crate) fn aac_channels(profile: &DeviceProfile, wanted: u32) -> u32 {
 /// never taken for a language. Of that language: the main sound (not
 /// commentary), the one the device plays as it is (its codec, with no more
 /// channels than it decodes of it), at no more channels than its output
-/// takes, then the most channels, then one not for the hearing impaired
-/// (clearer dialogue), then the one the file marks as the original (a
-/// film's own English over a re-recorded one), then the default. With
+/// takes, then the most channels, then the one the file marks as the
+/// original (a film's own English over a re-recorded one), then the
+/// default; one for the hearing impaired (clearer dialogue) only where the
+/// language has nothing else. With
 /// `default_plays` (the file would play as it is on a device that plays
 /// only its default track), the default where the device plays it comes
 /// before the channels: another track would convert the stream, a device
@@ -918,7 +919,7 @@ fn choose_audio<'a>(
             let kept = default_plays && s.index == default.index;
             let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
             let most = channels(s).min(i64::from(profile.audio_channels));
-            (*close, plays, kept, fits, most, !s.is_hearing_impaired(), s.original, s.index == default.index, -s.index)
+            (*close, !s.is_hearing_impaired(), plays, kept, fits, most, s.original, s.index == default.index, -s.index)
         })
         .map(|(s, _)| s)
         .or(Some(default))
@@ -1417,6 +1418,13 @@ mod tests {
         with_clearer.streams.push(clearer);
         assert_eq!(chosen_for(&with_clearer, None, &["en"]), Some(3));
         assert_eq!(audio_of_language(&with_clearer, "eng").map(|s| s.index), Some(3));
+        // Even where it's the one a stereo browser plays as it is.
+        let mut main = audio(1, "eac3", 6, "eng");
+        main.default = true;
+        let mut sdh = audio(2, "aac", 2, "eng");
+        sdh.title = Some("English SDH".into());
+        let m = media(vec![video("h264", 1920, 1080), main, sdh]);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(1));
         let alone = media(vec![video("h264", 1920, 1080), commentary, audio(2, "aac", 2, "fre")]);
         assert_eq!(audio_of_language(&alone, "eng").map(|s| s.index), Some(1), "all the language has");
         assert_eq!(chosen_for(&alone, None, &["en"]), Some(1), "no main English: the default's language");

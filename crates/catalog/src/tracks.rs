@@ -35,6 +35,8 @@ pub struct TrackLike {
     pub title: Option<String>,
     pub forced: bool,
     pub hearing_impaired: bool,
+    /// A commentary's subtitles; false in a choice kept before it was.
+    pub commentary: bool,
     /// Its codec, so a text track is chosen over pictures alike.
     pub codec: Option<String>,
 }
@@ -52,6 +54,7 @@ impl SubtitleChoice {
                 object.insert("title".into(), text(&like.title));
                 object.insert("forced".into(), Value::Bool(like.forced));
                 object.insert("hearing_impaired".into(), Value::Bool(like.hearing_impaired));
+                object.insert("commentary".into(), Value::Bool(like.commentary));
                 object.insert("codec".into(), text(&like.codec));
             }
         }
@@ -70,6 +73,7 @@ impl SubtitleChoice {
             title: text("title"),
             forced: flag("forced"),
             hearing_impaired: flag("hearing_impaired"),
+            commentary: flag("commentary"),
             codec: text("codec"),
         }))
     }
@@ -323,6 +327,7 @@ mod tests {
             title: Some("English (SDH)".into()),
             forced: false,
             hearing_impaired: true,
+            commentary: true,
             codec: Some("subrip".into()),
         });
         for choice in [SubtitleChoice::Off, like] {

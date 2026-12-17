@@ -370,13 +370,14 @@ Without a track asked for, the server chooses, as Pley does:
   ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles
-  ([scanning.md](scanning.md#reading-a-file)), unless chosen); then the one this device plays best: as it is
+  ([scanning.md](scanning.md#reading-a-file)), unless chosen); one not
+  for the hearing impaired (clearer dialogue, by its mark or title) before
+  one that is; then the one this device plays best: as it is
   rather than converted (its codec, with no more channels than the device
   decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
-  cheapest to convert; then one not for the hearing impaired (clearer
-  dialogue, as the file marks it or its title says); then the one the
-  file marks as the original language (a film's own English over one recorded again); then the
+  cheapest to convert; then the one the file marks as the original
+  language (a film's own English over one recorded again); then the
   file's default.
 - **The default track keeps a file playing as it is**: on a device that
   plays only a file's default track (`audio_track_switching` false), a
@@ -433,7 +434,7 @@ Without a track asked for, the server chooses, as Pley does:
     forced or flagged track `PlaybackInfo` gave and the app sends back
     counts as none asked ([jellyfin.md](jellyfin.md#playing)).
   - A choice is kept by what the track is like (its language, title,
-    forced, for the hearing impaired, its format), so it carries to the
+    forced, for the hearing impaired, a commentary's, its format), so it carries to the
     next episode and other copies: the track most like it plays, of its
     language and as forced, or none.
   - "Off" is a choice too: forced subtitles don't show after it.
