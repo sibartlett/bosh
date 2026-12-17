@@ -28,6 +28,8 @@ try {
   await offline.locator('.paths a[href$="/media-folders/"]').click();
   await offline.locator("main h1").waitFor();
   assert.equal(await offline.locator('[role="tabpanel"]:visible').count(), 2);
+  await offline.goto(origin + "/docs/using-bosh/install-the-web-app/");
+  assert.equal(await offline.locator('[role="tabpanel"]:visible ol').count(), 4);
   await offline.close();
 
   const index = JSON.parse(await readFile("dist/pagefind/pagefind-entry.json", "utf8"));
@@ -71,6 +73,14 @@ try {
   await input.press("Enter");
   await page.waitForURL("**/docs/using-bosh/watch-offline/#send-a-movie-to-a-tablet");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('main .sl-markdown-content a[href$="/install-the-web-app/"]').click();
+  const tabs = page.getByRole("tab");
+  assert.equal(await tabs.count(), 4);
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    assert.equal(await tab.getAttribute("aria-selected"), "true");
+    assert((await page.getByRole("tabpanel").getByRole("listitem").count()) >= 3);
+  }
   await page.click("#search-docs");
   await input.fill("zzzxqzz");
   await page.getByText(/No guides found/).waitFor();

@@ -68,7 +68,9 @@ a queued action still needs a step on another device. Below 72 rem
 move On this page into a disclosure after the opening sentence. Below 50 rem
 replace the guide list with a Guides button opening a scrollable
 menu. Keep search and the theme switch beside it on guides.
-Watch offline uses numbered steps, a sample download and a note about collection.
+Install the Bosh web app groups instructions by platform. Keep all four
+tabs visible on phones in two rows. Watch offline links to installation
+and explains the secure address requirement before the download steps.
 Choose media folders uses tabs for Docker and local paths with a Compose example.
 
 **Search.** The search button or slash opens a focused search field.

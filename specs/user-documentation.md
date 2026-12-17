@@ -1,7 +1,7 @@
 # User documentation
 
 DOC1 defines the [design](../DESIGN.md#public-documentation).
-DOC2 builds the index, search, offline viewing and media folder guides.
+DOC2 builds the index, search, web app installation, offline viewing and media folder guides.
 The other topics below are planned.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers

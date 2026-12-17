@@ -361,10 +361,29 @@ mobile-starlight-toc .dropdown a {
 
 /* Keep every procedure readable when Starlight's tab switcher cannot run. */
 @media (scripting: none) {
-  starlight-tabs [role="tablist"] {
+  starlight-tabs .tablist-wrapper {
     display: none;
   }
   starlight-tabs [role="tabpanel"][hidden] {
     display: block;
+  }
+}
+
+/* Show all four device choices without a horizontal scroll on phones. */
+[role="tablist"]:has(> :nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  row-gap: 4px;
+}
+[role="tablist"]:has(> :nth-child(4)) [role="tab"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px;
+  justify-content: center;
+  text-align: center;
+}
+@media (min-width: 40rem) {
+  [role="tablist"]:has(> :nth-child(4)) {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
