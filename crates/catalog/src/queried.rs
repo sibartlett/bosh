@@ -919,11 +919,14 @@ impl Catalog {
         else {
             return Ok(None);
         };
+        // A rating from no votes (TMDB's 0 for a title nobody has rated)
+        // is no score.
+        let rated = row.audience_votes != Some(0);
         let mut facts = PageFacts {
             tagline: row.tagline.filter(|t| !t.trim().is_empty()),
-            audience_rating: row.audience_rating,
-            audience_votes: row.audience_votes,
-            audience_provider: row.audience_provider,
+            audience_rating: row.audience_rating.filter(|_| rated),
+            audience_votes: row.audience_votes.filter(|_| rated),
+            audience_provider: row.audience_provider.filter(|_| rated),
             original_language: row.original_language,
             studios: Vec::new(),
             countries: Vec::new(),

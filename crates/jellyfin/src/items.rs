@@ -2208,7 +2208,7 @@ pub(crate) fn stream_title(s: &MediaStream) -> String {
             }
             // Jellyfin's streams have no flag for it: a track the file
             // marks as one, but titles otherwise, says so here.
-            if s.audio_description && !s.titled_audio_description() {
+            if s.is_audio_description() && !s.titled_audio_description() {
                 parts.push("Audio Description".into());
             }
         }
