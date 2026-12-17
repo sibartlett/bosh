@@ -117,8 +117,9 @@ pub fn media(part: &PartToPlay, original_language: Option<&str>) -> Option<Media
 /// `audio_languages` the audio's languages it wants
 /// ([`catalog::AudioWanted::languages`]) and `original_language` the
 /// work's, which marks its tracks original where the file marks none
-/// ([`crate::original::mark`]). A copy of several files offers its first file's, whose track
-/// numbers a play request names (the parts are made alike, as
+/// ([`crate::original::mark`]). A copy of several files offers its first
+/// file's, whose track numbers a play request names (the parts are made
+/// alike, as
 /// [`crate::parts::same_track`] matches them). A copy not yet read offers
 /// its size as the scan found it and no tracks.
 pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], original_language: Option<&str>) -> Offer {

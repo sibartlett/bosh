@@ -648,8 +648,9 @@ impl FormatsInfo {
     /// A show's ([`catalog::Catalog::show_formats`]): each audio stream
     /// read as a copy's own are ([`playback::offered::audio_track`]), as
     /// original where its file marks none and it's in the show's
-    /// `original_language` ([`playback::original::in_original_language`]), by their place
-    /// in the file. A stream that isn't read as one is left out.
+    /// `original_language`
+    /// ([`playback::original::in_original_language`]), by their place in
+    /// the file. A stream that isn't read as one is left out.
     pub(crate) fn of_show(formats: catalog::ShowFormats, original_language: Option<&str>) -> Self {
         let mut streams: Vec<transcoder_api::MediaStream> = formats
             .audio
