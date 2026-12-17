@@ -807,7 +807,9 @@ only its top bar's small title, so it shows no logo.
     none past 76%), with a lighter fade up from its foot. The copy is
     the left 54% (at most 660px), bottom aligned: the logo or title,
     the facts, three lines of the synopsis with **More** for the rest,
-    Play and its quiet actions in one row, and the playback line. Below
+    Play and its quiet actions in one row (when they can't all fit, as
+    on a TV with From the start, the quiet ones take a row of their own
+    under Play, never a half-wrapped row), and the playback line. Below
     the hero, the byline (Directed by, Starring) and the side facts
     (Released, Watched) sit in one row, then Cast & crew or Episodes.
     The hero's height follows the screen, 38% of the width between 400

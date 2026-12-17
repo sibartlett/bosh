@@ -248,11 +248,29 @@
     };
     label(false);
     more.onclick = () => label(blurb.classList.toggle("is-open"));
-    // More only when the synopsis runs past its three lines: measured again
-    // as the width or the fonts change.
+    // The row never half wraps: if the quiet actions can't all sit beside
+    // Play (and From the start), they take a row of their own under it.
+    // From the start shows on a TV only; the break goes after it either way.
+    const play = actions.querySelector(".play-group, .split-play");
+    const start = actions.querySelector(".tv-start");
+    (start || play)?.insertAdjacentHTML("afterend", `<span class="b-break" aria-hidden="true"></span>`);
+    const rows = () => {
+      actions.classList.remove("b-two-rows");
+      const lead = start?.offsetParent ? start : play;
+      if (!copy.contains(actions) || !lead) return;
+      const bottom = lead.getBoundingClientRect().bottom;
+      const quiet = [...actions.querySelectorAll(":scope > .sheet-secondary")].filter((b) => b.offsetParent);
+      actions.classList.toggle(
+        "b-two-rows",
+        quiet.some((b) => b.getBoundingClientRect().top >= bottom - 2),
+      );
+    };
+    // More only when the synopsis runs past its three lines. Both are
+    // measured again as the width or the fonts change.
     const measure = () => {
-      if (blurb.isConnected)
-        more.hidden = !blurb.classList.contains("is-open") && synopsis.scrollHeight <= synopsis.clientHeight + 1;
+      if (!blurb.isConnected) return;
+      more.hidden = !blurb.classList.contains("is-open") && synopsis.scrollHeight <= synopsis.clientHeight + 1;
+      rows();
     };
     new ResizeObserver(measure).observe(synopsis);
     document.fonts?.ready.then(measure);

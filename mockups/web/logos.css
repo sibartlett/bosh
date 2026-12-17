@@ -259,11 +259,20 @@
   margin-top: 20px;
 }
 /* In the hero the actions keep their one-row layout: the phone's stacked
-   one (the actions container query) is for the page's own column. */
+   one (the actions container query) is for the page's own column. If the
+   row can't hold them all, the quiet actions take a row of their own. */
 @media (min-width: 681px) {
   .b-copy .sheet-actions {
     container-type: normal;
   }
+}
+.b-break {
+  display: none;
+}
+.b-copy .sheet-actions.b-two-rows .b-break {
+  display: block;
+  flex-basis: 100%;
+  height: 0;
 }
 /* Without a backdrop: the poster, blurred and enlarged, or a plain night
    panel with the missing art's glow. */
