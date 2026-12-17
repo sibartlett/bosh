@@ -75,7 +75,7 @@ mod tests {
         assert_eq!(originals(vec![audio(1, Some("ger"))], Some("de")), [1], "German's other code");
         assert_eq!(originals(vec![audio(1, Some("cmn"))], Some("zh")), [1], "Mandarin is what zh means");
         assert_eq!(originals(vec![audio(1, Some("chi"))], Some("yue")), [] as [i64; 0], "Cantonese isn't Chinese");
-        for (two, three) in [("rw", "kin"), ("ti", "tir"), ("mg", "mlg"), ("iu", "iku")] {
+        for (two, three) in [("rw", "kin"), ("ti", "tir"), ("dz", "dzo"), ("to", "ton")] {
             assert_eq!(originals(vec![audio(1, Some(three))], Some(two)), [1], "{two}, as TMDB has it");
         }
     }

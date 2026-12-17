@@ -119,9 +119,8 @@ pub fn media(part: &PartToPlay, original_language: Option<&str>) -> Option<Media
 /// work's, which marks its tracks original where the file marks none
 /// ([`crate::original::mark`]). A copy of several files offers its first
 /// file's, whose track numbers a play request names (the parts are made
-/// alike, as
-/// [`crate::parts::same_track`] matches them). A copy not yet read offers
-/// its size as the scan found it and no tracks.
+/// alike, as [`crate::parts::same_track`] matches them). A copy not yet
+/// read offers its size as the scan found it and no tracks.
 pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], original_language: Option<&str>) -> Offer {
     let Some(part) = copy.parts.first() else { return Offer::default() };
     let Some(media) = media(part, original_language) else {
