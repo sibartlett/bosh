@@ -9,6 +9,15 @@
 //   ?logos=a        Option A: Home's carousel, and a work's page puts its logo
 //                   on the backdrop (bottom left, over a dark gradient), its
 //                   title kept as a heading for screen readers only.
+//   ?logos=b        Option B: a work's page is led by its backdrop, with no
+//                   poster: the logo (or the title as text) and the facts sit
+//                   on night beside or below the picture, never on it.
+//   ?bfallback=blur|plain  B with no backdrop: the poster blurred and
+//                   enlarged (the default, recommended), or a plain night panel.
+//   ?backdrop=none  The work's page pretends it has no backdrop.
+//   ?seasons=posters|tabs  B's seasons as poster tiles (the default) or tabs.
+//   ?busy=1         Home's carousel leads with the busiest backdrop (The Sheep
+//                   Detectives: a cast lined up edge to edge on a bright sky).
 //   ?logoload=wait  Each logo comes 1.2 s after the page: its box is held at
 //                   its own size, and it fades in.
 //   ?logoload=slow  Each logo comes 3.5 s after the page: the title shows as
@@ -23,7 +32,10 @@
 // films' own: the server's are TMDB's transparent PNGs.
 (() => {
   const params = new URLSearchParams(location.search);
-  const option = params.get("logos") === "a" ? "a" : "c";
+  const option = ["a", "b"].includes(params.get("logos")) ? params.get("logos") : "c";
+  const fallback = params.get("bfallback") === "plain" ? "plain" : "blur";
+  const noBackdrop = params.get("backdrop") === "none";
+  const seasonPosters = params.get("seasons") !== "tabs";
   const load = ["wait", "slow", "fail"].includes(params.get("logoload")) ? params.get("logoload") : "";
   const darkTry = ["shadow", "plate"].includes(params.get("darklogo")) ? params.get("darklogo") : "";
   document.documentElement.dataset.logos = option;
@@ -38,7 +50,13 @@
     "film-6808370288": { src: "logos/heart-of-the-beast.png", width: 487, height: 250, tone: "dark" },
     "show-dark-matter": { src: "logos/dark-matter.png", width: 1041, height: 69, tone: "light" },
     "show-slow-horses": { src: "logos/slow-horses.png", width: 660, height: 241, tone: "light" },
+    "film-6800063149": { src: "logos/the-sheep-detectives.png", width: 458, height: 282, tone: "light" },
   };
+  // ?busy=1: the busiest backdrop leads Home's carousel (films' order sets it).
+  if (params.get("busy") === "1") {
+    const at = films.findIndex((f) => f[0] === "film-6800063149");
+    if (at > 0) films.unshift(...films.splice(at, 1));
+  }
   // Other logos TMDB offers, for Choose artwork's Logo tab (admin.js).
   const OTHERS = {
     "film-6821732138": [
@@ -148,6 +166,7 @@
   // becomes a heading for screen readers. With no logo, a dark one, or no
   // backdrop, the page keeps its title as text, as in option C.
   function pageLogo(id) {
+    if (option === "b") return pageLead(id);
     if (option !== "a") return;
     const banner = view.querySelector(".title .film-banner");
     const heading = view.querySelector(".title .sheet-info h1");
@@ -167,6 +186,59 @@
     place();
     // The backdrop is attached after the page draws (attachBackdrop).
     new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  // Option B: the page is led by its backdrop, with no poster. The picture
+  // keeps to the right on wide screens (its left edge fading into night) and
+  // to the top on phones (its foot fading into a night band); the logo, or
+  // the title as text, and the facts sit on that night, never on the picture.
+  // Play and the rest stay on the page's surface below. Without a backdrop:
+  // the poster blurred and enlarged, else a plain night panel.
+  function pageLead(id) {
+    const banner = view.querySelector(".title .film-banner");
+    const sheet = view.querySelector(".title .film-sheet");
+    const info = sheet?.querySelector(".sheet-info");
+    const heading = info?.querySelector("h1");
+    if (!banner || !info || !heading || banner.querySelector(".b-copy")) return;
+    sheet.classList.add("b-sheet");
+    if (noBackdrop) {
+      banner.querySelectorAll(":scope > img").forEach((img) => img.remove());
+      banner.classList.add("poster-only");
+    }
+    const poster = sheet.querySelector(".sheet-poster")?.getAttribute("src");
+    const place = () => {
+      const art = !banner.classList.contains("poster-only") && !noBackdrop;
+      banner.classList.toggle("b-art", art);
+      banner.classList.toggle("b-fallback", !art);
+      banner.dataset.fallback = art ? "" : poster && fallback === "blur" ? "blur" : "plain";
+      if (!art && banner.dataset.fallback === "blur" && !banner.querySelector(".b-blur"))
+        banner.insertAdjacentHTML("afterbegin", `<img class="b-blur" src="${poster}" alt="">`);
+    };
+    banner.classList.add("b-lead");
+    banner.insertAdjacentHTML("beforeend", `<div class="b-copy"></div>`);
+    banner.querySelector(".b-copy").append(info);
+    const logo = logoOf(id);
+    if (drawn(logo)) {
+      const name = heading.textContent;
+      heading.classList.add("title-box");
+      heading.innerHTML = `<span class="title-text">${escapeText(name)}</span>${logoMarkup(
+        logo,
+        "(max-width: 680px) 70vw, 400px",
+      )}`;
+      arrive(heading);
+    }
+    place();
+    new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
+    // A show's seasons keep their posters, as tiles in place of the tabs.
+    const show = id.startsWith("show-") && shows.find((s) => s.id === id);
+    const tabs = view.querySelector(".season-tabs");
+    if (show && tabs && seasonPosters && show.seasons.every((s) => s.poster)) {
+      tabs.classList.add("has-posters");
+      tabs.querySelectorAll("[data-season]").forEach((tab) => {
+        const season = show.seasons.find((s) => String(s.number) === tab.dataset.season);
+        tab.insertAdjacentHTML("afterbegin", `<img src="${season.poster}" alt="" loading="lazy">`);
+      });
+    }
   }
 
   renderHooks.push((parts) => {
@@ -190,6 +262,7 @@
     `<label>Option <select data-logo-option>
       <option value="c"${option === "c" ? " selected" : ""}>C: over art only (recommended)</option>
       <option value="a"${option === "a" ? " selected" : ""}>A: also on a work's backdrop</option>
+      <option value="b"${option === "b" ? " selected" : ""}>B: a work's page led by its backdrop, no poster</option>
     </select></label>
     <label>Arriving <select data-logo-load>
       <option value=""${!load ? " selected" : ""}>With the page</option>
@@ -210,10 +283,16 @@
     <a href="#title/film-6821732138">A film with a light logo</a>
     <a href="#title/film-6808370288">A film with a dark logo</a>
     <a href="#show/show-dark-matter">A show with a wide logo</a>
-    <a href="#show/show-stick">A show with a tall logo</a>`,
+    <a href="#show/show-stick">A show with a tall logo</a>
+    <a href="${here({ fresh: "1", busy: "1", slide: "" }, "home")}">Home, the busiest backdrop</a>
+    <a href="#title/film-6800063149">A film with the busiest backdrop</a>
+    <a href="#title/film-6805950597">A film with a plain landscape and no logo</a>
+    <a href="#show/show-slow-horses/season-5">A show's season (B: season posters)</a>
+    <a href="${here({ backdrop: "none" }, "title/film-6821732138")}">A film without a backdrop</a>`,
   );
   const reload = (k, v) => (location.href = here({ [k]: v }));
-  group.querySelector("[data-logo-option]").onchange = (e) => reload("logos", e.target.value === "a" ? "a" : "");
+  group.querySelector("[data-logo-option]").onchange = (e) =>
+    reload("logos", e.target.value === "c" ? "" : e.target.value);
   group.querySelector("[data-logo-load]").onchange = (e) => reload("logoload", e.target.value);
   group.querySelector("[data-logo-dark]").onchange = (e) => reload("darklogo", e.target.value);
 })();

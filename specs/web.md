@@ -837,9 +837,18 @@ server sends: its chosen logo, the picture's width and height, and its
 - **Where**: Home's carousel, full and compact, on every layout and on a
   TV. A film's or show's page keeps its title as text on the page's
   surface, beside the poster, in both themes and on a TV. The player
-  shows none. (This is option C; option A, also putting the logo on a
-  work's backdrop, waits on the owner's choice,
+  shows none. (This is option C. Options A, the logo also on a work's
+  backdrop, and B, below, wait on the owner's choice,
   [DESIGN.md](../DESIGN.md#title-logos).)
+- **Option B, if chosen**: a film's or show's page has no poster. Its
+  banner is a night panel with the backdrop set into it (on the right,
+  its left edge faded, on wide screens; at the top, fading into a band
+  below, on phones), and the logo or the title as text, with the facts
+  line, on the night beside or below the picture. With no backdrop, the
+  poster blurred and darkened fills the panel. A show's seasons are
+  poster tiles, the season's poster with its name, the chosen one
+  ringed, when every season has a poster (otherwise tabs, as now). Choose artwork and
+  Edit details stay in More.
 - **Fallbacks**: the title as text when the work has no logo, when its
   `logo_tone` is `dark` (a dark logo is never drawn over art, nor put on
   a plate), and when the logo fails to load or hasn't come within 2
@@ -854,7 +863,8 @@ server sends: its chosen logo, the picture's width and height, and its
 - **Size**: the same area for every shape, held inside a maximum width
   and height per layout ([DESIGN.md](../DESIGN.md#title-logos)): at most
   500 by 150 CSS pixels in the full carousel, 440 by 112 in the compact
-  one, 300 by 104 on phones.
+  one, 300 by 104 on phones; under option B, 440 by 140 on a work's
+  page.
 - **Widths asked for**: the logo is offered to the browser at 480, 720,
   1080 and 1600 pixels as a PNG (`srcset`, with its laid-out width in
   `sizes`), so a phone at 3× (300 CSS pixels) and a desktop at 2× (500)

@@ -787,14 +787,18 @@ Mockup states holds every state below). Logos are drawn on night, never
 on paper: TMDB's are made for dark art, white or colored, and rarely come
 in a version for a light page.
 
-- **Where** (option C, recommended and pending the owner's choice):
-  Home's carousel, full and compact, on every layout, TV's included. A
-  film's or show's page keeps its serif `title` on the page's surface,
-  beside the poster, in both themes; on a TV too, since its page is the
-  same banner and sheet, not full-bleed art. The player has no pause or
-  details screen that shows the title over the picture, only its top
-  bar's small title, so it shows no logo.
-- **Option A, the alternative**: also on a work's page, the logo goes on
+- **Where** depends on the owner's choice among three options; the
+  mockup switches with `?logos=a|b|c` (C by default). B is recommended
+  (below). Every option puts
+  logos on Home's carousel, full and compact, on every layout, TV's
+  included. The player has no pause or details screen that shows the
+  title over the picture, only its top bar's small title, so it shows
+  no logo.
+- **Option C**: only the carousel. A film's or show's page keeps its
+  serif `title` on the page's surface, beside the poster, in both
+  themes; on a TV too, since its page is the same banner and sheet, not
+  full-bleed art. The smallest change, and the page doesn't move.
+- **Option A**: also on a work's page, the logo goes on
   the backdrop, bottom left, its left edge on the title's column (the
   poster's edge on phones), over a night gradient from that corner
   (`?logos=a`). The serif title stays as the page's `h1` for screen
@@ -805,6 +809,58 @@ in a version for a light page.
   (Slow Horses, Stick, The Odyssey), and the block beside the poster
   loses its heading, so Play has no title above it. A work with no logo,
   a dark one or no backdrop keeps its text title, as in option C.
+- **Option B, the backdrop leads** (`?logos=b`): a work's page drops the
+  poster, as most streaming apps' pages do. Its banner becomes a night
+  panel with the picture set into it, and the logo (or the title as
+  text) with the facts line sits on the night, never on the picture.
+  Play, the actions and the story follow on the page's surface as
+  today.
+  - *Wide screens (desktop, TV)*: the banner keeps its 27:10 frame; the
+    picture fills its right 68%, its left edge faded into `night` over a
+    third of its width, so the copy's column (`min(38%, 440px)`, bottom
+    left) is plain night. From the left reads better than from the
+    bottom: a backdrop's subject sits in its middle or right far more
+    often than its foot, and the copy keeps the left edge Play and the
+    story line up on. The cost: the left fifth of the picture is lost
+    to the fade (The Sheep Detectives' leftmost actor goes dim).
+  - *Phones*: the picture sits at the top, 16:9, and fades into a
+    `night` band below it; the logo or title and the facts sit on the
+    band, so no face is under them. In light mode it's a dark hero at
+    the top of a light page, which is a night surface as DESIGN.md
+    already allows (art areas stay dark in both themes; the band is
+    part of the art's frame, not a dark page). In dark mode the band
+    meets the page's dark surface; the banner's rounded frame still
+    marks it.
+  - *No backdrop*: the poster, blurred (40px) and enlarged, darkened to
+    half, fills the panel (`?backdrop=none`; recommended), or a plain
+    radial `forest` to `night` panel (`&bfallback=plain`). The blur
+    keeps the work's colors and tells it from other works; the plain
+    panel is calmer but makes every artless work look alike.
+  - *A generic backdrop with no logo* (Fall 2: Deadpoint, a climber on a
+    cliff): the serif title on the night names it at once; the picture
+    doesn't have to.
+  - *Seasons keep their posters*: people know a season by its poster,
+    so a show's season row becomes poster tiles (2:3, `radius-sm`, the
+    chosen one ringed in `primary-soft`, its name below), scrolling
+    sideways past six. A show with a season that has no poster keeps
+    the tabs (`?seasons=tabs` shows the tabs instead). A
+    season page leads with the show's backdrop, as today.
+  - *What hung off the poster*: nothing hangs off it today. Choose
+    artwork and Edit details stay in More → For administrators. The
+    facts beside the poster (Released, Watched) move below
+    the story, as on phones now.
+  - Sizes: the logo gets a 190px side, at most 140px tall and the
+    column's width; 130px side, 72% of the band and 76px tall on phones.
+- **The busy backdrop** (a cast lined up edge to edge on a bright sky,
+  The Sheep Detectives; `?busy=1` puts it first in the carousel):
+  - *Carousel (every option)*: the logo reads on desktop and TV,
+    covering two faces dimmed under the left gradient; on a phone it
+    crosses the lead's chin. The phone's gradient already gives 40 to
+    75% night where the logo sits, so the logo reads; a stronger one was
+    tried and changes nothing but how dim the faces are, so it stays.
+  - *A work's page*: under A the logo reads but sits on a face on a
+    phone (one) and on the cast's bodies on a desktop; under B it covers
+    none, on any layout; under C the title is on the page's surface.
 - **A dark logo** (`logo_tone: "dark"`) isn't drawn over art: the title
   shows as text. Tried and rejected (`?darklogo=shadow`,
   `?darklogo=plate`): a soft light shadow behind dark letters reads as a
@@ -826,6 +882,8 @@ in a version for a light page.
   | Carousel on phones (to 680px) | 150px (136px compact) | 300px, and the copy's width | 104px (96px compact) |
   | Option A's backdrop | 190px | 440px, or 46% of the banner | 130px, or 12% of the banner's width |
   | Option A's backdrop on phones | 120px | 60% of the banner | 64px |
+  | Option B's night column | 190px | the column (at most 440px) | 140px |
+  | Option B's band on phones | 130px | 72% of the band | 76px |
 
   A TV lays out 1920 as 1280, so the same rules draw the logo half as
   large again (a 2.6:1 logo about 480 pixels wide on the screen), with
@@ -5281,8 +5339,10 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **Title logos: option A or C** ([Title logos](#title-logos)). C,
-  recommended, keeps a work's page on its serif title; A puts the logo on
-  its backdrop. The mockup shows both (`?logos=a`, `?logos=c`).
+- **Title logos: option A, B or C** ([Title logos](#title-logos)). B,
+  recommended, leads a work's page with its backdrop and drops the
+  poster; C keeps the page as it is, with logos on Home's carousel only;
+  A puts the logo on the page's backdrop. The mockup shows all three
+  (`?logos=a|b|c`).
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.
