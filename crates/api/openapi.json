@@ -31587,7 +31587,7 @@
             "items": {
               "$ref": "#/components/schemas/AudioFormatInfo"
             },
-            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description. A work's in its copies' order (newest first),\nthen by their place in the file; a show's the original language's\nfirst, then what plays by default, then by their place in the file."
+            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description. The original language's first, then what\nplays by default, then by their place in the file; a work's copies\nalike in those newest first."
           },
           "audio_description": {
             "type": "boolean",

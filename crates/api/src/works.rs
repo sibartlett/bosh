@@ -566,9 +566,9 @@ pub(crate) struct FormatsInfo {
     /// Their pictures' sizes and dynamic ranges, as read.
     pictures: Vec<PictureFormatInfo>,
     /// Their main audio's languages and channels: neither commentary nor
-    /// an audio description. A work's in its copies' order (newest first),
-    /// then by their place in the file; a show's the original language's
-    /// first, then what plays by default, then by their place in the file.
+    /// an audio description. The original language's first, then what
+    /// plays by default, then by their place in the file; a work's copies
+    /// alike in those newest first.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
@@ -608,13 +608,17 @@ pub(crate) struct AudioFormatInfo {
 }
 
 impl FormatsInfo {
-    /// `pictures` and `tracks` summed up in the order given: each picture
-    /// that says anything once, each main track's language and channels
-    /// once, and whether any track is an audio description.
+    /// `pictures` and `tracks` summed up: each picture that says anything
+    /// once, in the order given; each main track's language and channels
+    /// once, the main language first (the original, then what plays by
+    /// default, then by their place in the file, else in the order given);
+    /// and whether any track is an audio description.
     fn of<'a>(
         pictures: impl IntoIterator<Item = PictureFormatInfo>,
         tracks: impl IntoIterator<Item = &'a playback::offered::AudioTrack>,
     ) -> Self {
+        let mut tracks: Vec<_> = tracks.into_iter().collect();
+        tracks.sort_by_key(|t| (!t.original, !t.default, t.index));
         let mut info = Self::default();
         for picture in pictures {
             let read = picture.width.is_some() || picture.height.is_some() || picture.dynamic_range.is_some();
@@ -641,14 +645,15 @@ impl FormatsInfo {
     }
 
     /// A show's ([`catalog::Catalog::show_formats`]): each audio stream
-    /// read as a copy's own are ([`playback::offered::audio_track`]), the
-    /// main language first: the original, then what plays by default, then
-    /// the first. A stream that isn't read as one is left out.
+    /// read as a copy's own are ([`playback::offered::audio_track`]). A
+    /// stream that isn't read as one is left out.
     pub(crate) fn of_show(formats: catalog::ShowFormats) -> Self {
-        let mut streams: Vec<transcoder_api::MediaStream> =
-            formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
-        streams.sort_by_key(|s| (!s.original, !s.default, s.index));
-        let tracks: Vec<_> = streams.iter().map(playback::offered::audio_track).collect();
+        let tracks: Vec<_> = formats
+            .audio
+            .iter()
+            .filter_map(|s| serde_json::from_str::<transcoder_api::MediaStream>(s).ok())
+            .map(|s| playback::offered::audio_track(&s))
+            .collect();
         Self::of(formats.pictures.into_iter().map(PictureFormatInfo::from), &tracks)
     }
 }
@@ -976,15 +981,21 @@ mod tests {
     }
 
     #[test]
-    fn a_films_audio_is_in_its_copies_order_then_the_files() {
-        // Newest first, as the copies come: the original mark doesn't lead.
-        let original = AudioTrack { original: true, ..track(2, "ja", 2) };
+    fn a_films_audio_leads_with_the_original_then_the_default_then_the_files() {
+        // A French original second in the newest copy, after an English
+        // dub; the older copy's German plays by default.
+        let original = AudioTrack { original: true, ..track(2, "fr", 6) };
+        let default = AudioTrack { default: true, ..track(3, "de", 2) };
         let formats = FormatsInfo::of_copies(&[
-            copy(1920, 1080, "sdr", vec![track(1, "en", 2), original]),
-            copy(1920, 1080, "sdr", vec![track(1, "fr", 6)]),
+            copy(1920, 1080, "sdr", vec![track(1, "en", 6), original]),
+            copy(1920, 1080, "sdr", vec![track(1, "ja", 2), track(2, "en", 2), default]),
         ]);
         assert_eq!(formats.pictures, [picture(1920, 1080, "sdr")], "alike pictures once");
-        assert_eq!(formats.audio, [sound("en", 2), sound("ja", 2), sound("fr", 6)]);
+        assert_eq!(
+            formats.audio,
+            [sound("fr", 6), sound("de", 2), sound("en", 6), sound("ja", 2), sound("en", 2)],
+            "the original, the default, then by place in the file, newest copy first"
+        );
         assert!(!formats.audio_description);
     }
 
