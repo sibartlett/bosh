@@ -275,6 +275,11 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Keep supported metadata edits, labels, and selected artwork.",
       ],
+      [
+        "Dates added",
+        "implemented",
+        "Bosh keeps the date you added a movie or episode to Plex if it’s earlier than the date in Bosh.",
+      ],
       ["Intro and credits markers", "implemented", "Bring over Plex markers for copies that have none of their own."],
       ["DVR recording rules", "implemented", "Bring recording rules after setting up the tuners and guides in Bosh."],
       [
@@ -282,12 +287,7 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Review what will move, back up Bosh first, and import again later.",
       ],
-      [
-        "Plex matches and earlier dates added",
-        "planned",
-        "Carry over matches that differ in Bosh and keep earlier library dates from Plex.",
-        "next",
-      ],
+      ["Plex matches", "planned", "Keep the Plex match when Bosh identifies a movie or show differently.", "next"],
     ],
   },
   {
