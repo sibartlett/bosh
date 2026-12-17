@@ -762,6 +762,14 @@ times watched and last watched, and the Jellyfin-compatible API's
   against the one worked out from nothing kept (`BOSH_WATCH_STEPS` runs
   it longer).
 
+### No spoilers
+
+Under consideration ([PLAN.md](../PLAN.md#under-consideration)); the design
+is in [considered/no-spoilers.md](considered/no-spoilers.md). It hides
+unseen episodes' thumbnails and summaries, and for reality shows their
+titles and cast, by where a profile is with a show (above), so a change to
+this rule or to Next up is checked against it.
+
 ## Collections and playlists
 
 - **Collections**: works grouped by the owner (manual) or by a rule
