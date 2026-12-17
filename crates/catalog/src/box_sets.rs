@@ -579,7 +579,13 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         let picture = |blob: Option<&str>, width, height| {
-            blob.and_then(hash_of).map(|hash| Picture { kind: kind.to_owned(), hash: hash.to_owned(), width, height })
+            blob.and_then(hash_of).map(|hash| Picture {
+                kind: kind.to_owned(),
+                hash: hash.to_owned(),
+                width,
+                height,
+                tone: None,
+            })
         };
         let tmdb = rows.iter().find(|r| r.source == "provider").map(|r| BoxSetPoster {
             id: r.id,
@@ -797,6 +803,7 @@ impl Catalog {
                 hash: hash.to_owned(),
                 width: r.width,
                 height: r.height,
+                tone: None,
             });
             match r.source.as_str() {
                 "owner" if r.film.is_some() => own.film = own.film.or(r.film),

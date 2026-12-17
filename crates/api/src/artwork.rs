@@ -53,6 +53,30 @@ impl PictureInfo {
     }
 }
 
+/// A title logo's tone (catalog.md#artwork): a `light` one reads over dark
+/// art; over it, a client shows the title as text in place of a `dark`
+/// one.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum LogoTone {
+    Light,
+    Dark,
+}
+
+/// `work`'s chosen logo, once fetched, and its tone, once read.
+pub(crate) async fn logo_of(
+    catalog: &catalog::Catalog,
+    work: Uuid,
+) -> Result<(Option<PictureInfo>, Option<LogoTone>), catalog::CatalogError> {
+    let Some(picture) = catalog.chosen_picture(work, "logo").await? else { return Ok((None, None)) };
+    let tone = match picture.tone.as_deref() {
+        Some("light") => Some(LogoTone::Light),
+        Some("dark") => Some(LogoTone::Dark),
+        _ => None,
+    };
+    Ok((Some(PictureInfo::new(work, picture)), tone))
+}
+
 /// Where `work`'s chosen `picture` is served, its hash keeping it fresh.
 pub(crate) fn work_address(work: Uuid, picture: &Picture) -> String {
     format!("/api/v1/works/{work}/artwork/{}?v={}", picture.kind, picture.hash)

@@ -97,6 +97,7 @@ impl Server {
                     kind: "poster".into(),
                     url: format!("https://pictures.test/{title}.png"),
                     language: None,
+                    tier: None,
                 }],
                 ..Metadata::default()
             };

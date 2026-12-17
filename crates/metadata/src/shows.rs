@@ -335,7 +335,12 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
         artwork: show
             .pictures
             .iter()
-            .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
+            .map(|p| NewArtwork {
+                kind: p.kind.to_owned(),
+                url: p.url.clone(),
+                language: p.language.clone(),
+                tier: p.tier,
+            })
             .collect(),
         content_rating: choose_rating(&show.content_ratings, country),
         rating_wanted: Some(country.to_owned()),
@@ -379,6 +384,7 @@ pub fn seasons_found(seasons: &[Season], listed: &[SeasonSummary], language: &st
                             kind: p.kind.to_owned(),
                             url: p.url.clone(),
                             language: p.language.clone(),
+                            tier: p.tier,
                         })
                         .collect(),
                     language: Some(language.to_owned()),
@@ -417,7 +423,7 @@ fn episode_found(episode: &Episode, absolute: Option<i64>, language: &str) -> Ep
             artwork: episode
                 .still
                 .iter()
-                .map(|url| NewArtwork { kind: "thumb".to_owned(), url: url.clone(), language: None })
+                .map(|url| NewArtwork { kind: "thumb".to_owned(), url: url.clone(), language: None, tier: None })
                 .collect(),
             credits: credits(&episode.credits),
             language: Some(language.to_owned()),

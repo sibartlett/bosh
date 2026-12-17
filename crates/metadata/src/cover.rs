@@ -172,6 +172,7 @@ pub fn shape(cover: &Cover, kind: &str) -> Picture {
             hash: composed.key.clone(),
             width: Some(i64::from(WIDTH)),
             height: Some(i64::from(HEIGHT)),
+            tone: None,
         },
     }
 }

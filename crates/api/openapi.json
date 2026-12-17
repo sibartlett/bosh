@@ -34154,6 +34154,14 @@
           "mid"
         ]
       },
+      "LogoTone": {
+        "type": "string",
+        "description": "A title logo's tone (catalog.md#artwork): a `light` one reads over dark\nart; over it, a client shows the title as text in place of a `dark`\none.",
+        "enum": [
+          "light",
+          "dark"
+        ]
+      },
       "LoweredFor": {
         "type": "string",
         "enum": [
@@ -42625,6 +42633,28 @@
               }
             ]
           },
+          "logo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logo_tone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogoTone",
+                "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "next": {
             "oneOf": [
               {
@@ -45027,6 +45057,28 @@
           "listable": {
             "type": "boolean",
             "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
+          },
+          "logo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logo_tone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogoTone",
+                "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "origin": {
             "type": "string",

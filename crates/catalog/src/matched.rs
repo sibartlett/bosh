@@ -85,10 +85,14 @@ pub struct Metadata {
 /// A provider's picture, not yet fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewArtwork {
-    /// `poster`, `backdrop` (catalog.md#artwork).
+    /// `poster`, `backdrop`, `logo` (catalog.md#artwork).
     pub kind: String,
     pub url: String,
     pub language: Option<String>,
+    /// A logo's language tier: 0 the library's language, 1 the work's
+    /// original one, 2 any. A light logo goes ahead of dark ones only
+    /// within its tier ([`rank_logos`]). `None` for other kinds.
+    pub tier: Option<u8>,
 }
 
 /// A candidate a search found, kept for Needs a match.
@@ -993,7 +997,7 @@ async fn write_provider_artwork(
     .execute(&mut **tx)
     .await?;
     sqlx::query!(
-        "UPDATE artwork SET rank = ?3 WHERE work_id = ?1 AND source = 'provider'
+        "UPDATE artwork SET rank = ?3, listed = NULL WHERE work_id = ?1 AND source = 'provider'
              AND kind || char(31) || url NOT IN (SELECT value FROM json_each(?2))",
         work,
         addresses,
@@ -1014,8 +1018,12 @@ async fn write_provider_artwork(
         let next = kinds.entry(&picture.kind).or_insert(0);
         let rank = *next;
         *next += 1;
+        // A logo's place in the provider's order, and its tier: what its
+        // rank is made from ([`rank_logos`]).
+        let tier = picture.tier.filter(|_| picture.kind == "logo").map(i64::from);
+        let listed = tier.map(|_| rank);
         let kept = sqlx::query!(
-            "UPDATE artwork SET rank = ?5, language = ?4,
+            "UPDATE artwork SET rank = ?5, language = ?4, tier = ?8, listed = ?9,
                  fetch_tries = CASE WHEN again THEN 0 ELSE fetch_tries END,
                  fetch_retry_at = CASE WHEN again THEN NULL ELSE fetch_retry_at END,
                  fetch_error = CASE WHEN again THEN NULL ELSE fetch_error END
@@ -1029,7 +1037,9 @@ async fn write_provider_artwork(
             picture.language,
             rank,
             passing,
-            longest
+            longest,
+            tier,
+            listed
         )
         .execute(&mut **tx)
         .await?
@@ -1037,8 +1047,8 @@ async fn write_provider_artwork(
         if kept == 0 {
             let id = context.new_id();
             sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, chosen, fetch_tier)
-                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6, 0, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
+                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, tier, listed, chosen, fetch_tier)
+                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6, ?7, ?8, 0, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
                                      WHEN w.parent_id IS NULL THEN 1
                                      WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2
                                      WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END
@@ -1048,11 +1058,16 @@ async fn write_provider_artwork(
                 picture.kind,
                 picture.language,
                 picture.url,
-                rank
+                rank,
+                tier,
+                listed
             )
             .execute(&mut **tx)
             .await?;
         }
+    }
+    if kinds.contains_key("logo") {
+        rank_logos(tx, work).await?;
     }
     // The provider's best is chosen, unless the owner's, a local or the
     // file's own picture is, or one of the provider's that's fetched while
@@ -1075,6 +1090,38 @@ async fn write_provider_artwork(
         .await?;
     }
     crate::artwork::drop_unlisted(tx, work).await?;
+    Ok(())
+}
+
+/// A provider's logos tried for a light one in each tier, at most, in the
+/// provider's order: past them, one whose tone isn't known yet isn't
+/// fetched to find out.
+pub const LOGOS_TRIED: i64 = 3;
+
+/// Ranks `work`'s provider logos (catalog.md#artwork): by tier, then the
+/// light ahead of the dark, then in the provider's order. A logo whose tone
+/// isn't known yet counts as light while it's among the first
+/// [`LOGOS_TRIED`] of its tier, so it's fetched as the best and read;
+/// one found dark makes way for the next. When every one tried is dark,
+/// the provider's first is the best again. Logos kept before tiers were
+/// (no `listed`) keep their rank.
+pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "UPDATE artwork SET rank = ranked.n
+         FROM (SELECT id AS this, ROW_NUMBER() OVER (ORDER BY tier, held_back, listed, id) - 1 AS n
+               FROM (SELECT id, tier, listed,
+                            NOT (tone IS 'light' OR (tone IS NULL AND place < ?2)) AS held_back
+                     FROM (SELECT id, tier, listed, tone,
+                                  ROW_NUMBER() OVER (PARTITION BY tier ORDER BY listed, id) - 1 AS place
+                           FROM artwork
+                           WHERE work_id = ?1 AND kind = 'logo' AND source = 'provider'
+                             AND listed IS NOT NULL AND tier IS NOT NULL))) AS ranked
+         WHERE id = ranked.this",
+        work,
+        LOGOS_TRIED
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

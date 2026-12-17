@@ -374,7 +374,7 @@ impl TmdbSeason {
             date: date(self.air_date),
             pictures: poster
                 .into_iter()
-                .map(|path| Picture { kind: "poster", url: format!("{IMAGES}w780{path}"), language: None })
+                .map(|path| Picture { kind: "poster", url: format!("{IMAGES}w780{path}"), language: None, tier: None })
                 .collect(),
             episodes,
         }

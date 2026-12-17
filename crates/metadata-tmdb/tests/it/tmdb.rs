@@ -160,7 +160,7 @@ async fn unreadable_original_language_logos_are_left_out() {
     let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
     let movie = tmdb.movie("1", "en-US").await.unwrap().unwrap();
     let logos: Vec<&str> = movie.pictures.iter().filter(|p| p.kind == "logo").map(|p| p.url.as_str()).collect();
-    assert_eq!(logos, ["https://image.tmdb.org/t/p/w500/none.png"]);
+    assert_eq!(logos, ["https://image.tmdb.org/t/p/original/none.png"]);
 }
 
 #[tokio::test]

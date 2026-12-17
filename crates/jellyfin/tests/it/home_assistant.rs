@@ -152,6 +152,7 @@ async fn server() -> Server {
                 kind: kind.into(),
                 url: format!("https://pictures.test/{kind}.png"),
                 language: None,
+                tier: None,
             })
             .collect(),
         ..Metadata::default()

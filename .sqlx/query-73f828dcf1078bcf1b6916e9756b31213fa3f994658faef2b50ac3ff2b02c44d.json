@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'\n                       ORDER BY rank, id LIMIT 1)\n         UPDATE artwork SET chosen = (id = (SELECT id FROM best))\n         WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'\n           AND (SELECT blob FROM best) IS NOT NULL\n           AND NOT EXISTS (SELECT 1 FROM artwork WHERE work_id = ?1 AND kind = ?2 AND chosen = 1\n                           AND source != 'provider')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "73f828dcf1078bcf1b6916e9756b31213fa3f994658faef2b50ac3ff2b02c44d"
+}

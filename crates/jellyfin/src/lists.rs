@@ -319,6 +319,7 @@ pub(crate) async fn list_picture(
                                 hash,
                                 width: t.width,
                                 height: t.height,
+                                tone: None,
                             })
                         }))
                         .map(Cover::Own)

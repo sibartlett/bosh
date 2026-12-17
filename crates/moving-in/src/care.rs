@@ -424,6 +424,7 @@ impl MovingIn {
             hash,
             width: width.map(i64::from),
             height: height.map(i64::from),
+            tone: None,
         };
         let poster = poster.map(|p| as_picture("poster", p));
         let backdrop = backdrop.map(|p| as_picture("backdrop", p));

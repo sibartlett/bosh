@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET blob = ?3, width = ?4, height = ?5, tone = ?6, fetch_tries = 0, fetch_retry_at = NULL,\n                 fetch_error = NULL\n             WHERE id = ?1 AND url = ?2 AND blob IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "501107b7d000f77538bf8af6351b98696c7586364a90bd40c80886269487cc3a"
+}

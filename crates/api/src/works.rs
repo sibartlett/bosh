@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::PictureInfo;
+use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::language::Lang;
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
@@ -455,6 +455,13 @@ pub(crate) struct WorkDetail {
     poster: Option<PictureInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop: Option<PictureInfo>,
+    /// Its title logo (catalog.md#artwork), once chosen and fetched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo: Option<PictureInfo>,
+    /// Its logo's tone, once read: over dark art, a client shows the title
+    /// as text in place of a `dark` logo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo_tone: Option<LogoTone>,
     /// The first library it's in, in the libraries' order: where its page
     /// goes back to.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -695,6 +702,7 @@ async fn detail(
     } else {
         None
     };
+    let (logo, logo_tone) = logo_of(catalog, id).await?;
     Ok(Some(WorkDetail {
         id: work.id,
         kind: work.kind,
@@ -712,6 +720,8 @@ async fn detail(
         available: copies.iter().any(|c| c.available),
         poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
         backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
+        logo,
+        logo_tone,
         library: library.map(WorkLibrary::from),
         show,
         watched: data.watched,

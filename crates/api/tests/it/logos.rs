@@ -1,7 +1,8 @@
 //! Title logos from TMDB (catalog.md#artwork): a movie's and a show's
 //! chosen in the library's language, then the work's own, then any, SVGs
-//! left out, a local `clearlogo.png` winning over them, and each served
-//! with its see-through parts kept. TMDB is a local stand-in.
+//! asked for as PNGs, all at their full size, a local `clearlogo.png`
+//! winning over them, each served with its see-through parts kept, and
+//! its tone given with the work. TMDB is a local stand-in.
 
 #![allow(clippy::unwrap_used)]
 
@@ -25,13 +26,15 @@ use uuid::Uuid;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
-const TMDB: &str = "https://image.tmdb.org/t/p/w500/";
-/// Logos with none in English that can be kept: its one is an SVG.
+const TMDB: &str = "https://image.tmdb.org/t/p/original/";
+/// Logos with none in English.
 const NO_ENGLISH: &[(&str, Option<&str>)] =
-    &[("logo-fr.png", Some("fr")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-en.svg", Some("en"))];
-/// Logos with none in French that can be kept.
+    &[("logo-fr.png", Some("fr")), ("logo-none.png", None), ("logo-ja.png", Some("ja"))];
+/// Logos with none in French.
 const NO_FRENCH: &[(&str, Option<&str>)] =
-    &[("logo-en.png", Some("en")), ("logo-none.png", None), ("logo-ja.png", Some("ja")), ("logo-fr.svg", Some("fr"))];
+    &[("logo-en.png", Some("en")), ("logo-none.png", None), ("logo-ja.png", Some("ja"))];
+/// Logos whose one in English is an SVG.
+const SVG_IN_ENGLISH: &[(&str, Option<&str>)] = &[("logo-none.png", None), ("logo-en.svg", Some("en"))];
 
 struct Signed;
 
@@ -51,10 +54,15 @@ struct Server {
     fake: FakeTmdb,
 }
 
-/// A PNG of `width` by `height`, see-through on its left half.
+/// A PNG of `width` by `height` in gold, see-through on its left half.
 fn see_through(width: u32, height: u32) -> Vec<u8> {
+    see_through_in(width, height, [240, 200, 40])
+}
+
+/// A PNG of `width` by `height` in `color`, see-through on its left half.
+fn see_through_in(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
     let picture = image::RgbaImage::from_fn(width, height, |x, _| {
-        image::Rgba([240, 200, 40, if x < width / 2 { 0 } else { 255 }])
+        image::Rgba([color[0], color[1], color[2], if x < width / 2 { 0 } else { 255 }])
     });
     let mut out = Vec::new();
     image::DynamicImage::ImageRgba8(picture)
@@ -64,7 +72,8 @@ fn see_through(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// A movie library in English with Heat (a `clearlogo.png` in its folder,
-/// and [`LOGOS`]), Ronin and The Raid (with [`NO_ENGLISH`]; The Raid's
+/// and [`LOGOS`]), Sicario ([`SVG_IN_ENGLISH`]), Ronin and The Raid (with
+/// [`NO_ENGLISH`]; The Raid's
 /// Japanese logos can't be read), and a show library in French with
 /// Severance ([`NO_FRENCH`]), Bluey ([`LOGOS`]) and Dark ([`NO_FRENCH`],
 /// its Japanese logos can't be read), all matched on TMDB. Each is made in
@@ -80,6 +89,11 @@ async fn server() -> Server {
             FakeMovie { logos: LOGOS, original_language: "ja", ..FakeMovie::new(949, "Heat", "1995-12-15") },
             FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(8195, "Ronin", "1998-09-25") },
             FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(94329, "The Raid", "2011-09-08") },
+            FakeMovie {
+                logos: SVG_IN_ENGLISH,
+                original_language: "ja",
+                ..FakeMovie::new(273_481, "Sicario", "2015-09-18")
+            },
         ],
     )
     .await;
@@ -119,6 +133,7 @@ async fn server() -> Server {
     std::fs::write(media.path().join("Heat (1995)/clearlogo.png"), see_through(400, 155)).unwrap();
     std::fs::write(media.path().join("Ronin (1998).mkv"), b"ronin").unwrap();
     std::fs::write(media.path().join("The Raid (2011).mkv"), b"raid").unwrap();
+    std::fs::write(media.path().join("Sicario (2015).mkv"), b"sicario").unwrap();
     let movies = catalog
         .add_library(NewLibrary {
             name: "Movies".into(),
@@ -214,6 +229,18 @@ impl Server {
         assert!(self.catalog.artwork_fetched(&logo, &hash, Some(1000), Some(387)).await.unwrap());
     }
 
+    /// Reads the tone of the logos kept without one, as the artwork job
+    /// does.
+    async fn read_tones(&self) {
+        metadata::tone::read_kept(&self.catalog, &self.blobs, || false).await.unwrap();
+    }
+
+    async fn json(&self, uri: &str) -> serde_json::Value {
+        let answer = self.get(uri).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        serde_json::from_slice(&bytes(answer).await).unwrap()
+    }
+
     async fn get(&self, uri: &str) -> Response {
         let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
         self.api.router().oneshot(request).await.unwrap()
@@ -246,8 +273,8 @@ async fn served_with_its_see_through_parts(s: &Server, work: Uuid) {
 async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served() {
     let s = server().await;
     let ronin = s.work("Ronin").await;
-    // No English one but an SVG, so Japanese (asked for apart), then the
-    // one without words; the SVG and the French one are left out.
+    // No English one, so Japanese (asked for apart), then the one without
+    // words; the French one is left out.
     assert_eq!(s.logos(ronin).await, tmdb(&["logo-ja.png", "logo-none.png"]));
     assert!(s.fake.paths().contains(&"/3/movie/8195/images".to_owned()), "its own language's logos asked for");
     let heat = s.work("Heat").await;
@@ -259,8 +286,16 @@ async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served
 
     let missing = s.get(&format!("/api/v1/works/{ronin}/artwork/logo")).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND, "not fetched yet");
+    let work = s.json(&format!("/api/v1/works/{ronin}")).await;
+    assert!(work.get("logo").is_none() && work.get("logo_tone").is_none(), "{work}");
     s.fetch_logo(ronin, see_through(1000, 387)).await;
     served_with_its_see_through_parts(&s, ronin).await;
+    // Its tone is read from the copy kept, and given with the work.
+    let work = s.json(&format!("/api/v1/works/{ronin}")).await;
+    assert!(work["logo"]["address"].as_str().unwrap().starts_with(&format!("/api/v1/works/{ronin}/artwork/logo")));
+    assert!(work.get("logo_tone").is_none(), "not read yet: {work}");
+    s.read_tones().await;
+    assert_eq!(s.json(&format!("/api/v1/works/{ronin}")).await["logo_tone"], "light");
 
     // Heat's own clearlogo.png is chosen over TMDB's, and served.
     let logos = s.logos(heat).await;
@@ -270,21 +305,43 @@ async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served
 }
 
 #[tokio::test]
+async fn an_svg_logo_is_asked_for_as_a_png_at_full_size_and_a_dark_one_is_told() {
+    let s = server().await;
+    let sicario = s.work("Sicario").await;
+    // Its SVG, asked for as a PNG, is English: its own language's aren't
+    // asked for.
+    assert_eq!(s.logos(sicario).await, tmdb(&["logo-en.png", "logo-none.png"]));
+    assert!(!s.fake.paths().contains(&"/3/movie/273481/images".to_owned()));
+    // As large as TMDB makes it, and served smaller with its see-through
+    // parts.
+    s.fetch_logo(sicario, see_through_in(2000, 774, [20, 20, 24])).await;
+    served_with_its_see_through_parts(&s, sicario).await;
+    s.read_tones().await;
+    let work = s.json(&format!("/api/v1/works/{sicario}")).await;
+    assert_eq!(work["logo_tone"], "dark", "{work}");
+    // Dark, so the next in its tier would be tried; it has none.
+    assert_eq!(s.logos(sicario).await, tmdb(&["logo-en.png", "logo-none.png"]));
+}
+
+#[tokio::test]
 async fn a_shows_logo_comes_in_the_librarys_language_then_its_own_then_any() {
     let s = server().await;
     let severance = s.work("Severance").await;
-    // No French one but an SVG, so Japanese, then the rest as TMDB ranks
-    // them.
+    // No French one, so Japanese, then the rest as TMDB ranks them.
     assert_eq!(s.logos(severance).await, tmdb(&["logo-ja.png", "logo-en.png", "logo-none.png"]));
     assert!(s.fake.paths().contains(&"/3/tv/95396/images".to_owned()));
-    // Bluey has a French one, so its Japanese ones aren't asked for.
+    // Bluey has a French one, so its Japanese ones aren't asked for; its
+    // English SVG is asked for as a PNG.
     let bluey = s.work("Bluey").await;
     assert!(!s.fake.paths().contains(&"/3/tv/82728/images".to_owned()));
-    assert_eq!(s.logos(bluey).await, tmdb(&["logo-fr.png", "logo-none.png", "logo-en.png"]));
+    assert_eq!(s.logos(bluey).await, tmdb(&["logo-fr.png", "logo-none.png", "logo-en-vector.png", "logo-en.png"]));
     // Dark's Japanese ones can't be read: it comes without them.
     let dark = s.work("Dark").await;
     assert!(s.fake.paths().contains(&"/3/tv/70523/images".to_owned()));
     assert_eq!(s.logos(dark).await, tmdb(&["logo-en.png", "logo-none.png"]));
     s.fetch_logo(severance, see_through(1000, 387)).await;
     served_with_its_see_through_parts(&s, severance).await;
+    s.read_tones().await;
+    let show = s.json(&format!("/api/v1/shows/{severance}")).await;
+    assert_eq!(show["logo_tone"], "light", "{show}");
 }

@@ -126,6 +126,11 @@ pub struct Picture {
     pub url: String,
     /// The language of its text; `None` for a picture without any.
     pub language: Option<String>,
+    /// A logo's language tier: 0 the library's language, 1 the work's
+    /// original one, 2 any (catalog.md#artwork). A light logo is preferred
+    /// to dark ones ranked above it only within its tier. `None` for other
+    /// kinds.
+    pub tier: Option<u8>,
 }
 
 /// A movie, as the provider knows it, in the language asked for.

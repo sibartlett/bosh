@@ -538,7 +538,29 @@ the administrator turns it off.
   generated frame grab. A logo, whose words matter, is the provider's
   best in the library's language, else the work's original language,
   else any ([scanning.md](scanning.md#fetching)); a `logo` or
-  `clearlogo` beside the files wins over it, as local artwork does. When the provider's best changes (a refresh finds
+  `clearlogo` beside the files wins over it, as local artwork does.
+- **A logo's tone**, `light` or `dark`, is read once from its pixels
+  when it's kept: the average relative luminance of what shows, each
+  pixel weighted by its alpha, light from mid gray (0.18) up. A provider's
+  is read as it's fetched; the others (beside the files, an owner's,
+  those kept before tones were) by the next artwork run, from their
+  copies in `blobs/`, never fetched again for it; one at a time, on the
+  processor pool pictures are made on. One that can't be read
+  (too large: 8 million pixels, 4096 a side at most; not a picture; or
+  nothing shows) is dark. Clients are given the chosen logo's tone, and
+  over dark art show the title as text in place of a dark one.
+- **Light before dark, within a tier.** A provider's logos are ranked by
+  their tier (the library's language, the original, any), then the light
+  ahead of the dark, then in the provider's order; a tier is never given
+  up for tone. A logo's tone is only known once it's fetched, so the
+  first three of a tier are tried in turn: the best is fetched, and when
+  it's dark the next of the three becomes the best, is fetched, and takes
+  over if it's light (the dark one shown meanwhile, as any best takes
+  over). When all three are dark, the provider's first is the best again;
+  those past the third aren't fetched to find out. The owner's choice and
+  a logo beside the files win whatever their tone. Logos kept before
+  tiers were keep their order until the work's next refresh.
+- When the provider's best changes (a refresh finds
   it ordering its pictures anew), the new best is fetched first and takes
   over once it's here, so a picture shown is never swapped for one that
   may not come. When the provider no longer lists any picture of a kind

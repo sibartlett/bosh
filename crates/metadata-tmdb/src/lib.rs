@@ -328,7 +328,7 @@ impl Client {
     ) -> Result<Option<String>, ProviderError> {
         let original = image_language(original);
         let has_own = images.as_ref().is_some_and(|images| {
-            images.logos.iter().any(|logo| logo.iso_639_1.as_deref() == Some(primary) && logo.is_usable())
+            images.logos.iter().any(|logo| logo.iso_639_1.as_deref() == Some(primary) && logo.logo_path().is_some())
         });
         if !has_own && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o)) {
             match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
@@ -795,10 +795,17 @@ pub(crate) struct Image {
 }
 
 impl Image {
-    /// One that can be kept: not an SVG, which TMDB serves as it is at
-    /// every size, as only JPEG, PNG, WebP and GIF are kept.
-    fn is_usable(&self) -> bool {
-        self.file_path.as_deref().is_some_and(|p| is_picture_path(p) && !p.to_ascii_lowercase().ends_with(".svg"))
+    /// Where a logo is fetched from: its path, an SVG's asked for as a PNG
+    /// (`.png` in place of `.svg`), which TMDB makes at the size asked
+    /// with its see-through parts kept, as only JPEG, PNG, WebP and GIF
+    /// are kept. `None` for a path that isn't a picture's.
+    fn logo_path(&self) -> Option<String> {
+        // A picture's path is ASCII: cut anywhere.
+        let path = self.file_path.as_deref().filter(|p| is_picture_path(p))?;
+        Some(match path.len().checked_sub(4).and_then(|at| Some((at, path.get(at..)?))) {
+            Some((at, ext)) if ext.eq_ignore_ascii_case(".svg") => format!("{}.png", &path[..at]),
+            _ => path.to_owned(),
+        })
     }
 }
 
@@ -1013,15 +1020,25 @@ fn picture_languages(primary: &str) -> String {
     if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") }
 }
 
-/// The width a logo is fetched at: a title over a backdrop, never wider.
-const LOGO_SIZE: &str = "w500";
+/// The size a logo is fetched at: as uploaded (an SVG's made 2000 pixels
+/// wide), so a 4K screen's is sharp; smaller ones are made from it.
+const LOGO_SIZE: &str = "original";
+
+/// A logo's language tier (catalog.md#artwork): 0 the library's language
+/// (`primary`), 1 the work's `original` one, 2 any.
+fn logo_tier(language: Option<&str>, primary: &str, original: Option<&str>) -> u8 {
+    match language {
+        Some(l) if l == primary => 0,
+        Some(l) if Some(l) == original => 1,
+        _ => 2,
+    }
+}
 
 /// A work's pictures, each kind's best first: TMDB's own choice of poster
 /// and backdrop, then the rest as it ranks them. Logos have no choice of
 /// TMDB's and carry words, so they go by language: the library's, then the
-/// work's original one, then any (catalog.md#artwork). An SVG logo is
-/// left out: TMDB serves it as it is at every size, and only JPEG, PNG,
-/// WebP and GIF are kept.
+/// work's original one, then any (catalog.md#artwork), each with its tier.
+/// An SVG logo is asked for as a PNG ([`Image::logo_path`]).
 fn work_pictures(
     poster: Option<&String>,
     backdrop: Option<&String>,
@@ -1029,23 +1046,21 @@ fn work_pictures(
     primary: &str,
     original: Option<&str>,
 ) -> Vec<Picture> {
-    let mut logos = images.logos;
-    logos.retain(Image::is_usable);
-    logos.sort_by_key(|logo| match logo.iso_639_1.as_deref() {
-        Some(l) if l == primary => 0,
-        Some(l) if Some(l) == original => 1,
-        _ => 2,
-    });
+    let mut logos: Vec<Image> = images
+        .logos
+        .iter()
+        .filter_map(|logo| Some(Image { file_path: Some(logo.logo_path()?), iso_639_1: logo.iso_639_1.clone() }))
+        .collect();
+    logos.sort_by_key(|logo| logo_tier(logo.iso_639_1.as_deref(), primary, original));
     let mut pictures = Vec::new();
     for (kind, chosen, others, size) in [
         ("poster", poster, &images.posters, "w780"),
         ("backdrop", backdrop, &images.backdrops, "w1280"),
         ("logo", None, &logos, LOGO_SIZE),
     ] {
+        let tagged = |path: &str| others.iter().find(|i| i.file_path.as_deref() == Some(path));
         let language_of = |path: &str| {
-            others
-                .iter()
-                .find(|i| i.file_path.as_deref() == Some(path))
+            tagged(path)
                 .and_then(|i| i.iso_639_1.clone())
                 .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
         };
@@ -1059,7 +1074,9 @@ fn work_pictures(
                 continue;
             }
             seen.push(path);
-            pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
+            let tier = (kind == "logo")
+                .then(|| logo_tier(tagged(path).and_then(|i| i.iso_639_1.as_deref()), primary, original));
+            pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path), tier });
         }
     }
     pictures
@@ -1142,7 +1159,7 @@ mod tests {
         pictures
             .iter()
             .filter(|p| p.kind == "logo")
-            .map(|p| (p.url.strip_prefix("https://image.tmdb.org/t/p/w500/").unwrap(), p.language.as_deref()))
+            .map(|p| (p.url.strip_prefix("https://image.tmdb.org/t/p/original/").unwrap(), p.language.as_deref()))
             .collect()
     }
 
@@ -1171,6 +1188,8 @@ mod tests {
             ],
             "the library's, then the work's, then the rest in TMDB's order",
         );
+        let tiers: Vec<Option<u8>> = pictures.iter().map(|p| p.tier).collect();
+        assert_eq!(tiers, [Some(0), Some(0), Some(1), Some(2), Some(2)]);
         let pictures = work_pictures(None, None, images(), "ja", Some("ja"));
         assert_eq!(logos(&pictures)[0], ("ja.png", Some("ja")));
         let pictures = work_pictures(None, None, images(), "fr", None);
@@ -1178,16 +1197,21 @@ mod tests {
     }
 
     #[test]
-    fn svg_logos_are_left_out_and_posters_stay_first() {
+    fn svg_logos_are_asked_for_as_pngs_and_posters_stay_first() {
         let images = Images {
             posters: vec![logo("p.jpg", Some("en"))],
             backdrops: Vec::new(),
-            logos: vec![logo("a.svg", Some("en")), logo("b.SVG", Some("en")), logo("c.png", Some("en"))],
+            logos: vec![logo("a.svg", Some("en")), logo("b.SVG", None), logo("c.png", Some("en"))],
         };
         let pictures = work_pictures(Some(&"/p.jpg".to_owned()), None, images, "en", None);
         let kinds: Vec<&str> = pictures.iter().map(|p| p.kind).collect();
-        assert_eq!(kinds, ["poster", "logo"]);
-        assert_eq!(logos(&pictures), [("c.png", Some("en"))]);
+        assert_eq!(kinds, ["poster", "logo", "logo", "logo"]);
+        assert_eq!(pictures[0].tier, None, "only logos have a tier");
+        assert_eq!(logos(&pictures), [("a.png", Some("en")), ("c.png", Some("en")), ("b.png", None)]);
+        let svg = |path: &str| Image { file_path: Some(path.to_owned()), iso_639_1: None }.logo_path();
+        assert_eq!(svg("/x.svg").as_deref(), Some("/x.png"));
+        assert_eq!(svg("/svg").as_deref(), Some("/svg"), "no extension");
+        assert_eq!(svg("/x.svg/").as_deref(), None, "not a picture's path");
     }
 
     #[test]

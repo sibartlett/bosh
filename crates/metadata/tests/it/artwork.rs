@@ -143,6 +143,15 @@ async fn setup() -> Setup {
 impl Setup {
     /// A movie matched with `pictures`, each a kind and an address.
     async fn matched(&self, title: &str, pictures: &[(&str, &str)]) -> Uuid {
+        let pictures: Vec<NewArtwork> = pictures
+            .iter()
+            .map(|(kind, url)| NewArtwork { kind: (*kind).into(), url: (*url).into(), language: None, tier: None })
+            .collect();
+        self.matched_with(title, pictures, async |_| {}).await
+    }
+
+    /// A movie matched with `pictures`, `before` done to it first.
+    async fn matched_with(&self, title: &str, pictures: Vec<NewArtwork>, before: impl AsyncFnOnce(Uuid)) -> Uuid {
         let n = self.files.get() + 1;
         self.files.set(n);
         let part = NewPart {
@@ -158,6 +167,7 @@ impl Setup {
         let guess =
             Guess { kind: "movie", title: title.into(), year: None, ids: Vec::new(), edition: None, episode: None };
         let work = self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+        before(work).await;
         let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM locations WHERE id = ?")
             .bind(self.location)
             .fetch_one(self.db.read())
@@ -168,10 +178,7 @@ impl Setup {
         let found = Metadata {
             ids: vec![("tmdb".into(), n.to_string())],
             title: title.into(),
-            artwork: pictures
-                .iter()
-                .map(|(kind, url)| NewArtwork { kind: (*kind).into(), url: (*url).into(), language: None })
-                .collect(),
+            artwork: pictures,
             ..Metadata::default()
         };
         self.catalog.write_match(&unmatched, "tmdb", &found).await.unwrap();
@@ -996,4 +1003,122 @@ async fn pictures_in_several_libraries_and_in_none_are_told_of_once() {
         "one change, naming both libraries, and pages showing works in none refresh too"
     );
     assert!(changes.try_recv().is_err(), "told once");
+}
+
+/// A real PNG logo in `color`, see-through around it.
+fn logo(color: [u8; 3]) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(40, 16, |x, y| {
+        let inside = (4..36).contains(&x) && (4..12).contains(&y);
+        image::Rgba([color[0], color[1], color[2], if inside { 255 } else { 0 }])
+    });
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+const WHITE: [u8; 3] = [250, 250, 250];
+const BLACK: [u8; 3] = [10, 10, 12];
+
+/// Logos on the picture server, by name, each `(name, tier, color)`; the
+/// provider's in that order.
+fn logos(s: &Setup, logos: &[(&str, u8, [u8; 3])]) -> Vec<NewArtwork> {
+    logos
+        .iter()
+        .map(|(name, tier, color)| {
+            s.pictures.set(&format!("/{name}.png"), StatusCode::OK, logo(*color));
+            NewArtwork {
+                kind: "logo".into(),
+                url: format!("http://pictures.test/{name}.png"),
+                language: Some(if *tier == 0 { "en" } else { "ja" }.into()),
+                tier: Some(*tier),
+            }
+        })
+        .collect()
+}
+
+impl Setup {
+    /// The work's chosen logo's address and tone.
+    async fn chosen_logo(&self, work: Uuid) -> (Option<String>, Option<String>) {
+        sqlx::query_as("SELECT url, tone FROM artwork WHERE work_id = ? AND kind = 'logo' AND chosen = 1")
+            .bind(work)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    /// Runs until there's nothing left to fetch.
+    async fn run_out(&self) {
+        for _ in 0..8 {
+            let fetched = self.run().await;
+            if fetched.fetched + fetched.failed + fetched.toned == 0 {
+                return;
+            }
+        }
+        panic!("still fetching");
+    }
+}
+
+#[tokio::test]
+async fn a_light_logo_takes_over_from_a_dark_one_ranked_above_it_in_its_tier() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("dark", 0, BLACK), ("light", 0, WHITE), ("other", 1, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/light.png".into()), Some("light".into())));
+    let mut asked = s.pictures.asked();
+    asked.sort();
+    assert_eq!(asked, ["/dark.png", "/light.png"], "the other tier's isn't tried");
+}
+
+#[tokio::test]
+async fn a_dark_logo_in_the_librarys_language_beats_a_light_one_in_another() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("dark", 0, BLACK), ("light", 1, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/dark.png".into()), Some("dark".into())));
+    assert_eq!(s.pictures.asked(), ["/dark.png"]);
+}
+
+#[tokio::test]
+async fn when_the_first_three_of_a_tier_are_dark_the_first_stays() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("a", 0, BLACK), ("b", 0, BLACK), ("c", 0, BLACK), ("d", 0, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("dark".into())));
+    let mut asked = s.pictures.asked();
+    asked.sort();
+    assert_eq!(asked, ["/a.png", "/b.png", "/c.png"], "no more than three tried");
+}
+
+#[tokio::test]
+async fn a_local_logo_wins_whatever_its_tone() {
+    let s = setup().await;
+    let blobs = Blobs::new(s.dir.path().join("blobs"));
+    let hash = blobs.put(logo(BLACK)).await.unwrap();
+    let pictures = logos(&s, &[("light", 0, WHITE)]);
+    let db = s.db.clone();
+    let work = s
+        .matched_with("Heat", pictures, async |work| {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(
+                "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+                 VALUES (?1, ?2, 'logo', 'local', ?3, 40, 16, 1)",
+            )
+            .bind(Uuid::from_u128(77))
+            .bind(work)
+            .bind(format!("blob:{hash}"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        })
+        .await;
+    s.run_out().await;
+    // Its tone is read from its copy; the provider's isn't fetched.
+    assert_eq!(s.chosen_logo(work).await, (None, Some("dark".into())));
+    assert!(s.pictures.asked().is_empty(), "{:?}", s.pictures.asked());
 }
