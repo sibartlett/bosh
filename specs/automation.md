@@ -340,6 +340,8 @@ so the design leaves room:
   gathered into one read after it. The server also reads each connection
   every 5 minutes while one of its wants is searching, downloading or
   importing, and hourly otherwise.
+- **Who else asked**: a want's `by` and the request listings show a
+  member only its own request; administrators see everyone who asked.
 - Nobody sees another profile's recordings or follows, except
   administrators, who see recordings (they use the server's connections)
   but not follows.
