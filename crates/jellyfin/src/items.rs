@@ -1962,14 +1962,8 @@ async fn sources(
     let audio = tracks.settings.audio.languages(full.original_language.as_deref());
     let subtitles =
         playback::subtitles::Wanted::kept(tracks.chosen.get(&work).cloned(), tracks.settings.subtitles.clone());
-    let sources: Vec<MediaSource> = full
-        .copies
-        .iter()
-        .map(|copy| {
-            let original = full.original_language.as_deref();
-            media_source(jellyfin, caller, &full.title, work, copy, &audio, &subtitles, original)
-        })
-        .collect();
+    let sources: Vec<MediaSource> =
+        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full, copy, &audio, &subtitles)).collect();
     if let Some(first) = sources.first() {
         item.path = Some(first.path.clone());
         item.container = first.container.clone();
@@ -2081,31 +2075,30 @@ fn container_name(container: &str) -> String {
 /// as it is unless `PlaybackInfo` decides otherwise; a copy of several
 /// parts never is, as an app plays one file: its stream joins them
 /// (jellyfin.md#playing). Its path is the first file's name alone, never
-/// where it is.
+/// where it is. Its tracks are `work`'s original where the file marks none
+/// and they're in its original language (playback.md#audio).
 pub(crate) fn media_source(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    title: &str,
-    work: Uuid,
+    work: &catalog::WorkToPlay,
     copy: &CopyToPlay,
     audio_languages: &[String],
     subtitles: &playback::subtitles::Wanted,
-    original_language: Option<&str>,
 ) -> MediaSource {
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
-    jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
+    jellyfin.plays().source_given(&id, caller.token.id, work.id, copy.id);
     let part = copy.parts.first();
     let mut info: Option<MediaInfo> = part.and_then(|p| p.probe.as_deref()).and_then(|p| serde_json::from_str(p).ok());
     // The subtitle files beside it are tracks too, numbered as playback
     // numbers them.
     if let (Some(info), Some(part)) = (info.as_mut(), part) {
         playback::sidecars::join(info, &part.subtitles);
-        playback::original::mark(info, original_language);
+        playback::original::mark(info, work.original_language.as_deref());
     }
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
     let (audio, subtitle) =
         info.as_ref().map(|i| playback::offered::defaults(i, subtitles, audio_languages)).unwrap_or_default();
-    let file_name = part.and_then(|p| p.path.rsplit('/').next()).unwrap_or(title).to_owned();
+    let file_name = part.and_then(|p| p.path.rsplit('/').next()).unwrap_or(&work.title).to_owned();
     let stem = file_name.rsplit_once('.').map_or(file_name.as_str(), |(stem, _)| stem).to_owned();
     let one_file = copy.parts.len() <= 1;
     MediaSource {

@@ -628,16 +628,7 @@ async fn playback_info(
     };
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
-    let mut source = media_source(
-        &jellyfin,
-        &caller,
-        &found.title,
-        work,
-        copy,
-        &[],
-        &playback::subtitles::Wanted::Off,
-        found.original_language.as_deref(),
-    );
+    let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;
