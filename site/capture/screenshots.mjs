@@ -1,6 +1,6 @@
 import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, sep } from "node:path";
+import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
@@ -15,10 +15,12 @@ Pass --url to capture a running demo instead. Use bun run --cwd ../demo build to
 Use bun run --cwd ../web build to prepare the offline client. Requires Chrome and cwebp on the machine.
 Set BOSH_CHROME_PATH to use a different Chrome or Chromium executable.`;
 
+const home = { path: "", title: "Home", artwork: "lowWater", subject: showFeaturedLogo };
+
 const captures = [
-  { name: "library", width: 1440, height: 960, path: "", title: "Home", artwork: "lowWater" },
-  { name: "tv", width: 1366, height: 768, path: "?tv", title: "Home", artwork: "lowWater" },
-  { name: "home-small", width: 390, height: 720, path: "", title: "Home", artwork: "lowWater" },
+  { ...home, name: "library", width: 1440, height: 960 },
+  { ...home, name: "tv", width: 1440, height: 810, path: "?tv" },
+  { ...home, name: "home-small", width: 390, height: 800 },
   {
     name: "downloads",
     width: 1024,
@@ -42,8 +44,8 @@ const captures = [
     artwork: "lastTrain",
     casting: true,
   },
-  // Link previews on social sites and chat apps.
-  { name: "social", file: "social.jpg", width: 1200, height: 630, path: "", title: "Home", artwork: "lowWater" },
+  // Fit the featured film in the 1200 × 630 link preview.
+  { ...home, name: "social", file: "social.jpg", width: 1520, height: 798, scale: 1200 / 1520 },
 ];
 
 /** A view captured at desktop and phone sizes, the phone's named `-phone`. */
@@ -96,6 +98,14 @@ const features = [
     },
   },
 ];
+
+// Capture Home once the featured logo has replaced the text title.
+async function showFeaturedLogo(page) {
+  await page
+    .getByRole("heading", { name: "Low Water", exact: true })
+    .and(page.locator('[data-logo="shown"], [data-logo="crossfade"]'))
+    .waitFor();
+}
 
 async function sortCollection(page) {
   await page.getByRole("combobox", { name: "Sort" }).selectOption("title");
@@ -187,7 +197,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
   const base = offline ? fixture.origin : fixture.demo;
   const page = await browser.newPage({
     viewport: { width, height },
-    deviceScaleFactor: casting ? 2 : 1,
+    deviceScaleFactor: capture.scale ?? (casting ? 2 : 1),
     isMobile: width < 500,
     hasTouch: width < 500,
     colorScheme: "dark",
@@ -203,11 +213,11 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     await page.clock.setFixedTime(new Date("2026-12-07T19:25:00Z"));
     const artUrls = {};
     for (const [key, file] of Object.entries(fixture.artwork ?? {})) {
-      const url = new URL(`capture-art/${key}.webp`, base);
+      const url = new URL(`capture-art/${key}${extname(file)}`, base);
       artUrls[key] = url.href;
       await page.route(
         (requested) => requested.origin === url.origin && requested.pathname === url.pathname,
-        (route) => route.fulfill({ path: file, contentType: "image/webp" }),
+        (route) => route.fulfill({ path: file }),
       );
     }
     if (path === "live" && fixture.artwork) {

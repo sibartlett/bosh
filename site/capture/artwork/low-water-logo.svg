@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="400" viewBox="0 -35 720 200">
+  <title>Low Water</title>
+  <g fill="none" stroke="#eee6d4" stroke-width="7">
+    <path d="M6 4v91h43"/>
+    <rect x="65" y="5" width="48" height="90" rx="24"/>
+    <path id="w" d="m133 4 16 91h2l20-74 20 74h2l16-91"/>
+    <use href="#w" x="128"/>
+    <path d="m348 99 24-94h2l24 94m-42-29h34M406 9h57m-28 0v90M527 9h-42v82h42m-42-42h36M552 99V9h19q22 0 22 22t-22 22h-19m19 0 24 46"/>
+  </g>
+  <path fill="#e6ab70" d="M74 60a15 15 0 0 1 30 0zm0 4h30l-5 3H78zm5 7h20l-7 3h-8z"/>
+  <path fill="#efbe87" opacity=".6" d="m0 110 172-2 75 3-112 1-9 3zm49 10 111-2-53 4zm22 7 41-2-17 4zm111-10 199-5 187 2-248 1z"/>
+</svg>

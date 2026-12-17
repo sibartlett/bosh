@@ -1,4 +1,5 @@
 export const artworkFiles = {
+  lowWaterLogo: "./artwork/low-water-logo.svg",
   lowWater: "./artwork/low-water-dusk.webp",
   lastTrain: "./artwork/last-train.webp",
   lastTrainPoster: "./artwork/last-train-poster.webp",
@@ -67,6 +68,8 @@ export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
       summary:
         "When a radio call cuts through the fog, a ferry operator sets out from a quiet island harbour to find who sent it.",
       backdrop: picture("lowWater"),
+      logo: picture("lowWaterLogo", 1440, 400),
+      logo_tone: "light",
     },
     charge: { title: "Signal Drift", year: 2024, backdrop: picture("signalDrift") },
     spring: { title: "Wild Country", year: 2023, backdrop: picture("wildCountry") },
