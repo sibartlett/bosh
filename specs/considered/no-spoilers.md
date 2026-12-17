@@ -55,10 +55,17 @@ picture.
   |---|---|---|
   | Thumbnail | Blurred | Blurred |
   | Summary | Hidden | Hidden |
-  | Title | "Episode 7" | Shown |
+  | Title | Left out | Shown |
   | The episode's cast and guest stars | Hidden | Shown |
 
   A show with no type and no Reality genre is an other show.
+- **A title left out** is replaced by nothing on the show's page, where
+  each episode's number and air date are already shown. Where an episode
+  stands alone (a card, Up next, Now playing, a notification, a search
+  result), its number and air date take the title's place: "S5 E7 · March
+  14", or the number alone with no date. The date is how a daily show's
+  episodes are told apart (S42 E150 says little); neither gives anything
+  away.
 - **Seeing one**: Show spoilers, in the episode's ⋯ menu (on a card, the
   menu a long-press or the context-menu key opens), shows everything
   hidden of that episode (thumbnail, summary, title, cast); nothing else
@@ -75,15 +82,15 @@ picture.
 - **Search** leaves out of the profile's results an episode whose hidden
   title or credits matched, and a profile with any show hidden (by the
   setting or a show's switch) gets no slip suggestions from episode titles
-  or credits: a contestant's name finds no
-  episode they're hidden in.
+  or credits: a contestant's name finds no episode they're hidden in.
 - **A person's page** leaves out the hidden episodes they're credited in,
   for a reality show; the show itself stays listed.
 - Seek previews inside the episode playing stay.
 - **Jellyfin's apps** hide the same way, since a profile turns this on to be
-  safe on every screen: the blurred thumbnail, no overview, and "Episode 7"
-  and no cast for reality shows. They can't reveal one item, so there an
-  episode shows once it's seen (played past its first minute).
+  safe on every screen: the blurred thumbnail, no overview, and for reality
+  shows the number and air date as the name ("S5 E7 · March 14") and no
+  cast. They can't reveal one item, so there an episode shows once it's
+  seen (played past its first minute).
 
 ## How it's built
 
