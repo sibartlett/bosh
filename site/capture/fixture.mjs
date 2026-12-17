@@ -49,6 +49,7 @@ export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
   });
   const trainPoster = picture("lastTrainPoster", 800, 1200);
   const train = {
+    logo: null,
     title: "The Last Train",
     year: 2024,
     summary:
@@ -81,14 +82,19 @@ export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
   }
 
   function home(data) {
+    // These cards stand in for fictional titles. Keep the real films’ logos off them.
     const cards = new Map(
       data.rows
         .filter(({ kind }) => kind === "recently_added")
-        .flatMap(({ items }) => items.map((work) => [work.id, work])),
+        .flatMap(({ items }) => items.map((work) => [work.id, { ...work, logo: null }])),
     );
     const seed = data.rows.find(({ kind }) => kind === "continue_watching");
     const continuing = [
-      { ...cards.get("charge"), ...sampleTitles.charge, resume: { position_ms: 2_280_000, duration_ms: 5_760_000 } },
+      {
+        ...cards.get("charge"),
+        ...sampleTitles.charge,
+        resume: { position_ms: 2_280_000, duration_ms: 5_760_000 },
+      },
       {
         ...cards.get(showId),
         ...train,
@@ -106,7 +112,11 @@ export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
         },
         resume: { position_ms: 1_280_000, duration_ms: 2_640_000 },
       },
-      { ...cards.get("spring"), ...sampleTitles.spring, resume: { position_ms: 720_000, duration_ms: 3_120_000 } },
+      {
+        ...cards.get("spring"),
+        ...sampleTitles.spring,
+        resume: { position_ms: 720_000, duration_ms: 3_120_000 },
+      },
     ];
     const playing = new Set([...continuing.map(({ id }) => id), showId]);
     const lead = cards.get("coffee-run");

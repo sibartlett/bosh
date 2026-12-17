@@ -345,7 +345,7 @@ for (const film of media) {
 for (const picture of artwork) await prepareArtwork(picture);
 const pictures = new Set([
   ...media.filter((film) => !film.original).map((film) => stillFile(film.id)),
-  ...artwork.filter(({ kind }) => kind !== "portrait").map((picture) => artworkFile(picture)),
+  ...artwork.filter(({ kind }) => kind !== "portrait" && kind !== "logo").map((picture) => artworkFile(picture)),
 ]);
 for (const file of pictures) await prepareSizes(file);
 await Bun.write(join(output, mediaIndex), JSON.stringify(assets));

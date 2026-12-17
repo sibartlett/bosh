@@ -201,6 +201,10 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
     });
     expect((await post("/auth/switch", { profile: maya })).status).toBe(200);
     expect((await fetch(url(`/profiles/${maya}/limits`))).status).toBe(404);
+    expect((await get("/works/spring/related?limit=2")).items.map(({ id }) => id)).toEqual([
+      "singularity",
+      "big-buck-bunny",
+    ]);
     expect((await get("/libraries/movies/works")).items.map(({ id }) => id)).toEqual([
       "coffee-run",
       "wing-it",
@@ -390,6 +394,11 @@ test("every title has an age rating and credits that link back to its work", asy
   for (const id of [...media.map(({ id }) => id), "caminandes"]) {
     const work = await get(`/works/${id}`);
     expect(work.content_rating).toMatch(/^(All ages|7\+|13\+|16\+)$/);
+    if (work.kind !== "episode") {
+      expect(work.logo.width).toBeGreaterThan(0);
+      expect(work.logo.height).toBeGreaterThan(0);
+      expect(["light", "dark"]).toContain(work.logo_tone);
+    }
     expect(work.credits.length).toBeGreaterThan(0);
     for (const { person, name, role, character } of work.credits) {
       const detail = await get(`/people/${person}`);
@@ -421,11 +430,15 @@ test("every title has an age rating and credits that link back to its work", asy
     source: "generated",
   });
   expect((await get("/shows/caminandes")).content_rating).toBe("7+");
+  expect(tears.logo).toMatchObject({ address: "/demo/media/tears-of-steel-logo.png", width: 1024, height: 173 });
+  expect(tears.logo_tone).toBe("light");
+  expect((await get("/works/spring")).logo_tone).toBe("dark");
+  expect((await get("/shows/caminandes")).logo.address).toBe("/demo/media/caminandes-logo.png");
   const artwork = await get("/works/tears-of-steel/artwork");
   expect(artwork.kinds.map(({ kind, options }) => [kind, options[0]?.address])).toEqual([
     ["poster", tears.poster.address],
     ["backdrop", tears.backdrop.address],
-    ["logo", undefined],
+    ["logo", tears.logo.address],
   ]);
 });
 
@@ -773,4 +786,21 @@ test("a film's seek previews come with its play answer and show as made on its p
   expect((await play("charge")).previews).toBeNull();
   const { items } = await (await fetch(url("/works/spring/previews"))).json();
   expect(items).toEqual([{ copy: "spring-copy", file: "spring-file", state: "made", sheets: 1 }]);
+});
+
+test("each movie has five distinct related films in curated order", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  for (const movie of media.filter((film) => !film.episode)) {
+    const { items } = await get(`/works/${movie.id}/related`);
+    const ids = items.map((item) => item.id);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(5);
+    expect(ids).not.toContain(movie.id);
+  }
+  expect((await get("/works/tears-of-steel/related?limit=2")).items.map(({ id }) => id)).toEqual([
+    "charge",
+    "elephants-dream",
+  ]);
+  expect((await get("/works/caminandes/related")).items).toEqual([]);
 });

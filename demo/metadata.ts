@@ -278,3 +278,22 @@ export const titleMetadata: Record<string, TitleMetadata> = {
     ],
   },
 };
+
+// More like this, in viewing order. The demo has only one series.
+export const relatedMovies: Record<string, string[]> = {
+  "coffee-run": ["cosmos-laundromat", "glass-half", "the-daily-dweebs", "hero", "wing-it"],
+  "wing-it": ["the-daily-dweebs", "big-buck-bunny", "singularity", "agent-327", "glass-half"],
+  charge: ["tears-of-steel", "elephants-dream", "agent-327", "hero", "singularity"],
+  spring: ["sintel", "hero", "singularity", "cosmos-laundromat", "big-buck-bunny"],
+  "big-buck-bunny": ["the-daily-dweebs", "wing-it", "sprite-fright", "glass-half", "spring"],
+  "sprite-fright": ["big-buck-bunny", "cosmos-laundromat", "spring", "agent-327", "wing-it"],
+  "tears-of-steel": ["charge", "elephants-dream", "agent-327", "singularity", "coffee-run"],
+  "glass-half": ["coffee-run", "the-daily-dweebs", "wing-it", "agent-327", "big-buck-bunny"],
+  "elephants-dream": ["tears-of-steel", "charge", "cosmos-laundromat", "singularity", "sintel"],
+  sintel: ["spring", "hero", "singularity", "cosmos-laundromat", "elephants-dream"],
+  "cosmos-laundromat": ["elephants-dream", "singularity", "coffee-run", "spring", "sintel"],
+  "the-daily-dweebs": ["wing-it", "big-buck-bunny", "glass-half", "coffee-run", "singularity"],
+  hero: ["sintel", "spring", "charge", "singularity", "agent-327"],
+  "agent-327": ["charge", "tears-of-steel", "wing-it", "glass-half", "sprite-fright"],
+  singularity: ["spring", "cosmos-laundromat", "wing-it", "sintel", "elephants-dream"],
+};
