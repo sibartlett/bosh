@@ -32,7 +32,7 @@ Demo screenshots show the Open Movies collection, a movie queued for an iPad,
 the Live TV guide with a recording marked, and Maya’s birthday-based age limit.
 The Plex migration section has its own green
 band. The homepage's Take the tour stays on the homepage. The header's Features
-link opens the full overview. See the [marketing mockup](mockups/marketing/features.webp).
+link opens the full overview.
 The Plex migration guide connects three steps horizontally on wide screens
 and vertically on phones. It explains that Plex keeps working during the move.
 The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
@@ -44,14 +44,14 @@ status and stays with the index beside the tables, or above them on phones.
 All and Implemented group rows by topic. Planned groups the remaining work
 under Next, Later, and On the horizon, independently of internal phases.
 On phones the sticky menu switches between Topics and Roadmap. Without JavaScript the full list and its
-topic links still work. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
+topic links still work.
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 
 ### Public documentation
 
-Open the [clickable docs mockup](mockups/marketing/docs.html) directly from
-a checkout. It shares the website’s Figtree, ticket logo and green header.
+The [documentation](specs/user-documentation.md) shares the website’s
+Figtree, ticket logo and green header.
 Docs sits between Features and Try Bosh and stays underlined throughout.
 Start from the device theme. The moon button switches between warm paper
 and the site's dark green without changing the header or the reading position.
@@ -73,8 +73,6 @@ dialog. Keep search and the theme switch beside it.
 Show suggested tasks before typing, then matching links. Enter takes the
 first match. Offer a shorter search or browsing if nothing matches.
 Both dialogs have a visible Close button and return focus on Escape.
-The mockup uses local sample content. The [spec](specs/user-documentation.md)
-defines published search and guide behavior.
 
 ### Web client mockup
 

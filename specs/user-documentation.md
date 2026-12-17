@@ -1,7 +1,7 @@
 # User documentation
 
-DOC1 is a design. The [mockup](../mockups/marketing/docs.html) illustrates the
-[design decisions](../DESIGN.md#public-documentation). Publishing starts in DOC2.
+DOC1 defines the [design](../DESIGN.md#public-documentation).
+Publishing starts in DOC2.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in
