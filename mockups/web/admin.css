@@ -41,8 +41,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Buttons */
-.adm .btn {
+/* Buttons; .btn-set lends them to a watching page's own parts (Requests). */
+:is(.adm, .btn-set) .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,27 +56,27 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.adm .btn.primary {
+:is(.adm, .btn-set) .btn.primary {
   background: var(--color-primary);
   color: var(--color-on-night);
 }
-.adm .btn.primary:hover {
+:is(.adm, .btn-set) .btn.primary:hover {
   background: var(--color-primary-hover);
 }
-.adm .btn.secondary {
+:is(.adm, .btn-set) .btn.secondary {
   background: var(--color-raised);
   color: var(--color-ink);
   border-color: var(--color-line-control);
 }
-.adm .btn.secondary:hover {
+:is(.adm, .btn-set) .btn.secondary:hover {
   background: var(--color-well);
 }
-.adm .btn.quiet {
+:is(.adm, .btn-set) .btn.quiet {
   background: transparent;
   color: var(--color-ink-soft);
   padding-inline: 12px;
 }
-.adm .btn.quiet:hover {
+:is(.adm, .btn-set) .btn.quiet:hover {
   background: var(--color-well);
   color: var(--color-ink);
 }

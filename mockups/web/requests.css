@@ -1,0 +1,771 @@
+/* Requests through Radarr and Sonarr, and Discover (requests.js;
+   DESIGN.md → Requests and Discover). */
+
+.rq-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Settings' buttons (admin.css, through .btn-set), with a small size and focus ---- */
+.btn-set .btn.small {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: var(--text-sm);
+}
+.btn-set .btn:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.btn .rq-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- Request, on a page's art ---- */
+.rq-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rq-ask .rq-caret {
+  width: 16px;
+  height: 16px;
+  margin-inline: 2px -4px;
+  opacity: 0.8;
+}
+.rq-ask-quiet .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* The choice a Request opens: a show's episodes, and the library. */
+.rq-menu {
+  width: min(340px, calc(100vw - 32px));
+  padding: 16px;
+}
+.rq-form {
+  display: grid;
+  gap: 16px;
+}
+.rq-field {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rq-field legend {
+  padding: 0 0 6px;
+  color: var(--color-muted);
+  font: 500 var(--text-xs)/1.3 var(--font-sans);
+}
+.rq-opt,
+.rq-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.rq-opt:hover,
+.rq-check:hover {
+  background: var(--color-well);
+}
+.rq-opt input,
+.rq-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--color-primary);
+}
+.rq-opt span {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-base);
+}
+.rq-opt small {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-seasons {
+  display: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 8px;
+  padding-left: 30px;
+}
+.rq-field:has([value="seasons"]:checked) .rq-seasons {
+  display: grid;
+}
+.rq-check {
+  min-height: 40px;
+  padding: 8px;
+  font-size: var(--text-sm);
+}
+.rq-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* A request's state, in the hero: where it is, how far, who asked. */
+.rq-status {
+  display: grid;
+  gap: 8px;
+  min-width: min(100%, 320px);
+  max-width: 440px;
+}
+.rq-actions > .rq-status > :is(progress, .rq-busy) {
+  max-width: 440px;
+}
+.rq-status-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 var(--text-lg)/1.3 var(--font-sans);
+}
+.rq-status-head .rq-icon {
+  width: 22px;
+  height: 22px;
+}
+.rq-status progress,
+.rq-row-state progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-status progress::-webkit-progress-bar,
+.rq-row-state progress::-webkit-progress-bar {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-status progress::-webkit-progress-value {
+  background: var(--color-spring);
+  border-radius: var(--radius-full);
+}
+.rq-status progress::-moz-progress-bar {
+  background: var(--color-spring);
+}
+.rq-row-state progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+.rq-row-state progress::-moz-progress-bar {
+  background: var(--color-primary);
+}
+/* Busy with no measure: a slow sweep along the same track. */
+.rq-busy {
+  position: relative;
+  height: 4px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-busy:after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: inherit;
+  background: var(--color-spring);
+  animation: rq-sweep 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes rq-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still, a held segment: it reads as under way, not empty or done. */
+  .rq-busy:after {
+    animation: none;
+    transform: translateX(60%);
+  }
+}
+.rq-status-sub {
+  color: var(--color-on-night-soft);
+  font-size: var(--text-sm);
+}
+.rq-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 6px;
+}
+.rq-status-actions:empty {
+  display: none;
+}
+.rq-status.is-go .rq-status-head .rq-icon,
+.rq-status.is-done .rq-status-head .rq-icon {
+  color: var(--color-spring);
+}
+.rq-status.is-bad .rq-status-head .rq-icon {
+  color: var(--color-danger-on-night);
+}
+/* On a phone the hero's actions sit on the page, not the art. */
+.film-sheet .rq-status-sub {
+  color: var(--color-muted);
+}
+.film-sheet .rq-status progress::-webkit-progress-value,
+.film-sheet .rq-busy:after {
+  background: var(--color-primary);
+}
+.film-sheet .rq-status progress::-moz-progress-bar {
+  background: var(--color-primary);
+}
+.film-sheet .rq-status.is-go .rq-status-head .rq-icon,
+.film-sheet .rq-status.is-done .rq-status-head .rq-icon {
+  color: var(--color-primary);
+}
+.film-sheet .rq-status.is-bad .rq-status-head .rq-icon {
+  color: var(--color-danger);
+}
+
+/* ---- Request, on a card ---- */
+/* A card that isn't here keeps a row's poster and title in line, and its
+   Request or state follows the caption rather than a reserved space. */
+.movie-shelf .poster-row .rq-card .entry {
+  display: block;
+}
+.movie-shelf .poster-row .rq-card .entry::after {
+  display: none;
+}
+.rq-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 4px 12px 4px 9px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 500 var(--text-sm)/1.2 var(--font-sans);
+  cursor: pointer;
+}
+.rq-small .rq-icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
+}
+.rq-small:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary-strong);
+}
+.rq-small:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .rq-small {
+    min-height: 44px;
+    padding-inline: 14px 16px;
+  }
+}
+.rq-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--color-ink-soft);
+  font: 500 var(--text-sm)/1.3 var(--font-sans);
+}
+.rq-line .rq-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.rq-line.is-go,
+.rq-line.is-done {
+  color: var(--color-primary-strong);
+}
+.rq-line.is-bad {
+  color: var(--color-danger);
+}
+.rq-card .entry small {
+  padding-right: 0;
+}
+/* The stand-in for TMDB's poster, lettered as a poster is. */
+.rq-cover:after {
+  background: linear-gradient(0deg, color-mix(in srgb, var(--color-night) 88%, transparent), transparent 62%);
+}
+.rq-letter {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 0 9cqi 10cqi;
+  color: var(--color-on-night);
+  font: var(--font-display-weight) 12.5cqi/1 var(--font-display);
+  letter-spacing: calc(-0.03em * var(--font-display-tracking));
+  text-wrap: balance;
+}
+.rq-card-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.rq-card-bar::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.rq-card-bar::-webkit-progress-value {
+  background: var(--color-spring);
+}
+.rq-card-bar::-moz-progress-bar {
+  background: var(--color-spring);
+}
+/* A box set's film that isn't here keeps its empty frame; Request sits under it. */
+.bs-missing .rq-small,
+.bs-missing .rq-line {
+  justify-self: start;
+}
+
+/* ---- The page of a title that isn't here ---- */
+.title .film-banner.b-lead.b-hero.rq-banner {
+  min-height: min(clamp(380px, calc(32 * var(--vw)), 540px), calc(66 * var(--vh)));
+}
+.rq-banner .b-blur {
+  opacity: 0.55;
+}
+.rq-banner .b-copy {
+  max-width: min(640px, 58%);
+}
+.rq-poster {
+  position: absolute;
+  inset: 0 clamp(24px, 5vw, 72px) 0 auto;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  pointer-events: none;
+}
+.rq-poster .rq-poster-art {
+  width: clamp(180px, 17vw, 260px);
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 18px 40px color-mix(in srgb, var(--color-night) 55%, transparent),
+    0 2px 6px color-mix(in srgb, var(--color-night) 30%, transparent);
+}
+.rq-not-here {
+  color: var(--color-on-night);
+  font-weight: 500;
+}
+.rq-blurb p {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 680px) {
+  .title .film-banner.b-lead.b-lead.rq-banner {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    align-items: end;
+    gap: 16px;
+    min-height: 0;
+    padding: 64px 16px 18px;
+  }
+  .rq-poster {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .rq-poster .rq-poster-art {
+    width: 92px;
+    border-radius: var(--radius-sm);
+  }
+  .rq-banner .b-copy {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .rq-sheet {
+    display: grid;
+    gap: 20px;
+    margin-top: 16px;
+  }
+  .rq-sheet .sheet-actions {
+    margin: 0;
+  }
+  .rq-sheet .rq-ask {
+    justify-content: center;
+    min-height: 48px;
+  }
+  .rq-sheet .rq-status-actions .rq-ask {
+    flex: 1 1 100%;
+  }
+}
+/* The Request, or its state, leads the row; the quiet actions follow it. */
+.sheet-actions.rq-actions {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.title .film-sheet.rq-sheet {
+  margin-top: 20px;
+}
+.person-works.rq-other {
+  margin-top: var(--space-section);
+}
+.rq-actions > .rq-ask {
+  flex: 0 1 auto;
+}
+/* The state has the row to itself, so My List keeps its place in the row
+   under it whatever the state. */
+.rq-actions > .rq-status {
+  flex: 0 1 100%;
+  max-width: none;
+  margin-bottom: 4px;
+}
+@container actions (max-width:600px) {
+  .sheet-actions.rq-actions > :is(.rq-ask, .rq-status) {
+    order: 0;
+    flex: 1 1 100%;
+  }
+}
+
+/* ---- A show here, with seasons that aren't ---- */
+.rq-tab-mark {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font: 500 var(--text-xs)/1.3 var(--font-sans);
+}
+.rq-tab-mark.is-asked {
+  color: var(--color-primary-strong);
+}
+.rq-tab-absent img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.rq-season {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+}
+.rq-season > .rq-icon {
+  color: var(--color-ink-soft);
+}
+.rq-season p {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+}
+.rq-season p span {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-season.is-go > .rq-icon,
+.rq-season.is-done > .rq-icon {
+  color: var(--color-primary);
+}
+.rq-season.is-bad > .rq-icon {
+  color: var(--color-danger);
+}
+
+/* ---- Search everywhere ---- */
+.rq-everywhere:not(section) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: var(--space-section);
+  padding-top: var(--space-stack);
+  border-top: 1px solid var(--color-line);
+}
+.rq-everywhere:not(section) p {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-elsewhere .heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.rq-count {
+  color: var(--color-muted);
+  font: 400 var(--text-sm)/1.3 var(--font-sans);
+  letter-spacing: 0;
+}
+.rq-none p {
+  margin-top: var(--space-section);
+  color: var(--color-muted);
+}
+
+/* ---- Requests ---- */
+.rq-requests .library-head {
+  flex-wrap: wrap;
+}
+.rq-group {
+  margin-top: var(--space-section);
+}
+.rq-group h2 {
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+}
+.rq-rows {
+  margin: var(--space-stack) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-line);
+}
+.rq-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.rq-thumb {
+  width: 56px;
+  border-radius: var(--radius-xs);
+}
+.rq-thumb .rq-letter {
+  display: none;
+}
+.rq-row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rq-row-title {
+  font: 500 var(--text-md)/1.3 var(--font-sans);
+}
+.rq-row-title:hover {
+  color: var(--color-accent);
+}
+.rq-row-title .media-meta {
+  margin-left: 4px;
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.rq-row-what,
+.rq-row-sub,
+.rq-by {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-row-state {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+}
+.rq-row-state .rq-line {
+  margin: 0;
+}
+.rq-row-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 860px) {
+  .rq-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+  }
+  .rq-row-art {
+    grid-row: span 3;
+  }
+  .rq-row-actions {
+    justify-content: flex-start;
+    margin-left: -12px;
+  }
+  .rq-row-actions:empty {
+    display: none;
+  }
+}
+
+/* ---- The navigation ---- */
+@media (max-width: 680px) {
+  #mobile-libraries .mobile-browse {
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--color-line);
+  }
+}
+
+/* ---- Settings → Automation ---- */
+.rq-conns,
+.rq-targets {
+  margin: 12px 0 16px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-line);
+  max-width: 720px;
+}
+.rq-conn,
+.rq-target {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.rq-conn-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  color: var(--color-ink-soft);
+}
+.rq-conn-main {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.rq-conn-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.rq-conn-line,
+.rq-conn-checked {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.rq-conn-why {
+  max-width: 60ch;
+  font-size: var(--text-sm);
+}
+.rq-conn-why.bad {
+  color: var(--color-danger);
+}
+.rq-conn-why.warn {
+  color: var(--color-ink);
+}
+.rq-target {
+  align-items: center;
+}
+.rq-target > div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.rq-target span {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-target .rq-target-wait {
+  color: var(--color-danger);
+}
+.rq-conn-form {
+  display: grid;
+  gap: 18px;
+  max-width: 560px;
+  margin-top: 8px;
+}
+.rq-test {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.rq-test.ok {
+  color: var(--color-primary-strong);
+}
+.rq-test.bad {
+  color: var(--color-danger);
+}
+.rq-test svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.rq-form-end {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+}
+.rq-target-form {
+  display: grid;
+  gap: 16px;
+  margin: 8px 0 20px;
+}
+
+/* ---- TV: the cards' Request and the rows' actions are reached by the arrows ---- */
+.tv .rq-small {
+  min-height: 44px;
+  font-size: var(--text-base);
+}
+.tv .rq-small:focus-visible,
+.tv .rq-ask:focus-visible {
+  outline-width: 4px;
+}
+.season-tabs:has(.rq-tab-mark) {
+  align-items: flex-start;
+}
+
+/* On a TV the choice is a panel in the middle of the screen, as Download's
+   is, so it's never below the fold and the arrows stay inside it (the
+   shared placer leaves a .tv-panel alone there). */
+.tv .rq-menu {
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100vw - 48px));
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+}
+
+/* Touch: the menu's buttons and the Requests rows' controls at 44px. */
+@media (pointer: coarse) {
+  :is(.btn-set .rq-form-actions, .btn-set .rq-row-actions, .rq-season.btn-set) .btn {
+    min-height: 44px;
+  }
+}
+/* A card's state stays on one line, its icon whole. */
+.rq-line span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The whole row opens the title; its actions sit above that. */
+.rq-row-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* Add Radarr or Sonarr, for an administrator, drawn as the quiet actions beside it. */
+.rq-actions a.sheet-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  font: 500 var(--text-sm) / normal var(--font-sans);
+  text-decoration: none;
+}
