@@ -15,8 +15,6 @@ use catalog::{Catalog, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike
 use transcoder_api::{MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec};
 use uuid::Uuid;
 
-use crate::probe::names_hearing_impaired;
-
 /// What a play request wants of the subtitles.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Wanted {
@@ -100,8 +98,10 @@ pub fn tag(track: &MediaStream) -> Option<String> {
     crate::language::tag(track.language.as_deref()?)
 }
 
+/// For the deaf and hard of hearing: as the file marks it, else as its
+/// title says ([`MediaStream::is_hearing_impaired`]).
 pub fn is_hearing_impaired(track: &MediaStream) -> bool {
-    track.title.as_deref().is_some_and(names_hearing_impaired)
+    track.is_hearing_impaired()
 }
 
 /// What a track is like, to be kept as the profile's choice.
@@ -111,6 +111,7 @@ pub fn like(track: &MediaStream) -> TrackLike {
         title: track.title.clone().filter(|t| !t.is_empty()),
         forced: track.forced,
         hearing_impaired: is_hearing_impaired(track),
+        commentary: track.is_commentary(),
         codec: Some(track.codec.clone()).filter(|c| !c.is_empty()),
     }
 }
@@ -165,7 +166,9 @@ fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a Med
     let wanted = crate::language::tag(wanted?)?;
     tracks(media)
         .filter_map(|t| Some((t, crate::language::closeness(Some(&wanted), t.language.as_deref())?)))
-        .max_by_key(|(t, close)| (!t.forced, *close, is_text(t), !is_hearing_impaired(t), t.default, -t.index))
+        .max_by_key(|(t, close)| {
+            (!t.forced, *close, !t.is_commentary(), is_text(t), !is_hearing_impaired(t), t.default, -t.index)
+        })
         .map(|(t, _)| t)
 }
 
@@ -173,7 +176,8 @@ fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a Med
 /// undetermined one only for an undetermined one) and as forced; then the
 /// closest to its tag by RFC 4647 lookup (`zh-Hant-TW`, else `zh-Hant`,
 /// else `zh`: [`crate::language::closeness`]); then of its title, for the
-/// hearing impaired or not, in its codec; then text over pictures, which
+/// hearing impaired or not, in its codec; then a commentary's or not, as
+/// it was; then text over pictures, which
 /// needn't be drawn into the video; then the file's default, then the
 /// first.
 fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStream> {
@@ -188,6 +192,7 @@ fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStre
                 t.title.is_some() && t.title == like.title,
                 is_hearing_impaired(t) == like.hearing_impaired,
                 like.codec.as_deref() == Some(t.codec.as_str()),
+                t.is_commentary() == like.commentary,
                 is_text(t),
                 t.default,
                 -t.index,
@@ -354,6 +359,16 @@ mod tests {
         assert_eq!(chosen(&m, &Wanted::Like(like(&plain)), None), Some(2), "not for the hearing impaired");
         let any_english = TrackLike { language: Some("eng".into()), ..TrackLike::default() };
         assert_eq!(chosen(&m, &Wanted::Like(any_english), None), Some(2), "neither forced nor SDH");
+        // An untitled commentary's subtitles never take the place of the
+        // main ones a choice was like.
+        let mut commentary = subtitle(3, "subrip", "eng");
+        commentary.commentary = true;
+        let main = subtitle(4, "subrip", "eng");
+        let episode = media(vec![commentary, main.clone()]);
+        assert_eq!(chosen(&episode, &Wanted::Like(like(&main)), None), Some(4));
+        // And one chosen stays chosen.
+        let commentary = episode.streams[0].clone();
+        assert_eq!(chosen(&episode, &Wanted::Like(like(&commentary)), None), Some(3));
         assert_eq!(chosen(&m, &Wanted::Like(TrackLike::default()), None), Some(4), "undetermined for undetermined");
         let german = TrackLike { language: Some("ger".into()), ..TrackLike::default() };
         assert_eq!(chosen(&m, &Wanted::Like(german), None), None);

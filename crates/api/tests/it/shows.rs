@@ -207,6 +207,14 @@ async fn a_show_has_its_facts_credits_and_seasons_counted() {
     assert_eq!(detail["last_aired"], "2022-02-25");
     assert_eq!(detail["next_aired"], "2027-01-17");
     assert_eq!(detail["library"]["id"], s.library.to_string());
+    // What the page's facts show, a network as its studio.
+    assert_eq!(detail["studios"], json!(["A Network"]));
+    assert_eq!(detail["countries"], json!(["US"]));
+    assert_eq!(detail["original_language"], "en");
+    assert_eq!(
+        (&detail["audience_rating"], &detail["audience_votes"], &detail["audience_provider"]),
+        (&json!(8.5), &json!(900), &json!("tmdb"))
+    );
     let roles: Vec<&str> = detail["credits"].as_array().unwrap().iter().map(|c| c["role"].as_str().unwrap()).collect();
     assert!(roles.contains(&"creator"), "{roles:?}");
     let seasons: Vec<(i64, i64, i64, i64, i64)> = detail["seasons"]

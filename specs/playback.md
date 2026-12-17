@@ -218,8 +218,8 @@ The answer is the **decision**:
   audio: TrackId | null;
   subtitles: { track: TrackId; delivery: "embedded" | "beside" | "burned"; url?: string } | null;
   subtitle_tracks: { id: TrackId; codec: string; language?: string; title?: string; forced: boolean;
-                     default: boolean; hearing_impaired: boolean; picture: boolean;
-                     external: boolean }[];   // for a menu; external: a file beside the video
+                     default: boolean; hearing_impaired: boolean; commentary: boolean;
+                     picture: boolean; external: boolean }[];   // for a menu; external: a file beside the video
   adaptive: boolean;              // the stream comes in several sizes
   original_only: boolean;         // the server converts no video (Quality)
   markers: Marker[];              // { kind: "intro" | "credits"; start_ms; end_ms }, in the timeline of parts
@@ -369,11 +369,16 @@ Without a track asked for, the server chooses, as Pley does:
   region or script looked up a subtag at a time
   ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
-  description unless chosen); then the one this device plays best: as it is
+  description, as the file marks them or by their titles
+  ([scanning.md](scanning.md#reading-a-file)), unless chosen); one not
+  for the hearing impaired (clearer dialogue, by its mark or title) before
+  one that is; then the one this device plays best: as it is
   rather than converted (its codec, with no more channels than the device
   decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
-  cheapest to convert; then the file's default.
+  cheapest to convert; then the one the file marks as the original
+  language (a film's own English over one recorded again); then the
+  file's default.
 - **The default track keeps a file playing as it is**: on a device that
   plays only a file's default track (`audio_track_switching` false), a
   file it would otherwise play as it is keeps its default track when the
@@ -404,9 +409,10 @@ Without a track asked for, the server chooses, as Pley does:
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
     ([Audio](#audio)). Of that language, a full track before a forced
-    one, then the closest to its tag, text before pictures (which may
-    not show), one not for the hearing impaired, the file's default, the
-    first.
+    one, then the closest to its tag, one not a commentary's, text
+    before pictures (which may not show), one not for the hearing
+    impaired (as the file marks it, or its title says SDH), the file's
+    default, the first.
   - Where the copy has no track in that language, the file's flags
     choose (below), as with no setting: a film made to be shown with
     subtitles still shows its own, and a forced track still shows.
@@ -428,7 +434,7 @@ Without a track asked for, the server chooses, as Pley does:
     forced or flagged track `PlaybackInfo` gave and the app sends back
     counts as none asked ([jellyfin.md](jellyfin.md#playing)).
   - A choice is kept by what the track is like (its language, title,
-    forced, for the hearing impaired, its format), so it carries to the
+    forced, for the hearing impaired, a commentary's, its format), so it carries to the
     next episode and other copies: the track most like it plays, of its
     language and as forced, or none.
   - "Off" is a choice too: forced subtitles don't show after it.

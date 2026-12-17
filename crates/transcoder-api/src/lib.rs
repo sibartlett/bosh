@@ -267,6 +267,29 @@ pub struct MediaStream {
     pub channel_layout: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<i64>,
+    /// The file marks it as audio description, for people who can't see
+    /// the picture: ffprobe's `visual_impaired` disposition (Matroska's
+    /// FlagVisualImpaired, MPEG-TS's audio type) or `descriptions` (an MP4's
+    /// `kind` box). [`MediaStream::is_audio_description`] also reads the
+    /// title, for files that only name it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_description: bool,
+    /// The file marks it as commentary: ffprobe's `comment` disposition
+    /// (Matroska's FlagCommentary). [`MediaStream::is_commentary`] also
+    /// reads the title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub commentary: bool,
+    /// The file marks it as for the deaf and hard of hearing: ffprobe's
+    /// `hearing_impaired` disposition (Matroska's FlagHearingImpaired; SDH
+    /// for subtitles). [`MediaStream::is_hearing_impaired`] also reads the
+    /// title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hearing_impaired: bool,
+    /// The file marks it as in the work's original language: ffprobe's
+    /// `original` disposition (Matroska's FlagOriginal). No title says so
+    /// reliably ("Original Score"), so only the mark counts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub original: bool,
 
     // ---- subtitle ----
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,6 +339,55 @@ pub fn video_range_label(
 }
 
 impl MediaStream {
+    /// Whether it's an audio description: marked so
+    /// ([`MediaStream::audio_description`]), or titled so. The title counts
+    /// for streams from any source: a file that only names it, a probe from
+    /// before the mark was read.
+    pub fn is_audio_description(&self) -> bool {
+        self.kind == StreamKind::Audio && self.audio_description || self.titled_audio_description()
+    }
+
+    /// Whether it's commentary: marked so ([`MediaStream::commentary`]),
+    /// or titled so ("Director's Commentary").
+    pub fn is_commentary(&self) -> bool {
+        self.kind != StreamKind::Video && (self.commentary || self.titled_commentary())
+    }
+
+    /// Whether its title names it commentary.
+    pub fn titled_commentary(&self) -> bool {
+        self.kind != StreamKind::Video && self.title.as_deref().is_some_and(|t| t.to_lowercase().contains("commentary"))
+    }
+
+    /// Whether it's for the deaf and hard of hearing: marked so
+    /// ([`MediaStream::hearing_impaired`]), or titled so ("English SDH",
+    /// "Hearing Impaired"), as most containers have no mark for it.
+    pub fn is_hearing_impaired(&self) -> bool {
+        self.kind != StreamKind::Video && (self.hearing_impaired || self.titled_hearing_impaired())
+    }
+
+    /// Whether its title names it for the hearing impaired: the word `SDH`,
+    /// "hearing impaired" (or hyphenated), or "hard of hearing".
+    pub fn titled_hearing_impaired(&self) -> bool {
+        self.kind != StreamKind::Video
+            && self.title.as_deref().is_some_and(|t| {
+                let t = t.to_lowercase();
+                let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+                words.contains(&"sdh")
+                    || words.windows(2).any(|w| w == ["hearing", "impaired"])
+                    || words.windows(3).any(|w| w == ["hard", "of", "hearing"])
+            })
+    }
+
+    /// Whether its title names it an audio description ("Audio
+    /// Description", "Descriptive audio").
+    pub fn titled_audio_description(&self) -> bool {
+        self.kind == StreamKind::Audio
+            && self.title.as_deref().is_some_and(|t| {
+                let t = t.to_lowercase();
+                t.contains("description") || t.contains("descriptive")
+            })
+    }
+
     /// [`MediaStream::rotation`] from 0 to 359 degrees; 0 when not turned.
     pub fn rotation_degrees(&self) -> i64 {
         self.rotation.unwrap_or(0).rem_euclid(360)

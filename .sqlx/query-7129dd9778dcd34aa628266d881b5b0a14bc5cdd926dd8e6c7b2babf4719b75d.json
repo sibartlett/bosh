@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.tagline, w.audience_rating, w.audience_votes,\n                      CASE WHEN w.audience_rating IS NOT NULL AND json_valid(w.details)\n                        THEN NULLIF(json_extract(w.details, '$.audience_provider'), '') END\n                        AS \"audience_provider?: String\",\n                      coalesce(\n                        NULLIF(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END, ''),\n                        (SELECT NULLIF(CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END, '')\n                         FROM works r WHERE r.id = w.root_id)) AS \"original_language?: String\"\n               FROM works w WHERE w.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "tagline",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "tagline"
+          }
+        }
+      },
+      {
+        "name": "audience_rating",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "audience_rating"
+          }
+        }
+      },
+      {
+        "name": "audience_votes",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "audience_votes"
+          }
+        }
+      },
+      {
+        "name": "audience_provider?: String",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "original_language?: String",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "7129dd9778dcd34aa628266d881b5b0a14bc5cdd926dd8e6c7b2babf4719b75d"
+}

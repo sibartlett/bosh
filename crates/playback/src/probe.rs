@@ -512,15 +512,8 @@ fn track(stream: &MediaStream) -> Option<Track> {
         language: stream.language.clone().filter(|l| !l.is_empty() && l != "und"),
         channels: stream.channels,
         forced: stream.forced,
-        hearing_impaired: stream.title.as_deref().is_some_and(names_hearing_impaired),
+        hearing_impaired: stream.is_hearing_impaired(),
     })
-}
-
-/// Whether a track's title says it's for the hearing impaired, as
-/// FFprobe has no flag for it in most containers.
-pub(crate) fn names_hearing_impaired(title: &str) -> bool {
-    let title = title.to_lowercase();
-    title.split(|c: char| !c.is_alphanumeric()).any(|word| word == "sdh") || title.contains("hearing impaired")
 }
 
 impl Handler for Prober {
@@ -798,9 +791,19 @@ mod tests {
 
     #[test]
     fn hearing_impaired_tracks_by_their_titles() {
-        assert!(names_hearing_impaired("English SDH"));
-        assert!(names_hearing_impaired("Hearing Impaired"));
-        assert!(!names_hearing_impaired("Swedish"));
-        assert!(!names_hearing_impaired("sdhx"));
+        let titled = |title: &str| MediaStream {
+            kind: StreamKind::Subtitle,
+            title: Some(title.into()),
+            ..MediaStream::default()
+        };
+        assert!(titled("English SDH").is_hearing_impaired());
+        assert!(titled("Hearing Impaired").is_hearing_impaired());
+        assert!(titled("English (Hearing-Impaired)").is_hearing_impaired());
+        assert!(titled("Hard of Hearing").is_hearing_impaired());
+        assert!(!titled("Hearing the Score").is_hearing_impaired());
+        assert!(!titled("Swedish").is_hearing_impaired());
+        assert!(!titled("sdhx").is_hearing_impaired());
+        let marked = MediaStream { kind: StreamKind::Subtitle, hearing_impaired: true, ..MediaStream::default() };
+        assert!(marked.is_hearing_impaired(), "as the file marks it");
     }
 }

@@ -50,6 +50,16 @@ pub struct AudioTrack {
     pub title: Option<String>,
     pub channels: Option<i64>,
     pub default: bool,
+    /// Whether it's an audio description
+    /// ([`MediaStream::is_audio_description`]).
+    pub audio_description: bool,
+    /// Whether it's commentary ([`MediaStream::is_commentary`]).
+    pub commentary: bool,
+    /// Whether it's for the hearing impaired
+    /// ([`MediaStream::is_hearing_impaired`]).
+    pub hearing_impaired: bool,
+    /// Whether the file marks it as in the work's original language.
+    pub original: bool,
 }
 
 /// What `copy` offers, with `wanted` the subtitles the profile wants of
@@ -107,6 +117,10 @@ fn audio_track(stream: &MediaStream) -> AudioTrack {
         title: stream.title.clone().filter(|t| !t.is_empty()),
         channels: stream.channels,
         default: stream.default,
+        audio_description: stream.is_audio_description(),
+        commentary: stream.is_commentary(),
+        hearing_impaired: stream.is_hearing_impaired(),
+        original: stream.original,
     }
 }
 

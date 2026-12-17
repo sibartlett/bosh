@@ -12,8 +12,11 @@ work's poster), a work's chosen picture of a kind
 with the session's cookie), Home's rows (`/api/v1/home`: Continue Watching
 and each library's Recently Added), a work with its copies, the tracks
 each offers and the profile's place (`/api/v1/works/{id}`, with its
-release date, genres, age rating, ids and credits, and each copy's files
-for administrators), a person with their works the profile can see and
+release date, genres, age rating, ids and credits, each audio track's
+marks, `audio_description`, `commentary`, `hearing_impaired` and
+`original`, and each subtitle track's `hearing_impaired` and `commentary`
+([scanning.md](scanning.md#reading-a-file)), and each copy's
+files for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
 work (its candidates by title or by id, `/api/v1/metadata/candidates`,
 with their posters served by Bosh, `/api/v1/metadata/posters/…`, shared
@@ -28,7 +31,10 @@ shows no logo, the title as text (the listing says so with `none`, and
 gives each logo its `tone`); and scanning its folder,
 `POST /works/{id}/scan`), a show with its facts, credits, order, air
 dates and seasons counted (`/api/v1/shows/{id}`; it and `/works/{id}`
-give the chosen title logo, `logo`, once fetched, and its tone,
+give the facts a page shows below its hero: the `tagline`, `studios` (a
+show's networks), `countries`, `original_language`, and the outside score,
+`audience_rating` with its `audience_votes` and the `audience_provider` it's
+from ([catalog.md](catalog.md#fields)); and the chosen title logo, `logo`, once fetched, and its tone,
 `logo_tone`, `light` or `dark`, once read: over dark art a client shows
 the title as text in place of a dark logo; so do the cards of rows that
 show a backdrop, Home's carousel and Continue Watching, an episode's its

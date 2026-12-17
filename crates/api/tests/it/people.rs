@@ -171,6 +171,24 @@ async fn a_work_has_its_facts_and_credits() {
     assert_eq!(heat["content_rating"], "R");
     assert_eq!(heat["date"], "1995-12-15");
     assert_eq!(heat["ids"][1], json!({ "provider": "tmdb", "value": "949" }));
+    // What the page's facts show, the score with whose it is.
+    assert_eq!(heat["studios"], json!(["A Studio"]));
+    assert_eq!(heat["countries"], json!(["US"]));
+    assert_eq!(heat["original_language"], "en");
+    assert_eq!(
+        (&heat["audience_rating"], &heat["audience_votes"], &heat["audience_provider"]),
+        (&json!(7.5), &json!(1200), &json!("tmdb"))
+    );
+    assert!(heat.get("tagline").is_none(), "TMDB gave none");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET tagline = 'A Los Angeles crime saga' WHERE id = ?1")
+        .bind(s.heat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tagged = s.json(SAM, Method::GET, &format!("/api/v1/works/{}", s.heat), None).await;
+    assert_eq!(tagged["tagline"], "A Los Angeles crime saga");
     let credits: Vec<(&str, &str, Option<&str>)> = heat["credits"]
         .as_array()
         .unwrap()

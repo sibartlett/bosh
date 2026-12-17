@@ -92,7 +92,19 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
         video_codec: "h264",
         dynamic_range: "sdr",
         audio: 1,
-        audio_tracks: [{ id: 1, codec: "aac", channels: 2, default: true, language: metadata.audioLanguage }],
+        audio_tracks: [
+          {
+            id: 1,
+            codec: "aac",
+            channels: 2,
+            default: true,
+            audio_description: false,
+            commentary: false,
+            hearing_impaired: false,
+            original: true,
+            language: metadata.audioLanguage,
+          },
+        ],
         subtitle_tracks: [],
       };
       const credits = withPortraits(metadata.credits);
@@ -122,6 +134,9 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       available: true,
       origin: "owners_own",
       genres: ["Animation"],
+      // The open films' studio, in Amsterdam.
+      studios: ["Blender Studio"],
+      countries: ["NL"],
       ids: [],
       listable: id === showId || movieIds.includes(id),
       in_my_list: state.list.includes(id),

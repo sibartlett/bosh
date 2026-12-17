@@ -735,6 +735,35 @@ impl Catalog {
     }
 }
 
+/// The provider's rating with its votes, or `None` when it's from no
+/// votes: TMDB gives 0 for a title nobody has rated, with a count of 0 or
+/// none. Such a rating is never kept, so no listing, sort or rule takes it
+/// for a score.
+fn scored(rating: Option<f64>, votes: Option<i64>) -> Option<(f64, Option<i64>)> {
+    let rating = rating?;
+    let voted = match votes {
+        Some(votes) => votes > 0,
+        None => rating > 0.0,
+    };
+    voted.then_some((rating, votes))
+}
+
+/// The audience rating and votes a match writes, from what the provider
+/// scored (`found`) and what's kept: always as a pair, so a new rating never
+/// goes with the old one's votes. A refresh without a score keeps the one
+/// kept; another match (`replace`), its own or none.
+fn audience_pair(
+    found: Option<(f64, Option<i64>)>,
+    current: (Option<f64>, Option<i64>),
+    replace: bool,
+) -> (Option<f64>, Option<i64>) {
+    match found {
+        Some((rating, votes)) => (Some(rating), votes),
+        None if replace => (None, None),
+        None => current,
+    }
+}
+
 /// `work`'s copies are its by the owner, who chose it; a show is marked
 /// so itself, its episodes' copies still moving as their names say.
 pub(crate) async fn owners_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
@@ -1262,12 +1291,10 @@ pub(crate) async fn apply(
     } else {
         current.runtime
     };
-    let (rating, votes) = if may("audience_rating", &mut sources) {
-        if replace {
-            (found.rating, found.votes)
-        } else {
-            (found.rating.or(current.audience_rating), found.votes.or(current.audience_votes))
-        }
+    let rating_ours = may("audience_rating", &mut sources);
+    let found_score = scored(found.rating, found.votes);
+    let (rating, votes) = if rating_ours {
+        audience_pair(found_score, (current.audience_rating, current.audience_votes), replace)
     } else {
         (current.audience_rating, current.audience_votes)
     };
@@ -1327,6 +1354,15 @@ pub(crate) async fn apply(
         let ratings: Map<String, Value> =
             found.content_ratings.iter().map(|(country, rating)| (country.clone(), rating.clone().into())).collect();
         details.insert("content_ratings".into(), Value::Object(ratings));
+    }
+    // Which provider the audience rating is from, kept with it, for a
+    // client to name the source of the score (catalog.md#fields).
+    if rating_ours {
+        if found_score.is_some() {
+            details.insert("audience_provider".into(), Value::String(provider.to_owned()));
+        } else if replace {
+            details.remove("audience_provider");
+        }
     }
     // A refresh without one keeps what was kept; another match, its own.
     match &found.original_language {
@@ -1437,6 +1473,19 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn a_rating_is_kept_with_its_own_votes_and_never_from_none() {
+        assert_eq!(scored(Some(7.2), Some(22_000)), Some((7.2, Some(22_000))));
+        assert_eq!(scored(Some(0.0), Some(0)), None, "TMDB's for a title nobody rated");
+        assert_eq!(scored(Some(6.0), Some(0)), None);
+        assert_eq!(scored(Some(0.0), None), None, "0 with its votes not given");
+        assert_eq!(scored(Some(6.5), None), Some((6.5, None)), "a rating given without its votes");
+        let kept = (Some(7.4), Some(1200));
+        assert_eq!(audience_pair(scored(Some(7.5), None), kept, false), (Some(7.5), None), "not the old votes");
+        assert_eq!(audience_pair(scored(Some(0.0), Some(0)), kept, false), kept, "a refresh with no score keeps it");
+        assert_eq!(audience_pair(None, kept, true), (None, None), "another match, its own");
+    }
 
     #[tokio::test]
     async fn a_merge_keeps_the_marks_of_the_work_merged_away() {

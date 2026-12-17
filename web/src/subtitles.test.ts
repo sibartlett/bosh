@@ -9,6 +9,7 @@ const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   forced: false,
   default: false,
   hearing_impaired: false,
+  commentary: false,
   picture: false,
   external: false,
   ...given,

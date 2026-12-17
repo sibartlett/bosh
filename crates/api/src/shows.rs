@@ -22,7 +22,7 @@ use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::libraries::{ProviderId, ResumeInfo};
 use crate::people::CreditInfo;
-use crate::works::{WorkLibrary, internal};
+use crate::works::{PageFactsInfo, WorkLibrary, internal};
 
 /// A show, as its page shows it.
 #[derive(Serialize, ToSchema)]
@@ -36,10 +36,11 @@ pub(crate) struct ShowDetail {
     original_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tagline: Option<String>,
     /// Its genres, in the provider's order.
     genres: Vec<String>,
+    /// What its page shows below its hero.
+    #[serde(flatten)]
+    page: PageFactsInfo,
     /// Its labels: for administrators and accounts' main profiles only,
     /// and empty for everyone else.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -312,6 +313,7 @@ async fn show(
     let (Some(facts), Some(own)) = (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(id).await?) else {
         return Ok(None);
     };
+    let page = catalog.page_facts(id).await?.unwrap_or_default();
     let seasons = catalog.show_seasons(access, profile, id).await?;
     let season_ids: Vec<Uuid> = seasons.iter().map(|s| s.id).collect();
     let mut posters = catalog.chosen_pictures(&season_ids, "poster").await?;
@@ -351,8 +353,8 @@ async fn show(
         year: work.year,
         original_title: facts.original_title,
         summary: facts.summary,
-        tagline: own.tagline,
         genres: facts.genres,
+        page: page.into(),
         labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),

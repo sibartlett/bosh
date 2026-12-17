@@ -581,8 +581,12 @@ pub(crate) struct SubtitleTrackInfo {
     forced: bool,
     /// The file marks it to show.
     default: bool,
-    /// For the deaf and hard of hearing, as its title says.
+    /// For the deaf and hard of hearing (SDH): as the file marks it, else
+    /// as its title says.
     hearing_impaired: bool,
+    /// A commentary's subtitles: as the file marks it, else as its title
+    /// says.
+    commentary: bool,
     /// Pictures rather than text: they're drawn into the video where the
     /// player doesn't show them.
     picture: bool,
@@ -600,6 +604,7 @@ impl From<&playback::SubtitleTrack> for SubtitleTrackInfo {
             forced: t.forced,
             default: t.default,
             hearing_impaired: t.hearing_impaired,
+            commentary: t.commentary,
             picture: !t.text,
             external: t.external,
         }

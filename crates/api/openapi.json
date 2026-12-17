@@ -26051,9 +26051,17 @@
         "required": [
           "id",
           "codec",
-          "default"
+          "default",
+          "audio_description",
+          "commentary",
+          "hearing_impaired",
+          "original"
         ],
         "properties": {
+          "audio_description": {
+            "type": "boolean",
+            "description": "It describes the picture for people who can't see it: as the file\nmarks it, else as its title says."
+          },
           "channels": {
             "type": [
               "integer",
@@ -26065,9 +26073,17 @@
             "type": "string",
             "description": "FFprobe's name: `aac`, `ac3`, `eac3`, `truehd`, `dts`…"
           },
+          "commentary": {
+            "type": "boolean",
+            "description": "Commentary: as the file marks it, else as its title says."
+          },
           "default": {
             "type": "boolean",
             "description": "The file marks it to play."
+          },
+          "hearing_impaired": {
+            "type": "boolean",
+            "description": "For the deaf and hard of hearing (clearer dialogue): as the file\nmarks it, else as its title says."
           },
           "id": {
             "type": "integer",
@@ -26080,6 +26096,10 @@
               "null"
             ],
             "description": "As the file names it (`eng`, `fre`…); null when undetermined."
+          },
+          "original": {
+            "type": "boolean",
+            "description": "The file marks it as in the work's original language."
           },
           "title": {
             "type": [
@@ -35691,6 +35711,66 @@
         },
         "additionalProperties": false
       },
+      "PageFactsInfo": {
+        "type": "object",
+        "description": "What a work's or a show's page shows below its hero (catalog.md#fields).",
+        "required": [
+          "studios",
+          "countries"
+        ],
+        "properties": {
+          "audience_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider the audience rating is from: `tmdb`."
+          },
+          "audience_rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Its provider's audience rating, 0 to 10, once matched (none from no\nvotes, catalog.md#fields): what a page shows as an outside score,\nnaming `audience_provider`."
+          },
+          "audience_votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many votes `audience_rating` is from, when the provider says."
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries it was made in, as ISO 3166 codes (`US`), in the\nprovider's order."
+          },
+          "original_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language it was made in, as a code (`en`, `ja`), once matched:\nan episode's or extra's is its show's or film's."
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its studios, or a show's networks, in the provider's order."
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "PairingBody": {
         "type": "object",
         "description": "A PIN typed.",
@@ -42629,219 +42709,221 @@
         }
       },
       "ShowDetail": {
-        "type": "object",
-        "description": "A show, as its page shows it.",
-        "required": [
-          "id",
-          "title",
-          "genres",
-          "ids",
-          "credits",
-          "origin",
-          "episode_order",
-          "episode_orders",
-          "available",
-          "episodes",
-          "watched_episodes",
-          "seasons"
-        ],
-        "properties": {
-          "available": {
-            "type": "boolean",
-            "description": "Whether one of its episodes plays now."
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageFactsInfo",
+            "description": "What its page shows below its hero."
           },
-          "backdrop": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "content_rating": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "genres",
+              "ids",
+              "credits",
+              "origin",
+              "episode_order",
+              "episode_orders",
+              "available",
+              "episodes",
+              "watched_episodes",
+              "seasons"
             ],
-            "description": "Its age rating (`TV-MA`) in the library's country, when known."
-          },
-          "credits": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CreditInfo"
-            },
-            "description": "Who's in it and who made it: cast in order, then crew by role,\nits creators as `creator`. Guest stars are each episode's."
-          },
-          "episode_order": {
-            "type": "string",
-            "description": "The order its episodes are numbered and played in: `aired`, `dvd`\nor `absolute` (catalog.md#show-orders)."
-          },
-          "episode_orders": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The orders its provider gives, `aired` first: what an\nadministrator may choose among, where there's more than one."
-          },
-          "episodes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Its own episodes aired with a copy here, specials apart: what its\ncounts (\"12 of 24\") are of."
-          },
-          "first_aired": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
-          },
-          "genres": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Its genres, in the provider's order."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProviderId"
-            },
-            "description": "Its providers' ids, by provider and then value."
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
-          },
-          "last_aired": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "library": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/WorkLibrary",
-                "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "Whether one of its episodes plays now."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "logo": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo",
-                "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+              "backdrop": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "logo_tone": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LogoTone",
-                "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+              "content_rating": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its age rating (`TV-MA`) in the library's country, when known."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "next": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ShowNextInfo",
-                "description": "What its Play plays: the episode part way through, its next one,\nor its first. None when it has no episode to play."
+              "credits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreditInfo"
+                },
+                "description": "Who's in it and who made it: cast in order, then crew by role,\nits creators as `creator`. Guest stars are each episode's."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "next_aired": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "When its next episode airs, after today."
-          },
-          "origin": {
-            "type": "string",
-            "description": "`provider` once matched online, `unidentified` while it's titled\nas its folders' names say, or `owners_own`."
-          },
-          "original_title": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its title in its own language, once matched."
-          },
-          "poster": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo"
+              "episode_order": {
+                "type": "string",
+                "description": "The order its episodes are numbered and played in: `aired`, `dvd`\nor `absolute` (catalog.md#show-orders)."
               },
-              {
-                "type": "null"
+              "episode_orders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The orders its provider gives, `aired` first: what an\nadministrator may choose among, where there's more than one."
+              },
+              "episodes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Its own episodes aired with a copy here, specials apart: what its\ncounts (\"12 of 24\") are of."
+              },
+              "first_aired": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+              },
+              "genres": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its genres, in the provider's order."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderId"
+                },
+                "description": "Its providers' ids, by provider and then value."
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
+              },
+              "last_aired": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkLibrary",
+                    "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "logo": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo",
+                    "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "logo_tone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoTone",
+                    "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "next": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ShowNextInfo",
+                    "description": "What its Play plays: the episode part way through, its next one,\nor its first. None when it has no episode to play."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "next_aired": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When its next episode airs, after today."
+              },
+              "origin": {
+                "type": "string",
+                "description": "`provider` once matched online, `unidentified` while it's titled\nas its folders' names say, or `owners_own`."
+              },
+              "original_title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its title in its own language, once matched."
+              },
+              "poster": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "seasons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SeasonInfo"
+                },
+                "description": "Its seasons in order, specials last."
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`continuing`, `ended` or `canceled`, once matched."
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "watched_episodes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Those of them the profile has watched."
+              },
+              "year": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
               }
-            ]
-          },
-          "seasons": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SeasonInfo"
-            },
-            "description": "Its seasons in order, specials last."
-          },
-          "status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`continuing`, `ended` or `canceled`, once matched."
-          },
-          "summary": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tagline": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "watched_episodes": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Those of them the profile has watched."
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
+            }
           }
-        }
+        ],
+        "description": "A show, as its page shows it."
       },
       "ShowMode": {
         "type": "string",
@@ -43685,6 +43767,7 @@
           "forced",
           "default",
           "hearing_impaired",
+          "commentary",
           "picture",
           "external"
         ],
@@ -43692,6 +43775,10 @@
           "codec": {
             "type": "string",
             "description": "FFprobe's name: `subrip`, `ass`, `mov_text`, `webvtt`,\n`hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`…"
+          },
+          "commentary": {
+            "type": "boolean",
+            "description": "A commentary's subtitles: as the file marks it, else as its title\nsays."
           },
           "default": {
             "type": "boolean",
@@ -43707,7 +43794,7 @@
           },
           "hearing_impaired": {
             "type": "boolean",
-            "description": "For the deaf and hard of hearing, as its title says."
+            "description": "For the deaf and hard of hearing (SDH): as the file marks it, else\nas its title says."
           },
           "id": {
             "type": "integer",
@@ -45038,226 +45125,234 @@
         ]
       },
       "WorkDetail": {
-        "type": "object",
-        "description": "A work, as its page shows it.",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "genres",
-          "ids",
-          "credits",
-          "origin",
-          "available",
-          "watched",
-          "in_my_list",
-          "listable",
-          "copies"
-        ],
-        "properties": {
-          "available": {
-            "type": "boolean",
-            "description": "Whether one of its copies plays now."
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageFactsInfo",
+            "description": "What its page shows below its hero."
           },
-          "backdrop": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "content_rating": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "genres",
+              "ids",
+              "credits",
+              "origin",
+              "available",
+              "watched",
+              "in_my_list",
+              "listable",
+              "copies"
             ],
-            "description": "Its age rating (`PG-13`) in the library's country, when known."
-          },
-          "copies": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CopyInfo"
-            },
-            "description": "Its copies, newest first."
-          },
-          "credits": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CreditInfo"
-            },
-            "description": "Who's in it and who made it: cast in order, then crew by role. A\nperson with several jobs has a credit for each."
-          },
-          "date": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its release, `YYYY-MM-DD`, when known."
-          },
-          "duration_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "How long it runs: its newest copy's duration that's known."
-          },
-          "genres": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Its genres, in the provider's order."
-          },
-          "held": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ResumeInfo",
-                "description": "Its place from before it was marked watched, held: marking it\nunwatched makes it `resume` again."
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "Whether one of its copies plays now."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "ids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProviderId"
-            },
-            "description": "Its providers' ids, by provider and then value."
-          },
-          "in_my_list": {
-            "type": "boolean",
-            "description": "Whether it's in the profile's My List. Only a work at the top of\nits tree (a movie, a show) can be."
-          },
-          "kind": {
-            "type": "string",
-            "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
-          },
-          "labels": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
-          },
-          "library": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/WorkLibrary",
-                "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+              "backdrop": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "listable": {
-            "type": "boolean",
-            "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
-          },
-          "logo": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo",
-                "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+              "content_rating": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its age rating (`PG-13`) in the library's country, when known."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "logo_tone": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LogoTone",
-                "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+              "copies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CopyInfo"
+                },
+                "description": "Its copies, newest first."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "origin": {
-            "type": "string",
-            "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
-          },
-          "original_title": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its title in its own language, once matched."
-          },
-          "poster": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PictureInfo"
+              "credits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreditInfo"
+                },
+                "description": "Who's in it and who made it: cast in order, then crew by role. A\nperson with several jobs has a credit for each."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "rating": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The profile's own rating, 1 to 10 (shown as five stars, halves\nallowed); null when it hasn't rated it."
-          },
-          "resume": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ResumeInfo",
-                "description": "Where the profile may resume it, if anywhere."
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its release, `YYYY-MM-DD`, when known."
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "show": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EpisodeShow",
-                "description": "An episode's show, and its season and number there: where its row\nis on the show's page."
+              "duration_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How long it runs: its newest copy's duration that's known."
               },
-              {
-                "type": "null"
+              "genres": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its genres, in the provider's order."
+              },
+              "held": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ResumeInfo",
+                    "description": "Its place from before it was marked watched, held: marking it\nunwatched makes it `resume` again."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderId"
+                },
+                "description": "Its providers' ids, by provider and then value."
+              },
+              "in_my_list": {
+                "type": "boolean",
+                "description": "Whether it's in the profile's My List. Only a work at the top of\nits tree (a movie, a show) can be."
+              },
+              "kind": {
+                "type": "string",
+                "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
+              },
+              "library": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkLibrary",
+                    "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "listable": {
+                "type": "boolean",
+                "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
+              },
+              "logo": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo",
+                    "description": "Its title logo (catalog.md#artwork), once chosen and fetched."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "logo_tone": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoTone",
+                    "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "origin": {
+                "type": "string",
+                "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
+              },
+              "original_title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its title in its own language, once matched."
+              },
+              "poster": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rating": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The profile's own rating, 1 to 10 (shown as five stars, halves\nallowed); null when it hasn't rated it."
+              },
+              "resume": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ResumeInfo",
+                    "description": "Where the profile may resume it, if anywhere."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "show": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EpisodeShow",
+                    "description": "An episode's show, and its season and number there: where its row\nis on the show's page."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "watched": {
+                "type": "boolean",
+                "description": "Whether the profile has watched it."
+              },
+              "year": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
               }
-            ]
-          },
-          "summary": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "watched": {
-            "type": "boolean",
-            "description": "Whether the profile has watched it."
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
+            }
           }
-        }
+        ],
+        "description": "A work, as its page shows it."
       },
       "WorkFields": {
         "type": "object",

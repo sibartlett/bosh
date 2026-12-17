@@ -901,6 +901,74 @@ watch AS MATERIALIZED (
     }
 }
 
+impl Catalog {
+    /// What `work`'s page shows below its hero beyond its facts
+    /// (catalog.md#fields); `None` when there's no such work. The original
+    /// language is its show's or film's for an episode or extra.
+    pub async fn page_facts(&self, work: Uuid) -> Result<Option<PageFacts>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let Some(row) = sqlx::query!(
+            r#"SELECT w.tagline, w.audience_rating, w.audience_votes,
+                      CASE WHEN w.audience_rating IS NOT NULL AND json_valid(w.details)
+                        THEN NULLIF(json_extract(w.details, '$.audience_provider'), '') END
+                        AS "audience_provider?: String",
+                      coalesce(
+                        NULLIF(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END, ''),
+                        (SELECT NULLIF(CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END, '')
+                         FROM works r WHERE r.id = w.root_id)) AS "original_language?: String"
+               FROM works w WHERE w.id = ?1"#,
+            work
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let mut facts = PageFacts {
+            tagline: row.tagline.filter(|t| !t.trim().is_empty()),
+            audience_rating: row.audience_rating,
+            audience_votes: row.audience_votes,
+            audience_provider: row.audience_provider,
+            original_language: row.original_language,
+            studios: Vec::new(),
+            countries: Vec::new(),
+        };
+        let tags = sqlx::query!(
+            r#"SELECT kind, value FROM work_tags WHERE work_id = ?1 AND kind IN ('studio', 'country')
+               ORDER BY kind, position, value"#,
+            work
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for tag in tags {
+            if tag.kind == "studio" {
+                facts.studios.push(tag.value);
+            } else {
+                facts.countries.push(tag.value);
+            }
+        }
+        Ok(Some(facts))
+    }
+}
+
+/// What a work's page shows below its hero beyond its facts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PageFacts {
+    pub tagline: Option<String>,
+    /// The provider's audience rating, 0 to 10, from how many votes, and
+    /// which provider gave it (`tmdb`). None from no votes is kept.
+    pub audience_rating: Option<f64>,
+    pub audience_votes: Option<i64>,
+    pub audience_provider: Option<String>,
+    /// The language it was made in, as a code (`en`, `ja`), once matched.
+    pub original_language: Option<String>,
+    /// Its studios, or a show's networks, in the provider's order.
+    pub studios: Vec<String>,
+    /// The countries it was made in, as ISO 3166 codes, in the provider's
+    /// order.
+    pub countries: Vec<String>,
+}
+
 /// What a work's page shows beyond its facts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorkDetails {

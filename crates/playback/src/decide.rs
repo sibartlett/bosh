@@ -890,7 +890,10 @@ pub(crate) fn aac_channels(profile: &DeviceProfile, wanted: u32) -> u32 {
 /// never taken for a language. Of that language: the main sound (not
 /// commentary), the one the device plays as it is (its codec, with no more
 /// channels than it decodes of it), at no more channels than its output
-/// takes, then the most channels, then the default. With
+/// takes, then the most channels, then the one the file marks as the
+/// original (a film's own English over a re-recorded one), then the
+/// default; one for the hearing impaired (clearer dialogue) only where the
+/// language has nothing else. With
 /// `default_plays` (the file would play as it is on a device that plays
 /// only its default track), the default where the device plays it comes
 /// before the channels: another track would convert the stream, a device
@@ -916,7 +919,7 @@ fn choose_audio<'a>(
             let kept = default_plays && s.index == default.index;
             let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
             let most = channels(s).min(i64::from(profile.audio_channels));
-            (*close, plays, kept, fits, most, s.index == default.index, -s.index)
+            (*close, !s.is_hearing_impaired(), plays, kept, fits, most, s.original, s.index == default.index, -s.index)
         })
         .map(|(s, _)| s)
         .or(Some(default))
@@ -924,19 +927,21 @@ fn choose_audio<'a>(
 
 /// The audio that plays unless another is asked for, whatever the device
 /// ([`choose_audio`] without one): of the profile's `languages`, else the
-/// default's, the main sound, the default, then the first.
+/// default's, the main sound, one not for the hearing impaired, the one
+/// marked original, the default, then the first.
 pub fn audio_plays<'a>(media: &'a MediaInfo, languages: &[String]) -> Option<&'a MediaStream> {
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
     let default = media.default_audio()?;
     wanted_tracks(&tracks, default, languages)
         .into_iter()
-        .max_by_key(|(s, close)| (*close, s.index == default.index, -s.index))
+        .max_by_key(|(s, close)| (*close, !s.is_hearing_impaired(), s.original, s.index == default.index, -s.index))
         .map(|(s, _)| s)
         .or(Some(default))
 }
 
 /// The track of `wanted`'s language (a download's asked for), the main
-/// sound first, then the closest, the default, the first; an extra
+/// sound first, then the closest, one not for the hearing impaired, the
+/// one marked original, the default, the first; an extra
 /// (commentary) only where it's all the language has. None for a code
 /// that names no language.
 pub fn audio_of_language<'a>(media: &'a MediaInfo, wanted: &str) -> Option<&'a MediaStream> {
@@ -944,7 +949,7 @@ pub fn audio_of_language<'a>(media: &'a MediaInfo, wanted: &str) -> Option<&'a M
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
     of_language(&tracks, Some(wanted))
         .into_iter()
-        .max_by_key(|(s, close)| (!is_extra(s), *close, s.default, -s.index))
+        .max_by_key(|(s, close)| (!is_extra(s), *close, !s.is_hearing_impaired(), s.original, s.default, -s.index))
         .map(|(s, _)| s)
 }
 
@@ -980,10 +985,10 @@ fn is_default_audio(media: &MediaInfo, index: i64) -> bool {
     media.default_audio().is_some_and(|d| d.index == index)
 }
 
-/// Commentary or audio description, by its title.
+/// Commentary or audio description: as the file marks it, else by its
+/// title.
 fn is_extra(s: &MediaStream) -> bool {
-    let title = s.title.as_deref().unwrap_or_default().to_lowercase();
-    title.contains("commentary") || title.contains("description")
+    s.is_audio_description() || s.is_commentary()
 }
 
 fn dedup(reasons: Vec<Reason>) -> Vec<Reason> {
@@ -1379,6 +1384,50 @@ mod tests {
         assert_eq!(d.audio, Some(3), "the main sound the browser plays as it is");
         assert_eq!(d.method, Method::Remux, "not the default track, and a browser doesn't switch: remuxed");
         assert_eq!(d.reasons, [Reason::AudioTrack]);
+    }
+
+    #[test]
+    fn audio_description_is_chosen_only_where_its_language_has_nothing_else() {
+        // Marked so by the file, untitled, and first of its language.
+        let mut described = audio(1, "aac", 2, "eng");
+        described.audio_description = true;
+        let m = media(vec![video("h264", 1920, 1080), described.clone(), audio(2, "aac", 2, "eng")]);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(2));
+        assert_eq!(audio_of_language(&m, "eng").map(|s| s.index), Some(2));
+        let alone = media(vec![video("h264", 1920, 1080), described]);
+        assert_eq!(audio_of_language(&alone, "eng").map(|s| s.index), Some(1));
+    }
+
+    #[test]
+    fn marked_commentary_is_passed_over_and_the_original_preferred() {
+        // Untitled, but marked so by the file.
+        let mut commentary = audio(1, "aac", 2, "eng");
+        commentary.commentary = true;
+        let mut dub = audio(2, "aac", 2, "eng");
+        dub.default = true;
+        let mut original = audio(3, "aac", 2, "eng");
+        original.original = true;
+        let m = media(vec![video("h264", 1920, 1080), commentary.clone(), dub, original]);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(3), "the original over the default, never the commentary");
+        assert_eq!(audio_of_language(&m, "eng").map(|s| s.index), Some(3), "a download's too");
+        // Clearer dialogue, marked for the hearing impaired, isn't the
+        // main sound's first choice even marked original.
+        let mut clearer = audio(4, "aac", 2, "eng");
+        (clearer.hearing_impaired, clearer.original) = (true, true);
+        let mut with_clearer = m.clone();
+        with_clearer.streams.push(clearer);
+        assert_eq!(chosen_for(&with_clearer, None, &["en"]), Some(3));
+        assert_eq!(audio_of_language(&with_clearer, "eng").map(|s| s.index), Some(3));
+        // Even where it's the one a stereo browser plays as it is.
+        let mut main = audio(1, "eac3", 6, "eng");
+        main.default = true;
+        let mut sdh = audio(2, "aac", 2, "eng");
+        sdh.title = Some("English SDH".into());
+        let m = media(vec![video("h264", 1920, 1080), main, sdh]);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(1));
+        let alone = media(vec![video("h264", 1920, 1080), commentary, audio(2, "aac", 2, "fre")]);
+        assert_eq!(audio_of_language(&alone, "eng").map(|s| s.index), Some(1), "all the language has");
+        assert_eq!(chosen_for(&alone, None, &["en"]), Some(1), "no main English: the default's language");
     }
 
     /// The audio chosen for a profile wanting `languages`, on a browser,
