@@ -728,6 +728,8 @@ pub struct SubtitleTrack {
     pub forced: bool,
     pub default: bool,
     pub hearing_impaired: bool,
+    /// Commentary's subtitles ([`MediaStream::is_commentary`]).
+    pub commentary: bool,
     /// Text, rather than pictures.
     pub text: bool,
     /// A subtitle file beside the video, not a track in it.
@@ -748,6 +750,7 @@ impl SubtitleTrack {
             forced: stream.forced,
             default: stream.default,
             hearing_impaired: subtitles::is_hearing_impaired(stream),
+            commentary: stream.is_commentary(),
             text: subtitles::is_text(stream),
             external: stream.external,
         }

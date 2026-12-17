@@ -31,7 +31,8 @@ use crate::util::{file_key, input_arg, input_options};
 /// is mirrored, which only RGA's turning needs: a job or conversion that
 /// encodes on it reads them again where they're missing
 /// ([`Prober::with_rockchip_details`]), rather than every library re-read.
-/// 2: audio description, from the streams' dispositions.
+/// 2: audio description, commentary, hearing impaired and original
+/// language, from the streams' dispositions.
 pub const VERSION: u32 = 2;
 
 const CACHE_ENTRIES: usize = 4096;
@@ -643,6 +644,9 @@ pub fn parse_ffprobe_json(json: &[u8], path: &Path) -> anyhow::Result<MediaInfo>
             title: tags.get("title").filter(|t| !t.is_empty()).cloned(),
             default: disposition("default"),
             forced: disposition("forced"),
+            commentary: kind != StreamKind::Video && disposition("comment"),
+            hearing_impaired: kind != StreamKind::Video && disposition("hearing_impaired"),
+            original: kind != StreamKind::Video && disposition("original"),
             bitrate: s
                 .bit_rate
                 .as_deref()
@@ -1072,6 +1076,35 @@ mod tests {
         assert_eq!(described(r#""default":0"#, "Audio Description"), (false, true));
         let info = parse_ffprobe_json(SAMPLE.as_bytes(), Path::new("/m/movie.mkv")).unwrap();
         assert!(info.streams.iter().all(|s| !s.audio_description));
+    }
+
+    /// Commentary, hearing impaired (SDH) and original language, as the
+    /// stream's disposition marks them (Matroska's FlagCommentary,
+    /// FlagHearingImpaired and FlagOriginal), and as a title says them.
+    #[test]
+    fn reads_a_tracks_other_marks() {
+        let read = |kind: &str, codec: &str, disposition: &str, title: &str| {
+            let json = format!(
+                r#"{{"streams":[{{"index":0,"codec_name":"{codec}","codec_type":"{kind}",
+                "disposition":{{{disposition}}},"tags":{{"title":"{title}"}}}}],"format":{{"duration":"10.0"}}}}"#
+            );
+            parse_ffprobe_json(json.as_bytes(), Path::new("/m/movie.mkv")).unwrap().streams[0].clone()
+        };
+        let marked = read("audio", "aac", r#""comment":1,"original":1,"hearing_impaired":1"#, "English");
+        assert!(marked.commentary && marked.original && marked.hearing_impaired);
+        assert!(marked.is_commentary() && marked.is_hearing_impaired());
+        let plain = read("audio", "aac", r#""comment":0,"original":0"#, "English");
+        assert!(!plain.is_commentary() && !plain.original && !plain.is_hearing_impaired());
+        let titled = read("audio", "aac", r#""default":0"#, "Director's Commentary");
+        assert!(!titled.commentary && titled.is_commentary(), "by its title");
+        let sdh = read("subtitle", "subrip", r#""hearing_impaired":1"#, "English");
+        assert!(sdh.hearing_impaired && sdh.is_hearing_impaired());
+        let titled = read("subtitle", "subrip", r#""default":0"#, "English SDH");
+        assert!(!titled.hearing_impaired && titled.is_hearing_impaired(), "by its title");
+        let original = read("audio", "aac", r#""default":0"#, "Original Score");
+        assert!(!original.original, "only the mark says it's the original");
+        let commentary = read("subtitle", "subrip", r#""comment":1"#, "");
+        assert!(commentary.is_commentary(), "a commentary's subtitles");
     }
 
     /// Captions in the frames (a TV recording's CEA-608), as ffprobe says.

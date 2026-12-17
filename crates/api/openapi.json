@@ -25976,7 +25976,10 @@
           "id",
           "codec",
           "default",
-          "audio_description"
+          "audio_description",
+          "commentary",
+          "hearing_impaired",
+          "original"
         ],
         "properties": {
           "audio_description": {
@@ -25994,9 +25997,17 @@
             "type": "string",
             "description": "FFprobe's name: `aac`, `ac3`, `eac3`, `truehd`, `dts`…"
           },
+          "commentary": {
+            "type": "boolean",
+            "description": "Commentary: as the file marks it, else as its title says."
+          },
           "default": {
             "type": "boolean",
             "description": "The file marks it to play."
+          },
+          "hearing_impaired": {
+            "type": "boolean",
+            "description": "For the deaf and hard of hearing (clearer dialogue): as the file\nmarks it, else as its title says."
           },
           "id": {
             "type": "integer",
@@ -26009,6 +26020,10 @@
               "null"
             ],
             "description": "As the file names it (`eng`, `fre`…); null when undetermined."
+          },
+          "original": {
+            "type": "boolean",
+            "description": "The file marks it as in the work's original language."
           },
           "title": {
             "type": [
@@ -43660,6 +43675,7 @@
           "forced",
           "default",
           "hearing_impaired",
+          "commentary",
           "picture",
           "external"
         ],
@@ -43667,6 +43683,10 @@
           "codec": {
             "type": "string",
             "description": "FFprobe's name: `subrip`, `ass`, `mov_text`, `webvtt`,\n`hdmv_pgs_subtitle`, `dvd_subtitle`, `dvb_subtitle`…"
+          },
+          "commentary": {
+            "type": "boolean",
+            "description": "A commentary's subtitles: as the file marks it, else as its title\nsays."
           },
           "default": {
             "type": "boolean",
@@ -43682,7 +43702,7 @@
           },
           "hearing_impaired": {
             "type": "boolean",
-            "description": "For the deaf and hard of hearing, as its title says."
+            "description": "For the deaf and hard of hearing (SDH): as the file marks it, else\nas its title says."
           },
           "id": {
             "type": "integer",

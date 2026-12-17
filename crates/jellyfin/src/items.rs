@@ -2206,10 +2206,13 @@ pub(crate) fn stream_title(s: &MediaStream) -> String {
             if s.forced {
                 parts.push("Forced".into());
             }
-            // Jellyfin's streams have no flag for it: a track the file
-            // marks as one, but titles otherwise, says so here.
+            // Jellyfin's streams have no flag for these: a track the file
+            // marks so, but titles otherwise, says so here.
             if s.is_audio_description() && !s.titled_audio_description() {
                 parts.push("Audio Description".into());
+            }
+            if s.is_commentary() && !s.titled_commentary() {
+                parts.push("Commentary".into());
             }
         }
     }
@@ -2239,10 +2242,7 @@ fn stream(s: &MediaStream) -> Stream {
         display_title: stream_title(s),
         is_default: s.default,
         is_forced: s.forced,
-        is_hearing_impaired: s.title.as_deref().is_some_and(|t| {
-            let t = t.to_lowercase();
-            t.contains("sdh") || t.contains("hearing")
-        }),
+        is_hearing_impaired: s.is_hearing_impaired(),
         is_interlaced: s.interlaced.unwrap_or(false),
         is_external: s.external,
         is_text_subtitle_stream: text,
@@ -2425,6 +2425,27 @@ mod tests {
         };
         assert_eq!(stream_title(&audio(None)), "eng - AAC - Stereo - Audio Description");
         assert_eq!(stream_title(&audio(Some("Audio Description"))), "Audio Description - eng - AAC - Stereo");
+    }
+
+    #[test]
+    fn marked_commentary_and_sdh_reach_the_apps() {
+        let commentary = MediaStream {
+            kind: StreamKind::Audio,
+            codec: "aac".into(),
+            channels: Some(2),
+            commentary: true,
+            ..Default::default()
+        };
+        assert_eq!(stream_title(&commentary), "Unknown - AAC - Stereo - Commentary");
+        let sdh = MediaStream {
+            kind: StreamKind::Subtitle,
+            codec: "subrip".into(),
+            hearing_impaired: true,
+            ..Default::default()
+        };
+        assert!(stream(&sdh).is_hearing_impaired, "as the file marks it");
+        let titled = MediaStream { title: Some("English SDH".into()), hearing_impaired: false, ..sdh };
+        assert!(stream(&titled).is_hearing_impaired, "as its title says");
     }
 
     #[test]

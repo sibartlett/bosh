@@ -83,7 +83,7 @@ async fn server() -> Server {
     let mut video = stream(0, StreamKind::Video, "h264", None);
     (video.width, video.height) = (Some(1920), Some(800));
     let mut main = stream(1, StreamKind::Audio, "eac3", Some("eng"));
-    (main.channels, main.default) = (Some(6), true);
+    (main.channels, main.default, main.original) = (Some(6), true, true);
     let mut commentary = stream(2, StreamKind::Audio, "aac", Some("eng"));
     (commentary.channels, commentary.title) = (Some(2), Some("Commentary".into()));
     let mut forced = stream(3, StreamKind::Subtitle, "subrip", Some("eng"));
@@ -283,6 +283,11 @@ async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
     let described: Vec<bool> =
         copy["audio_tracks"].as_array().unwrap().iter().map(|a| a["audio_description"] == true).collect();
     assert_eq!(described, [false, false, true], "as the file marks it");
+    let marks =
+        |key: &str| -> Vec<bool> { copy["audio_tracks"].as_array().unwrap().iter().map(|a| a[key] == true).collect() };
+    assert_eq!(marks("commentary"), [false, true, false], "by its title");
+    assert_eq!(marks("original"), [true, false, false], "as the file marks it");
+    assert_eq!(marks("hearing_impaired"), [false, false, false]);
     assert_eq!(copy["audio"], 1, "the file's default");
     let subtitles = copy["subtitle_tracks"].as_array().unwrap();
     assert_eq!(subtitles.len(), 2, "the file's and the one beside it: {subtitles:?}");

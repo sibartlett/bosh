@@ -13,7 +13,9 @@ with the session's cookie), Home's rows (`/api/v1/home`: Continue Watching
 and each library's Recently Added), a work with its copies, the tracks
 each offers and the profile's place (`/api/v1/works/{id}`, with its
 release date, genres, age rating, ids and credits, each audio track's
-`audio_description` ([playback.md](playback.md#audio)), and each copy's
+marks, `audio_description`, `commentary`, `hearing_impaired` and
+`original`, and each subtitle track's `hearing_impaired` and `commentary`
+([scanning.md](scanning.md#reading-a-file)), and each copy's
 files for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
 work (its candidates by title or by id, `/api/v1/metadata/candidates`,

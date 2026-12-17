@@ -642,6 +642,13 @@ pub(crate) struct AudioTrackInfo {
     /// It describes the picture for people who can't see it: as the file
     /// marks it, else as its title says.
     audio_description: bool,
+    /// Commentary: as the file marks it, else as its title says.
+    commentary: bool,
+    /// For the deaf and hard of hearing (clearer dialogue): as the file
+    /// marks it, else as its title says.
+    hearing_impaired: bool,
+    /// The file marks it as in the work's original language.
+    original: bool,
 }
 
 /// A work with its copies, and the profile's place in it.
@@ -736,6 +743,9 @@ async fn detail(
                         channels: a.channels,
                         default: a.default,
                         audio_description: a.audio_description,
+                        commentary: a.commentary,
+                        hearing_impaired: a.hearing_impaired,
+                        original: a.original,
                     })
                     .collect(),
                 subtitle_tracks: offer.subtitles.iter().map(SubtitleTrackInfo::from).collect(),

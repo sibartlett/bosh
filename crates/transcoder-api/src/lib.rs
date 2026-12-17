@@ -274,6 +274,22 @@ pub struct MediaStream {
     /// title, for files that only name it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub audio_description: bool,
+    /// The file marks it as commentary: ffprobe's `comment` disposition
+    /// (Matroska's FlagCommentary). [`MediaStream::is_commentary`] also
+    /// reads the title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub commentary: bool,
+    /// The file marks it as for the deaf and hard of hearing: ffprobe's
+    /// `hearing_impaired` disposition (Matroska's FlagHearingImpaired; SDH
+    /// for subtitles). [`MediaStream::is_hearing_impaired`] also reads the
+    /// title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hearing_impaired: bool,
+    /// The file marks it as in the work's original language: ffprobe's
+    /// `original` disposition (Matroska's FlagOriginal). No title says so
+    /// reliably ("Original Score"), so only the mark counts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub original: bool,
 
     // ---- subtitle ----
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,6 +345,34 @@ impl MediaStream {
     /// before the mark was read.
     pub fn is_audio_description(&self) -> bool {
         self.kind == StreamKind::Audio && self.audio_description || self.titled_audio_description()
+    }
+
+    /// Whether it's commentary: marked so ([`MediaStream::commentary`]),
+    /// or titled so ("Director's Commentary").
+    pub fn is_commentary(&self) -> bool {
+        self.kind != StreamKind::Video && (self.commentary || self.titled_commentary())
+    }
+
+    /// Whether its title names it commentary.
+    pub fn titled_commentary(&self) -> bool {
+        self.kind != StreamKind::Video && self.title.as_deref().is_some_and(|t| t.to_lowercase().contains("commentary"))
+    }
+
+    /// Whether it's for the deaf and hard of hearing: marked so
+    /// ([`MediaStream::hearing_impaired`]), or titled so ("English SDH",
+    /// "Hearing Impaired"), as most containers have no mark for it.
+    pub fn is_hearing_impaired(&self) -> bool {
+        self.kind != StreamKind::Video && (self.hearing_impaired || self.titled_hearing_impaired())
+    }
+
+    /// Whether its title names it for the hearing impaired: the word `SDH`,
+    /// or "hearing impaired".
+    pub fn titled_hearing_impaired(&self) -> bool {
+        self.kind != StreamKind::Video
+            && self.title.as_deref().is_some_and(|t| {
+                let t = t.to_lowercase();
+                t.split(|c: char| !c.is_alphanumeric()).any(|word| word == "sdh") || t.contains("hearing impaired")
+            })
     }
 
     /// Whether its title names it an audio description ("Audio

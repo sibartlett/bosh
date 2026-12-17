@@ -54,6 +54,7 @@ pub fn join(media: &mut MediaInfo, subtitles: &[SubtitleSidecar]) {
             title,
             forced: file.forced,
             default: file.default,
+            hearing_impaired: file.hearing_impaired,
             text_based: Some(is_text_subtitle_codec(&file.codec)),
             external: true,
             ..MediaStream::default()

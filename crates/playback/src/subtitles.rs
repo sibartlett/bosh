@@ -15,8 +15,6 @@ use catalog::{Catalog, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike
 use transcoder_api::{MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec};
 use uuid::Uuid;
 
-use crate::probe::names_hearing_impaired;
-
 /// What a play request wants of the subtitles.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Wanted {
@@ -100,8 +98,10 @@ pub fn tag(track: &MediaStream) -> Option<String> {
     crate::language::tag(track.language.as_deref()?)
 }
 
+/// For the deaf and hard of hearing: as the file marks it, else as its
+/// title says ([`MediaStream::is_hearing_impaired`]).
 pub fn is_hearing_impaired(track: &MediaStream) -> bool {
-    track.title.as_deref().is_some_and(names_hearing_impaired)
+    track.is_hearing_impaired()
 }
 
 /// What a track is like, to be kept as the profile's choice.
@@ -165,7 +165,9 @@ fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a Med
     let wanted = crate::language::tag(wanted?)?;
     tracks(media)
         .filter_map(|t| Some((t, crate::language::closeness(Some(&wanted), t.language.as_deref())?)))
-        .max_by_key(|(t, close)| (!t.forced, *close, is_text(t), !is_hearing_impaired(t), t.default, -t.index))
+        .max_by_key(|(t, close)| {
+            (!t.forced, *close, !t.is_commentary(), is_text(t), !is_hearing_impaired(t), t.default, -t.index)
+        })
         .map(|(t, _)| t)
 }
 
