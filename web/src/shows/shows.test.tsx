@@ -211,6 +211,84 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
 });
 
+test("a show's details: its tagline, first aired, status, network and score, then its rows in order", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: {
+        ...show,
+        tagline: "Failure is an option.",
+        studios: ["Apple TV+"],
+        countries: ["GB"],
+        audience_rating: 8.3,
+        audience_votes: 1_204,
+        audience_provider: "tmdb",
+      },
+    }),
+    "GET /api/v1/works/e2": () => ({
+      status: 200,
+      body: {
+        ...showWork,
+        id: "e2",
+        kind: "episode",
+        title: "Work Drinks",
+        show: { id: "s1", title: "Slow Horses", season: 1, number: 2 },
+        copies: [
+          {
+            id: "c1",
+            available: true,
+            width: 1920,
+            height: 1080,
+            dynamic_range: "sdr",
+            audio_tracks: [{ id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true }],
+            subtitle_tracks: [],
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/works/s1/related": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "s2",
+            kind: "show",
+            title: "The Day of the Jackal",
+            year: 2024,
+            available: true,
+            copies: 0,
+            ids: [],
+            listable: true,
+            origin: "provider",
+            watched: false,
+          },
+        ],
+      },
+    }),
+  });
+  start("/works/s1");
+  const details = await screen.findByRole("region", { name: "Details" });
+  const fact = (term: string) => within(details).getByText(term).nextElementSibling?.textContent;
+  expect(within(details).getByText("Failure is an option.")).toBeTruthy();
+  expect(fact("First aired")).toBe("April 1, 2022");
+  expect(fact("Status")).toBe("Continuing");
+  expect(fact("Network")).toBe("Apple TV+");
+  expect(fact("Country")).toBe("United Kingdom");
+  expect(fact("TMDB score")).toBe("8.3 out of 10 · 1.2K votes");
+  expect(await within(details).findByText("Picture and sound")).toBeTruthy();
+  expect(fact("Picture and sound")).toBe("1080p · English 5.1");
+  // Episodes first, then the faces, then what's like it.
+  const like = await screen.findByRole("region", { name: "More like this" });
+  const headings = [...document.querySelectorAll("article h2")].map((h) => h.textContent);
+  expect(headings.indexOf("Episodes")).toBeLessThan(headings.indexOf("Cast & crew"));
+  expect(headings.indexOf("Cast & crew")).toBeLessThan(headings.indexOf("More like this"));
+  expect(
+    within(like)
+      .getByRole("link", { name: /The Day of the Jackal/ })
+      .getAttribute("href"),
+  ).toBe("/works/s2");
+});
+
 test("an episode with a saved position and unknown duration still offers Resume", async () => {
   signedIn({
     "GET /api/v1/shows/s1/seasons/1": () => ({

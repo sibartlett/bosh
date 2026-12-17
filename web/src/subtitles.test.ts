@@ -37,6 +37,21 @@ test("a track is named by its language, then its title and flags, said once", ()
   expect(subtitleLabel(track({ language: "qqx" }))).toBe("qqx");
 });
 
+test("a track's marks are said where its title doesn't say them", () => {
+  expect(subtitleLabel(track({ language: "eng", commentary: true }))).toBe("English · Commentary");
+  expect(subtitleLabel(track({ language: "eng", title: "Director's commentary", commentary: true }))).toBe(
+    "English · Director's commentary",
+  );
+  expect(subtitleLabel(track({ language: "eng", hearing_impaired: true }))).toBe("English · SDH");
+  expect(subtitleLabel(track({ language: "eng", title: "Hard of hearing", hearing_impaired: true }))).toBe(
+    "English · Hard of hearing",
+  );
+  // "SDH" as a word, not inside another.
+  expect(subtitleLabel(track({ language: "eng", title: "Sdhfoo", hearing_impaired: true }))).toBe(
+    "English · Sdhfoo · SDH",
+  );
+});
+
 test("cues are read from WebVTT, with or without hours, and what isn't a cue is left out", () => {
   const vtt =
     "WEBVTT\r\n\r\nNOTE made by FFmpeg\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.500 line:90%\r\nOne\r\ntwo\r\n\r\n01:00.000 --> 01:01.000\r\nThree\r\n\r\n00:05.000 --> 00:04.000\r\nBackwards\r\n";

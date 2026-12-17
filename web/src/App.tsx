@@ -34,6 +34,7 @@ import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
+import { CastPage } from "./aboutWork";
 import { useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
@@ -191,6 +192,8 @@ function Pages() {
         <Route path="/playlists/:id" element={<WithMe>{(me) => <PlaylistPage me={me} />}</WithMe>} />
         <Route path="/playlists/:id/edit" element={<WithMe>{(me) => <EditPlaylistPage me={me} />}</WithMe>} />
         <Route path="/works/:id" element={<WorkPage />} />
+        {/* Cast & crew's See all, a page of its own, so Back from a person returns to it. */}
+        <Route path="/works/:id/cast" element={<CastPage />} />
         {/* A show on a season, or with an episode's row open: /works/{show}/season-5/episode-4. */}
         <Route path="/works/:id/:season" element={<WorkPage />} />
         <Route path="/works/:id/:season/:episode" element={<WorkPage />} />

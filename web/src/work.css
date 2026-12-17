@@ -159,36 +159,17 @@
   flex-basis: 100%;
   height: 0;
 }
-/* Below the hero: the byline and the side facts in one row, then the
-   page's rows. */
+/* Below the hero (DESIGN.md#below-the-hero): a notice or, on a phone, the
+   story; the details; then every row as a shelf, the same space between
+   each and no rules. */
 .title .film-sheet {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 12px clamp(32px, 5vw, 72px);
-  margin: 22px 0 var(--space-section);
-}
-.film-sheet > .sheet-main {
-  flex: 0 1 auto;
-}
-.film-sheet > .sheet-main:not(:has(> *)) {
-  display: none;
+  margin: 22px 0 0;
 }
 .film-sheet .sheet-story {
   margin: 0;
 }
-.film-sheet .sheet-byline:first-child {
+.film-sheet .story {
   margin-top: 0;
-}
-.film-sheet > .side-facts {
-  grid-template-rows: auto auto;
-  grid-auto-flow: column;
-  justify-content: start;
-  column-gap: 40px;
-  margin: 0;
-}
-.film-sheet > .side-facts dd {
-  margin: 0;
 }
 @media (width <= 680px) {
   /* A phone: the picture on top, fading into a night band that holds the
@@ -256,47 +237,199 @@
     font-size: var(--text-xs);
   }
   .title .film-sheet {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    margin-top: 0;
-    padding-inline: 4px;
-  }
-  .film-sheet > .side-facts {
-    grid-auto-flow: row;
-    grid-template-rows: none;
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid var(--color-line);
-  }
-  .film-sheet > .side-facts dd {
-    margin-bottom: 8px;
-  }
-  .film-sheet .sheet-story {
     margin-top: var(--space-stack);
+    padding-inline: 4px;
   }
 }
 
-/* ---- The sheet's side facts and byline ---- */
-.side-facts {
+/* ---- The details: the tagline and bylines beside the facts ---- */
+.about {
   display: grid;
-  gap: 2px;
-  margin: 16px 0 0;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px clamp(32px, 5vw, 72px);
+  align-items: start;
+  margin: 28px 0 0;
 }
-.side-facts dt {
+.about.no-lead {
+  grid-template-columns: minmax(0, 1fr);
+}
+.about-lead {
+  display: grid;
+  gap: 10px;
+  max-width: 60ch;
+}
+.about-lead .sheet-byline {
+  margin: 0;
+  color: var(--color-ink-soft);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.tagline {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
+  text-wrap: balance;
+}
+.about-facts {
+  container: about-facts / inline-size;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
+  gap: 16px 28px;
+  margin: 0;
+}
+/* With nothing beside them, two facts don't spread across the page. */
+.about.no-lead .about-facts {
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 230px));
+}
+.about-facts > div {
+  min-width: 0;
+}
+/* Picture and sound is a line, not a word: two columns where there are two. */
+.about-facts > .wide {
+  grid-column: span 2;
+}
+@container about-facts (max-width: 380px) {
+  .about-facts > .wide {
+    grid-column: 1 / -1;
+  }
+}
+.about-facts dt {
+  margin: 0 0 3px;
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
-.side-facts dd {
-  margin: 0 0 8px;
+.about-facts dd {
+  margin: 0;
   font-size: var(--text-base);
-}
-/* A folder in the side facts: a path, broken after its slashes. */
-.side-facts dd.side-path {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.about-facts .out-of {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+/* A folder: a path, broken after its slashes. */
+.about-facts .side-path {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* ---- The rows: one rhythm, a shelf's ---- */
+.title .episodes,
+.title .bs-strip,
+.title .files-fold {
+  margin-top: var(--space-section);
+}
+.title .bs-strip.alone {
+  margin-top: var(--space-section);
+}
+.title .episodes {
+  border-top: 0;
+  padding-top: 0;
+}
+.title .episodes-head h2 {
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
+}
+
+/* ---- Cast & crew: a row of faces ---- */
+.poster-row.faces {
+  grid-auto-columns: clamp(100px, 9vw, 132px);
+  gap: 18px;
+}
+.face {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+  scroll-snap-align: start;
+}
+.face :is(img, .face-initials) {
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  background: var(--color-tint-soft);
+}
+.face-initials {
+  display: grid;
+  place-items: center;
+  color: var(--color-ink-soft);
+  font-family: var(--font-display);
+  font-size: clamp(26px, 2.4vw, 36px);
+}
+.face strong {
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.face small {
+  font-size: var(--text-sm);
+  color: var(--color-media-meta);
+  line-height: 1.35;
+}
+.face :is(strong, small) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.face:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The ring goes round the face, as a card's goes round its poster. */
+.face:focus-visible {
+  outline: 0;
+}
+.face:focus-visible :is(img, .face-initials) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* ---- See all: Cast & crew as a page ---- */
+.cast-page .credits {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+.cast-page .credit-heading h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  letter-spacing: calc(-0.035em * var(--font-display-tracking));
+}
+
+@media (width <= 680px) {
+  .about {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 20px;
+    padding-inline: 4px;
+  }
+  .about-facts,
+  .about.no-lead .about-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+  }
+  .poster-row.faces {
+    grid-auto-columns: 92px;
+    gap: 14px;
+  }
+  .face strong {
+    font-size: var(--text-sm);
+  }
+  .face small {
+    font-size: var(--text-xs);
+  }
+}
+
 .sheet-rating {
   padding: 0 6px;
   border: 1px solid var(--color-line-strong);
@@ -1216,10 +1349,6 @@ html.tv .adm-dialog.wide {
 }
 
 @media (max-width: 680px) {
-  .side-facts dd {
-    margin: 0;
-    font-size: var(--text-sm);
-  }
   .person-head {
     grid-template-columns: 96px minmax(0, 1fr);
     column-gap: 16px;

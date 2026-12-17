@@ -27,7 +27,19 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
-import { caseless } from "./caseless";
+import {
+  bylines,
+  CastRow,
+  dateFact,
+  Details,
+  FactsLine,
+  facts,
+  MoreLikeThis,
+  pictureAndSound,
+  providerName,
+  sharedFacts,
+  useLibraryLanguage,
+} from "./aboutWork";
 import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
@@ -40,7 +52,6 @@ import {
   decimal,
   duration,
   isHdr,
-  longDate,
   percent,
   rangeName,
   resolution,
@@ -91,7 +102,6 @@ import { loadAhead } from "./ahead";
 import { drawnLogo, TitleBox } from "./titleLogo";
 import "./work.css";
 
-type Credit = components["schemas"]["CreditInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
 type WorkFields = components["schemas"]["WorkFields"];
 type FieldInfo = components["schemas"]["FieldInfo"];
@@ -174,12 +184,6 @@ function Loaded({ work }: { work: WorkDetail }) {
   const waiting = unidentified && known === true;
   // What the last mark did, said under the actions, with Undo.
   const [note, setNote] = useState<Note | null>(null);
-  const facts = [
-    work.year,
-    work.duration_ms ? duration(work.duration_ms) : null,
-    work.original_title && work.original_title !== work.title ? work.original_title : null,
-    admin && waiting ? (work.kind === "show" ? t("namedFromFolder") : t("namedFromFile")) : null,
-  ].filter((fact) => fact != null);
   const shown = shownCopy(work.copies, chosen.copy);
   // A track is its copy's: asking for one names the copy too. Subtitles
   // off are off in any copy, and leave the server to choose it.
@@ -189,7 +193,7 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.audio !== undefined ? { audio: chosen.audio } : {}),
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
-  const directors = uniqueBy(work.credits.filter((c) => c.role === "director"));
+  const libraryLanguage = useLibraryLanguage(work.library?.id);
   const folders = useFolders(admin);
   const wide = !useMediaQuery(PHONE);
   const actions = (
@@ -227,72 +231,70 @@ function Loaded({ work }: { work: WorkDetail }) {
       </ActionRow>
     </>
   );
+  const sound = pictureAndSound(work.copies);
   return (
     <article className="title">
       <WorkHero
         work={work}
         wide={wide}
         facts={
-          <p className="sheet-facts">
-            {facts.map((fact, i) => (
-              <span key={i}>{fact}</span>
-            ))}
-            {work.content_rating && (
-              <span className="sheet-rating" aria-label={t("rated", { rating: work.content_rating })}>
-                {work.content_rating}
-              </span>
-            )}
-            {work.genres.length > 0 && <span>{work.genres.join(t("common:list.separator"))}</span>}
-            {work.watched && <span className="watched-mark">{t("watched")}</span>}
-          </p>
+          <FactsLine
+            year={work.year}
+            length={work.duration_ms ? duration(work.duration_ms) : null}
+            note={admin && waiting ? t("namedFromFile") : null}
+            rating={work.content_rating}
+            genres={work.genres}
+            watched={work.watched}
+          />
         }
         actions={actions}
       />
-      <div className="film-sheet">
-        <div className="sheet-main">
-          {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
-          {((!wide && work.summary) || directors.length > 0) && (
-            <section className="sheet-story" aria-label={t("synopsis")}>
-              {!wide && work.summary && (
-                <p className="story" dir="auto">
-                  {work.summary}
-                </p>
-              )}
-              {directors.length > 0 && (
-                <p className="sheet-byline">
-                  {t("directedBy")}{" "}
-                  {directors.map((d, i) => (
-                    <span key={d.person}>
-                      {i > 0 && (i === directors.length - 1 ? t("andLast") : t("common:list.separator"))}
-                      <Link
-                        className="byline-link"
-                        to={`/people/${d.person}`}
-                        state={{ from: { href: `/works/${work.id}`, label: work.title } }}
-                      >
-                        {d.name}
-                      </Link>
-                    </span>
-                  ))}
-                </p>
-              )}
-            </section>
-          )}
-        </div>
-        {/* After the story, as a screen reader reads it: beside the byline, or last on a phone. */}
-        {work.date && (
-          <dl className="side-facts">
-            <dt>{t("released")}</dt>
-            <dd>{longDate(work.date)}</dd>
-          </dl>
-        )}
-      </div>
+      <Sheet
+        notice={unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
+        story={wide ? null : work.summary}
+      />
+      <Details
+        tagline={work.tagline}
+        bylines={bylines(work, "movie")}
+        facts={[
+          ...facts(dateFact(t("released"), work.date)),
+          ...sharedFacts(work, "movie", libraryLanguage),
+          ...facts(
+            !!sound && { term: t("about.pictureAndSound"), value: sound, wide: true },
+            work.watched && { term: t("about.watchStatus"), value: t("watched") },
+          ),
+        ]}
+      />
       {work.kind === "movie" && <PartOf work={work.id} />}
-      <Credits work={work} />
+      <CastRow work={work} />
+      <MoreLikeThis work={work} />
       <InCollections work={work.id} libraryKind={work.library?.kind} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && (
         <CopiesAndFiles work={work.id} copies={work.copies} />
       )}
     </article>
+  );
+}
+
+/**
+ * What comes between the hero and the details, when there's any: a work
+ * waiting for its match says so, and on a phone the story follows the
+ * actions.
+ */
+export function Sheet({ notice, story }: { notice: ReactNode; story: string | null | undefined }) {
+  const { t } = useTranslation("work");
+  if (!notice && !story) return null;
+  return (
+    <div className="film-sheet">
+      {notice}
+      {story && (
+        <section className="sheet-story" aria-label={t("synopsis")}>
+          <p className="story" dir="auto">
+            {story}
+          </p>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -353,12 +355,6 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
       </p>
     </Notice>
   );
-}
-
-/** Each person once, in the order first credited. */
-export function uniqueBy(credits: Credit[]): Credit[] {
-  const seen = new Set<string>();
-  return credits.filter((c) => !seen.has(c.person) && seen.add(c.person));
 }
 
 type Lead = Pick<WorkDetail, "title" | "backdrop" | "poster" | "logo" | "logo_tone" | "library">;
@@ -855,152 +851,6 @@ export interface Flash {
   title: string;
 }
 
-/** The back link a person's page offers, to this work. */
-function fromWork(work: Pick<WorkDetail, "id" | "title">) {
-  return { from: { href: `/works/${work.id}`, label: work.title } };
-}
-
-/* ---- Cast & crew ---- */
-
-/** How many credits a list has before it offers to search them. */
-const SEARCH_FROM = 24;
-
-/** A crew role in words: "Director", "Music"; one the client doesn't know, as the server names it. */
-export function roleWord(role: string): string {
-  const key = `work:crew.${role}`;
-  return i18n.exists(key)
-    ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator"}`)
-    : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
-}
-
-/** A row in Cast & crew: one person, with every part they had in it. */
-interface Entry {
-  person: string;
-  name: string;
-  photo?: Credit["photo"];
-  part: string;
-}
-
-/**
- * Cast in the order credited, each person once with all their
- * characters; crew a person at a time with all their jobs, directors
- * first.
- */
-function entries(credits: Credit[]): { cast: Entry[]; crew: Entry[] } {
-  type Gathered = { person: string; name: string; photo?: Credit["photo"]; parts: string[]; directs: boolean };
-  const cast = new Map<string, Gathered>();
-  const crew = new Map<string, Gathered>();
-  for (const credit of credits) {
-    const into = credit.role === "cast" ? cast : crew;
-    const entry = into.get(credit.person) ?? {
-      person: credit.person,
-      name: credit.name,
-      photo: credit.photo,
-      parts: [],
-      directs: false,
-    };
-    const part = credit.role === "cast" ? (credit.character ?? "") : roleWord(credit.role);
-    if (part && !entry.parts.includes(part)) entry.parts.push(part);
-    if (credit.role === "director") entry.directs = true;
-    entry.photo ??= credit.photo;
-    into.set(credit.person, entry);
-  }
-  const done = (entry: Gathered, by: string): Entry => ({
-    person: entry.person,
-    name: entry.name,
-    photo: entry.photo,
-    part: entry.parts.join(by),
-  });
-  return {
-    cast: [...cast.values()].map((e) => done(e, " / ")),
-    crew: [...crew.values()].sort((a, b) => Number(b.directs) - Number(a.directs)).map((e) => done(e, ", ")),
-  };
-}
-
-/** A name's initials, for a person without a photo. */
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => [...word][0])
-    .slice(0, 2)
-    .join("");
-}
-
-export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "credits"> }) {
-  const { t } = useTranslation("work");
-  const [find, setFind] = useState("");
-  const heading = useId();
-  if (work.credits.length === 0) return null;
-  const { cast, crew } = entries(work.credits);
-  const total = cast.length + crew.length;
-  const words = caseless(find.trim());
-  const matches = (entry: Entry) =>
-    !words || caseless(entry.name).includes(words) || caseless(entry.part).includes(words);
-  const groups = (
-    [
-      [t("credits.cast"), cast.filter(matches)],
-      [t("credits.crew"), crew.filter(matches)],
-    ] as const
-  ).filter(([, list]) => list.length > 0);
-  const shown = groups.reduce((n, [, list]) => n + list.length, 0);
-  return (
-    <section className="credits" aria-labelledby={heading}>
-      <div className="credit-heading">
-        <h2 id={heading}>{t("credits.title")}</h2>
-        <span className="credit-count" role="status">
-          {words ? t("credits.someOf", { count: total, shown, total }) : t("credits.count", { count: total })}
-        </span>
-      </div>
-      {total > SEARCH_FROM && (
-        <label className="credit-search">
-          <Icon name="search" />
-          <input
-            type="search"
-            aria-label={t("credits.findLabel")}
-            placeholder={t("credits.find")}
-            value={find}
-            onChange={(e) => setFind(e.target.value)}
-          />
-        </label>
-      )}
-      {groups.map(([label, list]) => (
-        <section key={label} className="credit-group" aria-label={label}>
-          <h3>{label}</h3>
-          <ul className="cast-list">
-            {list.map((entry) => (
-              <li key={entry.person}>
-                {entry.photo ? (
-                  <img src={entry.photo.address} alt="" loading="lazy" />
-                ) : (
-                  <span className="cast-initial" aria-hidden="true">
-                    {initials(entry.name)}
-                  </span>
-                )}
-                <div className="credit-name">
-                  <Link className="credit-link" to={`/people/${entry.person}`} state={fromWork(work)}>
-                    {entry.name}
-                  </Link>
-                  {entry.part && <small>{entry.part}</small>}
-                </div>
-                <Icon name="right" className="credit-go" />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {shown === 0 && (
-        <p className="no-credit">
-          {t("credits.noMatches")}{" "}
-          <button type="button" className="link-button" onClick={() => setFind("")}>
-            {t("credits.clearSearch")}
-          </button>
-        </p>
-      )}
-    </section>
-  );
-}
-
 /* ---- Copies and files ---- */
 
 /** A file's video in a line: "hevc · 3840 × 1600 · 52.1 Mbps". */
@@ -1329,15 +1179,6 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
 }
 
 /* ---- More ---- */
-
-/** A provider's name as people know it. */
-function providerName(provider?: string | null): string {
-  if (!provider) return t("work:providers.unknown");
-  const key = `work:providers.${provider}`;
-  return i18n.exists(key)
-    ? t(key as `work:providers.${"tmdb" | "imdb" | "tvdb"}`)
-    : provider.toLocaleUpperCase(locale());
-}
 
 /** Where a value or a picture came from, in words. */
 function sourceName(source: string, provider?: string | null): string {

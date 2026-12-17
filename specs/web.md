@@ -1010,7 +1010,9 @@ What it shows and in what order comes with the work from the server:
   - **Picture and sound** says, for everyone, what the library holds:
     each copy's resolution and HDR, best first, the languages of its
     audio and audio description ("4K HDR, 1080p · English and French
-    5.1 · Audio description"). How it plays says what will play here.
+    5.1 · Audio description"); a show's, from the copies of the episode
+    Play plays, as the server doesn't sum up a show's. How it plays says
+    what will play here.
   - **Cast & crew** is a row of the cast in billing order, then the
     directors, writers and creators, 20 at most, each a face (or
     initials) with the name and the character or jobs, opening the
@@ -1254,7 +1256,11 @@ reports what it sees and does what the server answers.
   ([playback.md](playback.md#ad-breaks)).
 - **Tracks**: audio and subtitles from the menu, each named by its
   language, then its title where that isn't the language's name in any
-  case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)); a
+  case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)), then
+  the marks its title doesn't already say: audio description,
+  commentary, hearing impaired (SDH, for subtitles), original
+  ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)); How it
+  plays names them alike; a
   track the player switches itself in direct play switches at once, else a
   new stream is asked for and switched to on the old one's last picture.
 - **Subtitles**: text drawn by the player (WebVTT, with styling where the

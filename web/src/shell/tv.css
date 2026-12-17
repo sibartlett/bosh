@@ -66,6 +66,17 @@ html:is(.tv, [data-pad-focus]) .resume-card:focus .resume-still {
 html:is(.tv, [data-pad-focus]) .entry:focus strong {
   color: var(--color-primary-strong);
 }
+/* A face in Cast & crew: the ring round the face, the name in the card's color. */
+html:is(.tv, [data-pad-focus]) .face:focus {
+  outline: 0;
+}
+html:is(.tv, [data-pad-focus]) .face:focus :is(img, .face-initials) {
+  outline: 4px solid var(--color-focus);
+  outline-offset: 4px;
+}
+html:is(.tv, [data-pad-focus]) .face:focus strong {
+  color: var(--color-primary-strong);
+}
 @media (prefers-reduced-motion: no-preference) {
   html:is(.tv, [data-pad-focus]) .entry:focus .cover img {
     transform: scale(1.06);

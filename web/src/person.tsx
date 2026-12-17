@@ -15,7 +15,7 @@ import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, useClamped, usePageTitle } from "./ui";
-import { initials, roleWord } from "./work";
+import { initials, roleWord } from "./aboutWork";
 import "./work.css";
 
 type PersonDetail = components["schemas"]["PersonDetail"];
