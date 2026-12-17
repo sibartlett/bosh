@@ -2,7 +2,8 @@
 -- key from secret.key (ops.md#keys), bound to the session, and kept only
 -- while its provider signs out there too. Hints kept in the clear (by
 -- servers built from main before this; none was released) are dropped:
--- those sessions sign out at the provider without one.
+-- those sessions sign out at the provider without one. Their bytes can
+-- stay in the file's free pages until SQLite reuses them or a VACUUM.
 ALTER TABLE sessions DROP COLUMN sign_out_hint;
 ALTER TABLE sessions ADD COLUMN sign_out_hint_nonce BLOB;
 ALTER TABLE sessions ADD COLUMN sign_out_hint_sealed BLOB;
