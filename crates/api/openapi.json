@@ -24032,6 +24032,82 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/related": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Movies like a movie, or shows like a show, that the profile sees, best\nfirst: what TMDB recommends with it that's here, then its similar\ntitles, then the rest by what they share (a collection, people,\ngenres, years). A film's box set is left out, as its page shows it in a\nrow of its own; a hidden one's films rank as any others.",
+        "operationId": "list_related_works",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 60; 20 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 60,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its related works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatedWorks"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/scan": {
       "post": {
         "tags": [
@@ -39942,6 +40018,22 @@
           "what": {
             "type": "string",
             "description": "`titles`: the language changed, which titles and summaries are in;\n`ratings`: the country changed, which age ratings and streaming\nservices are for."
+          }
+        }
+      },
+      "RelatedWorks": {
+        "type": "object",
+        "description": "A work's related works.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            },
+            "description": "The best first; none for a work that isn't a movie or a show."
           }
         }
       },

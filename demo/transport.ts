@@ -516,9 +516,8 @@ export function createTransport(
         });
         return json({ items, total: items.length });
       }
-      const work = /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set))?$/.exec(
-        path,
-      );
+      const work =
+        /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set|related))?$/.exec(path);
       if (work) {
         const detail = data.detail(work[1]!);
         if (!detail) return missing();
@@ -533,6 +532,23 @@ export function createTransport(
             } satisfies Schema["WorkPlaylists"]);
           case "box-set":
             return new Response(null, { status: 204 });
+          case "related": {
+            const limit = Number(url.searchParams.get("limit") ?? 20);
+            if (!Number.isInteger(limit) || limit < 1 || limit > 60)
+              return json({ code: "bad_request", message: "`limit` must be a number from 1 to 60." }, { status: 400 });
+            const ids =
+              detail.kind === "movie"
+                ? data.movieIds
+                : detail.kind === "show"
+                  ? data.top.filter((id) => id === showId)
+                  : [];
+            return json({
+              items: ids
+                .filter((id) => id !== detail.id)
+                .slice(0, limit)
+                .map(data.card),
+            } satisfies Schema["RelatedWorks"]);
+          }
           case "previews": {
             const made = assets[detail.id]?.previews;
             return json({

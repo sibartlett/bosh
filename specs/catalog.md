@@ -1328,11 +1328,42 @@ From Pley's rules:
 ## More like this
 
 A work's page lists up to 20 works like it (60 on request), of the same
-library and kind, best first, scored as Pley does: sharing a collection
-or a box set (sequels) counts most, then directors and creators, the
-top-billed cast, genres, and a release within a few years. Movies and
-shows only; music and books follow with their phase. Limits apply; the
-score runs in one query on the indexes credits and genres already have.
+library and kind, best first, from one ranking every client shares (the
+web client's `GET /works/{id}/related`, Jellyfin apps' Similar), apart
+from where a film's box set goes (1):
+
+1. **A film's box set**, the other films of it that are here, in release
+   order, up to half the row: the sequels people look for first ("more
+   in this set" in Jellyfin apps). The rest of a long series follows
+   TMDB's lists. A box set an administrator hid counts for nothing. The
+   web client's More like this leaves the set's films out altogether,
+   wherever they'd rank, as its page shows them in Part of above it
+   ([web.md](web.md#a-works-page)), so its row starts with TMDB's
+   recommendations; a hidden set's films rank there as any others.
+2. **TMDB's recommendations** that are here, in TMDB's order: what people
+   who liked it liked too.
+3. **TMDB's similar titles** that are here, in its order: alike by their
+   genres and keywords.
+4. **The catalog's own score**, as Pley's, for the rest: sharing a
+   collection counts most, then directors and creators, the top-billed
+   cast, genres, and a release within a few years. Only works that share
+   something.
+
+Each once, the work itself never. Movies and shows only; music and books
+follow with their phase. Limits apply to all four; the score runs in one
+query on the indexes credits and genres already have.
+
+- **TMDB's lists** come with the movie or show, appended to the request
+  matching and refreshing make already (a page of 20 each), and are kept
+  as TMDB's ids in its order, not as works: a title added to the library
+  later takes its place once it's matched, without asking TMDB again. A
+  work matched before they were kept is asked for them on its own
+  ([scanning.md](scanning.md#providers)).
+- **TMDB's ahead of the score**: its recommendations come from what
+  people watched, which nothing in the catalog shows. The score fills
+  what they leave short (a small library, or a work TMDB knows little
+  of), so the row is rarely empty. A collection someone made isn't
+  ranked first as a box set is: one can hold hundreds of films.
 
 ## Live TV in the catalog
 

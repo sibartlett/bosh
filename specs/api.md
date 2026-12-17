@@ -1022,7 +1022,7 @@ not served yet.
 | Everyone's accounts, invitations, single sign-on's provider | `/accounts/…` (their links among them), `/invitations/…`, `/sign-in/providers/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
-| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…` | [catalog.md](catalog.md) |
+| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…`; a work's related works as poster cards, `GET /works/{id}/related` (`limit` 1 to 60, 20 unless asked; a film's box set left out, as Part of shows it) | [catalog.md](catalog.md), [More like this](catalog.md#more-like-this) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…`, `/libraries/close-calls/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Background work | `/libraries/background/…`, `/libraries/{id}/background/{kind}`, `/works/{id}/previews` | [scanning.md](scanning.md#background-work) |
 | Jobs | `/jobs`, `/jobs/kinds/…`, `/jobs/runs/…`, `/jobs/stats`, `/jobs/busy` | [web.md](web.md#activity), [overview.md](overview.md#work-and-the-scheduler) |

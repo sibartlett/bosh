@@ -827,6 +827,13 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
   background priority for scans and refreshes, interactive for a person
   searching ([integrations.md](integrations.md#outside-requests)).
 - Providers' answers are untrusted input, bounded and checked.
+- **Related titles**: a movie or show is asked for with TMDB's
+  recommendations and similar titles appended (`append_to_response`,
+  no request of their own), kept by TMDB's ids for More like this
+  ([catalog.md](catalog.md#more-like-this)). Works matched before they
+  were kept are asked for them by matching's runs, a request each, once:
+  a refresh runs only when a library's language or country changes, and
+  never for shows, so it couldn't be waited for.
 
 ### Project keys
 

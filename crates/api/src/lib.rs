@@ -79,6 +79,7 @@ mod profile_limits;
 mod push;
 mod queue;
 mod quick_connect;
+mod related;
 mod remote;
 #[cfg(feature = "schedulesdirect")]
 mod schedules_direct;
@@ -1026,6 +1027,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(my_list::set_listed))
         .routes(routes!(my_list::rate))
         .routes(routes!(my_list::list))
+        .routes(routes!(related::list))
         .routes(routes!(manage::get_fields, manage::change_fields))
         .routes(routes!(manage::match_work))
         .routes(routes!(manage::scan))

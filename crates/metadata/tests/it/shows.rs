@@ -175,6 +175,7 @@ impl Setup {
 #[tokio::test]
 async fn a_show_found_by_search_takes_its_seasons_and_episodes() {
     let s = setup().await;
+    s.fake.set_related("tv", 95396, &[1399, 66732], &[1396]);
     s.numbered("Severance", "Severance", 1, 2).await;
     s.numbered("Severance", "Severance", 1, 1).await;
     let matched = s.run().await;
@@ -210,6 +211,11 @@ async fn a_show_found_by_search_takes_its_seasons_and_episodes() {
         3
     );
     assert_eq!(s.count("SELECT COUNT(*) FROM credits WHERE role = 'creator'").await, 1);
+    // The shows TMDB relates it to, from the show's own request.
+    assert_eq!(
+        s.count("SELECT COUNT(*) FROM work_related r JOIN works w ON w.id = r.work_id WHERE w.kind = 'show'").await,
+        3
+    );
     assert_eq!(s.count("SELECT COUNT(*) FROM credits WHERE role = 'guest'").await, 1);
     assert_eq!(
         s.count("SELECT COUNT(*) FROM artwork a JOIN works w ON w.id = a.work_id WHERE w.kind = 'season' AND a.kind = 'poster'")

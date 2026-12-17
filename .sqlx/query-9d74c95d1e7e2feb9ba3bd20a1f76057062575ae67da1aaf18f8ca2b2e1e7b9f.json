@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET related_fetched = NULL WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9d74c95d1e7e2feb9ba3bd20a1f76057062575ae67da1aaf18f8ca2b2e1e7b9f"
+}

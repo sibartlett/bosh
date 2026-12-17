@@ -348,6 +348,7 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
         credits: credits(&show.credits),
         language: None,
         box_set: None,
+        related: crate::related::of(show.related.as_ref()),
     }
 }
 

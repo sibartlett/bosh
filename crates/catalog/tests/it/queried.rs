@@ -226,11 +226,14 @@ async fn a_profiles_limits_hold_in_every_filter_and_in_the_filters_listed() {
 
     // More like it: by the same person and genre, and none of what's
     // hidden, nor for what's hidden.
-    let like = f.catalog.works_like(&Access::everything(), matrix, 10).await.unwrap();
+    let like = f.catalog.works_like(&Access::everything(), matrix, 10, catalog::BoxSetFilms::First).await.unwrap();
     assert_eq!(like.first().map(|w| w.title.as_str()), Some("Speed"));
     assert!(like.iter().all(|w| w.title != "Heat"), "another library's");
-    assert!(f.catalog.works_like(&kids, matrix, 10).await.unwrap().is_empty());
-    assert!(f.catalog.works_like(&kids, up, 10).await.unwrap().is_empty(), "nothing like it the profile sees");
+    assert!(f.catalog.works_like(&kids, matrix, 10, catalog::BoxSetFilms::First).await.unwrap().is_empty());
+    assert!(
+        f.catalog.works_like(&kids, up, 10, catalog::BoxSetFilms::First).await.unwrap().is_empty(),
+        "nothing like it the profile sees"
+    );
 }
 
 #[tokio::test]

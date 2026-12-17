@@ -787,17 +787,22 @@ watch AS MATERIALIZED (
         .await?)
     }
 
-    /// Up to `limit` works like `work` that `access` sees, best first, of
-    /// its kind and in a library seen it's in: sharing a collection counts
-    /// most, then its directors and creators, its top-billed cast, its
-    /// genres, and a release within three years (catalog.md#more-like-this).
-    /// Only those sharing something: none for a work `access` doesn't see.
-    pub async fn works_like(&self, access: &Access, work: Uuid, limit: u32) -> Result<Vec<Queried>, CatalogError> {
-        if !self.sees(access, work).await? {
-            return Ok(Vec::new());
-        }
+    /// Up to `limit` works like `work` that `access` sees, by the
+    /// catalog's own score, best first, of its kind and in a library seen
+    /// it's in: sharing a collection counts most, then its directors and
+    /// creators, its top-billed cast, its genres, and a release within
+    /// three years (catalog.md#more-like-this). Only those sharing
+    /// something, and only of a movie or a show. A box set and what a
+    /// provider relates it to go ahead of these ([`Catalog::works_like`]),
+    /// which checks `access` sees `work`.
+    pub(crate) async fn works_scored(
+        &self,
+        access: &Access,
+        work: Uuid,
+        limit: u32,
+    ) -> Result<Vec<Queried>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let limit = i64::from(limit.min(LIKE_AT_MOST));
+        let limit = i64::from(limit);
         let rows = sqlx::query!(
             r#"WITH source AS (SELECT id, kind, year FROM works WHERE id = ?1),
                near AS (
@@ -821,7 +826,7 @@ watch AS MATERIALIZED (
                            WHERE a.work_id = ?1 AND a.kind = 'genre' AND b.work_id = w.id)
                         + IFNULL(abs(w.year - (SELECT year FROM source)) <= 3, 0) AS score
                  FROM near JOIN works w ON w.id = near.id
-                 WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source)
+                 WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source) AND w.kind IN ('movie', 'show')
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                AND v.library_id IN (SELECT library_id FROM library_works WHERE work_id = ?1)
                                AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
