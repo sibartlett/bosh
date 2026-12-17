@@ -59,9 +59,10 @@ pub struct WorkToPlay {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShowFormats {
     pub pictures: Vec<PictureFormat>,
-    /// Each different audio stream, JSON, with only what a track's marks
-    /// and words are read from: its index, language, title, channels, and
-    /// whether the file marks it an audio description or commentary.
+    /// Each different audio stream, JSON, with only what a track's marks,
+    /// words and order are read from: its index, language, title, channels,
+    /// and whether the file marks it default, original, an audio
+    /// description or commentary.
     pub audio: Vec<String>,
 }
 
@@ -209,9 +210,12 @@ impl Catalog {
                SELECT NULL, NULL, NULL,
                       json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
                                   'language', a.value ->> '$.language', 'title', a.value ->> '$.title',
-                                  'channels', a.value ->> '$.channels',
-                                  'audio_description', json(IFNULL(a.value -> '$.audio_description', 'false')),
-                                  'commentary', json(IFNULL(a.value -> '$.commentary', 'false')))
+                                  'channels', CAST(a.value ->> '$.channels' AS INTEGER),
+                                  'default', json(CASE WHEN a.value ->> '$.default' THEN 'true' ELSE 'false' END),
+                                  'original', json(CASE WHEN a.value ->> '$.original' THEN 'true' ELSE 'false' END),
+                                  'audio_description',
+                                  json(CASE WHEN a.value ->> '$.audio_description' THEN 'true' ELSE 'false' END),
+                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END))
                FROM seen JOIN files f ON f.id = seen.id,
                     json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
                WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'"#,

@@ -114,7 +114,8 @@ pub(crate) struct ShowFormatsInfo {
     /// Their pictures' sizes and dynamic ranges, as read.
     pictures: Vec<PictureFormatInfo>,
     /// Their main audio's languages and channels: neither commentary nor
-    /// an audio description.
+    /// an audio description. The original language's first, then what
+    /// plays by default, then by their place in the file.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
@@ -153,11 +154,11 @@ impl From<catalog::ShowFormats> for ShowFormatsInfo {
                 .collect(),
             ..Self::default()
         };
-        // A stream that isn't read as one is left out. The first streams
-        // first: an episode's main language before a dub's.
+        // A stream that isn't read as one is left out. The main language
+        // first: the original, then what plays by default, then the first.
         let mut streams: Vec<transcoder_api::MediaStream> =
             formats.audio.iter().filter_map(|s| serde_json::from_str(s).ok()).collect();
-        streams.sort_by_key(|s| s.index);
+        streams.sort_by_key(|s| (!s.original, !s.default, s.index));
         for stream in streams {
             let track = playback::offered::audio_track(&stream);
             if track.audio_description {

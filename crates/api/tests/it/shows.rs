@@ -254,8 +254,9 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
     // The first episode in HD, heard in English with a commentary; the
     // second in 4K HDR, in English and French, described too.
     let first = MediaInfo { streams: vec![hd, audio(1, "eng", 6), commentary], ..MediaInfo::default() };
-    let second =
-        MediaInfo { streams: vec![uhd, audio(1, "eng", 6), audio(2, "fre", 2), described], ..MediaInfo::default() };
+    // French is the original, though second in the file.
+    let french = MediaStream { original: true, ..audio(2, "fre", 2) };
+    let second = MediaInfo { streams: vec![uhd, audio(1, "eng", 6), french, described], ..MediaInfo::default() };
     for file in s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap() {
         let info = if file.path.contains("Severance S01E01") {
             &first
@@ -290,8 +291,8 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
         .collect();
     assert_eq!(
         sound,
-        [("eng", 6), ("fre", 2)],
-        "the first streams first, English once, and neither the commentary nor the description"
+        [("fre", 2), ("eng", 6)],
+        "the original first, English once, and neither the commentary nor the description"
     );
     assert_eq!(formats["audio_description"], true);
 
@@ -313,6 +314,12 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
     let limited = s.catalog.show_formats(&catalog::Access::new(None, vec![hidden]), show).await.unwrap();
     let heights: Vec<Option<i64>> = limited.pictures.iter().map(|p| p.height).collect();
     assert_eq!(heights, [Some(1080)], "the 4K episode is hidden");
+    let heard: Vec<transcoder_api::MediaStream> =
+        limited.audio.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+    assert!(
+        heard.iter().all(|s| s.language.as_deref() != Some("fre") && !s.audio_description),
+        "nor its French and its description: {heard:?}"
+    );
 
     // A show with nothing read has nothing to sum up.
     let office = s.work("show", "The Office").await;
