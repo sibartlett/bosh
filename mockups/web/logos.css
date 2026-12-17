@@ -4,8 +4,8 @@
 /* The title's box: the text title and the logo stacked in one cell, bottom
    aligned, so the box is held at the logo's own size (from its width and
    height) before it comes, and grows only upward if the text takes over. */
-.title-box > a {
-  display: inline-grid;
+.hero-title.title-box {
+  display: grid;
   align-items: end;
   justify-items: start;
   vertical-align: bottom;
@@ -88,10 +88,6 @@
 .feature-hero .hero-title.title-box {
   margin-block: 12px 14px;
   line-height: 1.04;
-}
-.hero-title.title-box a:focus-visible {
-  outline-offset: 8px;
-  border-radius: var(--radius-sm);
 }
 /* The compact carousel, after Continue Watching. */
 .home-continue:has(.resume-item) + .home-feature .title-logo {

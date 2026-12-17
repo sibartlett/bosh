@@ -145,14 +145,15 @@
   function heroLogos() {
     const compact = !!document.querySelector(".home-continue .resume-item");
     view.querySelectorAll(".home-feature .hero-copy").forEach((copy) => {
+      // The title is a heading, not a link: Details is the slide's link.
       const title = copy.querySelector(".hero-title");
-      const link = title?.querySelector("a");
-      if (!link || title.classList.contains("title-box")) return;
-      const id = link.getAttribute("href").split("/")[1];
+      const details = copy.querySelector(".detail-link");
+      if (!title || !details || title.classList.contains("title-box")) return;
+      const id = details.getAttribute("href").split("/")[1];
       const logo = logoOf(id);
       if (!drawn(logo)) return;
       title.classList.add("title-box");
-      link.innerHTML = `<span class="title-text">${link.innerHTML}</span>${logoMarkup(
+      title.innerHTML = `<span class="title-text">${title.innerHTML}</span>${logoMarkup(
         logo,
         compact ? "(max-width: 680px) min(80vw, 300px), 440px" : "(max-width: 680px) min(80vw, 300px), 500px",
       )}`;
@@ -309,15 +310,16 @@
   // A title box back to its text (the logo it held is gone).
   function untitle(box) {
     const text = box.querySelector(".title-text")?.innerHTML;
-    if (text != null) (box.querySelector("a") || box).innerHTML = text;
+    if (text != null) box.innerHTML = text;
     box.classList.remove("title-box");
     delete box.dataset.logo;
   }
 
   // After Choose artwork: the work's titles drawn again with its new logo.
   function redraw(id) {
-    view.querySelectorAll(".home-feature .hero-title.title-box").forEach((title) => {
-      if (title.querySelector("a")?.getAttribute("href").split("/")[1] === id) untitle(title);
+    view.querySelectorAll(".home-feature .hero-copy").forEach((copy) => {
+      const title = copy.querySelector(".hero-title.title-box");
+      if (title && copy.querySelector(".detail-link")?.getAttribute("href").split("/")[1] === id) untitle(title);
     });
     if (view.querySelector(".home-feature")) heroLogos();
     if (location.hash.slice(1).split("/")[1] !== id) return;

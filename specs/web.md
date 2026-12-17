@@ -842,7 +842,8 @@ and its `logo_tone`.
   the page's column, the picture under all of it with night over its
   left, and the logo or title as text, the facts, three lines of the
   synopsis (More for the rest), Play and its actions, and the playback
-  line sit on that night; the byline and side facts follow below it. On
+  line sit on that night; the details follow below it
+  ([A work's page](#a-works-page)). On
   a phone the picture sits on top, fading into a night band with the
   logo or title and the facts, and the rest follows on the page. With no
   backdrop, the poster blurred and darkened fills the hero. A show's
@@ -990,7 +991,35 @@ What it shows and in what order comes with the work from the server:
   through keeps its place, so unmarking it brings Resume back). A
   person with several jobs is one credit (Director, Producer, Writer);
   the credits can be searched when there are more than 24. Each credit,
-  and each name in "Directed by" and "Starring", opens the person's page.
+  and each name in "Directed by", "Written by", "Created by" and
+  "Starring", opens the person's page.
+- **Below the hero** ([DESIGN.md](../DESIGN.md#below-the-hero)): the
+  details first, the tagline and bylines beside the facts: Released (a
+  show's First aired, Status and Network), Studio, Country, Original
+  title (when it isn't the title), Original language (when it isn't the
+  library's), the TMDB score with its votes, Picture and sound, and a
+  show's Watched and In the library; each only when it has a value. Then
+  the rows, each left out when empty: for a film Part of, Cast & crew,
+  Extras, More like this, In collections and Where to watch; for a show
+  Episodes, Cast & crew, Extras, More like this, In collections and
+  Where to watch; then Copies and files for administrators.
+  - **The facts line** in the hero is one piece shared by films and
+    shows: year or years, runtime or seasons, age rating, up to two
+    genres, then Watched or Following. The original title is in the
+    details, not this line.
+  - **Picture and sound** says, for everyone, what the library holds:
+    each copy's resolution and HDR, best first, the languages of its
+    audio and audio description ("4K HDR, 1080p · English and French
+    5.1 · Audio description"). How it plays says what will play here.
+  - **Cast & crew** is a row of the cast in billing order, then the
+    directors, writers and creators, 20 at most, each a face (or
+    initials) with the name and the character or jobs, opening the
+    person's page; **See all** opens the full list, searchable past 24,
+    as a page of its own (`/works/{id}/cast`), which Back from a person
+    returns to.
+  - **More like this**: the provider's recommendations and similar
+    titles that are in the libraries and that the profile may see,
+    best first, at most 20; none, and the row is left out.
 - **How it plays**: one line under the actions says what will play
   here, the copy in plain words, the audio and the subtitles ("1080p ·
   English 5.1 · Subtitles off"), and opens one menu to change them:
@@ -1035,13 +1064,15 @@ What it shows and in what order comes with the work from the server:
   for a movie or "Next episode" for the next episode.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
-  ([catalog.md](catalog.md#where-to-watch)).
+  ([catalog.md](catalog.md#where-to-watch)); the page's last row, as
+  words, not buttons.
 - **Part of**: under the details, the box set the film is in, its films
   here in release order with this one marked, opening the box set's page
   (where the rest show as missing); one line alone when it's the only film
   of the set here.
-- **Extras**, related works, and the collections it's in (never its box
-  set).
+- **Extras**, More like this, and the collections it's in (never its
+  box set). What Extras holds (trailers among them or not) is still the
+  owner's to decide; its row's place, after Cast & crew, is set.
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
   and a way back), choose artwork, split a copy off or merge works, set a
