@@ -39,6 +39,9 @@
 .lead .lead-art {
   object-position: center 25%;
 }
+.lead > .back.on-art {
+  z-index: 1;
+}
 .lead-frame::after {
   content: "";
   position: absolute;
@@ -88,9 +91,6 @@
 :root[data-theme="dark"] .dark-island :is([role="dialog"], dialog) {
   color-scheme: dark;
 }
-.lead-copy {
-  position: relative;
-}
 @media (width > 680px) {
   .lead-copy .link-button {
     color: var(--color-on-night);
@@ -104,7 +104,10 @@
     margin-bottom: 0;
   }
 }
+/* Positioned after the frame, so it paints over the picture; the back
+   link is raised over the copy's padding. */
 .lead-copy {
+  position: relative;
   width: min(54%, 660px);
   padding: 64px 0 var(--lead-inset) var(--lead-inset);
   container-type: inline-size;
