@@ -177,19 +177,22 @@ Phase 8 scope and follow-up:
   a missing episode asks for its season); a box set's films that aren't
   here; a person's other work; More like this; Discover's rows
   ([catalog.md](catalog.md#discover)); and a title that isn't here in My
-  List. Only once a Radarr or Sonarr connection is added
+  List (shown, like the others, only while the profile sees titles that
+  aren't here: one narrowed later keeps the entry, hidden). Only once a
+  Radarr or Sonarr connection is added
   ([Automation off](#automation-off)), and only for a profile that may
   ask. A missing season is of a show the profile already sees, whose own
   limits cover it, so any such profile may ask for one; the other places
   are only for a profile that sees titles that aren't here
   ([below](#titles-that-arent-here)).
-- **Where it goes**: a request goes to the library its kind is imported
-  into (the library's import target for automation,
-  [catalog.md](catalog.md#libraries)); with more than one, the person
-  picks. From when it's made, a request places its work in that library
-  as a want does ([catalog.md](catalog.md#libraries)), so the person who
-  asked can open it, and a pending request counts against the Wanting
-  limit.
+- **Where it goes**: a missing season goes to the show's library (the
+  one the profile sees it in). Any other request goes to a library of its
+  kind with an import target for automation
+  ([catalog.md](catalog.md#libraries)), among those the profile sees;
+  with more than one, the person picks. From when it's made, a request
+  places its work in that library as a want does, so the person who
+  asked can open it; a declined or withdrawn request's work goes as
+  [catalog.md](catalog.md#when-works-go) says.
 - **Before notifications**: requests don't wait for phase 1d's
   notifications. Until those are built, the person who asked follows a
   request on the Requests page and the work's page, kept current by the
@@ -207,9 +210,9 @@ Phase 8 scope and follow-up:
 What the places above show of titles the server has no copy of, and to
 whom:
 
-- **Only to a profile whose access is the whole server** (no limits of
-  its own or its main profile's, and every library), as a box set's
-  missing films are ([catalog.md](catalog.md#who-sees-a-box-set)). A
+- **Only to a profile whose access is the whole server** (every library,
+  and no age or label limit of its own or its main profile's), as a box
+  set's missing films are ([catalog.md](catalog.md#who-sees-a-box-set)). A
   limited profile can't be shown them safely: the server can't tell
   whether a label limit would let through a title it doesn't have, and
   leaving out the titles it holds but hides would let the profile compare
@@ -220,12 +223,13 @@ whom:
   never shown or asked for as one that isn't here: TMDB's results are
   matched to works by their TMDB id first.
 - **What's fetched, and when**: a box set's parts and a show's episodes
-  are already kept with titles and years; a work's recommendations are
-  kept as TMDB ids, and a person's other credits aren't kept at all.
-  For these, and for search and Discover, the title, year, poster and
-  kind are fetched from TMDB when first shown (a person's credits in one
-  call with their details, recommendations in one call with the work's
-  refresh), kept a week and fetched again when next shown after that.
+  are already kept with titles and years, and a box set's missing films
+  keep their empty frames, with no pictures fetched
+  ([DESIGN.md](../DESIGN.md#box-sets)). A work's recommendations are kept as TMDB
+  ids, and a person's other credits aren't kept at all. For these, and
+  for search and Discover, the title, year, poster and kind are fetched
+  from TMDB when first shown, kept a week, and fetched again only when
+  shown after that (a person's credits in one call with their details).
   Posters come through the server, as every picture does, never from the
   browser to TMDB. Search everywhere asks TMDB once per query sent;
   Discover's lists once a day for the server.

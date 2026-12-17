@@ -358,9 +358,11 @@ library's counts agree with what it sees.
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
 watch in history); it is a show's episode from metadata (so missing episodes
-show). Otherwise it goes 30 days after its last copy (the owner can set
-1 day to never), so a file moved between disks or briefly offline doesn't
-lose its edits.
+show); a request asks for it (phase 8). Otherwise it goes 30 days after
+its last copy, or, for a work that never had one, 30 days after the last
+of these stopped holding (the owner can set 1 day to never), so a file
+moved between disks or briefly offline doesn't lose its edits, and a
+declined request's work doesn't stay for good.
 
 ## Identity and ids
 
@@ -1366,14 +1368,14 @@ query on the indexes credits and genres already have.
 - **TMDB's ahead of the score**: its recommendations come from what
   people watched, which nothing in the catalog shows. The score fills
   what they leave short (a small library, or a work TMDB knows little
-  of), so the row is rarely empty.
+  of), so the row is rarely empty. A collection someone made isn't
+  ranked first as a box set is: one can hold hundreds of films.
 - **Titles that aren't here** stay out of the ranking, so Jellyfin apps'
   Similar and every count keep to works here. With requests on, the web
   client's More like this, for a profile that sees titles that aren't
   here, follows the row with TMDB's recommendations that aren't here,
   marked, to ask for
-  ([automation.md](automation.md#titles-that-arent-here)). A collection someone made isn't
-  ranked first as a box set is: one can hold hundreds of films.
+  ([automation.md](automation.md#titles-that-arent-here)).
 
 ## Discover
 
@@ -1394,12 +1396,12 @@ comes first, in a design pull request (the mockup and DESIGN.md).
   that doesn't see titles that aren't here or may not ask), only what's here: Discover is then a way into the
   libraries themselves, leaning on the rows the libraries make (TMDB's
   trending list, cut to what's here, is often nearly empty).
-- **Shown when it has something to show**: a row with fewer titles than
-  fill one line (6) is left out, and with fewer than 3 rows left
-  Discover isn't in the navigation. Which titles each row may hold is
-  worked out daily, so the page doesn't come and go as titles do; the
-  profile's [Access](#access) is applied on every visit, so a limit
-  changed at noon holds at once. With requests on, TMDB's rows fill it
+- **Shown when it has something to show**: which titles each row may
+  hold is worked out daily, so the page doesn't come and go as titles
+  do; the profile's [Access](#access) is applied on every visit, so a
+  limit changed at noon holds at once. Then, counted after Access: a row
+  with fewer titles than fill one line (6) is left out, and with fewer
+  than 3 rows left Discover isn't in that profile's navigation. With requests on, TMDB's rows fill it
   however small the libraries are.
 - **Titles that aren't here** show only to profiles that may see them,
   with what's fetched for them, as
@@ -1600,7 +1602,5 @@ since a number knows to read it again.
   kept as TMDB references, opened as a page drawn from the reference,
   and become works only when asked for or added to My List.
   Recommended: references, so browsing, opening included, doesn't fill
-  the catalog. A work made that way belongs to the library a request
-  would go to, as a want's does, and, never having had a copy, goes 30
-  days after it stops being asked for or listed
-  ([When works go](#when-works-go)).
+  the catalog. A work made that way belongs to the library its request
+  goes to, and goes as [When works go](#when-works-go) says.

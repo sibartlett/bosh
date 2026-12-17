@@ -187,7 +187,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Navigation**: Home, My List, Downloads (where this device keeps them:
   [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
-  group; administrators too, who set it up from Settings → Live TV), Discover (after My List, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may ask, from phase 8), and Search; the
+  group; administrators too, who set it up from Settings → Live TV), Discover (after Live TV, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
