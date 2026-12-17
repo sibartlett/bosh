@@ -20,7 +20,11 @@ export const topics: readonly Topic[] = [
       ["TV show libraries", "implemented", "Organize shows into seasons and episodes, with specials and artwork."],
       ["Automatic library scans", "implemented", "Watch local folders for changes and run scheduled scans."],
       ["Metadata and artwork", "implemented", "Match titles on TMDB and read local NFO files and artwork."],
-      ["Match and edit titles", "implemented", "Correct a match, edit details, and choose a poster or backdrop."],
+      [
+        "Match and edit titles",
+        "implemented",
+        "Correct a match, edit details, and choose a poster, backdrop, or title logo.",
+      ],
       [
         "Music libraries",
         "planned",
@@ -40,6 +44,7 @@ export const topics: readonly Topic[] = [
         "Find titles, cast, crew, and box sets. Filter libraries by genre, availability, or watch status.",
       ],
       ["Continue Watching and Next up", "implemented", "Resume where you left off or go straight to the next episode."],
+      ["More like this", "implemented", "Find similar movies and shows you already have in your libraries."],
       ["My List and ratings", "implemented", "Keep a watchlist and give titles a personal rating."],
       [
         "Collections and smart collections",

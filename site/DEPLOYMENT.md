@@ -36,6 +36,9 @@ keys relative to that directory and the correct content types, including
 `/demo/media/` and supports byte ranges. It serves the demo shell for deep
 links under `/demo/`.
 
+Upload the original title logos as `*-logo.png` with `image/png` and
+`*-logo.webp` with `image/webp`. These are served at their original size.
+
 The client asks for a poster or backdrop at a width with `?width=`. The media
 script makes a WebP copy of each beside it, named for the width:
 `sintel-poster.w240.webp` for `sintel-poster.jpg?width=240`. Upload these

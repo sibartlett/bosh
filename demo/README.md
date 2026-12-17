@@ -39,7 +39,10 @@ the demo at `/demo/`, and the R2 media bucket.
 ## Media and Live TV
 
 [media.json](media.json) and [artwork.json](artwork.json) record source files,
-authors and licenses. The media script prepares portrait posters and widescreen
+authors and rights. The demo uses Blender Studio’s original project logos to identify
+the films and series. The logos have their own rights notice in the credits.
+Spring’s logo is dark, so the client shows its title as text over artwork.
+The media script prepares portrait posters and widescreen
 stills, with WebP copies of each at the widths the client asks for
 ([pictures.ts](../web/src/pictures.ts)) narrower than the picture, creates seekable 720p MP4s with seek previews (thumbnail sheets made as the server makes them) and packages the shorts the live channels play as 720p
 HLS segments. Widescreen films keep their original framing in the 1280 × 720
@@ -51,7 +54,9 @@ stream sourced from Blender's PeerTube channel.
 
 [metadata.ts](metadata.ts) records principal cast and crew, known release dates,
 and illustrative demo age ratings. The demo uses those credits on title pages
-and for person search and filmographies.
+and for person search and filmographies. Each movie has five hand-picked
+recommendations. The demo filters these by profile before applying the requested
+limit. Caminandes is the only series, so it has no related shows.
 
 The guide and the service worker use the same UTC schedule
 ([schedule.ts](schedule.ts)). Every channel plays the same eight shorts, so

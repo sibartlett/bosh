@@ -36,10 +36,22 @@ const featuredLimit = 6;
 export const demoUrl = (path: string) => `${import.meta.env.BASE_URL ?? "/demo/"}${path}`;
 export const mediaUrl = (file: string) => demoUrl(`media/${file}`);
 
-const artworkPicture = (picture: (typeof artwork)[number], width: number, height: number): Schema["PictureInfo"] => {
+const artworkPicture = (picture: (typeof artwork)[number], width = 0, height = 0): Schema["PictureInfo"] => {
   const file = artworkFile(picture);
   return { address: mediaUrl(file), hash: file, width: picture.width ?? width, height: picture.height ?? height };
 };
+// Original project logos, with tone measured as in specs/catalog.md.
+const logos = new Map(
+  artwork
+    .filter(({ kind }) => kind === "logo")
+    .map((picture) => [
+      picture.id,
+      {
+        logo: artworkPicture(picture),
+        logo_tone: picture.tone as Schema["LogoTone"],
+      },
+    ]),
+);
 const posters = new Map(
   artwork
     .filter(({ kind }) => !kind || kind === "poster")
@@ -131,6 +143,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
   function detail(id: string): Schema["WorkDetail"] | undefined {
     const common = {
       id,
+      ...logos.get(id),
       available: true,
       origin: "owners_own",
       genres: ["Animation"],

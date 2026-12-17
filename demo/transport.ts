@@ -8,6 +8,7 @@ import { ageAllowsLive, childId, createHousehold, ownerId, serverName } from "./
 import { loadDemoClock, type DemoClock } from "./clock";
 import { mediaViews } from "./media-views";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
+import { relatedMovies } from "./metadata";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -536,15 +537,9 @@ export function createTransport(
             const limit = Number(url.searchParams.get("limit") ?? 20);
             if (!Number.isInteger(limit) || limit < 1 || limit > 60)
               return json({ code: "bad_request", message: "`limit` must be a number from 1 to 60." }, { status: 400 });
-            const ids =
-              detail.kind === "movie"
-                ? data.movieIds
-                : detail.kind === "show"
-                  ? data.top.filter((id) => id === showId)
-                  : [];
             return json({
-              items: ids
-                .filter((id) => id !== detail.id)
+              items: (relatedMovies[detail.id] ?? [])
+                .filter((id) => data.movieIds.includes(id))
                 .slice(0, limit)
                 .map(data.card),
             } satisfies Schema["RelatedWorks"]);
@@ -562,6 +557,7 @@ export function createTransport(
               [
                 ["poster", detail.poster],
                 ["backdrop", detail.backdrop],
+                ["logo", detail.logo],
               ] as const
             ).flatMap(([kind, picture]) =>
               picture
@@ -574,17 +570,17 @@ export function createTransport(
                           ...picture,
                           id: picture.hash,
                           chosen: true,
-                          source: kind === "poster" ? "local" : "generated",
+                          source: kind === "backdrop" ? "generated" : "local",
+                          tone: kind === "logo" ? detail.logo_tone : undefined,
                         },
                       ],
                     },
                   ]
-                : [],
+                : kind === "logo"
+                  ? [{ kind, by_owner: false, options: [] }]
+                  : [],
             );
-            // The sample films' artwork has no title logos: their titles show as text.
-            return json({
-              kinds: [...kinds, { kind: "logo", by_owner: false, options: [] }],
-            } satisfies Schema["ArtworkChoices"]);
+            return json({ kinds } satisfies Schema["ArtworkChoices"]);
           }
           case "fields":
             return json({
