@@ -808,7 +808,9 @@ in a version for a light page.
   Jackson Lamb), the poster under it often carries the same title art
   (Slow Horses, Stick, The Odyssey), and the block beside the poster
   loses its heading, so Play has no title above it. A work with no logo,
-  a dark one or no backdrop keeps its text title, as in option C.
+  a dark one or no backdrop keeps its text title, as in option C; a logo
+  that's late or never comes leaves the title as text in its place on
+  the backdrop, so the page doesn't move.
 - **Option B, the backdrop leads** (`?logos=b`): a work's page drops the
   poster, as most streaming apps' pages do. Its banner becomes a night
   panel with the picture set into it, and the logo (or the title as
