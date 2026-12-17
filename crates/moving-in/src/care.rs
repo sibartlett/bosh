@@ -1814,10 +1814,14 @@ impl MovingIn {
                 let items = unread(run, "markers_unread", items);
                 // Dates added, read with the markers: a work's moves
                 // earlier, to when Plex had it.
-                let dates: Vec<(Uuid, i64)> = items
-                    .iter()
-                    .filter_map(|i| Some((found.work(&i.rating_key)?, i.added_at?.checked_mul(1000)?)))
-                    .collect();
+                // Several of Plex's items may be one work: the earliest.
+                let mut dates: HashMap<Uuid, i64> = HashMap::new();
+                for (work, at) in
+                    items.iter().filter_map(|i| Some((found.work(&i.rating_key)?, i.added_at?.checked_mul(1000)?)))
+                {
+                    dates.entry(work).and_modify(|e| *e = (*e).min(at)).or_insert(at);
+                }
+                let dates: Vec<(Uuid, i64)> = dates.into_iter().collect();
                 run.progress.care.dates_added +=
                     self.inner.catalog.bring_dates_added(here.library, &dates).await.map_err(failed)?;
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {

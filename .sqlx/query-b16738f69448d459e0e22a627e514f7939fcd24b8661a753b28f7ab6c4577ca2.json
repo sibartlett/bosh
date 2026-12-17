@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!: Uuid\", s.revision\n               FROM works s\n               WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id\n                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'\n                               AND e.origin = 'unidentified' AND lw.copies > 0\n                               -- When its file came, not when it was added\n                               -- to the library (moving in may set that earlier).\n                               AND COALESCE((SELECT MAX(c.added) FROM copies c WHERE c.work_id = e.id), 0)\n                                   >= COALESCE(s.refreshed, 0))\n                 AND (?2 IS NULL OR s.id > ?2)\n               ORDER BY s.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "b16738f69448d459e0e22a627e514f7939fcd24b8661a753b28f7ab6c4577ca2"
+}

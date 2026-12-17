@@ -429,7 +429,10 @@ finds Plex's shows and seasons through their episodes found.
   a show's are their newest episode's, so they follow; when each first
   had a copy here moves earlier with them. A date only ever moves
   earlier, never to one in the future, and a scan keeps it, as a work's
-  date in a library only moves earlier as its copies come. The report
+  date in a library only moves earlier as its copies come; a work merged
+  into another (matched again, or an episode placed by its absolute
+  number) gives it its date where earlier. Filling in a show's
+  episodes goes by when their files came, not by these dates. The move
   counts the works moved.
 - **Matches** aren't built yet: a movie or show Plex matched to another
   entry keeps this server's match.

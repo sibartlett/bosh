@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET added = min(added, ?3) WHERE library_id = ?1 AND work_id = ?2 AND added IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8c5bf28dd73a741758de27a3c979b6da3ac4641acbaecdc04e5f984e2e8af87b"
+}

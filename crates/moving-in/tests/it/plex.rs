@@ -2498,7 +2498,13 @@ impl Server {
 
     /// The only work of `kind`.
     async fn only(&self, kind: &str) -> Uuid {
-        sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1").bind(kind).fetch_one(self.db.read()).await.unwrap()
+        let works: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1")
+            .bind(kind)
+            .fetch_all(self.db.read())
+            .await
+            .unwrap();
+        assert_eq!(works.len(), 1, "{kind}: {works:?}");
+        works[0]
     }
 
     /// Scans each of the library's locations.

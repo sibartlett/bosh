@@ -1176,7 +1176,10 @@ impl Catalog {
                  AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
                              WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
                                AND e.origin = 'unidentified' AND lw.copies > 0
-                               AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                               -- When its file came, not when it was added
+                               -- to the library (moving in may set that earlier).
+                               AND COALESCE((SELECT MAX(c.added) FROM copies c WHERE c.work_id = e.id), 0)
+                                   >= COALESCE(s.refreshed, 0))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,
             library,
