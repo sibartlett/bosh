@@ -72,6 +72,7 @@
   window.boshLogos = {
     option,
     of: logoOf,
+    drawn: (logo) => drawn(logo),
     offered: (id) => [...(LOGOS[id] ? [{ ...LOGOS[id], from: "TMDB · English" }] : []), ...(OTHERS[id] || [])],
     // Choose artwork saved a logo, or "none" for the title as text.
     // The titles redraw in place, so the dialog's opener (and focus) stay.
@@ -112,11 +113,11 @@
       img.removeAttribute("srcset");
     }
     box.dataset.logo = "coming";
-    const text = setTimeout(() => {
-      if (box.dataset.logo === "coming") box.dataset.logo = "text";
-    }, 2000);
     // A logo swapped out meanwhile (Choose artwork) no longer speaks for the box.
     const mine = () => box.contains(img);
+    const text = setTimeout(() => {
+      if (mine() && box.dataset.logo === "coming") box.dataset.logo = "text";
+    }, 2000);
     const shown = () => {
       clearTimeout(text);
       if (mine()) box.dataset.logo = box.dataset.logo === "text" ? "crossfade" : "shown";
@@ -154,9 +155,8 @@
       const id = link.getAttribute("href").split("/")[1];
       const logo = logoOf(id);
       if (!drawn(logo)) return;
-      const name = link.textContent;
       title.classList.add("title-box");
-      link.innerHTML = `<span class="title-text">${escapeText(name)}</span>${logoMarkup(
+      link.innerHTML = `<span class="title-text">${link.innerHTML}</span>${logoMarkup(
         logo,
         compact ? "(max-width: 680px) min(80vw, 300px), 440px" : "(max-width: 680px) min(80vw, 300px), 500px",
       )}`;
@@ -186,23 +186,21 @@
     if (!banner || !heading || !drawn(logo) || banner.querySelector(".banner-logo")) return;
     banner.insertAdjacentHTML(
       "beforeend",
-      `<div class="banner-logo title-box" aria-hidden="true">${logoMarkup(logo, "(max-width: 680px) 60vw, 440px")}</div>`,
+      `<div class="banner-logo title-box" aria-hidden="true"><span class="title-text">${heading.innerHTML}</span>${logoMarkup(logo, "(max-width: 680px) 60vw, 440px")}</div>`,
     );
+    // Its box holds the title as text too, shown there (as in the carousel)
+    // if the logo is late or never comes, so the page doesn't move.
     const box = banner.querySelector(".banner-logo");
-    // The logo shows only on a backdrop, and only once it has come: until
-    // then, or if it never does, the heading shows as text.
     const place = () => {
       if (!banner.contains(box)) return watch.disconnect();
-      const art = !banner.classList.contains("poster-only") && !["text", "failed"].includes(box.dataset.logo);
+      const art = !banner.classList.contains("poster-only");
       banner.classList.toggle("has-logo", art);
       heading.classList.toggle("logo-heading", art);
       view.querySelector(".film-sheet")?.classList.toggle("has-banner-logo", art);
     };
     // The backdrop is attached after the page draws (attachBackdrop).
     const watch = new MutationObserver(place);
-    watch.observe(banner, { attributes: true, attributeFilter: ["class"] });
-    watch.observe(box, { attributes: true, attributeFilter: ["data-logo"] });
-    watch.observe(banner, { childList: true });
+    watch.observe(banner, { attributes: true, attributeFilter: ["class"], childList: true });
     arrive(box);
     place();
   }
@@ -259,7 +257,7 @@
     const logo = logoOf(id);
     if (!drawn(logo)) return;
     heading.classList.add("title-box");
-    heading.innerHTML = `<span class="title-text">${escapeText(heading.textContent)}</span>${logoMarkup(
+    heading.innerHTML = `<span class="title-text">${heading.innerHTML}</span>${logoMarkup(
       logo,
       "(max-width: 680px) 70vw, 400px",
     )}`;
@@ -268,8 +266,8 @@
 
   // A title box back to its text (the logo it held is gone).
   function untitle(box) {
-    const text = box.querySelector(".title-text")?.textContent;
-    if (text != null) (box.querySelector("a") || box).textContent = text;
+    const text = box.querySelector(".title-text")?.innerHTML;
+    if (text != null) (box.querySelector("a") || box).innerHTML = text;
     box.classList.remove("title-box");
     delete box.dataset.logo;
   }

@@ -141,6 +141,10 @@
 .film-banner.has-logo .banner-logo {
   display: inline-grid;
 }
+.film-banner .banner-logo .title-text {
+  font: var(--font-display-weight) var(--text-title) / 1.05 var(--font-display);
+  color: var(--color-on-night);
+}
 .film-banner .banner-logo .title-logo {
   --side: 190px;
   --max-w: min(440px, 46cqi);

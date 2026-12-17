@@ -1712,9 +1712,13 @@
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
       if (changed.some((f) => f[0] === "title")) {
-        // A heading holding a logo (logos.js) keeps it: only its text changes.
-        const h1 = view.querySelector(".sheet-info h1");
-        (h1?.querySelector(".title-text") || h1)?.replaceChildren(draft.now.title.value);
+        // A heading holding a logo (logos.js) keeps it: only its text changes,
+        // in the <bdi> a title in another script has; so does option A's
+        // title kept on the backdrop.
+        for (const el of [view.querySelector(".sheet-info h1"), view.querySelector(".banner-logo")]) {
+          const text = el?.querySelector(".title-text") || el;
+          if (text) (text.querySelector("bdi") || text).replaceChildren(draft.now.title.value);
+        }
         // Chosen from a card's ⋯: that work's cards show the new title at once
         // (in the <bdi> a title in another script has), and their names say it:
         // the link's starts with it, the ⋯'s ("More for …") ends with it.
@@ -1763,7 +1767,7 @@
     const asText =
       kinds.includes("logo") &&
       (draft.now.logo === "none" ||
-        window.boshLogos?.offered(draft.film[0]).find((l) => l.src === draft.now.logo)?.tone === "dark");
+        !window.boshLogos?.drawn(window.boshLogos.offered(draft.film[0]).find((l) => l.src === draft.now.logo)));
     draft = null;
     dialog.close();
     const pics = asText ? kinds.filter((k) => k !== "logo") : kinds;
