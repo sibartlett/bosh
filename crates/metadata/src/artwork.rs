@@ -543,10 +543,8 @@ impl Fetcher {
                         }
                         // A logo's tone is read as it's kept; one that can't
                         // be now is read by a later run.
-                        if picture.kind == "logo"
-                            && let crate::tone::Read::Tone(read) = crate::tone::read(&blobs, hash).await
-                        {
-                            *tone = Some(read);
+                        if picture.kind == "logo" {
+                            *tone = crate::tone::read(&blobs, hash).await;
                         }
                     }
                     (picture, host, outcome)
@@ -634,7 +632,7 @@ impl Fetcher {
         match outcome {
             Outcome::Kept { hash, width, height, tone } => {
                 let tone = tone.map(crate::tone::Tone::as_str);
-                if self.catalog.artwork_fetched_toned(picture, &hash, Some(width), Some(height), tone).await? {
+                if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height), tone).await? {
                     fetched.fetched += 1;
                     return Ok(false);
                 }

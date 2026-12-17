@@ -13,7 +13,7 @@
 //! time, on the processor pool pictures are made on. One that can't be
 //! read, or shows nothing, is dark, so a client shows the title.
 
-use catalog::{Catalog, CatalogError, Toneless};
+use catalog::{Catalog, CatalogError};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -48,6 +48,11 @@ impl Tone {
             Self::Dark => "dark",
         }
     }
+
+    /// From [`Tone::as_str`]'s names; `None` for any other.
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Light, Self::Dark].into_iter().find(|tone| tone.as_str() == name)
+    }
 }
 
 /// The tone of the logo in `bytes`. Decodes it, within [`BOUNDS`]: call
@@ -73,34 +78,21 @@ fn of_pixels(pixels: &[u8]) -> Option<Tone> {
     (weight > 0.0).then(|| if weighted / weight >= f64::from(LIGHT_FROM) { Tone::Light } else { Tone::Dark })
 }
 
-/// What reading a kept logo for its tone came to.
-pub(crate) enum Read {
-    Tone(Tone),
-    /// Its copy is gone from `blobs/`.
-    Gone,
-    /// It can't be read now (the store failed, or the pool is stopping):
-    /// it's read another time.
-    Later,
-}
-
 /// The tone of the logo kept as `hash`: its bytes read from `blobs/` only
 /// once its turn comes ([`TONES_AT_ONCE`]), so those waiting hold none,
-/// then read on the processor pool. One whose reading panics is dark.
-pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Read {
-    let Ok(_permit) = TONES.acquire().await else { return Read::Later };
+/// then read on the processor pool. One whose reading panics is dark;
+/// `None` when it can't be read now (its copy is gone, the store failed,
+/// or the pool is stopping): it's read another time.
+pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Option<Tone> {
+    let _permit = TONES.acquire().await.ok()?;
     let bytes = match blobs.read(hash).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Read::Gone,
+        Ok(bytes) => bytes?,
         Err(err) => {
             tracing::warn!("a logo's tone can't be read yet: {err}");
-            return Read::Later;
+            return None;
         }
     };
-    let read = blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark));
-    match read.await {
-        Ok(tone) => Read::Tone(tone),
-        Err(_) => Read::Later,
-    }
+    blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark)).await.ok()
 }
 
 /// Reads the tone of every logo kept without one, from its copy in
@@ -117,19 +109,12 @@ pub async fn read_kept(catalog: &Catalog, blobs: &Blobs, stop: impl Fn() -> bool
             if stop() {
                 return Ok(read_now);
             }
-            if let Some(tone) = tone_of(blobs, logo).await
+            if let Some(tone) = read(blobs, &logo.hash).await
                 && catalog.logo_toned(logo, tone.as_str()).await?
             {
                 read_now += 1;
             }
         }
-    }
-}
-
-async fn tone_of(blobs: &Blobs, logo: &Toneless) -> Option<Tone> {
-    match read(blobs, &logo.hash).await {
-        Read::Tone(tone) => Some(tone),
-        Read::Gone | Read::Later => None,
     }
 }
 
@@ -144,12 +129,14 @@ mod tests {
         [color[0], color[1], color[2], alpha].repeat(w * h)
     }
 
-    fn png(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(pixels, w, h, image::ExtendedColorType::Rgba8)
-            .unwrap();
-        out
+    use crate::picture::tests::rgba_png as png;
+
+    #[test]
+    fn names_go_both_ways() {
+        for tone in [Tone::Light, Tone::Dark] {
+            assert_eq!(Tone::named(tone.as_str()), Some(tone));
+        }
+        assert_eq!(Tone::named("grey"), None);
     }
 
     #[test]

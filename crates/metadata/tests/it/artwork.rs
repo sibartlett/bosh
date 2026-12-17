@@ -375,7 +375,7 @@ async fn a_picture_replaced_while_it_was_fetched_keeps_nothing() {
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET url = 'http://pictures.test/new.png'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert!(!s.catalog.artwork_fetched(&to_fetch[0], &"a".repeat(64), Some(1), Some(1)).await.unwrap());
+    assert!(!s.catalog.artwork_fetched(&to_fetch[0], &"a".repeat(64), Some(1), Some(1), None).await.unwrap());
     assert_eq!(s.catalog.fetch_later(&to_fetch[0], "why", false).await.unwrap(), 0);
 }
 
@@ -657,7 +657,7 @@ async fn a_poster_recorded_during_a_run_comes_before_the_stills_left() {
     s.show(&ids, "a", 10).await;
     // A page fetched, down into the stills.
     for picture in s.catalog.artwork_to_fetch(&[], 6).await.unwrap() {
-        assert!(s.catalog.artwork_fetched(&picture, &"a".repeat(64), Some(1), Some(1)).await.unwrap());
+        assert!(s.catalog.artwork_fetched(&picture, &"a".repeat(64), Some(1), Some(1), None).await.unwrap());
     }
     let b = s.work(&ids, "show", None, None).await;
     s.picture(&ids, b, "poster", "/b/poster.png").await;

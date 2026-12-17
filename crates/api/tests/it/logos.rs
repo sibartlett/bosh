@@ -226,7 +226,7 @@ impl Server {
         let logo =
             to_fetch.into_iter().find(|p| p.owner == catalog::ArtworkOwner::Work(work) && p.kind == "logo").unwrap();
         let hash = self.blobs.put(bytes).await.unwrap();
-        assert!(self.catalog.artwork_fetched(&logo, &hash, Some(1000), Some(387)).await.unwrap());
+        assert!(self.catalog.artwork_fetched(&logo, &hash, Some(1000), Some(387), None).await.unwrap());
     }
 
     /// Reads the tone of the logos kept without one, as the artwork job

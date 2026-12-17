@@ -1020,7 +1020,7 @@ async fn write_provider_artwork(
         *next += 1;
         // A logo's place in the provider's order, and its tier: what its
         // rank is made from ([`rank_logos`]).
-        let tier = picture.tier.filter(|_| picture.kind == "logo").map(i64::from);
+        let tier = picture.tier.map(i64::from);
         let listed = tier.map(|_| rank);
         let kept = sqlx::query!(
             "UPDATE artwork SET rank = ?5, language = ?4, tier = ?8, listed = ?9,
@@ -1115,7 +1115,7 @@ pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid
                                   ROW_NUMBER() OVER (PARTITION BY tier ORDER BY listed, id) - 1 AS place
                            FROM artwork
                            WHERE work_id = ?1 AND kind = 'logo' AND source = 'provider'
-                             AND listed IS NOT NULL AND tier IS NOT NULL))) AS ranked
+                             AND listed IS NOT NULL))) AS ranked
          WHERE id = ranked.this",
         work,
         LOGOS_TRIED

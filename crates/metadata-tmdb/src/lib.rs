@@ -800,12 +800,10 @@ impl Image {
     /// with its see-through parts kept, as only JPEG, PNG, WebP and GIF
     /// are kept. `None` for a path that isn't a picture's.
     fn logo_path(&self) -> Option<String> {
-        // A picture's path is ASCII: cut anywhere.
         let path = self.file_path.as_deref().filter(|p| is_picture_path(p))?;
-        Some(match path.len().checked_sub(4).and_then(|at| Some((at, path.get(at..)?))) {
-            Some((at, ext)) if ext.eq_ignore_ascii_case(".svg") => format!("{}.png", &path[..at]),
-            _ => path.to_owned(),
-        })
+        // A picture's path is ASCII, so cut anywhere.
+        let stem = path.len().saturating_sub(4);
+        Some(if path[stem..].eq_ignore_ascii_case(".svg") { format!("{}.png", &path[..stem]) } else { path.to_owned() })
     }
 }
 

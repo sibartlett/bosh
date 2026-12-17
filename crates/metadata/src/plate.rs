@@ -180,7 +180,7 @@ const LIGHT_FROM: f32 = 0.55;
 const DARK_TO: f32 = 0.05;
 
 /// Relative luminance (WCAG) of an sRGB color.
-pub(crate) fn luminance(r: u8, g: u8, b: u8) -> f32 {
+fn luminance(r: u8, g: u8, b: u8) -> f32 {
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
@@ -211,13 +211,7 @@ mod tests {
         pixels
     }
 
-    fn png(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
-        let mut out = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(pixels, w, h, image::ExtendedColorType::Rgba8)
-            .unwrap();
-        out
-    }
+    use crate::picture::tests::rgba_png as png;
     use image::ImageEncoder;
 
     #[test]

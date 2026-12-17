@@ -139,6 +139,16 @@ fn webp(bytes: &[u8]) -> Option<(u32, u32)> {
 pub(crate) mod tests {
     use super::*;
 
+    /// A whole RGBA PNG of `w` by `h` `pixels`.
+    pub(crate) fn rgba_png(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(pixels, w, h, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        out
+    }
+
     /// A PNG header of `width` by `height`.
     pub(crate) fn png_of(width: u32, height: u32) -> Vec<u8> {
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();

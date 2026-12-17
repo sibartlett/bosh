@@ -69,11 +69,10 @@ pub(crate) async fn logo_of(
     work: Uuid,
 ) -> Result<(Option<PictureInfo>, Option<LogoTone>), catalog::CatalogError> {
     let Some(picture) = catalog.chosen_picture(work, "logo").await? else { return Ok((None, None)) };
-    let tone = match picture.tone.as_deref() {
-        Some("light") => Some(LogoTone::Light),
-        Some("dark") => Some(LogoTone::Dark),
-        _ => None,
-    };
+    let tone = picture.tone.as_deref().and_then(metadata::tone::Tone::named).map(|tone| match tone {
+        metadata::tone::Tone::Light => LogoTone::Light,
+        metadata::tone::Tone::Dark => LogoTone::Dark,
+    });
     Ok((Some(PictureInfo::new(work, picture)), tone))
 }
 

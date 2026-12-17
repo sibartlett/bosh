@@ -272,22 +272,11 @@ impl Catalog {
             .collect())
     }
 
-    /// `picture` was fetched into the blob store as `hash`. `false`,
-    /// writing nothing, when the row changed or went since it was read.
+    /// `picture` was fetched into the blob store as `hash`, a logo with
+    /// its `tone` read (`light` or `dark`), by which a provider's logos are
+    /// ranked again before the best takes over. `false`, writing nothing,
+    /// when the row changed or went since it was read.
     pub async fn artwork_fetched(
-        &self,
-        picture: &ToFetch,
-        hash: &str,
-        width: Option<u32>,
-        height: Option<u32>,
-    ) -> Result<bool, CatalogError> {
-        self.artwork_fetched_toned(picture, hash, width, height, None).await
-    }
-
-    /// [`Catalog::artwork_fetched`], for a logo with its `tone` read
-    /// (`light` or `dark`): a provider's logos are ranked again by it
-    /// before the best takes over.
-    pub async fn artwork_fetched_toned(
         &self,
         picture: &ToFetch,
         hash: &str,
@@ -327,7 +316,7 @@ impl Catalog {
             tx.commit().await?;
             return Ok(true);
         };
-        if picture.kind == "logo" {
+        if tone.is_some() {
             crate::matched::rank_logos(&mut tx, work).await?;
         }
         take_over(&mut tx, work, &picture.kind).await?;
