@@ -347,7 +347,7 @@ async fn show(
         None => None,
     };
     let (logo, logo_tone) = logo_of(catalog, id).await?;
-    let formats = FormatsInfo::of_show(catalog.show_formats(access, id).await?);
+    let formats = FormatsInfo::of_show(catalog.show_formats(access, id).await?, page.original_language.as_deref());
     Ok(Some(ShowDetail {
         formats,
         episodes,

@@ -2223,7 +2223,8 @@ fn plan(
     if addressed.contains(&copy.id) {
         return Err(DownloadError::NotOffered("at_an_address"));
     }
-    let media = offered(copy).map_err(DownloadError::NotOffered)?;
+    let mut media = offered(copy).map_err(DownloadError::NotOffered)?;
+    crate::original::mark(&mut media, work.original_language.as_deref());
     let video = media.video();
     let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
     let audio = ask

@@ -4332,6 +4332,7 @@ fn candidates<'a>(
             let mut media: Option<MediaInfo> = part.probe.as_deref().and_then(|probe| serde_json::from_str(probe).ok());
             if let Some(media) = media.as_mut() {
                 sidecars::join(media, &part.subtitles);
+                crate::original::mark(media, work.original_language.as_deref());
             }
             media
         });

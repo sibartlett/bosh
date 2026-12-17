@@ -1010,7 +1010,9 @@ What it shows and in what order comes with the work from the server:
     details, not this line.
   - **Picture and sound** says, for everyone, what the library holds:
     each copy's resolution and HDR, best first, the languages of its
-    audio (the one its file marks original first, then the default,
+    audio (the original first, as [playback.md](playback.md#audio)
+    finds it: the one its file marks, else the one in the work's original
+    language; then the default,
     then by place in the file, a film's newest copy first) and audio
     description ("4K HDR, 1080p · French and English 5.1 · Audio
     description"), as the server sums them up: a film's from its copies (`formats` on `GET /works/{id}`), a show's from
@@ -1274,7 +1276,9 @@ reports what it sees and does what the server answers.
   language, then its title where that isn't the language's name in any
   case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)), then
   the marks its title doesn't already say: audio description,
-  commentary, hearing impaired (SDH, for subtitles), original
+  commentary, hearing impaired (SDH, for subtitles), original (the
+  file's mark, else the work's original language, as
+  [playback.md](playback.md#audio) finds it)
   ("English 5.1 · Audio description"; [scanning.md](scanning.md#reading-a-file)). The server
   reads the titles and names those marks, in order, in each track's
   `label_marks`, so a client holds no title rules of its own; How it

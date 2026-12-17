@@ -467,7 +467,13 @@ async fn audio_asked(
     };
     let wanted = jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await;
     let languages = wanted.audio.languages(found.original_language.as_deref());
-    let listed = playback::offered::offer(copy, &playback::subtitles::Wanted::Off, &languages).audio_plays;
+    let listed = playback::offered::offer(
+        copy,
+        &playback::subtitles::Wanted::Off,
+        &languages,
+        found.original_language.as_deref(),
+    )
+    .audio_plays;
     (listed != Some(index)).then_some(index)
 }
 
@@ -622,7 +628,16 @@ async fn playback_info(
     };
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
-    let mut source = media_source(&jellyfin, &caller, &found.title, work, copy, &[], &playback::subtitles::Wanted::Off);
+    let mut source = media_source(
+        &jellyfin,
+        &caller,
+        &found.title,
+        work,
+        copy,
+        &[],
+        &playback::subtitles::Wanted::Off,
+        found.original_language.as_deref(),
+    );
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;

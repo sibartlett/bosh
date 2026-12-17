@@ -1965,7 +1965,10 @@ async fn sources(
     let sources: Vec<MediaSource> = full
         .copies
         .iter()
-        .map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio, &subtitles))
+        .map(|copy| {
+            let original = full.original_language.as_deref();
+            media_source(jellyfin, caller, &full.title, work, copy, &audio, &subtitles, original)
+        })
         .collect();
     if let Some(first) = sources.first() {
         item.path = Some(first.path.clone());
@@ -2087,6 +2090,7 @@ pub(crate) fn media_source(
     copy: &CopyToPlay,
     audio_languages: &[String],
     subtitles: &playback::subtitles::Wanted,
+    original_language: Option<&str>,
 ) -> MediaSource {
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
@@ -2096,6 +2100,7 @@ pub(crate) fn media_source(
     // numbers them.
     if let (Some(info), Some(part)) = (info.as_mut(), part) {
         playback::sidecars::join(info, &part.subtitles);
+        playback::original::mark(info, original_language);
     }
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
     let (audio, subtitle) =

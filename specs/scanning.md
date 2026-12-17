@@ -324,7 +324,9 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   A track whose title names it counts too, whatever read it: "Audio
   Description" or "Descriptive audio", "Commentary", the word `SDH` or
   "Hearing Impaired" (or hyphenated) or "Hard of Hearing". The original language has no such title ("Original
-  Score" isn't one), so only its mark counts. The prober's version went
+  Score" isn't one), so only its mark counts; where a file marks none,
+  playback takes the work's original language for it
+  ([playback.md](playback.md#audio)). The prober's version went
   up for the marks (2), so files that only a mark names are found as every
   file is probed again in the background, once for all four, as for any
   better prober ([catalog.md](catalog.md#files)).
