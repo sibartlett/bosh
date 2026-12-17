@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", kind, source, language, blob, url, width, height, chosen AS \"chosen!: bool\"\n               FROM artwork WHERE work_id = ?1\n               ORDER BY kind, source = 'owner' DESC, source = 'local' DESC, rank, id",
+  "query": "SELECT id AS \"id!: Uuid\", kind, source, language, blob, url, width, height, tone,\n                      chosen AS \"chosen!: bool\"\n               FROM artwork WHERE id = ?1 AND work_id = ?2",
   "describe": {
     "columns": [
       {
@@ -92,8 +92,19 @@
         }
       },
       {
-        "name": "chosen!: bool",
+        "name": "tone",
         "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "tone"
+          }
+        }
+      },
+      {
+        "name": "chosen!: bool",
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -115,8 +126,9 @@
       true,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "0c380efc8f74b067ae0b209d645820930bbb63171eb10e4119514754bb0726bc"
+  "hash": "6b8f40d86c0830131c20f52811e07a6b634fabdf6f59a4ed4c3d61c54f546107"
 }

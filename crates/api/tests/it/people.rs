@@ -373,8 +373,8 @@ async fn an_administrator_chooses_artwork_and_scans_the_folder() {
     assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
     let choices = s.json(OWNER, Method::GET, &uri, None).await;
     assert_eq!(choices["kinds"][1]["by_owner"], true);
-    let other = s.send(Some(OWNER), Method::PUT, &format!("{uri}/logo"), Some(json!({ "option": null }))).await;
-    assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters and backdrops");
+    let other = s.send(Some(OWNER), Method::PUT, &format!("{uri}/thumb"), Some(json!({ "option": null }))).await;
+    assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters, backdrops and logos");
 
     let scan = s.send(Some(OWNER), Method::POST, &format!("/api/v1/works/{}/scan", s.heat), None).await;
     assert_eq!(scan.status(), StatusCode::ACCEPTED);
@@ -403,8 +403,8 @@ async fn an_administrator_chooses_a_poster_and_backdrop_together_or_neither() {
     let choices = s.json(OWNER, Method::GET, &uri, None).await;
     assert_eq!(choices["kinds"][0]["by_owner"], false, "the poster wasn't chosen");
     assert_eq!(choices["kinds"][1]["by_owner"], false);
-    let other = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "logo": null } }))).await;
-    assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters and backdrops");
+    let other = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "thumb": null } }))).await;
+    assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters, backdrops and logos");
     let empty = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": {} }))).await;
     assert_eq!(empty.status(), StatusCode::NO_CONTENT, "nothing to choose");
     let none = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "pick": 1 }))).await;

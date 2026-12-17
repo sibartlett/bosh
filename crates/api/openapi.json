@@ -22783,7 +22783,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "A work's posters and backdrops to choose from.",
+        "summary": "A work's posters, backdrops and logos to choose from.",
         "operationId": "list_work_artwork",
         "parameters": [
           {
@@ -23119,7 +23119,7 @@
           {
             "name": "kind",
             "in": "path",
-            "description": "`poster` or `backdrop`",
+            "description": "`poster`, `backdrop` or `logo`",
             "required": true,
             "schema": {
               "type": "string"
@@ -25571,13 +25571,12 @@
         "properties": {
           "choose": {
             "type": "object",
-            "description": "Each kind (`poster`, `backdrop`) to its picture's id, as the work's\npictures list it, or null to let the server choose again.",
+            "description": "Each kind (`poster`, `backdrop`, `logo`) to its picture's id, as the\nwork's pictures list it, null to let the server choose again, or\n`\"none\"` for no logo (the title shows as text).",
             "additionalProperties": {
               "type": [
                 "string",
                 "null"
-              ],
-              "format": "uuid"
+              ]
             },
             "propertyNames": {
               "type": "string"
@@ -25611,7 +25610,7 @@
             "items": {
               "$ref": "#/components/schemas/ArtworkKind"
             },
-            "description": "Posters, then backdrops."
+            "description": "Posters, then backdrops, then logos."
           }
         }
       },
@@ -25663,7 +25662,11 @@
           },
           "kind": {
             "type": "string",
-            "description": "`poster` or `backdrop`."
+            "description": "`poster`, `backdrop` or `logo`."
+          },
+          "none": {
+            "type": "boolean",
+            "description": "An administrator chose none of this kind (a logo: the title shows\nas text); then no option is chosen."
           },
           "options": {
             "type": "array",
@@ -25714,6 +25717,17 @@
           "source": {
             "type": "string",
             "description": "`local` (beside the file), `embedded`, `provider` or `generated`; `owner`\nfor a choice whose picture the work no longer lists."
+          },
+          "tone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogoTone",
+                "description": "A logo's tone, once read: over dark art a client shows the title as\ntext in place of a `dark` one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "width": {
             "type": [
@@ -45215,7 +45229,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/EpisodeCard",
-                "description": "An episode's place in its show, for a card that names it (\"S5 E4 ·\nMissiles\"). Its `poster` and `backdrop` are its show's."
+                "description": "An episode's place in its show, for a card that names it (\"S5 E4 ·\nMissiles\"). Its `poster`, `backdrop` and `logo` are its show's."
               },
               {
                 "type": "null"
@@ -45252,6 +45266,28 @@
           "listable": {
             "type": "boolean",
             "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
+          },
+          "logo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its title logo (catalog.md#artwork), once chosen and fetched: in\nrows that show a backdrop, where the title sits over art."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logo_tone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogoTone",
+                "description": "Its logo's tone, once read: over dark art, a client shows the title\nas text in place of a `dark` logo."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "origin": {
             "type": "string",

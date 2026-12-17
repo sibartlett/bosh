@@ -70,6 +70,20 @@ pub struct ArtworkOption {
     pub by_owner: bool,
     /// Where it can be fetched from, if it isn't yet.
     pub url: Option<String>,
+    /// A logo's tone, `light` or `dark`, once it's read.
+    pub tone: Option<String>,
+}
+
+/// What an administrator chooses for a kind of picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtworkChoice {
+    /// The owner's choice cleared: chosen as catalog.md#artwork says.
+    Automatic,
+    /// One of the work's pictures, by its id.
+    Picture(Uuid),
+    /// No picture at all, kept through refreshes: a work with no logo
+    /// shows its title as text.
+    Nothing,
 }
 
 impl Catalog {
@@ -248,7 +262,8 @@ impl Catalog {
     /// rank), the owner's own choice shown as the picture it copied.
     pub async fn artwork_options(&self, work: Uuid, kinds: &[&str]) -> Result<Vec<ArtworkOption>, CatalogError> {
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, chosen AS "chosen!: bool"
+            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, tone,
+                      chosen AS "chosen!: bool"
                FROM artwork WHERE work_id = ?1
                ORDER BY kind, source = 'owner' DESC, source = 'local' DESC, rank, id"#,
             work
@@ -276,6 +291,7 @@ impl Catalog {
                     chosen: true,
                     by_owner: true,
                     url: row.url,
+                    tone: row.tone,
                 });
                 continue;
             }
@@ -294,12 +310,17 @@ impl Catalog {
                 chosen: if owner.is_some() { same } else { row.chosen },
                 by_owner: same,
                 url: row.url,
+                tone: row.tone,
             });
         }
         // A choice whose picture the work no longer lists (another match,
         // or the provider dropped it) is listed itself, so it can be
-        // seen, and the choice given back.
+        // seen, and the choice given back. The owner's choice of none has
+        // no picture: [`Catalog::chose_nothing`] says it.
         for owned in chosen_by_owner {
+            if owned.hash.is_none() && owned.url.is_none() {
+                continue;
+            }
             if !options.iter().any(|o| o.kind == owned.kind && o.by_owner) {
                 let at = options.iter().position(|o| o.kind == owned.kind).unwrap_or(options.len());
                 options.insert(at, owned);
@@ -308,17 +329,28 @@ impl Catalog {
         Ok(options)
     }
 
+    /// The kinds of `work`'s pictures the owner chose to have none of.
+    pub async fn chose_nothing(&self, work: Uuid) -> Result<Vec<String>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT kind FROM artwork WHERE work_id = ?1 AND source = 'owner' AND blob IS NULL AND url IS NULL",
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// Chooses `option` as `work`'s picture of `kind`, or with `None`
     /// clears the owner's choice, so the picture is chosen as
     /// catalog.md#artwork says. False if the work has no such picture.
     pub async fn choose_artwork(&self, work: Uuid, kind: &str, option: Option<Uuid>) -> Result<bool, CatalogError> {
-        self.choose_artworks(work, &[(kind, option)]).await
+        let choice = option.map_or(ArtworkChoice::Automatic, ArtworkChoice::Picture);
+        self.choose_artworks(work, &[(kind, choice)]).await
     }
 
-    /// Makes each of `choices` (a kind, and its picture or `None`) as
+    /// Makes each of `choices` (a kind, and what's chosen for it) as
     /// [`Catalog::choose_artwork`] does, all or none: false, with nothing
     /// changed, if the work has no such picture for any of them.
-    pub async fn choose_artworks(&self, work: Uuid, choices: &[(&str, Option<Uuid>)]) -> Result<bool, CatalogError> {
+    pub async fn choose_artworks(&self, work: Uuid, choices: &[(&str, ArtworkChoice)]) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, work)
             .fetch_optional(&mut *tx)
@@ -351,9 +383,27 @@ impl Catalog {
         tx: &mut Transaction<'static, Sqlite>,
         work: Uuid,
         kind: &str,
-        option: Option<Uuid>,
+        choice: ArtworkChoice,
     ) -> Result<bool, CatalogError> {
-        if let Some(option) = option {
+        if choice == ArtworkChoice::Nothing {
+            // A row of the owner's with no picture: shown as none, and
+            // never fetched, nor replaced by a refresh or local artwork.
+            sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
+                .execute(&mut **tx)
+                .await?;
+            let id = self.context.new_id();
+            sqlx::query!(
+                "INSERT INTO artwork (id, work_id, kind, source, rank, chosen) VALUES (?1, ?2, ?3, 'owner', 0, 1)",
+                id,
+                work,
+                kind
+            )
+            .execute(&mut **tx)
+            .await?;
+        } else if let ArtworkChoice::Picture(option) = choice {
             let Some(picture) = sqlx::query!(
                 "SELECT url, blob, width, height, language, tone FROM artwork
                  WHERE id = ?1 AND work_id = ?2 AND kind = ?3 AND source != 'owner'",
@@ -417,7 +467,8 @@ impl Catalog {
     /// if it isn't yet.
     pub async fn artwork_option(&self, work: Uuid, id: Uuid) -> Result<Option<ArtworkOption>, CatalogError> {
         let row = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, chosen AS "chosen!: bool"
+            r#"SELECT id AS "id!: Uuid", kind, source, language, blob, url, width, height, tone,
+                      chosen AS "chosen!: bool"
                FROM artwork WHERE id = ?1 AND work_id = ?2"#,
             id,
             work
@@ -435,6 +486,7 @@ impl Catalog {
             height: row.height,
             chosen: row.chosen,
             url: row.url,
+            tone: row.tone,
         }))
     }
 
