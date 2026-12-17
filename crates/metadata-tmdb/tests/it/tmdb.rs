@@ -120,6 +120,49 @@ async fn tmdb_down_is_a_failure_worth_trying_again() {
     assert!(!err.to_string().contains(KEY), "the key is never in an error");
 }
 
+/// Logos with none in English: the original language's are asked apart.
+const NO_ENGLISH: &[(&str, Option<&str>)] = &[("none.png", None), ("ja.png", Some("ja"))];
+
+#[tokio::test]
+async fn original_language_logos_are_asked_apart_and_a_failure_that_may_pass_fails_the_work() {
+    let fake = FakeTmdb::start(
+        KEY,
+        vec![FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(1, "Ran", "1985-06-01") }],
+    )
+    .await;
+    fake.add_show(FakeShow { logos: NO_ENGLISH, original_language: "ja", ..FakeShow::new(2, "Shogun", "2024-02-27") });
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let logos = |pictures: &[metadata_api::Picture]| -> Vec<String> {
+        pictures.iter().filter(|p| p.kind == "logo").map(|p| p.url.rsplit('/').next().unwrap().to_owned()).collect()
+    };
+    assert_eq!(logos(&tmdb.movie("1", "en-US").await.unwrap().unwrap().pictures), ["ja.png", "none.png"]);
+    assert_eq!(logos(&tmdb.show("2", "en-US").await.unwrap().unwrap().pictures), ["ja.png", "none.png"]);
+
+    // A refresh keeps what it has and tries again.
+    fake.fail_images("movie", "1");
+    fake.fail_images("tv", "2");
+    let err = tmdb.movie("1", "en-US").await.unwrap_err();
+    assert!(matches!(err, metadata_api::ProviderError::Unavailable(_)), "{err:?}");
+    let err = tmdb.show("2", "en-US").await.unwrap_err();
+    assert!(matches!(err, metadata_api::ProviderError::Unavailable(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn unreadable_original_language_logos_are_left_out() {
+    let fake = FakeTmdb::start(
+        KEY,
+        vec![FakeMovie { logos: NO_ENGLISH, original_language: "ja", ..FakeMovie::new(1, "Ran", "1985-06-01") }],
+    )
+    .await;
+    fake.garble_images("movie", "1");
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let movie = tmdb.movie("1", "en-US").await.unwrap().unwrap();
+    let logos: Vec<&str> = movie.pictures.iter().filter(|p| p.kind == "logo").map(|p| p.url.as_str()).collect();
+    assert_eq!(logos, ["https://image.tmdb.org/t/p/w500/none.png"]);
+}
+
 #[tokio::test]
 async fn a_shows_seasons_come_twenty_a_request() {
     let fake = FakeTmdb::start(KEY, Vec::new()).await;

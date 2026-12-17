@@ -211,8 +211,9 @@ struct State {
     garbled: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` fails, as a server in trouble does.
     failing: Mutex<Vec<String>>,
-    /// Ids whose `movie/{id}/images` and `tv/{id}/images` fail so.
-    failing_images: Mutex<Vec<String>>,
+    /// `movie/{id}` and `tv/{id}` whose `images` fail so (`true`), or
+    /// answer in a shape that can't be read.
+    failing_images: Mutex<Vec<(String, bool)>>,
     /// Films a collection lists that no fake movie is: (collection, id,
     /// title, date).
     unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
@@ -319,10 +320,16 @@ impl FakeTmdb {
         self.state.failing.lock().unwrap().push(id.to_owned());
     }
 
-    /// From now on, `movie/{id}/images` and `tv/{id}/images` fail for `id`
-    /// with a 500.
-    pub fn fail_images(&self, id: &str) {
-        self.state.failing_images.lock().unwrap().push(id.to_owned());
+    /// From now on, `{kind}/{id}/images` (`movie` or `tv`) fails with a
+    /// 500.
+    pub fn fail_images(&self, kind: &str, id: &str) {
+        self.state.failing_images.lock().unwrap().push((format!("{kind}/{id}"), true));
+    }
+
+    /// From now on, `{kind}/{id}/images` answers in a shape that can't be
+    /// read.
+    pub fn garble_images(&self, kind: &str, id: &str) {
+        self.state.failing_images.lock().unwrap().push((format!("{kind}/{id}"), false));
     }
 
     /// From now on, it knows `show` too, in place of one with its id.
@@ -379,8 +386,20 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             }
             None => not_found(),
         },
-        ["3", "movie" | "tv", id, "images"] if state.failing_images.lock().unwrap().iter().any(|f| f == id) => {
-            (500, json!({"status_code": 11, "status_message": "Internal error."}))
+        ["3", kind @ ("movie" | "tv"), id, "images"]
+            if let Some(fails) = state
+                .failing_images
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(f, _)| *f == format!("{kind}/{id}"))
+                .map(|(_, fails)| *fails) =>
+        {
+            if fails {
+                (500, json!({"status_code": 11, "status_message": "Internal error."}))
+            } else {
+                (200, json!({"logos": 7}))
+            }
         }
         ["3", "movie", id, "images"] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
             Some(movie) => (200, images(movie.id, movie.logos, query("include_image_language").as_deref())),

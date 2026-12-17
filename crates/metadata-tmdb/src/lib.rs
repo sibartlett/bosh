@@ -315,8 +315,9 @@ impl Client {
     /// logos in that language added to `images` (catalog.md#artwork):
     /// those at `path` (`movie/{id}/images`), asked for only when its own
     /// answer has no logo in the library's language (`primary`) and didn't
-    /// ask for the original's (`asked`). They're a second choice, so none
-    /// are added when they can't be had, and the work still comes.
+    /// ask for the original's (`asked`). None are added when their answer
+    /// can't be read; a failure that may pass fails the work, as any of its
+    /// requests does, so a refresh keeps what it has and tries again.
     async fn with_original_logos(
         &self,
         path: &[&str],
@@ -324,18 +325,19 @@ impl Client {
         primary: &str,
         asked: &str,
         images: &mut Option<Images>,
-    ) -> Option<String> {
+    ) -> Result<Option<String>, ProviderError> {
         let original = image_language(original);
         let has_own = images.as_ref().is_some_and(|images| {
             images.logos.iter().any(|logo| logo.iso_639_1.as_deref() == Some(primary) && logo.is_usable())
         });
-        if !has_own
-            && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o))
-            && let Ok(Some(found)) = self.get_json::<Images>(path, &[("include_image_language", language)]).await
-        {
-            images.get_or_insert_default().logos.extend(found.logos);
+        if !has_own && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o)) {
+            match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
+                Ok(found) => images.get_or_insert_default().logos.extend(found.map(|f| f.logos).unwrap_or_default()),
+                Err(ProviderError::Malformed(_)) => {}
+                Err(err) => return Err(err),
+            }
         }
-        original
+        Ok(original)
     }
 }
 
@@ -361,7 +363,7 @@ impl MetadataProvider for Client {
             let path = ["movie", id, "images"];
             let original = self
                 .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
-                .await;
+                .await?;
             Ok(Some(found.into_movie(primary, original.as_deref())))
         })
     }
@@ -439,7 +441,7 @@ impl MetadataProvider for Client {
             let path = ["tv", id, "images"];
             let original = self
                 .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
-                .await;
+                .await?;
             Ok(Some(found.into_show(primary, original.as_deref())))
         })
     }

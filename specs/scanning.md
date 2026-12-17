@@ -869,9 +869,9 @@ For an identified work, in the library's language and country
   500 pixels wide). Logos carry words, so theirs go in the library's
   language, then the work's original language, then any (without text
   among them, in TMDB's order). The original language's are asked for
-  in a request of their own when the work's answer has no logo in the
-  library's language and didn't include them; they're a second choice,
-  so the work comes without them when they can't be had.
+  in a request of their own when the work's answer has no logo that can
+  be kept in the library's language and didn't include them; the work
+  comes without them when that answer can't be read.
   An SVG logo is left out: TMDB serves it as it is at every size, and
   only JPEG, PNG, WebP and GIF are kept.
 - **Box sets** from TMDB for movies (`/collection/{id}`), with every

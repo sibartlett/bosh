@@ -64,10 +64,11 @@ fn see_through(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// A movie library in English with Heat (a `clearlogo.png` in its folder,
-/// and [`LOGOS`]), Ronin and The Raid (made in Japanese, for the test,
-/// with [`NO_ENGLISH`]; The Raid's Japanese logos can't be had), and a show
-/// library in French with Severance (made in Japanese too, [`NO_FRENCH`]),
-/// all matched on TMDB.
+/// and [`LOGOS`]), Ronin and The Raid (with [`NO_ENGLISH`]; The Raid's
+/// Japanese logos can't be read), and a show library in French with
+/// Severance ([`NO_FRENCH`]), Bluey ([`LOGOS`]) and Dark ([`NO_FRENCH`],
+/// its Japanese logos can't be read), all matched on TMDB. Each is made in
+/// Japanese, for the test, so the library's language never is.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -82,12 +83,15 @@ async fn server() -> Server {
         ],
     )
     .await;
-    fake.fail_images("94329");
-    fake.add_show(FakeShow {
-        logos: NO_FRENCH,
-        original_language: "ja",
-        ..FakeShow::new(95396, "Severance", "2022-02-18").with_season(1, 1)
-    });
+    fake.garble_images("movie", "94329");
+    fake.garble_images("tv", "70523");
+    for (id, name, logos) in [(95396, "Severance", NO_FRENCH), (82728, "Bluey", LOGOS), (70523, "Dark", NO_FRENCH)] {
+        fake.add_show(FakeShow {
+            logos,
+            original_language: "ja",
+            ..FakeShow::new(id, name, "2018-10-01").with_season(1, 1)
+        });
+    }
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     registry.register(Arc::new(metadata_tmdb::Tmdb::at(fake.api()))).unwrap();
@@ -146,25 +150,27 @@ async fn server() -> Server {
         })
         .await
         .unwrap();
-    let part = NewPart {
-        file: FileFacts {
-            path: "Severance/Season 1/Severance S01E01.mkv".into(),
-            size: 1,
-            modified: None,
-            version: None,
-            fingerprint: None,
-        },
-        position: 0,
-    };
-    let guess = Guess {
-        kind: "episode",
-        title: "Severance".into(),
-        year: None,
-        ids: Vec::new(),
-        edition: None,
-        episode: Some(catalog::EpisodeGuess { season: Some(1), numbers: vec![1], ..Default::default() }),
-    };
-    catalog.add_copy(shows.locations[0].id, vec![part], &guess).await.unwrap();
+    for (n, show) in ["Severance", "Bluey", "Dark"].into_iter().enumerate() {
+        let part = NewPart {
+            file: FileFacts {
+                path: format!("{show}/Season 1/{show} S01E01.mkv"),
+                size: i64::try_from(n).unwrap() + 1,
+                modified: None,
+                version: None,
+                fingerprint: None,
+            },
+            position: 0,
+        };
+        let guess = Guess {
+            kind: "episode",
+            title: show.into(),
+            year: None,
+            ids: Vec::new(),
+            edition: None,
+            episode: Some(catalog::EpisodeGuess { season: Some(1), numbers: vec![1], ..Default::default() }),
+        };
+        catalog.add_copy(shows.locations[0].id, vec![part], &guess).await.unwrap();
+    }
 
     let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
     for library in [movies.library.id, shows.library.id] {
@@ -246,7 +252,7 @@ async fn a_movies_logo_comes_in_the_librarys_language_then_its_own_and_is_served
     assert!(s.fake.paths().contains(&"/3/movie/8195/images".to_owned()), "its own language's logos asked for");
     let heat = s.work("Heat").await;
     assert!(!s.fake.paths().contains(&"/3/movie/949/images".to_owned()), "it has an English one");
-    // The Raid's Japanese logos can't be had: it comes without them.
+    // The Raid's Japanese logos can't be read: it comes without them.
     let raid = s.work("The Raid").await;
     assert!(s.fake.paths().contains(&"/3/movie/94329/images".to_owned()));
     assert_eq!(s.logos(raid).await, tmdb(&["logo-none.png"]));
@@ -271,6 +277,14 @@ async fn a_shows_logo_comes_in_the_librarys_language_then_its_own_then_any() {
     // them.
     assert_eq!(s.logos(severance).await, tmdb(&["logo-ja.png", "logo-en.png", "logo-none.png"]));
     assert!(s.fake.paths().contains(&"/3/tv/95396/images".to_owned()));
+    // Bluey has a French one, so its Japanese ones aren't asked for.
+    let bluey = s.work("Bluey").await;
+    assert!(!s.fake.paths().contains(&"/3/tv/82728/images".to_owned()));
+    assert_eq!(s.logos(bluey).await, tmdb(&["logo-fr.png", "logo-none.png", "logo-en.png"]));
+    // Dark's Japanese ones can't be read: it comes without them.
+    let dark = s.work("Dark").await;
+    assert!(s.fake.paths().contains(&"/3/tv/70523/images".to_owned()));
+    assert_eq!(s.logos(dark).await, tmdb(&["logo-en.png", "logo-none.png"]));
     s.fetch_logo(severance, see_through(1000, 387)).await;
     served_with_its_see_through_parts(&s, severance).await;
 }
