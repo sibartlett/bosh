@@ -6,6 +6,12 @@
   "watched": "Watched",
   "fromStartOf": "Play {{title}} from the start",
   "synopsis": "Synopsis",
+  "story": {
+    "more": "More of the story",
+    "less": "Less of the story",
+    "moreShort": "More",
+    "lessShort": "Less"
+  },
   "directedBy": "Directed by",
   "andLast": " and ",
   "kinds": {
@@ -168,7 +174,7 @@
     "matchedTo": "Matched to TMDB {{id}}",
     "notMatched": "Not matched to a provider yet",
     "editHint": "Title, summary, genres and more",
-    "artHint": "Poster and backdrop",
+    "artHint": "Poster, backdrop and logo",
     "scan": "Scan its folder",
     "scanHint": "Look for changed or new files now"
   },
@@ -199,18 +205,27 @@
     "kind": "Kind of picture",
     "poster": "Poster",
     "backdrop": "Backdrop",
+    "logo": "Logo",
     "automatic": "Automatic choice",
     "automaticHint": "Bosh chooses, and keeps it up to date",
     "shownNow": "Shown now",
     "noPosters": "No posters yet.",
     "noBackdrops": "No backdrops yet.",
+    "noLogos": "No logos yet.",
+    "noLogo": "No logo",
+    "noLogoHint": "The title as text",
+    "light": "Light",
+    "darkHint": "Dark · over art, the title shows as text",
+    "kinds": {
+      "poster": "poster",
+      "backdrop": "backdrop",
+      "logo": "logo"
+    },
     "saved": "Saved.",
-    "posterShows": "This poster shows for everyone.",
-    "backdropShows": "This backdrop shows for everyone.",
-    "bothShow": "This poster and backdrop show for everyone.",
-    "posterAuto": "Bosh chooses the poster again.",
-    "backdropAuto": "Bosh chooses the backdrop again.",
-    "bothAuto": "Bosh chooses the poster and backdrop again.",
+    "shows_one": "This {{pictures}} shows for everyone.",
+    "shows_other": "This {{pictures}} show for everyone.",
+    "auto": "Bosh chooses the {{pictures}} again.",
+    "asText": "The title shows as text for everyone.",
     "discard": "Your changes to {{title}}'s artwork aren't saved."
   },
   "fix": {

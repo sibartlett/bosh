@@ -32,6 +32,7 @@ import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
 import { bindDirection } from "./navigation/direction";
 import { onTv } from "./shell/tv";
+import { drawnLogo, TitleBox } from "./titleLogo";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -325,6 +326,10 @@ type HomeFeature = components["schemas"]["HomeFeature"];
 // ahead are asked for at this size, so they're the same in the cache.
 const backdropSizes = "100vw";
 
+// A slide's logo's laid-out width (DESIGN.md#title-logos), full and compact.
+const logoSizes = "(max-width: 680px) min(80vw, 300px), 500px";
+const compactLogoSizes = "(max-width: 680px) min(80vw, 300px), 440px";
+
 // How long a backdrop, shown or fetched ahead, may keep the next waiting.
 const fetchAheadWait = 10_000;
 
@@ -508,9 +513,13 @@ function HomeCarousel({
             season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
           return (
             <div key={work.id} className="hero-copy" inert={i !== index} aria-hidden={i !== index || undefined}>
-              <h2 className="hero-title">
-                <bdi>{work.title}</bdi>
-              </h2>
+              <TitleBox
+                as="h2"
+                className="hero-title"
+                title={work.title}
+                logo={drawnLogo(work)}
+                sizes={compact ? compactLogoSizes : logoSizes}
+              />
               {facts != null && <p className="film-meta">{facts}</p>}
               {!compact && work.summary && (
                 <p className="summary" dir="auto">

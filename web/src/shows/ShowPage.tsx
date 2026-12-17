@@ -1,8 +1,8 @@
 // A show's page (specs/web.md#a-works-page, DESIGN.md#a-shows-seasons-and-episodes,
-// mockups/web/index.html#show/show-slow-horses): the film page's banner
-// and sheet, with Play naming the next episode ("Resume S5 E4") and its
+// mockups/web/index.html#show/show-slow-horses): the film page's hero and
+// sheet, with Play naming the next episode ("Resume S5 E4") and its
 // episode and time under it, the side facts counting episodes, and then
-// the episodes: seasons as tabs (specials last), each with its summary
+// the episodes: seasons as poster tiles or tabs (specials last), each with its summary
 // and Mark season as watched, and a row for each episode. The season and
 // an episode opened in its row are in the address
 // (`/works/{show}/season-5/episode-4`).
@@ -16,18 +16,19 @@ import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
-import { Icon, kindIcon, Notice, Problem, Skeleton, UndoNote, usePageTitle, type Note } from "../ui";
-import { MissingArt } from "../browse";
+import { Icon, Notice, PHONE, Problem, Skeleton, UndoNote, useMediaQuery, usePageTitle, type Note } from "../ui";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
 import {
+  ActionRow,
   Credits,
-  WorkBanner,
   MoreMenu,
   PlaybackLine,
   shownCopy,
+  RowBreak,
   Unmatched,
   useMe,
+  WorkHero,
   type Chosen,
   type Flash,
 } from "../work";
@@ -108,6 +109,7 @@ function Loaded({
   const needsMatch = useQuery({ ...needsMatchQuery, enabled: admin && unidentified });
   const firstFile = waiting ? needsMatch.data?.items.find((item) => item.id === show.id)?.path : undefined;
   const folder = admin && firstFile ? showFolder(firstFile, folders) : null;
+  const wide = !useMediaQuery(PHONE);
 
   // Next up, as the server has it, and what's coming once the profile is caught up.
   const plays = show.next ?? null;
@@ -215,103 +217,97 @@ function Loaded({
     }
   };
 
+  const actions = (
+    <>
+      {flash && (
+        <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
+      )}
+      <ActionRow>
+        {plays ? (
+          <PlayButton
+            work={plays.id}
+            title={t("player.title", { show: show.title, code, title })}
+            resume={resume}
+            available={show.available}
+            choice={choice}
+            code={going ? code : undefined}
+            note={playNote}
+          />
+        ) : count.here === 0 && !caughtUp ? (
+          <p className="next-note">{t("next.noneHere")}</p>
+        ) : null}
+        {plays && resume && (
+          <FromTheStart
+            work={plays.id}
+            title={t("player.title", { show: show.title, code, title })}
+            label={t("next.fromStartOf", { code })}
+            available={show.available}
+            choice={choice}
+          />
+        )}
+        <RowBreak />
+        <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+        <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+        <MoreMenu
+          work={work}
+          admin={admin}
+          onDone={setFlash}
+          onMarked={setNote}
+          watchItem={(close) =>
+            count.here > 0 ? (
+              <button type="button" onClick={() => void markAll(close)}>
+                <Icon name={allWatched ? "minus" : "check"} />
+                <span>
+                  {allWatched ? t("mark.allAsUnwatched") : t("mark.allAsWatched")}
+                  <small>{t("mark.allHint")}</small>
+                </span>
+              </button>
+            ) : null
+          }
+        />
+        {playsDetail.data && playsDetail.data.copies.length > 0 && (
+          <PlaybackLine
+            work={playsDetail.data}
+            chosen={chosen}
+            plays={pin && pinned ? pinned.id : "best"}
+            onChoose={setChosen}
+            admin={admin}
+            folders={folders}
+          />
+        )}
+        {caughtUp && <p className="next-note">{caughtUp}</p>}
+        <UndoNote className="work-note" note={note} />
+      </ActionRow>
+    </>
+  );
   return (
     <article className="title show-page">
-      <WorkBanner backdrop={show.backdrop} library={show.library} />
+      <WorkHero
+        work={show}
+        wide={wide}
+        facts={
+          <p className="sheet-facts">
+            {facts.map((fact, i) => (
+              <span key={i}>{fact}</span>
+            ))}
+            {show.content_rating && (
+              <span className="sheet-rating" aria-label={t("work:rated", { rating: show.content_rating })}>
+                {show.content_rating}
+              </span>
+            )}
+            {show.genres.length > 0 && <span>{show.genres.join(t("common:list.separator"))}</span>}
+            {allWatched && <span className="watched-mark">{t("work:watched")}</span>}
+          </p>
+        }
+        actions={actions}
+      />
       <div className="film-sheet">
-        <div className="sheet-side">
-          {show.poster ? (
-            <img
-              className="sheet-poster"
-              src={show.poster.address}
-              alt=""
-              width={show.poster.width ?? undefined}
-              height={show.poster.height ?? undefined}
-            />
-          ) : (
-            <MissingArt className="sheet-poster" icon={kindIcon("shows")} />
-          )}
-        </div>
         <div className="sheet-main">
-          <div className="sheet-info">
-            <h1>
-              <bdi>{show.title}</bdi>
-            </h1>
-            <p className="sheet-facts">
-              {facts.map((fact, i) => (
-                <span key={i}>{fact}</span>
-              ))}
-              {show.content_rating && (
-                <span className="sheet-rating" aria-label={t("work:rated", { rating: show.content_rating })}>
-                  {show.content_rating}
-                </span>
-              )}
-              {show.genres.length > 0 && <span>{show.genres.join(t("common:list.separator"))}</span>}
-              {allWatched && <span className="watched-mark">{t("work:watched")}</span>}
-            </p>
-          </div>
-          {flash && (
-            <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
-          )}
-          <div className="sheet-actions">
-            {plays ? (
-              <PlayButton
-                work={plays.id}
-                title={t("player.title", { show: show.title, code, title })}
-                resume={resume}
-                available={show.available}
-                choice={choice}
-                code={going ? code : undefined}
-                note={playNote}
-              />
-            ) : count.here === 0 && !caughtUp ? (
-              <p className="next-note">{t("next.noneHere")}</p>
-            ) : null}
-            {plays && resume && (
-              <FromTheStart
-                work={plays.id}
-                title={t("player.title", { show: show.title, code, title })}
-                label={t("next.fromStartOf", { code })}
-                available={show.available}
-                choice={choice}
-              />
-            )}
-            <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
-            <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
-            <MoreMenu
-              work={work}
-              admin={admin}
-              onDone={setFlash}
-              onMarked={setNote}
-              watchItem={(close) =>
-                count.here > 0 ? (
-                  <button type="button" onClick={() => void markAll(close)}>
-                    <Icon name={allWatched ? "minus" : "check"} />
-                    <span>
-                      {allWatched ? t("mark.allAsUnwatched") : t("mark.allAsWatched")}
-                      <small>{t("mark.allHint")}</small>
-                    </span>
-                  </button>
-                ) : null
-              }
-            />
-            {playsDetail.data && playsDetail.data.copies.length > 0 && (
-              <PlaybackLine
-                work={playsDetail.data}
-                chosen={chosen}
-                plays={pin && pinned ? pinned.id : "best"}
-                onChoose={setChosen}
-                admin={admin}
-                folders={folders}
-              />
-            )}
-            {caughtUp && <p className="next-note">{caughtUp}</p>}
-            <UndoNote className="work-note" note={note} />
-          </div>
+          {!wide && actions}
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
-          {(show.summary || starring.length > 0 || creators.length > 0) && (
+          {((!wide && show.summary) || starring.length > 0 || creators.length > 0) && (
             <section className="sheet-story" aria-label={t("work:synopsis")}>
-              {show.summary && (
+              {!wide && show.summary && (
                 <p className="story" dir="auto">
                   {show.summary}
                 </p>
@@ -321,7 +317,7 @@ function Loaded({
             </section>
           )}
         </div>
-        {/* After the title and the story, as a screen reader reads it; drawn under the poster, or last on a phone. */}
+        {/* After the story, as a screen reader reads it: beside the bylines, or last on a phone. */}
         <dl className="side-facts">
           {folder && (
             <>

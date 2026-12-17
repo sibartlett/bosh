@@ -872,9 +872,9 @@ and its `logo_tone`.
   keeps ([scanning.md](scanning.md#fetching)).
 - **Screen readers** read the heading's text, which stays in the heading
   while the logo shows; the logo's picture is `alt=""`. The carousel's
-  title link keeps its focus ring around the logo; on a TV, focus lands
-  on Details in the carousel and on Play on a work's page, as without
-  one.
+  title isn't a link (Details is), so the logo is no stop; on a TV, focus
+  lands on Details in the carousel and on Play on a work's page, as
+  without one.
 
 ## Libraries
 
