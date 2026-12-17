@@ -1495,9 +1495,10 @@ pub(crate) async fn cards_with(
         .iter()
         .map(|w| if w.kind == "episode" { places.get(&w.id).map_or(w.id, |p| p.show) } else { w.id })
         .collect();
-    let posters = catalog.chosen_pictures(&pictured, "poster").await?;
-    let backdrop = if backdrops { catalog.chosen_pictures(&pictured, "backdrop").await? } else { HashMap::new() };
-    let logos = if backdrops { catalog.chosen_pictures(&pictured, "logo").await? } else { HashMap::new() };
+    let kinds: &[&str] = if backdrops { &["poster", "backdrop", "logo"] } else { &["poster"] };
+    let mut pictures = catalog.chosen_pictures_of(&pictured, kinds).await?.into_iter();
+    let mut kind = || pictures.next().unwrap_or_default();
+    let (posters, backdrop, logos) = (kind(), kind(), kind());
     Ok(works
         .into_iter()
         .zip(pictured)

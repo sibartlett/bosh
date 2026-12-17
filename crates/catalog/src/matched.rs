@@ -1157,8 +1157,8 @@ async fn write_provider_artwork(
             .await?;
         }
     }
-    if kinds.contains_key("logo") {
-        rank_logos(tx, work, now).await?;
+    for kind in kinds.keys() {
+        rank_pictures(tx, work, kind, now).await?;
     }
     // The provider's best is chosen, unless the owner's, a local or the
     // file's own picture is, or one of the provider's that's fetched while
@@ -1191,6 +1191,39 @@ pub(crate) async fn choose_best(
                                 OR (a.blob IS NOT NULL AND (SELECT blob FROM best) IS NULL)))",
         work,
         kind
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Ranks `work`'s provider pictures of `kind` again: logos as
+/// [`rank_logos`] does; any other kind in the provider's order, but for one
+/// that won't come by trying again soon (not there, or not a picture: its
+/// wait, as of `now`, is longer than any passing failure's), which makes
+/// way for the next. Those no longer listed keep their rank ([`UNLISTED`]).
+pub(crate) async fn rank_pictures(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    kind: &str,
+    now: i64,
+) -> Result<(), CatalogError> {
+    if kind == "logo" {
+        return rank_logos(tx, work, now).await;
+    }
+    let passing = now.saturating_add(context::ms(FETCH_AGAIN_AT_MOST));
+    sqlx::query!(
+        "UPDATE artwork SET rank = ranked.n
+         FROM (SELECT id AS this,
+                      ROW_NUMBER() OVER (ORDER BY blob IS NULL AND fetch_retry_at IS NOT NULL AND fetch_retry_at > ?4,
+                                                  rank, id) - 1 AS n
+               FROM artwork
+               WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND rank != ?3) AS ranked
+         WHERE id = ranked.this AND rank != ranked.n",
+        work,
+        kind,
+        UNLISTED,
+        passing
     )
     .execute(&mut **tx)
     .await?;

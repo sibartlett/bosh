@@ -7,11 +7,10 @@
 //! when a library's language or country changes.
 
 use catalog::{Catalog, WithoutRelated};
-use futures_util::{StreamExt, stream};
 use metadata_api::{MetadataProvider, ProviderError};
 use uuid::Uuid;
 
-use crate::{AT_ONCE, BATCH, MatchError, Matched};
+use crate::{BATCH, Batches, MatchError, Matched};
 
 /// A provider's related lists, as the catalog writes them.
 pub(crate) fn of(related: Option<&metadata_api::Related>) -> Option<catalog::Related> {
@@ -32,32 +31,16 @@ pub(crate) async fn relate_in(
     matched: &mut Matched,
 ) -> Result<(), MatchError> {
     let own = provider.provider();
-    let mut after = None;
-    loop {
-        if stop() {
-            matched.stopped = true;
-            return Ok(());
-        }
-        let works = catalog.works_without_related(library, own, after, BATCH).await?;
-        let Some(last) = works.last() else {
-            return Ok(());
-        };
-        after = Some(last.id);
-        let works: &[WithoutRelated] = &works;
-        let answers: Vec<(usize, Result<Option<metadata_api::Related>, ProviderError>)> = stream::iter(0..works.len())
-            .map(|n| async move {
-                match works.get(n) {
-                    Some(work) => (n, provider.related(&work.kind, &work.value).await),
-                    None => (n, Ok(None)),
-                }
-            })
-            .buffer_unordered(AT_ONCE)
-            .collect()
-            .await;
+    let mut batches = Batches::default();
+    let read = |after| catalog.works_without_related(library, own, after, BATCH);
+    let ask = |work: WithoutRelated| async move {
+        let answer = provider.related(&work.kind, &work.value).await;
+        (work, answer)
+    };
+    while let Some(answers) = batches.next(stop, matched, read, |work| work.id, ask).await? {
         let mut failed = None;
         let mut written = Vec::with_capacity(answers.len());
-        for (n, answer) in answers {
-            let Some(work) = works.get(n) else { continue };
+        for (work, answer) in answers {
             let related = match answer {
                 Ok(related) => related,
                 Err(ProviderError::Malformed(why)) => {
@@ -69,7 +52,8 @@ pub(crate) async fn relate_in(
                     continue;
                 }
             };
-            written.push((work.clone(), of(related.as_ref()).unwrap_or_default()));
+            let related = of(related.as_ref()).unwrap_or_default();
+            written.push((work, related));
         }
         if !written.is_empty() {
             matched.related += catalog.write_related_asked(own, &written).await?;
@@ -79,4 +63,5 @@ pub(crate) async fn relate_in(
             return Ok(());
         }
     }
+    Ok(())
 }

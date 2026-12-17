@@ -50,7 +50,7 @@ its episodes' copies the profile may see hold, each different one once:
 their `pictures` (size and dynamic range), their main audio's languages
 and channels (`audio`, neither commentary nor audio description; the
 original's first, the file's mark or else the show's original language,
-then the default's, then by place in the file) and
+then the default's, then by place in the file, the newest copy's first) and
 whether any has an `audio_description`, read from each copy's first file
 in one query, for its page's Picture and sound) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place

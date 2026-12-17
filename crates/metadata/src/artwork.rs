@@ -596,8 +596,7 @@ impl Fetcher {
                 ending = true;
             }
             self.count_outage(&host, &outcome, &mut in_a_row, &mut down);
-            let before = fetched.fetched;
-            match self.write(&picture, outcome, fetched).await {
+            match self.write(&picture, outcome, fetched, owners).await {
                 Ok(true) => tried.push(picture.id),
                 Ok(false) => {}
                 // Those being fetched are still written, if they can be.
@@ -605,9 +604,6 @@ impl Fetcher {
                     failure.get_or_insert(err.into());
                     ending = true;
                 }
-            }
-            if fetched.fetched > before {
-                owners.insert(picture.owner);
             }
             if fetched.slowed || tried.len() >= TRIED_AT_MOST || passed.len() >= PASSED_AT_MOST {
                 ending = true;
@@ -633,20 +629,32 @@ impl Fetcher {
 
     /// Writes what became of `picture`: `true` when it was tried and not
     /// recorded as fetched, and could come back during the run (it failed
-    /// for now, or its row changed meanwhile).
-    async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<bool, CatalogError> {
+    /// for now, or its row changed meanwhile). Its owner joins `owners`,
+    /// those whose pages are told, when what it shows changed.
+    async fn write(
+        &self,
+        picture: &ToFetch,
+        outcome: Outcome,
+        fetched: &mut Fetched,
+        owners: &mut HashSet<ArtworkOwner>,
+    ) -> Result<bool, CatalogError> {
         match outcome {
             Outcome::Kept { hash, width, height, tone } => {
                 let tone = tone.map(crate::tone::Tone::as_str);
                 if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height), tone).await? {
                     fetched.fetched += 1;
+                    owners.insert(picture.owner);
                     return Ok(false);
                 }
                 fetched.stale += 1;
             }
             Outcome::Failed(failure) => {
                 tracing::debug!(owner = %picture.owner, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
-                if self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0 {
+                let later = self.catalog.fetch_later(picture, &failure.why, failure.for_good).await?;
+                if later.shown_changed {
+                    owners.insert(picture.owner);
+                }
+                if later.tries > 0 {
                     fetched.failed += 1;
                     return Ok(!failure.for_good);
                 }

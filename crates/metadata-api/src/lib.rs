@@ -285,6 +285,15 @@ pub trait MetadataProvider: Send + Sync {
     /// The movie with the provider's own `id`; `None` if it has none.
     fn movie<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Movie>>>;
 
+    /// The runtime in minutes of the movie with the provider's own `id`,
+    /// as [`Self::movie`] gives it: what matching tells tied candidates
+    /// apart by. `None` if it has none, or no such movie. A provider that
+    /// can answer with less than the whole movie (its pictures, its
+    /// credits) does.
+    fn movie_runtime<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<u32>>> {
+        Box::pin(async move { Ok(self.movie(id, language).await?.and_then(|movie| movie.runtime)) })
+    }
+
     /// The box set with the provider's own `id`, with its films; `None` if
     /// it has none.
     fn box_set<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<BoxSetFound>>>;

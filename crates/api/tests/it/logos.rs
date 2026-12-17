@@ -56,6 +56,7 @@ struct Server {
     catalog: Catalog,
     blobs: Blobs,
     fake: FakeTmdb,
+    connections: Connections,
 }
 
 /// A PNG of `width` by `height` in gold, see-through on its left half.
@@ -198,9 +199,9 @@ async fn server() -> Server {
     }
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections, jobs, Arc::new(Signed))
+    let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed))
         .with_blobs(blobs.clone());
-    Server { _dir: dir, _media: media, db, api, catalog, blobs, fake }
+    Server { _dir: dir, _media: media, db, api, catalog, blobs, fake, connections }
 }
 
 impl Server {
@@ -432,4 +433,28 @@ async fn an_administrator_chooses_a_logo_or_none_and_the_title_shows_as_text() {
     assert_eq!(s.patch(&uri, json!({ "choose": { "logo": null } })).await, StatusCode::NO_CONTENT);
     let work = s.json(&format!("/api/v1/works/{ronin}")).await;
     assert_eq!(work["logo_tone"], "light", "{work}");
+}
+
+#[tokio::test]
+async fn a_refresh_whose_logos_dont_come_keeps_those_it_has() {
+    let s = server().await;
+    let ronin = s.work("Ronin").await;
+    s.fetch_logo(ronin, see_through(1000, 387)).await;
+    let before = s.logos(ronin).await;
+    assert_eq!(before, tmdb(&["logo-ja.png", "logo-none.png"]));
+    let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM library_works WHERE work_id = ?1")
+        .bind(ronin)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    // Its logos in its own language fail, as a server in trouble does: the
+    // refresh fails, to try again, rather than write Ronin without them.
+    s.fake.fail_images("movie", "8195");
+    let refresher = metadata::refresh::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::refresh::Refreshed::default();
+    let result = refresher.refresh_library(library, None, || false, &mut refreshed).await;
+    assert!(matches!(result, Err(metadata::refresh::RefreshError::Provider(_))), "{result:?}");
+    assert_eq!(s.logos(ronin).await, before, "its logos are kept");
+    let work = s.json(&format!("/api/v1/works/{ronin}")).await;
+    assert!(work["logo"]["address"].is_string(), "and still shown: {work}");
 }

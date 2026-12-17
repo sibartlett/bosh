@@ -83,14 +83,16 @@ fn tagged(code: &str) -> Option<(String, String)> {
         };
         return Some(("por".to_owned(), if region.is_empty() { "br".to_owned() } else { region }));
     }
-    // A language ISO 639-3 names that 639-2 groups, as its group's with it
+    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
+    let code = same.map_or(code, |(_, _, terminology)| terminology);
+    // A language ISO 639-3 names that 639-2 groups (or that 639-1 names
+    // apart from its group, as `nb` is Bokmål), as its group's with it
     // after, as BCP 47 writes it (`zh-yue`): another of the group's to one
     // who wants the group, the closest to one who wants it.
     if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
         return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
     }
-    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
-    Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
+    Some((code.to_owned(), rest.to_owned()))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -304,11 +306,16 @@ const GROUPED: &[(&str, &str)] = &[
     ("arz", "ara"),
     ("ckb", "kur"),
     ("kmr", "kur"),
+    // Norwegian's two written standards, which files name more often than
+    // Norwegian itself, and TMDB never does (it says `no`).
+    ("nob", "nor"),
+    ("nno", "nor"),
 ];
 
 /// The language a group's code means when no other is named, of those in
-/// [`GROUPED`]: as a file or a profile says `zh` for Mandarin.
-const MEANT: &[(&str, &str)] = &[("zho", "cmn"), ("fas", "pes")];
+/// [`GROUPED`]: as a file or a profile says `zh` for Mandarin, and `no`
+/// for Bokmål, which most Norwegian is written in.
+const MEANT: &[(&str, &str)] = &[("zho", "cmn"), ("fas", "pes"), ("nor", "nob")];
 
 #[cfg(test)]
 mod tests {
@@ -406,6 +413,12 @@ mod tests {
         assert!(!heard("yue", "cmn"));
         assert!(!heard("prs", "fa"), "nor Dari");
         assert!(!heard("en", "zh"));
+        for bokmal in ["nob", "nb", "nb-NO", "no-nb"] {
+            assert!(heard(bokmal, "no"), "{bokmal} is what no means");
+            assert!(heard("nor", bokmal), "{bokmal}");
+        }
+        assert!(!heard("nno", "no"), "Nynorsk isn't");
+        assert!(!heard("nn", "nob"));
     }
 
     #[test]
@@ -433,8 +446,15 @@ mod tests {
         assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
         assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
         assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
+        assert_eq!(normalized("nb").as_deref(), Some("nor-nob"), "Bokmål, as its group's");
+        assert_eq!(normalized("nn"), normalized("nno"));
+        assert_eq!(closeness(Some("no"), Some("nob")), Some(0), "another of the group's");
+        assert_eq!(closeness(Some("nb"), Some("nob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
-            assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
+            let grouped = GROUPED.iter().find(|(language, _)| language == terminology);
+            let wanted =
+                grouped.map_or_else(|| (*terminology).to_owned(), |(language, group)| format!("{group}-{language}"));
+            assert_eq!(normalized(two), Some(wanted), "{two}");
         }
     }
 

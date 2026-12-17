@@ -55,6 +55,10 @@ pub struct FakeMovie {
     /// Its logos, in TMDB's order: (file name, language). Only those in
     /// the languages asked for (`include_image_language`) are answered.
     pub logos: &'static [(&'static str, Option<&'static str>)],
+    /// Its audience score, as its details give it: the average rating out
+    /// of 10 (`vote_average`) and how many rated it (`vote_count`); none
+    /// for TMDB's 0 from no one.
+    pub audience: Option<(f64, u32)>,
 }
 
 /// Logos as TMDB lists a work's: one in another language than the
@@ -196,6 +200,7 @@ impl FakeMovie {
             collection: None,
             original_language: "en",
             logos: &[],
+            audience: Some((7.5, 1200)),
         }
     }
 }
@@ -208,6 +213,8 @@ struct State {
     requests: AtomicUsize,
     down: AtomicBool,
     paths: Mutex<Vec<String>>,
+    /// The queries asked with them, in the same order.
+    queries: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` answers can't be read.
     garbled: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` fails, as a server in trouble does.
@@ -248,6 +255,7 @@ impl FakeTmdb {
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
             paths: Mutex::new(Vec::new()),
+            queries: Mutex::new(Vec::new()),
             garbled: Mutex::new(Vec::new()),
             failing: Mutex::new(Vec::new()),
             failing_images: Mutex::new(Vec::new()),
@@ -315,6 +323,14 @@ impl FakeTmdb {
     /// The paths asked for, in order, without their queries.
     pub fn paths(&self) -> Vec<String> {
         self.state.paths.lock().unwrap().clone()
+    }
+
+    /// The queries `path` was asked for with, in order, each as it came
+    /// (`language=en-US&append_to_response=…`), the key left out.
+    pub fn queries(&self, path: &str) -> Vec<String> {
+        let paths = self.state.paths.lock().unwrap();
+        let queries = self.state.queries.lock().unwrap();
+        paths.iter().zip(queries.iter()).filter(|(p, _)| *p == path).map(|(_, q)| q.clone()).collect()
     }
 
     /// From now on, `movie/{id}` answers for `id` in a shape that can't
@@ -386,6 +402,9 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     let target = head.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://fake{target}")).unwrap();
     state.paths.lock().unwrap().push(url.path().to_owned());
+    let asked: Vec<String> =
+        url.query_pairs().filter(|(k, _)| k != "api_key").map(|(k, v)| format!("{k}={v}")).collect();
+    state.queries.lock().unwrap().push(asked.join("&"));
     if state.down.load(Ordering::SeqCst) {
         return (500, json!({"status_code": 11, "status_message": "Internal error."}));
     }
@@ -635,8 +654,8 @@ fn details(movie: &FakeMovie, language: Option<&str>, pictures: Option<&str>) ->
         "genres": genres,
         "production_companies": [{"id": 1, "name": "A Studio"}],
         "production_countries": [{"iso_3166_1": "US", "name": "United States of America"}],
-        "vote_average": 7.5,
-        "vote_count": 1200,
+        "vote_average": movie.audience.map_or(0.0, |(average, _)| average),
+        "vote_count": movie.audience.map_or(0, |(_, count)| count),
         "poster_path": format!("/poster{}.jpg", movie.id),
         "backdrop_path": format!("/backdrop{}.jpg", movie.id),
         "popularity": movie.popularity,

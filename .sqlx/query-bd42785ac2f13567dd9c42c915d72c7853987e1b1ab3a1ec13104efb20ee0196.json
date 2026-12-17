@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", kind, blob AS \"blob!\", width, height, tone FROM artwork\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2 AND chosen = 1\n                 AND blob IS NOT NULL",
+  "query": "SELECT work_id AS \"work!: Uuid\", kind, blob AS \"blob!\", width, height, tone FROM artwork\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND kind IN (SELECT value FROM json_each(?2)) AND chosen = 1 AND blob IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       true
     ]
   },
-  "hash": "e8fc682ba72d01d9ed7e202bfadd8d3623209c5255c311153c619b3831f3651d"
+  "hash": "bd42785ac2f13567dd9c42c915d72c7853987e1b1ab3a1ec13104efb20ee0196"
 }
