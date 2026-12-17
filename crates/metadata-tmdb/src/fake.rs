@@ -366,9 +366,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         }
         ["3", "movie", id] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
             Some(movie) => {
-                let mut details = details(movie, query("language").as_deref());
-                details["images"]["logos"] = logos(movie.logos, query("include_image_language").as_deref());
-                (200, details)
+                (200, details(movie, query("language").as_deref(), query("include_image_language").as_deref()))
             }
             None => not_found(),
         },
@@ -442,8 +440,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         }
         ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
             Some(show) => {
-                let mut details = show_details(show);
-                details["images"]["logos"] = logos(show.logos, query("include_image_language").as_deref());
+                let mut details = show_details(show, query("include_image_language").as_deref());
                 // Seasons appended as `season/{n}`, each as its own call
                 // answers; one the show hasn't is left out, as TMDB does.
                 for asked in query("append_to_response").unwrap_or_default().split(',') {
@@ -541,7 +538,7 @@ fn result(movie: &FakeMovie) -> Value {
     })
 }
 
-fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
+fn details(movie: &FakeMovie, language: Option<&str>, pictures: Option<&str>) -> Value {
     let primary = language.and_then(|l| l.split('-').next()).unwrap_or("en");
     let title = movie.titles.iter().find(|(l, _)| *l == primary).map_or(movie.title, |(_, t)| t);
     let genres: Vec<Value> =
@@ -583,6 +580,7 @@ fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
                 .chain(movie.posters.iter().map(|(name, language)| json!({"file_path": format!("/{name}"), "iso_639_1": language})))
                 .collect::<Vec<Value>>(),
             "backdrops": [{"file_path": format!("/backdrop{}.jpg", movie.id), "iso_639_1": null}],
+            "logos": logos(movie.logos, pictures),
         },
     })
 }
@@ -600,7 +598,7 @@ fn show_result(show: &FakeShow) -> Value {
     })
 }
 
-fn show_details(show: &FakeShow) -> Value {
+fn show_details(show: &FakeShow, pictures: Option<&str>) -> Value {
     let genres: Vec<Value> =
         show.genres.iter().enumerate().map(|(n, name)| json!({"id": n + 1, "name": name})).collect();
     json!({
@@ -638,6 +636,7 @@ fn show_details(show: &FakeShow) -> Value {
         "images": {
             "posters": [{"file_path": format!("/tvposter{}.jpg", show.id), "iso_639_1": "en"}],
             "backdrops": [{"file_path": format!("/tvbackdrop{}.jpg", show.id), "iso_639_1": null}],
+            "logos": logos(show.logos, pictures),
         },
     })
 }

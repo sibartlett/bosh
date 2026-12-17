@@ -9,8 +9,8 @@ use metadata_api::{
 use serde::Deserialize;
 
 use crate::{
-    CastMember, Credits, CrewMember, IMAGES, Image, Images, Named, crew_role, image_language, is_imdb, is_picture_path,
-    photo_url, work_pictures, year_of,
+    CastMember, Credits, CrewMember, IMAGES, Images, Named, crew_role, is_imdb, is_picture_path, photo_url,
+    work_pictures, year_of,
 };
 
 /// A page of shows found.
@@ -71,7 +71,7 @@ pub(crate) struct TmdbShow {
     #[serde(default)]
     original_name: Option<String>,
     #[serde(default)]
-    original_language: Option<String>,
+    pub(crate) original_language: Option<String>,
     #[serde(default)]
     overview: Option<String>,
     #[serde(default)]
@@ -107,7 +107,7 @@ pub(crate) struct TmdbShow {
     #[serde(default)]
     content_ratings: Option<ContentRatings>,
     #[serde(default)]
-    images: Option<Images>,
+    pub(crate) images: Option<Images>,
     #[serde(default)]
     external_ids: Option<ExternalIds>,
 }
@@ -183,20 +183,9 @@ fn status(status: &str) -> Option<&'static str> {
 }
 
 impl TmdbShow {
-    /// Its original language, when its own answer didn't ask for that
-    /// language's pictures (`languages`): its logos are asked for apart.
-    pub(crate) fn original_logos_wanted(&self, languages: &str) -> Option<String> {
-        image_language(self.original_language.as_deref()).filter(|o| !crate::asked(languages, o))
-    }
-
-    /// Adds `logos` to those its answer listed.
-    pub(crate) fn add_logos(&mut self, logos: Vec<Image>) {
-        self.images.get_or_insert_default().logos.extend(logos);
-    }
-
     /// The show, its pictures ordered for a library in `primary`'s
-    /// language.
-    pub(crate) fn into_show(self, primary: &str) -> Show {
+    /// language and the show's `original` one, as pictures are tagged.
+    pub(crate) fn into_show(self, primary: &str, original: Option<&str>) -> Show {
         let mut ids = vec![("tmdb", self.id.to_string())];
         let external = self.external_ids.unwrap_or_default();
         if let Some(tvdb) = external.tvdb_id.filter(|id| *id > 0) {
@@ -205,13 +194,12 @@ impl TmdbShow {
         if let Some(imdb) = external.imdb_id.filter(|id| is_imdb(id)) {
             ids.push(("imdb", imdb));
         }
-        let original = image_language(self.original_language.as_deref());
         let pictures = work_pictures(
             self.poster_path.as_ref(),
             self.backdrop_path.as_ref(),
             self.images.unwrap_or_default(),
             primary,
-            original.as_deref(),
+            original,
         );
         let mut credits = self.credits.map(Credits::into_credits).unwrap_or_default();
         // Its creators, after its cast, before the rest of its crew.
@@ -469,7 +457,7 @@ mod tests {
             "seasons": [{"season_number": 1, "episode_count": 7}, {"season_number": 0, "episode_count": 9}]
         }))
         .unwrap();
-        let show = show.into_show("en");
+        let show = show.into_show("en", Some("en"));
         assert_eq!(
             show.ids,
             [("tmdb", "1396".to_owned()), ("tvdb", "81189".to_owned()), ("imdb", "tt0903747".to_owned())]
