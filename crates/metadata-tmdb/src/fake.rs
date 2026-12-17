@@ -323,13 +323,22 @@ impl FakeTmdb {
     /// From now on, `{kind}/{id}/images` (`movie` or `tv`) fails with a
     /// 500.
     pub fn fail_images(&self, kind: &str, id: &str) {
-        self.state.failing_images.lock().unwrap().push((format!("{kind}/{id}"), true));
+        self.images_answer(kind, id, true);
     }
 
     /// From now on, `{kind}/{id}/images` answers in a shape that can't be
     /// read.
     pub fn garble_images(&self, kind: &str, id: &str) {
-        self.state.failing_images.lock().unwrap().push((format!("{kind}/{id}"), false));
+        self.images_answer(kind, id, false);
+    }
+
+    /// From now on, `{kind}/{id}/images` fails (`fails`) or can't be read,
+    /// in place of what it did before.
+    fn images_answer(&self, kind: &str, id: &str, fails: bool) {
+        let path = format!("{kind}/{id}");
+        let mut failing = self.state.failing_images.lock().unwrap();
+        failing.retain(|(p, _)| *p != path);
+        failing.push((path, fails));
     }
 
     /// From now on, it knows `show` too, in place of one with its id.
