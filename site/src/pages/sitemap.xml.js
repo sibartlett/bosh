@@ -1,3 +1,4 @@
+import { getCollection } from "astro:content";
 import { execFileSync } from "node:child_process";
 
 // Each page's lastmod is the date of the newest commit to what it ships. It's left out without
@@ -66,10 +67,14 @@ function lastModified(sources) {
   }
 }
 
-export function GET({ site }) {
+export async function GET({ site }) {
+  const guides = await getCollection("docs", ({ data }) => !data.draft);
+  // Starlight also builds a sitemap index. Keep the existing robots.txt endpoint
+  // complete, without assigning guide dates from unrelated site changes.
+  const docs = guides.map(({ id }) => ({ path: "/" + id + "/" }));
   const dated = fullClone();
-  const urls = pages.map(({ path, sources }) => {
-    const date = dated && lastModified(sources);
+  const urls = [...pages, ...docs].map(({ path, sources }) => {
+    const date = dated && sources && lastModified(sources);
     const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
     return `  <url><loc>${new URL(path, site).href}</loc>${lastmod}</url>`;
   });

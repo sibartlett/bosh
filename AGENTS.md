@@ -20,6 +20,9 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 - **Migrations** take the next number after the newest in `crates/db/migrations/`. Two branches in flight must not
   pick the same one.
 - **Specs** change in the same pull request as the behavior they describe.
+- **User guides** live in `site/src/content/docs/docs/`. Update affected guides in the same pull request as a
+  user-facing change. Follow [the documentation spec](specs/user-documentation.md). For website changes run
+  `cd site && bun run build && bun run check:docs` after installing the web and site dependencies.
 - **Integration tests** go in the crate's one test program, `tests/it/`, as a module `main.rs` declares, not
   as a new file in `tests/` (each would link as a program of its own; practices.md#testing).
 - **Checks** before review, all passing:
@@ -90,7 +93,8 @@ An issue closes when every line is ticked.
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
   is not.
 - **Design work** runs impeccable's critique on every surface, lists the taste calls for the owner with a
-  recommendation, and adds each new page to both the mockup and DESIGN.md.
+  recommendation, and adds each new page to DESIGN.md. Keep web client pages in the mockup too.
+  Keep public website prototypes and review screenshots outside the repository.
 - **`crates/transcoder`** mirrors Pley's layout. Don't split or reorganize it.
 - **Finish before starting:** work in flight is merged, and its leftovers filed, before anything new begins.
 - **The owner's details** (email, machines, addresses) never go into the repository, issues or outside services. The

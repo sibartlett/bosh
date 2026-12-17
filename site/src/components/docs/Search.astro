@@ -1,0 +1,82 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+---
+<button hidden type="button" id="search-docs" aria-haspopup="dialog" aria-keyshortcuts="/">
+  <Icon name="magnifier" /> Search the docs <kbd aria-hidden="true">/</kbd>
+</button>
+<dialog id="doc-search" aria-label="Search the docs">
+  <form method="dialog">
+    <input type="text" inputmode="search" placeholder="Search the docs" aria-label="Search the docs" autofocus />
+    <button type="submit">Close</button>
+  </form>
+  <p role="status"></p>
+  <div class="matches"></div>
+  <a href="/docs/">All guides</a>
+</dialog>
+<script>
+  const trigger = document.querySelector<HTMLButtonElement>("#search-docs")!;
+  const dialog = document.querySelector<HTMLDialogElement>("#doc-search")!;
+  const input = dialog.querySelector("input")!;
+  const status = dialog.querySelector('[role="status"]')!;
+  const matches = dialog.querySelector(".matches")!;
+  trigger.hidden = false;
+  trigger.onclick = () => {
+    trigger.focus({ preventScroll: true });
+    dialog.showModal();
+    input.select();
+    void search(input.value.trim());
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        !document.querySelector("dialog[open], :popover-open, input:focus, textarea:focus, [contenteditable]:focus")) {
+      event.preventDefault();
+      trigger.click();
+    }
+  });
+  input.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      matches.querySelector("a")?.click();
+    }
+  };
+  dialog.addEventListener("click", event => {
+    if (event.target instanceof Element && event.target.closest("a")) dialog.close();
+  });
+
+  // An older query may finish after the user has typed again.
+  let revision = 0;
+  async function search(query: string) {
+    const current = ++revision;
+    matches.replaceChildren();
+    status.textContent = query ? "Searching…" : "Suggested guides";
+    if (!query) {
+      for (const link of document.querySelectorAll('.sidebar-content a[href^="/docs/"]:not([href="/docs/"])')) {
+        const suggestion = document.createElement("a");
+        suggestion.href = link.getAttribute("href")!;
+        suggestion.textContent = link.textContent;
+        matches.append(suggestion);
+      }
+      return;
+    }
+    try {
+      const path = "/pagefind/pagefind.js";
+      const index = await import(/* @vite-ignore */ path);
+      const { results } = await index.search(query);
+      const pages = await Promise.all(results.slice(0, 10).map(result => result.data()));
+      if (current !== revision) return;
+      status.textContent = pages.length ? "" : "No guides found. Try a shorter search.";
+      for (const page of pages) {
+        const best = page.sub_results.find(section => section.title?.toLowerCase().includes(query.toLowerCase()))
+          ?? page.sub_results[0];
+        const link = document.createElement("a");
+        link.href = best?.url || page.url;
+        link.textContent = best?.title && best.title !== page.meta.title
+          ? page.meta.title + " · " + best.title : page.meta.title;
+        matches.append(link);
+      }
+    } catch {
+      if (current === revision) status.textContent = "Search is unavailable. Browse all guides instead.";
+    }
+  }
+  input.oninput = () => search(input.value.trim());
+</script>

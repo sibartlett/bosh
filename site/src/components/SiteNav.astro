@@ -1,0 +1,62 @@
+---
+const path = Astro.url.pathname;
+---
+<div class="top">
+  <div class="shell">
+    <a href="/"><img src="/assets/bosh-logo.svg" width="291" height="68" alt="Bosh home"></a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current={path === "/features/" ? "page" : undefined}>Features</a>
+      <a href="/docs/" aria-current={path.startsWith("/docs/") ? "true" : undefined}>Docs</a>
+      <a href="/demo/">Try Bosh</a>
+    </nav>
+  </div>
+</div>
+<style>
+.top { background: #d8eea8; color: #162219; }
+.top a { color: inherit; text-underline-offset: .24em; }
+.top a:focus-visible { outline: 3px solid #162219; outline-offset: 4px; }
+.top .shell {
+  width: min(1320px, 100% - clamp(18px, 5.6vw, 94px) * 2);
+  margin-inline: auto;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid #6e7c56;
+}
+.top img {
+  display: block;
+  width: 101px;
+  height: auto;
+}
+.top nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 4vw, 44px);
+}
+.top nav a {
+  font-size: 0.92rem;
+  font-weight: 730;
+  text-decoration: none;
+}
+.top nav a:hover,
+.top nav a[aria-current] {
+  text-decoration: underline;
+}
+@media (max-width: 420px) {
+  .top img {
+    width: 81px;
+  }
+  .top nav {
+    gap: 12px;
+  }
+  .top nav a {
+    font-size: 0.84rem;
+  }
+  .top .shell {
+    min-height: 62px;
+    gap: 10px;
+  }
+}
+</style>

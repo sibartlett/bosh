@@ -1,7 +1,8 @@
 # User documentation
 
 DOC1 defines the [design](../DESIGN.md#public-documentation).
-Publishing starts in DOC2.
+DOC2 builds the index, search, offline viewing and media folder guides.
+The other topics below are planned.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in
@@ -20,8 +21,9 @@ Use Astro Starlight inside the existing static site and deployment. Keep
 English Markdown under `site/src/content/docs/docs/`. The first directory
 names the collection, the second supplies the public `/docs/` prefix.
 Use MDX for components, images under `site/src/assets/docs/` and Starlight's
-navigation and search. Keep overrides small. DOC2 updates the contributor
-instructions and replaces the proposed root `user-docs/` directory.
+navigation and search. The header uses the shared site navigation. The guide title places the
+description and small-screen section links before the first section.
+Keep shared website images under `site/public/assets/` to avoid duplication.
 
 Use stable, lower-case, hyphenated task URLs such as
 `/docs/using-bosh/watch-offline/`. Preserve links from the app and bookmarks

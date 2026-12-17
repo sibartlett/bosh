@@ -1,0 +1,92 @@
+// Exercise the built site without serving files outside dist or contacting the public site.
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+
+const origin = "https://bosh.test";
+const files = new Set(await readdir("dist", { recursive: true }));
+const docs = [...files]
+  .filter((file) => file.startsWith("docs/") && file.endsWith("/index.html"))
+  .map((file) => "/" + file.slice(0, -"index.html".length));
+const sitemap = await readFile("dist/sitemap.xml", "utf8");
+const fileFor = (path) => path.slice(1) + (path.endsWith("/") ? "index.html" : "");
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage();
+  const offline = await browser.newPage({ javaScriptEnabled: false });
+  page.setDefaultTimeout(8000);
+  const serve = (route) => {
+    const url = new URL(route.request().url());
+    const file = fileFor(url.pathname);
+    if (url.origin !== origin || !files.has(file)) return route.abort();
+    return route.fulfill({ path: join("dist", file) });
+  };
+  await page.route("**/*", serve);
+  await offline.route("**/*", serve);
+  await offline.goto(origin + "/docs/");
+  await offline.locator('.paths a[href$="/media-folders/"]').click();
+  await offline.locator("main h1").waitFor();
+  assert.equal(await offline.locator('[role="tabpanel"]:visible').count(), 2);
+  await offline.close();
+
+  const index = JSON.parse(await readFile("dist/pagefind/pagefind-entry.json", "utf8"));
+  assert.equal(index.languages.en.page_count, docs.length - 1, "Index only published guides");
+
+  const ids = new Map();
+  const links = new Set();
+  assert(files.has("demo/index.html"));
+  for (const path of ["/", "/features/", "/features/checklist/", ...docs]) {
+    await page.goto(origin + path);
+    assert.equal(await page.locator('.top a[href="/docs/"]').count(), 1, path);
+    ids.set(path, new Set(await page.locator("[id]").evaluateAll((nodes) => nodes.map((n) => n.id))));
+    if (!path.startsWith("/docs/")) continue;
+    assert(sitemap.includes("<loc>https://bosh.media" + path + "</loc>"), path);
+    const targets = await page.locator("a[href],img[src]").evaluateAll((nodes) => nodes.map((n) => n.href || n.src));
+    for (const url of targets) links.add(url);
+    if (path === "/docs/") {
+      const search = await page.locator("#search-docs").boundingBox();
+      assert(
+        Math.abs(search.x + search.width / 2 - page.viewportSize().width / 2) < 2,
+        "Center search without the sidebar",
+      );
+      for (const guide of docs.filter((d) => d !== path)) {
+        assert(await page.locator(`.paths a[href="${guide}"]`).count(), guide);
+        assert(await page.locator(`.sidebar a[href="${guide}"]`).count(), guide);
+      }
+    }
+  }
+  for (const link of links) {
+    const { origin: host, pathname, hash } = new URL(link);
+    if (host !== origin || pathname.startsWith("/demo/")) continue;
+    assert(files.has(fileFor(pathname)), link);
+    if (hash) assert(ids.get(pathname)?.has(decodeURIComponent(hash.slice(1))), link);
+  }
+
+  await page.goto(origin + "/docs/");
+  await page.keyboard.press("/");
+  const input = page.locator("#doc-search input");
+  await input.fill("tablet");
+  await page.locator('.matches a[href$="#send-a-movie-to-a-tablet"]').waitFor();
+  await input.press("Enter");
+  await page.waitForURL("**/docs/using-bosh/watch-offline/#send-a-movie-to-a-tablet");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click("#search-docs");
+  await input.fill("zzzxqzz");
+  await page.getByText(/No guides found/).waitFor();
+  await input.press("Escape");
+  await page.locator("#search-docs:focus").waitFor();
+  await page.click(".sl-menu-button");
+  await page.click('.sidebar a[href="/docs/"]');
+  await page.waitForURL(origin + "/docs/");
+  await page.route("**/pagefind/**", (route) => route.abort());
+  await page.click("#search-docs");
+  await input.fill("movie");
+  await page.getByText(/Search is unavailable/).waitFor();
+  await page.click("#doc-search button");
+  await page.locator('.paths a[href$="/watch-offline/"]').click();
+  await page.waitForURL("**/docs/using-bosh/watch-offline/");
+  console.log("Checked documentation routes, links, images, search and mobile navigation.");
+} finally {
+  await browser.close();
+}

@@ -64,10 +64,12 @@ Links can go straight to a section, such as sending a movie to a tablet.
 **Guide.** Keep the text near 65 characters wide. Show the current guide
 underlined in the left navigation and section links on the right. Number
 procedures. Caption screenshots with what to look for, especially where
-a queued action still needs a step on another device. At 1100 px or less
-move On this page into a disclosure after the opening sentence. At 800 px
-or less replace the guide list with a Guides button opening a scrollable
-dialog. Keep search and the theme switch beside it.
+a queued action still needs a step on another device. Below 72 rem
+move On this page into a disclosure after the opening sentence. Below 50 rem
+replace the guide list with a Guides button opening a scrollable
+menu. Keep search and the theme switch beside it on guides.
+Watch offline uses numbered steps, a sample download and a note about collection.
+Choose media folders uses tabs for Docker and local paths with a Compose example.
 
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the

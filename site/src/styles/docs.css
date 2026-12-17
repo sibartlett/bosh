@@ -1,0 +1,370 @@
+@font-face {
+  font-family: Figtree;
+  src: url(/assets/figtree-latin.woff2) format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+:root {
+  --sl-font: Figtree;
+  --sl-color-black: #13221a;
+  --sl-color-white: #eef1e7;
+  --sl-color-text: var(--sl-color-white);
+  --sl-color-gray-2: #dce6db;
+  --sl-color-gray-3: #b7c9b8;
+  --sl-color-gray-5: #4d6451;
+  --sl-color-gray-6: #1c3225;
+  --sl-color-accent: #d8eea8;
+  --sl-color-accent-high: #d8eea8;
+  --sl-color-accent-low: #294936;
+  --sl-color-bg-accent: var(--sl-color-accent);
+  --sl-color-bg-sidebar: var(--sl-color-black);
+  --sl-color-bg-nav: var(--sl-color-black);
+  --sl-color-hairline: var(--sl-color-gray-5);
+  --sl-color-hairline-shade: var(--sl-color-gray-5);
+  --sl-content-width: 40rem;
+  --sl-nav-height: 7.75rem;
+  --sl-sidebar-width: clamp(14rem, 22vw, 21rem);
+  --sl-text-h1: clamp(2.5rem, 4vw, 3.7rem);
+  --sl-text-h2: clamp(1.45rem, 2.2vw, 1.7rem);
+  --sl-line-height: 1.65;
+}
+:root[data-theme="light"] {
+  --sl-color-black: #f6f4ea;
+  --sl-color-white: #162219;
+  --sl-color-gray-2: #314536;
+  --sl-color-gray-3: #475c4a;
+  --sl-color-gray-5: #b6bead;
+  --sl-color-gray-6: #fffef8;
+  --sl-color-accent: #305d40;
+  --sl-color-accent-high: #305d40;
+  --sl-color-accent-low: #d8eea8;
+}
+::selection {
+  background: #f0bc78;
+  color: #162219;
+}
+.page > .header {
+  padding: 0;
+  border: 0;
+}
+.doc-tools {
+  width: min(1320px, 89%);
+  height: 52px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+}
+.doc-tools button,
+#search-docs,
+#doc-search button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 44px;
+}
+#theme:not([hidden]),
+#search-docs:not([hidden]) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+#theme {
+  width: 44px;
+  border-radius: 50%;
+}
+#theme[aria-pressed="true"],
+#theme:hover {
+  background: var(--sl-color-gray-6);
+}
+#theme svg,
+#search-docs svg {
+  font-size: 1.35rem;
+}
+#search-docs kbd {
+  border: 1px solid var(--sl-color-gray-5);
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 0.94rem;
+}
+#doc-search {
+  width: min(610px, 94vw);
+  max-height: 82dvh;
+  margin: 9vh auto 0;
+  background: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
+  border: none;
+  border-radius: 12px;
+  padding: 14px 22px;
+}
+#doc-search::backdrop {
+  background: rgb(8 20 12/0.65);
+}
+body:has(#doc-search[open]) {
+  overflow: hidden;
+}
+#doc-search form {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+#doc-search input {
+  min-width: 0;
+  flex: 1;
+  padding: 5px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+#doc-search [role="status"]:not(:empty) {
+  margin-block: 16px;
+  color: var(--sl-color-gray-3);
+}
+#doc-search a,
+.paths a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-block: 14px;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 550;
+  border-top: 1px solid var(--sl-color-gray-5);
+  margin: 0;
+}
+#doc-search a:hover,
+.paths a:hover,
+#search-docs:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+}
+.content-panel + .content-panel {
+  border: 0;
+  padding-top: 0;
+}
+h1,
+h2 {
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h1 {
+  font-weight: 760;
+  line-height: 1.1;
+}
+.sl-markdown-content {
+  font-size: 1.125rem;
+}
+.lede {
+  color: var(--sl-color-gray-3);
+  font-size: 1.22rem;
+}
+.sidebar-pane,
+.right-sidebar {
+  border: 0;
+}
+.sidebar-content a[aria-current="page"] {
+  background: none;
+  color: var(--sl-color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+  font-weight: 750;
+}
+.sidebar-content a,
+.right-sidebar-panel a {
+  font-size: 1rem;
+}
+.sidebar-content a:hover {
+  color: var(--sl-color-accent);
+}
+/* On the index the two paths already list all guides. Keep the mobile menu. */
+.main-frame:has(.guide-index) {
+  padding-inline-start: 0;
+  --sl-content-width: 62rem;
+}
+html:has(.guide-index) h1 {
+  font-size: clamp(2.4rem, 6vw, 5rem);
+  text-align: center;
+  margin-top: 4vh;
+}
+.guide-index #search-docs {
+  width: min(650px, 100%);
+  margin: 0 auto clamp(48px, 9vh, 100px);
+  padding: 16px 20px;
+  border: 1px solid var(--sl-color-gray-3);
+  border-radius: 8px;
+  background: var(--sl-color-gray-6);
+  font-weight: 500;
+  gap: 14px;
+  color: var(--sl-color-gray-3);
+  justify-content: flex-start;
+}
+.guide-index kbd {
+  margin: 0 0 0 auto;
+}
+.paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9%;
+}
+.paths section {
+  margin: 0;
+}
+.paths h2 {
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+  margin: 0 0 22px;
+}
+.paths svg {
+  color: var(--sl-color-accent);
+}
+@media (min-width: 50rem) {
+  body:has(.guide-index) .sidebar {
+    display: none;
+  }
+}
+@media (max-width: 49.999rem) {
+  .sl-menu-button {
+    inset-inline-end: auto;
+    left: 5%;
+    top: calc(var(--sl-nav-height) - 48px);
+    width: auto;
+    height: 44px;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    box-shadow: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+  }
+  .sl-menu-button:has(~ :popover-open) {
+    background: none;
+  }
+  .sl-menu-button::after {
+    content: "Guides";
+    font:
+      650 1rem Figtree,
+      sans-serif;
+  }
+  .sl-menu-button:has(~ :popover-open)::after {
+    content: "Close";
+  }
+  .mobile-preferences {
+    display: none;
+  }
+  .doc-tools {
+    gap: 8px;
+  }
+  #search-docs kbd {
+    display: none;
+  }
+  html:has(.guide-index) h1 {
+    text-align: left;
+    margin-top: 0;
+  }
+  .paths {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .paths h2 {
+    margin-bottom: 14px;
+  }
+  .guide-index #search-docs {
+    margin-bottom: 40px;
+    padding: 12px 16px;
+  }
+  .sl-markdown-content {
+    font-size: 1.06rem;
+  }
+}
+@media (max-width: 420px) {
+  :root {
+    --sl-nav-height: 7.125rem;
+  }
+}
+.starlight-aside--note {
+  --sl-color-asides-text-accent: var(--sl-color-accent);
+  --sl-color-asides-border: var(--sl-color-accent);
+  background: var(--sl-color-accent-low);
+}
+.sl-markdown-content img {
+  border-radius: 8px;
+}
+.pagination-links a {
+  border: 0;
+  border-top: 1px solid var(--sl-color-gray-5);
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.pagination-links .link-title {
+  font-size: 1.12rem;
+  font-weight: 650;
+}
+html[data-has-toc] {
+  --sl-mobile-toc-height: 0rem;
+}
+mobile-starlight-toc nav {
+  position: static;
+  border: 0;
+}
+mobile-starlight-toc summary {
+  height: auto;
+  padding: 6px 0;
+  border: 0;
+  cursor: pointer;
+}
+mobile-starlight-toc .toggle {
+  border: 0;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  flex-direction: row-reverse;
+  gap: 6px;
+}
+mobile-starlight-toc .display-current {
+  display: none;
+}
+mobile-starlight-toc .dropdown {
+  box-shadow: none;
+  border: 0;
+}
+mobile-starlight-toc .dropdown a {
+  padding: 9px 0;
+  font-size: 1rem;
+}
+.right-sidebar-panel {
+  padding: 1.5rem;
+  max-width: var(--sl-sidebar-width);
+}
+.right-sidebar-panel h2 {
+  font-size: 1rem;
+  letter-spacing: 0;
+  margin-bottom: 10px;
+}
+.right-sidebar-panel a {
+  display: block;
+  text-decoration: none;
+  color: var(--sl-color-gray-3);
+  padding-block: 5px;
+}
+.right-sidebar-panel a:is(:hover, [aria-current="true"]) {
+  color: var(--sl-color-accent);
+  text-decoration: underline;
+}
+
+/* Keep every procedure readable when Starlight's tab switcher cannot run. */
+@media (scripting: none) {
+  starlight-tabs [role="tablist"] {
+    display: none;
+  }
+  starlight-tabs [role="tabpanel"][hidden] {
+    display: block;
+  }
+}
