@@ -121,7 +121,7 @@ locations, its settings, and who may see it.
   work reads them ([scanning.md](scanning.md#strm-files)).
 - A work belongs to a library when one of its copies is in one of the
   library's locations, or automation wants it into that library, or
-  (from phase 8) a request asks for it there. So a movie
+  (from phase 8) a pending or approved request asks for it there. So a movie
   with a 4K copy in "Movies 4K" and an HD copy in "Movies" is one work, in
   both libraries.
 - Live TV isn't a library: it is one area per server
@@ -358,11 +358,11 @@ library's counts agree with what it sees.
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
 watch in history); it is a show's episode from metadata (so missing episodes
-show); a request asks for it (phase 8). Otherwise it goes 30 days after
-its last copy, or, for a work that never had one, 30 days after the last
-of these stopped holding (the owner can set 1 day to never), so a file
-moved between disks or briefly offline doesn't lose its edits, and a
-declined request's work doesn't stay for good.
+show); a pending or approved request asks for it (phase 8; a declined or
+withdrawn one doesn't). Otherwise it goes 30 days after the later of its
+last copy and the last of these stopping (the owner can set 1 day to
+never), so a file moved between disks or briefly offline doesn't lose its
+edits, and a declined request's work doesn't stay for good.
 
 ## Identity and ids
 
@@ -1120,7 +1120,8 @@ A box set shows to a profile only through the films it may see
   counted.
 - **The films the server doesn't have** are shown, as an empty frame
   with their title and year, only to a profile whose access is the whole
-  server: no limits of its own or its main profile's, every library. Its
+  server: every library, and no age or label limit of its own or its main
+  profile's. Its
   count is "3 of 4 films".
 - **Any other profile** reads only the films it may watch, and a count
   without the whole ("3 films"). The leak this closes: a missing film's
@@ -1599,8 +1600,8 @@ since a number knows to read it again.
   ([automation.md](automation.md#titles-that-arent-here)). Either each
   becomes a work without copies when first shown (the catalog already
   keeps works without files: missing episodes, wanted works), or they're
-  kept as TMDB references, opened as a page drawn from the reference,
-  and become works only when asked for or added to My List.
+  kept as TMDB references (My List can hold one), opened as a page drawn
+  from the reference, and become works only when asked for.
   Recommended: references, so browsing, opening included, doesn't fill
   the catalog. A work made that way belongs to the library its request
   goes to, and goes as [When works go](#when-works-go) says.

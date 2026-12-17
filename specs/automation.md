@@ -165,9 +165,10 @@ Movie release dates are a separate calendar follow-up.
 
 Phase 8 scope and follow-up:
 
-- **Requests** (AUTO-5): asking for a movie or a show's seasons,
-  approval by administrators or by rules, and limits per profile (the
-  Wanting limit, [accounts.md](accounts.md#limits)). An approved request
+- **Requests** (AUTO-5): asking for a movie or a show's seasons, and
+  approval by administrators or by rules; the Wanting limit says which
+  profiles may ask and the approval rules for theirs
+  ([accounts.md](accounts.md#limits)). An approved request
   makes a want with `reason: request`, sent to Radarr or Sonarr as any
   want is in phase 7. An administrator's own request is approved as it's
   made, so a household where only the owner asks never waits on itself.
@@ -185,11 +186,11 @@ Phase 8 scope and follow-up:
   limits cover it, so any such profile may ask for one; the other places
   are only for a profile that sees titles that aren't here
   ([below](#titles-that-arent-here)).
-- **Where it goes**: a missing season goes to the show's library (the
-  one the profile sees it in). Any other request goes to a library of its
-  kind with an import target for automation
-  ([catalog.md](catalog.md#libraries)), among those the profile sees;
-  with more than one, the person picks. From when it's made, a request
+- **Where it goes**: to a library with an import target for automation
+  ([catalog.md](catalog.md#libraries)) that the profile sees: for a
+  missing season, one holding the show; otherwise one of the title's
+  kind. With more than one, the person picks; with none, Ask isn't
+  offered. From when it's made, a request
   places its work in that library as a want does, so the person who
   asked can open it; a declined or withdrawn request's work goes as
   [catalog.md](catalog.md#when-works-go) says.
@@ -226,10 +227,12 @@ whom:
   are already kept with titles and years, and a box set's missing films
   keep their empty frames, with no pictures fetched
   ([DESIGN.md](../DESIGN.md#box-sets)). A work's recommendations are kept as TMDB
-  ids, and a person's other credits aren't kept at all. For these, and
-  for search and Discover, the title, year, poster and kind are fetched
-  from TMDB when first shown, kept a week, and fetched again only when
-  shown after that (a person's credits in one call with their details).
+  ids, from the call each refresh already makes, which also gives their
+  title, year, poster and kind: those are kept with the ids, at no
+  further call. A person's other credits aren't kept at all: they come in
+  one call with the person's details when their page is first opened.
+  These, and search's and Discover's results, are kept a week and fetched
+  again only when shown after that.
   Posters come through the server, as every picture does, never from the
   browser to TMDB. Search everywhere asks TMDB once per query sent;
   Discover's lists once a day for the server.
