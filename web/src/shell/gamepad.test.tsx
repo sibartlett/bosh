@@ -164,6 +164,51 @@ test("the remote can reach Exit TV mode inside a top bar menu", () => {
   expect(onTv()).toBe(false);
 });
 
+test("on TV, a menu comes into sight whole and focus moves within it, the page staying put", () => {
+  setTvMode(true);
+  const scrolled: [Element, ScrollIntoViewOptions | boolean | undefined][] = [];
+  Element.prototype.scrollIntoView = function (this: Element, options?: ScrollIntoViewOptions | boolean) {
+    scrolled.push([this, options]);
+  };
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  try {
+    render(
+      <main>
+        <Menu label="How it plays" open onClose={() => {}} trigger={{ current: null }}>
+          <fieldset>
+            <input type="radio" name="copy" aria-label="Best" defaultChecked data-n="0" />
+            <input type="radio" name="copy" aria-label="4K" data-n="3" />
+          </fieldset>
+        </Menu>
+      </main>,
+    );
+    const menu = screen.getByRole("dialog", { name: "How it plays" });
+    // The choice takes focus where it is; the menu, not the choice, is brought into sight.
+    expect(focused()).toBe("0");
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(scrolled).toEqual([[menu, { block: "nearest", inline: "nearest" }]]);
+    scrolled.length = 0;
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(focused()).toBe("3");
+    // Nearest, not centred: the menu's choices scroll, and the page under the top bar doesn't.
+    expect(scrolled).toEqual([[screen.getByLabelText("4K"), { block: "nearest", inline: "nearest" }]]);
+  } finally {
+    // @ts-expect-error -- jsdom has none: the fake, gone again.
+    delete Element.prototype.scrollIntoView;
+  }
+});
+
+test("off TV, a menu's choice takes focus as before", () => {
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  render(
+    <Menu label="How it plays" open onClose={() => {}} trigger={{ current: null }}>
+      <input type="radio" name="copy" aria-label="Best" defaultChecked data-n="0" />
+    </Menu>,
+  );
+  expect(focused()).toBe("0");
+  expect(focus).not.toHaveBeenCalledWith({ preventScroll: true });
+});
+
 test("desktop arrows navigate media without changing layout, and the pointer takes over", () => {
   startTv();
   render(

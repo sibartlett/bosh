@@ -285,6 +285,12 @@ function move(el: HTMLElement, key: string) {
     panel.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return;
   }
+  // A menu by its trigger is already in sight, clear of the top bar
+  // (Menu): its own choices scroll, and the page stays where it is.
+  if (el.closest("[data-menu]")) {
+    el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return;
+  }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   // Remotes may send a fresh keydown for every step, even while held.
   const skipAnimation = prefersStill() || (!vertical && el.closest(".poster-row"));

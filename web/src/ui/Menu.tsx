@@ -90,18 +90,24 @@ export function Menu(props: {
     if (escape) props.trigger.current?.focus();
   });
   useEffect(() => {
-    if (!props.open || !panel.current) return;
+    const menu = panel.current;
+    if (!props.open || !menu) return;
+    // With a remote or a controller, the menu comes into sight whole, below
+    // the top bar (shell/tv.css), and focus then moves within it (shell/tv.ts).
+    const remote = document.documentElement.matches(".tv, [data-pad-focus]");
     for (const selector of starts) {
-      const found = [...panel.current.querySelectorAll<HTMLElement>(selector)].find(drawn);
-      found?.focus();
-      if (found && document.activeElement === found) return;
+      const found = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
+      found?.focus({ preventScroll: remote });
+      if (found && document.activeElement === found) break;
     }
+    if (remote) menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [props.open]);
   if (!props.open) return null;
   return (
     <div
       ref={panel}
       data-tv="panel"
+      data-menu
       role="dialog"
       aria-label={props.label}
       className={cx(
