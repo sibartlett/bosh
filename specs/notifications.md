@@ -40,7 +40,7 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request approved, declined or ready to watch (phase 8, once notifications are built; requests may ship first, [automation.md](automation.md#phase-8-requests)); ready to watch takes the place of `list_available` for the same work | On |
+| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -107,7 +107,7 @@ themselves, except where marked:
 | **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
 | **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1d |
 | **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1d |
-| Telegram, Pushover, Gotify, webhooks | Notifier connections | 7, with extensions |
+| Telegram, Pushover, Gotify, webhooks | Notifier connections | With extensions (under consideration) |
 
 - **Jellyfin's apps** show no server notifications, so people who use
   only those get web push (from the web client once), email, or a
@@ -342,8 +342,9 @@ pub trait Notifier: Send + Sync {
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
-- **Phase 8**: requests, or when notifications are built if requests
-  ship first ([automation.md](automation.md#phase-8-requests)).
+- **Requests**: ready to watch once notifications are built (requests
+  ship first, in phase 7); approved and declined from phase 8, once
+  notifications are built ([automation.md](automation.md#phase-8-approvals)).
 - **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors

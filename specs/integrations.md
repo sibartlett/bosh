@@ -55,7 +55,7 @@ with the `LiveProvider` role.
 | `DownloadClient` | Takes a release, reports progress, says where the result is | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
 | `Indexer` | Searches for releases, reads RSS | [automation.md](automation.md#under-consideration), if built-in downloads are taken on |
 | `MetadataProvider` | Searches for works, fetches their metadata and artwork | [scanning.md](scanning.md#providers), [catalog.md](catalog.md#metadata) |
-| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 7) | [automation.md](automation.md#phase-7-radarr-and-sonarr) |
+| `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 7) | [automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr) |
 | `SubtitleProvider` | Searches subtitles by a file's fingerprint, a work's ids and languages, and fetches them (phase 1e) | [playback.md](playback.md#subtitles) |
 | `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook | [notifications.md](notifications.md#the-notifier-role) |
 

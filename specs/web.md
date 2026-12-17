@@ -187,7 +187,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Navigation**: Home, My List, Downloads (where this device keeps them:
   [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
-  group; administrators too, who set it up from Settings → Live TV), Discover (after My List and Live TV, where they show, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may ask, from phase 8), and Search; the
+  group; administrators too, who set it up from Settings → Live TV), Discover (after My List and Live TV, where they show, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may request, from phase 7), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
@@ -957,7 +957,7 @@ and its `logo_tone`.
   their works in the libraries the profile may see, newest first, each
   with their part ("as Neil", "Director"), and their jobs to filter by
   when more than one. Works outside the libraries come with requests
-  (phase 8).
+  (phase 7).
 
 ## A work's page
 
@@ -1173,11 +1173,11 @@ value when it showed.
 - People are matched from the start of any word of their name, and
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
-- **Search everywhere** (phase 8, once a Radarr or Sonarr connection is
-  added, for a profile that sees titles that aren't here and may ask): an
+- **Search everywhere** (phase 7, once a Radarr or Sonarr connection is
+  added, for a profile that sees titles that aren't here and may request): an
   action below the results looks beyond the libraries. Only then does the
   query go to TMDB; titles that aren't here follow the libraries'
-  results, marked, each with Ask
+  results, marked, each with Request
   ([automation.md](automation.md#titles-that-arent-here)).
 
 ## The player
@@ -1587,26 +1587,26 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
 ## Requests and the calendar
 
-Bosh handles requests and approvals in phase 8. Approved requests use
-the phase 7 connections. The calendar is in version 1.
+Requests come in phase 7, through Radarr and Sonarr and without
+approval; phase 8 adds approval for other members. The calendar is in
+version 1.
 
-- **Wanting** (phase 7): "Want" on a work's page or in search, for a
-  profile allowed to ([accounts.md](accounts.md#limits)), sends it to
-  Radarr or Sonarr; the work's page shows their progress until it
-  arrives ([automation.md](automation.md#phase-7-radarr-and-sonarr)).
-- **Asking** (phase 8): a profile allowed to ask
-  ([accounts.md](accounts.md#limits)) requests a title wherever it meets
-  one that isn't here, in the places
-  [automation.md](automation.md#phase-8-requests) lists; a show by season
-  or all of it.
-- **Requests page** (phase 8): the profile's requests and their state (waiting for
-  approval, approved, searching, downloading through Radarr or Sonarr,
-  available); for administrators, everyone's, to approve or decline, and
-  the approval rules. Until notifications are built it's where a person
-  learns a request is ready.
-- **Discover**: rows for finding something to watch, in the libraries
-  and, with requests, beyond them ([catalog.md](catalog.md#discover)); in
-  the navigation only when it has enough to show. Designed first.
+- **Request** (phase 7): one button, for a profile allowed to request
+  ([accounts.md](accounts.md#limits)), on a work, on a show's missing
+  seasons, and wherever a title that isn't here is met, in the places
+  [automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr) lists; a show by
+  season, all of it, or its coming episodes. It goes straight to Radarr
+  or Sonarr, and the work's page shows their progress until it arrives.
+- **Requests page** (phase 7): the profile's requests and their state
+  (requested, searching, downloading, importing, available, failed with
+  why); for administrators, everyone's, with Remove. Until notifications
+  are built it's where a person learns one is ready. From phase 8, also
+  waiting for approval and declined, approving and declining, and the
+  approval rules.
+- **Discover** (with phase 7): rows for finding something to watch, in
+  the libraries and, with requests, beyond them
+  ([catalog.md](catalog.md#discover)); in the navigation only when it has
+  enough to show. Designed first.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the

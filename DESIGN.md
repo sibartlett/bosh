@@ -1053,7 +1053,7 @@ person's work in this house, the posters leading:
   job in the facts line is in the choice.
 - Nobody by that name: "Nobody by that name here", with a link to
   Search. Their works outside the libraries come with requests, in
-  phase 8.
+  phase 7.
 - Phones: the photo at 96px, the name at `heading`, the biography and
   the jobs across the width, the posters two up as in a library (not a
   shelf). TV: the same page at the TV's sizes.

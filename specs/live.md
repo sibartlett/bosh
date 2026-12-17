@@ -863,7 +863,7 @@ Wave 2 settled these:
   library as a copy.
 - A rule wants works in automation ([automation.md](automation.md#wants)):
   the same work can be wanted by two rules, or from phase 7 by a rule and
-  someone's own want, and the first copy to arrive meets them all.
+  someone's request, and the first copy to arrive meets them all.
 - A recording uses whichever feed of the channel has a connection free, by
   the order in [Tuning](#tuning), and moves to another feed if its own fails.
 - A finished recording is imported as a copy of the program's work (an

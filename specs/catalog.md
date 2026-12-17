@@ -121,7 +121,8 @@ locations, its settings, and who may see it.
   work reads them ([scanning.md](scanning.md#strm-files)).
 - A work belongs to a library when one of its copies is in one of the
   library's locations, or automation wants it into that library, or
-  (from phase 8) a pending or approved request asks for it there. So a movie
+  (from phase 7) a request asks for it there (from phase 8, one waiting
+  for approval too). So a movie
   with a 4K copy in "Movies 4K" and an HD copy in "Movies" is one work, in
   both libraries.
 - Live TV isn't a library: it is one area per server
@@ -329,13 +330,14 @@ A work's state on this server comes from two places:
   and someone who sees only "Movies" doesn't.
 - **Wants**, owned by automation ([automation.md](automation.md#wants)):
   *wanted*, *recording*, *met*, *missed*, from phase 7 *searching*,
-  *downloading* and *importing* as Radarr or Sonarr report them, and
-  *upgrade wanted* if built-in downloads are taken on, each with its target
+  *downloading* and *importing* as Radarr or Sonarr report them, *failed*
+  with why when one refuses or loses it, and *upgrade wanted* if built-in
+  downloads are taken on, each with its target
   library, who asked and why. The catalog stores them; automation
   changes them. In version 1 only Live TV's recording rules want works;
-  from phase 7, people's own wants and Radarr and Sonarr connections do
-  too, requests from phase 8, and downloads would if taken on.
-- **Titles that aren't here** (phase 8): what Search everywhere,
+  from phase 7, people's requests and Radarr and Sonarr connections do
+  too, and downloads would if taken on.
+- **Titles that aren't here** (phase 7): what Search everywhere,
   Discover, a person's other work and More like this show of titles the
   server has no copy of ([automation.md](automation.md#titles-that-arent-here))
   are kept as TMDB references, not works, so browsing doesn't fill the
@@ -366,8 +368,8 @@ library's counts agree with what it sees.
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
 watch in history); it is a show's episode from metadata (so missing episodes
-show); a pending or approved request asks for it (phase 8; a declined or
-withdrawn one doesn't). Otherwise it goes 30 days after the later of its
+show); a request asks for it (from phase 7, and from phase 8 one waiting
+for approval too; a declined or removed one doesn't). Otherwise it goes 30 days after the later of its
 last copy and the last of these stopping (the owner can set 1 day to
 never), so a file moved between disks or briefly offline doesn't lose its
 edits, and a declined request's work doesn't stay for good.
@@ -668,7 +670,7 @@ the administrator turns it off.
 - A person's page lists only their works the profile can see; a person
   with none there is not found. With requests on, a profile that sees
   titles that aren't here also gets their other work, after what's here
-  and marked as not here, to ask for
+  and marked as not here, to request
   ([automation.md](automation.md#titles-that-arent-here)).
 - A music **artist** is a work, not a person, since it holds albums and is
   browsed like a show, and groups and bands fit it. An artist that is also
@@ -1383,7 +1385,7 @@ query on the indexes credits and genres already have.
   Similar and every count keep to works here. With requests on, the web
   client's More like this, for a profile that sees titles that aren't
   here, follows the row with TMDB's recommendations that aren't here,
-  marked, to ask for
+  marked, to request
   ([automation.md](automation.md#titles-that-arent-here)).
 
 ## Discover
@@ -1391,7 +1393,7 @@ query on the indexes credits and genres already have.
 A page of rows for finding something to watch, across every library the
 profile sees, composed by the server as Home is
 ([Home and rows](#home-and-rows)). Its rows mix what's here, which plays,
-with titles that aren't, which a profile allowed to ask can request
+with titles that aren't, which a profile allowed to request can request
 ([automation.md](automation.md#titles-that-arent-here)). Not built; its design
 comes first, in a design pull request (the mockup and DESIGN.md).
 
@@ -1402,7 +1404,7 @@ comes first, in a design pull request (the mockup and DESIGN.md).
   not yet watched; by genre, network or studio. The design settles the
   set and their order.
 - **With requests off** (no Radarr or Sonarr connection, or a profile
-  that doesn't see titles that aren't here or may not ask), only what's here: Discover is then a way into the
+  that doesn't see titles that aren't here or may not request), only what's here: Discover is then a way into the
   libraries themselves, leaning on the rows the libraries make (TMDB's
   trending list, cut to what's here, is often nearly empty).
 - **Shown when it has something to show**: which titles each row may

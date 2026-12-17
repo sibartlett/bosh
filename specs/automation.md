@@ -5,11 +5,12 @@ Status: **draft**. Expect changes. Built so far: the minimal
 ([live.md](live.md#as-built-recordings)). Not yet: the wanted list,
 following and the calendar.
 Version 1 includes recording rules, following shows, the episode and
-recording calendar, and native requests and approvals. Phase 7 provides
-Radarr and Sonarr fulfillment for phase 8 requests. Requests may ship
-before notifications ([Phase 8](#phase-8-requests)). Discover, the page
-for finding something to watch in the libraries and, with requests,
-beyond them, is in [catalog.md](catalog.md#discover). The movie release
+recording calendar, and native requests and approvals. Phase 7 builds
+requests through Radarr and Sonarr, with no approval and before
+notifications; phase 8 adds approval for other members. Discover, the
+page for finding something to watch in the libraries and, with requests,
+beyond them, is in [catalog.md](catalog.md#discover) and comes with
+phase 7. The movie release
 calendar and a one-time import from Seerr follow separately. See the
 [automation requirements](overview.md#automation-auto).
 
@@ -18,8 +19,8 @@ Built-in acquisition and moving in from Radarr and Sonarr remain
 
 Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 [The calendar](#the-calendar) · [Automation off](#automation-off) ·
-[The API](#the-api) · [Phase 7: Radarr and Sonarr](#phase-7-radarr-and-sonarr) ·
-[Phase 8: Requests](#phase-8-requests) ·
+[The API](#the-api) · [Phase 7: Requests through Radarr and Sonarr](#phase-7-requests-through-radarr-and-sonarr) ·
+[Phase 8: Approvals](#phase-8-approvals) ·
 [Under consideration](#under-consideration) ·
 [Errors](#errors) · [Limits](#limits) · [Security](#security) ·
 [Open questions](#open-questions)
@@ -42,11 +43,11 @@ changes them.
 | Field | Meaning |
 |---|---|
 | `work` | A movie or an episode (a show or season is wanted through its episodes) |
-| `reason` | `recording` (a Live TV rule) in version 1; `manual` and `fulfiller` (a Radarr or Sonarr monitored title) from phase 7; `request` from phase 8; `list` if lists are taken on |
+| `reason` | `recording` (a Live TV rule) in version 1; `request` (a person's request) and `fulfiller` (a Radarr or Sonarr monitored title) from phase 7; `list` if lists are taken on |
 | `rule` | The recording rule, or later the connection, request or list, that made it |
 | `library` | Where its copy goes |
-| `by` | The profile that made the rule or asked |
-| `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them; `upgrade_wanted` if built-in downloads are taken on |
+| `by` | The profile that made the rule, or the profiles that asked |
+| `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them, and `failed`, with why, when one refuses or loses it; `upgrade_wanted` if built-in downloads are taken on |
 | `since`, `until` | When it was made; when it stops being wanted (a recording rule's airing ends) |
 
 - **Recording rules make wants** ([live.md](live.md#recordings)): a rule
@@ -56,7 +57,7 @@ changes them.
   `recording` while it records, then `met` with the recording's copy, or
   `missed` with the reason (a conflict, a feed that failed).
 - **Several wants, one work**: a work can be wanted by two rules, or (from
-  phase 7) by a rule and someone's own want. The first copy that arrives, by any
+  phase 7) by a rule and someone's request. The first copy that arrives, by any
   means (a recording, a file added by hand, a copy on a paired server),
   meets every want of that work.
 - **A copy already here**: a series rule doesn't want episodes the
@@ -64,7 +65,8 @@ changes them.
   better quality, a version with an audience's own subtitles).
 - **Wants and works**: a wanted work is kept while wanted, even with no
   copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
-  kept 30 days for the calendar's and the work's history, then goes.
+  kept 30 days for the calendar's and the work's history, then goes, and
+  a failed one until removed or requested again, and at most 30 days.
 - **Shown on the work**: its page says what wants it and when ("Records
   Tuesday at 21:00 on BBC One"), and listings can filter by state.
 
@@ -116,14 +118,14 @@ AUTO-6. What's coming, by day, in the profile's time zone:
 
 AUTO-7. Nothing in the server depends on automation:
 
-- With no recording rules (and, from phase 7, no wants made by hand and
-  no Radarr or Sonarr connections), there are no wants, and the library is
+- With no recording rules (and, from phase 7, no requests and no Radarr
+  or Sonarr connections), there are no wants, and the library is
   exactly what's in its folders and sources.
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added. Until then nothing offers to ask
-  for a title that isn't here, and Discover
+  Radarr or Sonarr connection is added. Until then nothing offers to
+  request a title that isn't here, and Discover
   shows only the libraries' own titles ([catalog.md](catalog.md#discover));
   no one's search looks beyond the libraries.
 
@@ -136,75 +138,96 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
+| `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
+| `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
+| `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 
 - Wants change by the rules that make them (a recording rule in
-  `/live/…`, from phase 7 a person's Want on a work), never directly.
+  `/live/…`, from phase 7 a person's request), never directly.
 - Events: `want_changed` for the profile's wants (and everyone's for
   administrators), and `calendar_changed` when the profile's coming week
   changes ([api.md](api.md#events)).
 
-## Phase 7: Radarr and Sonarr
+## Phase 7: Requests through Radarr and Sonarr
 
-Phase 7 scope for version 1:
+The first build of requests, for a household whose requests need no
+approval (decided by the owner, #642 and its follow-up):
 
-- **Wanting any work** (AUTO-1): "Want" on a movie's or episode's page,
-  or a show's for its coming episodes, from search too, for profiles whose
-  limits allow it; the want goes to the library's Radarr or Sonarr
-  connection. A `manual` want, removed by whoever made it or an
-  administrator.
-- **Radarr and Sonarr** (AUTO-9): connections with the
-  `Fulfiller` role ([integrations.md](integrations.md#roles)) that take
-  wants and report progress until the file arrives; what they import is
-  added as it arrives, through `scan`. Their monitored titles show as
-  `fulfiller` wants, so the calendar and the work's page know what's
-  coming either way.
-
-Movie release dates are a separate calendar follow-up.
-
-## Phase 8: Requests
-
-Phase 8 scope and follow-up:
-
-- **Requests** (AUTO-5): asking for a movie or a show's seasons, and
-  approval by administrators or by rules; the Wanting limit says which
-  profiles may ask and the approval rules for theirs
-  ([accounts.md](accounts.md#limits)). An approved request
-  makes a want with `reason: request`, sent to Radarr or Sonarr as any
-  want is in phase 7. An administrator's own request is approved as it's
-  made, so a household where only the owner asks never waits on itself.
-- **Asked for where a title is met**, not from one page. These are the
+- **One Request button** (AUTO-1, AUTO-5): on a work, from search, and in
+  the places below, for a profile whose Wanting limit lets it request
+  ([accounts.md](accounts.md#limits)). There's no separate Want: a
+  request goes straight to Radarr or Sonarr as a want with
+  `reason: request`, removed by whoever made it or an administrator.
+  Approval for other members comes in [phase 8](#phase-8-approvals); a
+  profile that needs none, and every administrator, keeps going straight
+  through then.
+- **A movie, or a show's seasons**: a show by season, all of it, or its
+  coming episodes.
+- **Requested where a title is met**, not from one page. These are the
   places, and the other specs link here rather than list them: Search
-  everywhere ([web.md](web.md#search)); a show's missing seasons (Ask on
-  a missing episode asks for its season); a box set's films that aren't
-  here; a person's other work; More like this; Discover's rows
+  everywhere ([web.md](web.md#search)); a show's missing seasons (Request
+  on a missing episode requests its season); a box set's films that
+  aren't here; a person's other work; More like this; Discover's rows
   ([catalog.md](catalog.md#discover)); and a title that isn't here in My
   List (shown, like the others, only while the profile sees titles that
   aren't here: one narrowed later keeps the entry, hidden). Only once a
   Radarr or Sonarr connection is added
   ([Automation off](#automation-off)), and only for a profile that may
-  ask. A missing season is of a show the profile already sees, whose own
-  limits cover it, so any such profile may ask for one; the other places
-  are only for a profile that sees titles that aren't here
+  request. A missing season is of a show the profile already sees, whose
+  own limits cover it, so any such profile may request one; the other
+  places are only for a profile that sees titles that aren't here
   ([below](#titles-that-arent-here)).
 - **Where it goes**: to a library with an import target for automation
   ([catalog.md](catalog.md#libraries)) that the profile sees: for a
   missing season, one holding the show; otherwise one of the title's
-  kind. With more than one, the person picks; with none, Ask isn't
-  offered. From when it's made, a request
-  places its work in that library as a want does, so the person who
-  asked can open it; a declined or withdrawn request's work goes as
-  [catalog.md](catalog.md#when-works-go) says.
-- **Before notifications**: requests don't wait for phase 1d's
-  notifications. Until those are built, the person who asked follows a
-  request on the Requests page and the work's page, kept current by the
-  event stream, and administrators see requests waiting for approval in
-  the top bar's indicator ([web.md](web.md#shape)). The `requests`
-  notification kind (approved, declined, ready to watch) follows when
-  notifications are built ([notifications.md](notifications.md#phases)).
-- **Importing from Seerr** (AUTO-8, later): import existing requests once,
-  preserving their states and matching requesters to Bosh profiles.
-  The importer needs a way to handle unmatched accounts. Bosh handles
-  new requests itself, without ongoing synchronization with Seerr.
+  kind. With more than one, the person picks; with none, Request isn't
+  offered. The want places its work in that library, so the person who
+  asked can open it ([catalog.md](catalog.md#libraries)).
+- **Radarr and Sonarr** (AUTO-9): connections with the `Fulfiller` role
+  ([integrations.md](integrations.md#roles)) that take wants and report
+  progress until the file arrives, read from their APIs; what they import
+  is added as it arrives, through `scan`. Their webhooks (grab, import,
+  delete) only prompt the server to read their APIs at once: a webhook's
+  body is never believed, so a forged one costs no more than a read
+  ([Security](#security)). Titles they monitor that no request covers
+  show as `fulfiller` wants, so the calendar and the work's page know
+  what's coming either way; a title a request had monitored isn't
+  mirrored as one.
+- **Following a request**: on the work's page and on Requests, the
+  profile's own requests with their state (requested, which covers a
+  title not yet out or not yet found; searching; downloading; importing;
+  available; failed, with why), kept current by the event stream.
+  Administrators see everyone's there, and may remove any. Notifications
+  aren't needed for it: the `requests` kind's "ready to watch" follows
+  when notifications are built
+  ([notifications.md](notifications.md#phases)).
+- **One want, several who asked**: a second profile requesting what's
+  already requested into the same library joins that want (its `by` is
+  everyone who asked), and follows it as its own request. Into another
+  library, it makes a want of its own, as two wants of one work may be
+  ([Wants](#wants)).
+- **Removing a request** takes its profile off the want; the want goes
+  with the last of them. In Radarr or Sonarr, only what no other want
+  covers is unmonitored (the movie, or the seasons or episodes this
+  request alone asked for), never what was monitored before any request;
+  a title a request added, with no file yet, is taken out once its last
+  want goes. Files are never deleted from Bosh.
+- **Who may request**: the Wanting limit, which a new profile doesn't
+  take from its main profile and only an administrator turns on
+  ([accounts.md](accounts.md#limits)). An administrator's main profile
+  always may.
+- **Failed** wants stay until removed or requested again, and at most 30
+  days ([Limits](#limits)). Requesting a failed want again, by anyone
+  who may, sends it to Radarr or Sonarr again as the same want.
+- **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
+  after the request flow works.
+- **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
+  and, for the phase's exit test, against real Radarr and Sonarr in
+  Docker on a test machine, with a local fake Torznab indexer and a
+  download client that serve a small test file: nothing real is fetched.
+
+Movie release dates are a separate calendar follow-up.
 
 ### Titles that aren't here
 
@@ -219,7 +242,7 @@ whom:
   leaving out the titles it holds but hides would let the profile compare
   with TMDB and see what's kept from it. A limited profile's Discover,
   search and pages show only what it may see here. Limited profiles
-  don't ask for titles that aren't here in phase 8, and wait for a
+  don't request titles that aren't here, in phase 7 or 8, and wait for a
   household that needs it (decided by the owner, #642): one whose only
   limit is an age limit could be checked against TMDB's certification
   for the server's country, but a label limit would still keep every
@@ -243,7 +266,30 @@ whom:
 - **Kept as TMDB references** until asked for, not as works
   ([catalog.md](catalog.md#availability-and-wants)).
 - **Not in the Jellyfin-compatible API**
-  ([jellyfin.md](jellyfin.md#not-offered)): asking is the web client's.
+  ([jellyfin.md](jellyfin.md#not-offered)): requesting is the web client's.
+
+## Phase 8: Approvals
+
+For households whose other members request:
+
+- **When it arrives**: profiles that may request keep going straight
+  through, with no approval rule, until an administrator sets one; the
+  Requests page says so to administrators.
+- **Approval** (AUTO-5): a request from a profile whose rules need
+  approval waits for an administrator, or for a rule, before it becomes
+  a want; administrators approve or decline it on Requests, and see the
+  ones waiting in the top bar's indicator ([web.md](web.md#shape)). The
+  Wanting limit holds the approval rules for each profile
+  ([accounts.md](accounts.md#limits)).
+- **A waiting request** places its work in the library it would go to, so
+  the person who asked can open it; a declined or withdrawn request's
+  work goes as [catalog.md](catalog.md#when-works-go) says.
+- **Notifications**: the `requests` kind's approved and declined, once
+  notifications are built ([notifications.md](notifications.md#phases)).
+- **Importing from Seerr** (AUTO-8, later): import existing requests once,
+  preserving their states and matching requesters to Bosh profiles.
+  The importer needs a way to handle unmatched accounts. Bosh handles
+  new requests itself, without ongoing synchronization with Seerr.
 
 ## Under consideration
 
@@ -266,15 +312,18 @@ so the design leaves room:
 | Code | Status | When |
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
-| `invalid` | 422 | A range over 92 days, or `follow` on what isn't a show |
-| `forbidden` | 403 | `all=true` from someone not an administrator |
+| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind` |
+| `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
+| `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
+| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here answers with that work's id, to request by it |
+| `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
 
 ## Limits
 
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.
-- Wants kept after they're met or missed: 30 days.
+- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days.
 
 ## Security
 
@@ -283,6 +332,16 @@ so the design leaves room:
 - A calendar feed's address opens only that profile's calendar, carries
   titles and times only (no addresses, no other profiles), and ends when
   the profile signs out everywhere or makes a new one.
+- **Webhooks** are reached by the connection's own key in the address,
+  made by the server (128 bits), compared in constant time, and made
+  again when the connection is; an unknown connection or key answers 404.
+  A webhook's body is never believed: it only prompts a read of that
+  connection's API, at most once a second, with prompts in between
+  gathered into one read after it. The server also reads each connection
+  every 5 minutes while one of its wants is searching, downloading or
+  importing, and hourly otherwise.
+- **Who else asked**: a want's `by` and the request listings show a
+  member only its own request; administrators see everyone who asked.
 - Nobody sees another profile's recordings or follows, except
   administrators, who see recordings (they use the server's connections)
   but not follows.

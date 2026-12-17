@@ -208,8 +208,9 @@ Seerr requests (part of AUTO-8) are separate follow-ups.
 AUTO-2 to AUTO-4 and the rest of AUTO-8 are
 [under consideration](../PLAN.md#under-consideration).
 
-- **AUTO-1** Any work can be wanted: from its page or search, a show to
-  keep up to date, a request (phase 8), and, if they're taken on, a list.
+- **AUTO-1** Any work can be wanted: by a request (one Request, from a
+  work's page, search and the other places automation.md lists), a show
+  to keep up to date, and, if they're taken on, a list.
 - **AUTO-2** Searches Torznab and Newznab indexers on a schedule and by RSS;
   chooses releases by quality profiles and custom formats.
 - **AUTO-3** Downloads through qBittorrent, Transmission, SABnzbd and NZBGet;
@@ -223,7 +224,7 @@ AUTO-2 to AUTO-4 and the rest of AUTO-8 are
 - **AUTO-8** Moving in from Seerr (its requests, who asked, their states;
   after phase 8), and from Radarr and Sonarr (monitored titles, quality
   settings) if built-in downloads are taken on.
-- **AUTO-9** Wanted works, approved requests among them, can be sent to Radarr or Sonarr, whose progress shows on the
+- **AUTO-9** Wanted works, requests among them, can be sent to Radarr or Sonarr, whose progress shows on the
   work, and what they import is added as it arrives.
 
 ### Sources (SRC)
