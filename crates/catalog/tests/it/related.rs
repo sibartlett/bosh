@@ -211,13 +211,26 @@ async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     let first = f.add(film("Part One", "1"), LIBRARY).await;
     let third = f.add(film("Part Three", "3"), LIBRARY).await;
     let second = f.add(film("Part Two", "2"), LIBRARY).await;
+    let unknown = f.add(film("Unknown", "8"), LIBRARY).await;
     f.add(film("Recommended", "4"), LIBRARY).await;
     f.add(Work { tmdb: None, ..film("Unrelated", "") }, LIBRARY).await;
     let mut tx = f.db.write().await.unwrap();
-    // Part Two has only its year, after Part Three's date.
-    for (work, date, year) in
-        [(first, Some("2001-01-01"), 2001), (second, None, 2006), (third, Some("2005-01-01"), 2005)]
-    {
+    sqlx::query(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '7', 'Parts', 'parts', 0, 0)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Part Two has only its year, Part Three's: after it. Unknown has
+    // neither: last.
+    for (work, date, year) in [
+        (first, Some("2001-01-01"), Some(2001)),
+        (second, None, Some(2005)),
+        (third, Some("2005-01-01"), Some(2005)),
+        (unknown, None, None),
+    ] {
         sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '7', 'Parts')")
             .bind(work)
             .execute(&mut *tx)
@@ -235,20 +248,13 @@ async fn a_films_box_set_comes_first_in_release_order_up_to_half_the_row() {
     // TMDB lists a part after another film: the set still comes first.
     f.relate(first, &["4", "3"], &[]).await;
     let all = Access::everything();
-    assert_eq!(f.like(&all, first, 20).await, ["Part Three", "Part Two", "Recommended"]);
+    assert_eq!(f.like(&all, first, 20).await, ["Part Three", "Part Two", "Unknown", "Recommended"]);
     assert_eq!(f.like(&all, first, 2).await, ["Part Three", "Recommended"], "half the row, then TMDB's");
-    assert_eq!(f.like(&all, second, 20).await, ["Part One", "Part Three"], "without TMDB's lists");
+    assert_eq!(f.like(&all, second, 20).await, ["Part One", "Part Three", "Unknown"], "without TMDB's lists");
 
     // Hidden by an administrator: a set that counts for nothing.
     let mut tx = f.db.write().await.unwrap();
-    sqlx::query(
-        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, hidden, created, seq)
-         VALUES (?1, 'tmdb', '7', 'Parts', 'parts', 1, 0, 0)",
-    )
-    .bind(Uuid::from_u128(77))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(f.like(&all, first, 20).await, ["Recommended", "Part Three"]);
 }

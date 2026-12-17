@@ -789,12 +789,12 @@ watch AS MATERIALIZED (
 
     /// Up to `limit` works like `work` that `access` sees, by the
     /// catalog's own score, best first, of its kind and in a library seen
-    /// it's in: sharing a collection counts most (a box set is listed ahead
-    /// of the score), then its
-    /// directors and creators, its top-billed cast, its genres, and a
-    /// release within three years (catalog.md#more-like-this). Only those
-    /// sharing something, and only of a movie or a show. What a provider relates it to goes ahead of
-    /// these ([`Catalog::works_like`]), which checks `access` sees `work`.
+    /// it's in: sharing a collection counts most, then its directors and
+    /// creators, its top-billed cast, its genres, and a release within
+    /// three years (catalog.md#more-like-this). Only those sharing
+    /// something, and only of a movie or a show. A box set and what a
+    /// provider relates it to go ahead of these ([`Catalog::works_like`]),
+    /// which checks `access` sees `work`.
     pub(crate) async fn works_scored(
         &self,
         access: &Access,

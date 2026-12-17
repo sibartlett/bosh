@@ -2,7 +2,9 @@
 //! a movie or show to (TMDB's recommendations and similar titles), kept by
 //! the provider's ids in its order, and the one ranking every client's
 //! "More like this" uses ([`Catalog::works_like`]): a film's box set
-//! first, then those of them here, then the catalog's own score.
+//! first (up to half the row; never a hidden one), then those of the
+//! provider's titles here, then the rest of a long box set, then the
+//! catalog's own score.
 //!
 //! Lists are kept by id, not by work, so a title added to the library
 //! after them is found through its ids (`work_ids`) when it's matched,
@@ -152,7 +154,8 @@ impl Catalog {
 
     /// Up to `limit` works like `work` that `access` sees, best first
     /// (catalog.md#more-like-this): the films of its box set, in release
-    /// order, up to half the row, then the provider's recommendations that
+    /// order (one with only a year after that year's dated films; one with
+    /// neither last), up to half the row, then the provider's recommendations that
     /// are here, in its order, then its similar titles, then the rest of
     /// its box set, then the rest by the catalog's own score, each once. Of
     /// its kind, in a library it's in that `access` sees, within the
@@ -171,8 +174,8 @@ impl Catalog {
                  SELECT b.work_id AS id, 0 AS list, 0 AS position
                  FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value
                  WHERE a.work_id = ?1
-                   AND NOT EXISTS (SELECT 1 FROM box_sets s WHERE s.provider = a.provider AND s.provider_id = a.value
-                                   AND s.hidden)
+                   AND EXISTS (SELECT 1 FROM box_sets s WHERE s.provider = a.provider AND s.provider_id = a.value
+                               AND NOT s.hidden)
                  UNION ALL
                  SELECT i.work_id, CASE r.list WHEN 'recommended' THEN 1 ELSE 2 END, r.position
                  FROM work_related r
@@ -194,8 +197,12 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY listed.list, listed.position, COALESCE(w.date, printf('%04d', w.year)) IS NULL,
-                        COALESCE(w.date, printf('%04d', w.year)), w.sort_title, w.id"#,
+               ORDER BY listed.list, listed.position,
+                        CASE WHEN w.date IS NOT NULL THEN w.date
+                             WHEN w.year IS NOT NULL THEN printf('%04d-99', w.year) END IS NULL,
+                        CASE WHEN w.date IS NOT NULL THEN w.date
+                             WHEN w.year IS NOT NULL THEN printf('%04d-99', w.year) END,
+                        w.sort_title, w.id"#,
             work,
             libraries,
             rules
