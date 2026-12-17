@@ -559,6 +559,8 @@ pub struct Care {
     pub edits: EditCounts,
     pub artwork: ArtworkCounts,
     pub markers: MarkerCounts,
+    /// Works whose date added moved earlier, to when Plex had them.
+    pub dates_added: u64,
     pub recording_rules: Vec<RuleBrought>,
     /// Whole parts Plex wouldn't give, as codes: `recording_rules_unread`
     /// (Plex refused its DVR rules, or they couldn't be read), and for a

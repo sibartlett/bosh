@@ -12,7 +12,8 @@
 //! - **playlists**: each person's video playlists, as that person.
 //! - **edits**: the fields Plex locks, as the owner's, and Plex's labels.
 //! - **artwork**: posters, backgrounds and logos chosen or uploaded on Plex.
-//! - **markers**: Plex's intro and credits markers.
+//! - **markers**: Plex's intro and credits markers, and its dates added
+//!   (read with them), where earlier.
 //!
 //! Each step goes library by library (person by person for playlists),
 //! saving as it goes, so a stop goes on from the next.
@@ -1811,6 +1812,14 @@ impl MovingIn {
                     plex_ok(all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await, true)
                 );
                 let items = unread(run, "markers_unread", items);
+                // Dates added, read with the markers: a work's moves
+                // earlier, to when Plex had it.
+                let dates: Vec<(Uuid, i64)> = items
+                    .iter()
+                    .filter_map(|i| Some((found.work(&i.rating_key)?, i.added_at?.checked_mul(1000)?)))
+                    .collect();
+                run.progress.care.dates_added +=
+                    self.inner.catalog.bring_dates_added(here.library, &dates).await.map_err(failed)?;
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };
                     let markers: Vec<(String, i64, i64)> =
@@ -1836,8 +1845,9 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
-        let copies = run.progress.care.markers.copies;
+        let (copies, dates) = (run.progress.care.markers.copies, run.progress.care.dates_added);
         brought(run, "copies", copies);
+        brought(run, "dates_added", dates);
         Ok(Step::Next)
     }
 }

@@ -2,8 +2,9 @@
 //! (moving-in.md#the-librarys-care): a picture chosen or uploaded on Plex,
 //! as the owner's choice with no address to fetch it from again; a
 //! collection's sort title; Plex's intro and credits markers on
-//! a copy's file, where it has none of its own; and the lookups the move
-//! needs to find shows, seasons and works in a library.
+//! a copy's file, where it has none of its own; a work's date added, where
+//! Plex's is earlier; and the lookups the move needs to find shows, seasons
+//! and works in a library.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,6 +12,9 @@ use uuid::Uuid;
 
 use crate::ids_json;
 use crate::{Catalog, CatalogError, next_seq};
+
+/// How many dates added [`Catalog::bring_dates_added`] writes at once.
+const DATES_AT_ONCE: usize = 500;
 
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
 pub const MARKER_KINDS: &[&str] = &["intro", "credits"];
@@ -154,6 +158,69 @@ impl Catalog {
         sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Moves each of `dates`' works' date added in `library` (a movie's or
+    /// an episode's, milliseconds since 1970) earlier, to when Plex had it,
+    /// where Plex's is earlier than this server's and not in the future;
+    /// never later, so moving in again changes nothing. An episode's season
+    /// and show follow, as their date is their newest episode's. A scan
+    /// after keeps it: a work's date in a library only moves earlier as its
+    /// copies come. How many moved.
+    pub async fn bring_dates_added(&self, library: Uuid, dates: &[(Uuid, i64)]) -> Result<u64, CatalogError> {
+        let now = self.context.now_ms();
+        let mut moved = 0;
+        for chunk in dates.chunks(DATES_AT_ONCE) {
+            let mut tx = self.db.write().await?;
+            let mut changed = Vec::new();
+            let mut trees = HashSet::new();
+            for &(work, at) in chunk.iter().filter(|(_, at)| (1..=now).contains(at)) {
+                let Some(row) = sqlx::query!(
+                    r#"UPDATE library_works SET added = ?3
+                       WHERE library_id = ?1 AND work_id = ?2 AND kind IN ('movie', 'episode') AND copies > 0
+                         AND (added IS NULL OR added > ?3)
+                       RETURNING parent_id AS "parent?: Uuid", root_id AS "root!: Uuid""#,
+                    library,
+                    work,
+                    at
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+                else {
+                    continue;
+                };
+                moved += 1;
+                changed.push(work);
+                trees.extend(row.parent.into_iter().chain([row.root]).filter(|w| *w != work));
+                // When it, its season and its show first had a copy here.
+                sqlx::query!(
+                    "UPDATE works SET added = min(coalesce(added, ?4), ?4) WHERE id IN (?1, ?2, ?3)",
+                    work,
+                    row.parent,
+                    row.root,
+                    at
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            for tree in &trees {
+                crate::shows::tree_availability(&mut tx, *tree, now).await?;
+            }
+            if !changed.is_empty() {
+                changed.extend(trees);
+                let ids = ids_json(&changed);
+                let seq = next_seq(&mut tx).await?;
+                sqlx::query!(
+                    "UPDATE works SET seq = ?2 WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+                    ids,
+                    seq
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+        }
+        Ok(moved)
     }
 
     /// Puts Plex's markers (kind, start and end in milliseconds) on

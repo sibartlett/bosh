@@ -4,8 +4,8 @@ Status: **draft**. Expect changes. Built, in `crates/moving-in` and the
 web client: moving in from Plex, every step of it (people and their
 limits and pictures, libraries, watch state, progress, ratings and watch
 history, the library's care, smart collections and playlists, recording
-rules), the report, and moving in again. Not yet: matches Plex made
-differently, and earlier dates added (below).
+rules, earlier dates added), the report, and moving in again. Not yet:
+matches Plex made differently (below).
 Meets LIB-9 in the [overview](overview.md#library-lib), and sketches LIB-10.
 Starts from Pley's Plex import (its `import` module and
 `docs/MOVING_FROM_PLEX.md`), which is brought over and adapted to this
@@ -48,7 +48,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Fields edited in Plex (which Plex locks) | Metadata overrides: titles, sort titles, original titles, summaries, taglines, release dates, content ratings, genres | Matches and edits |
 | Posters, backgrounds and logos chosen or uploaded in Plex (locked), of movies, shows and seasons | The work's artwork, as an override | Matches and edits |
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
-| Dates added | A work's date added, when Plex's is earlier (not yet built) | Always |
+| Dates added | A movie's or episode's date added, when Plex's is earlier; its season's and show's follow | Always |
 | Intro and credits markers | The copy's markers, where it has none of its own, for Skip intro and the credits ([playback.md](playback.md#progress-and-markers)) | Always |
 | DVR recording rules | Live TV recording rules ([Recording rules](#recording-rules)) | Recording rules |
 
@@ -422,9 +422,17 @@ finds Plex's shows and seasons through their episodes found.
   its owner, for "Skip intro", Up next and watched at the credits
   ([playback.md](playback.md#progress-and-markers)). A copy of several files, or a part of a shared file, keeps none, as
   Plex's positions are in the whole. Commercial markers stay behind.
-- **Matches** and **dates added** aren't built yet: a movie or show Plex
-  matched to another entry keeps this server's match, and a work's date
-  added is this server's.
+- **Dates added** (always, read with the markers): a movie or episode
+  whose date added in the library it came into is later than when Plex
+  added it takes Plex's, so Recently added, new arrivals and smart rules
+  on when it was added keep the order the household knew. A season's and
+  a show's are their newest episode's, so they follow; when each first
+  had a copy here moves earlier with them. A date only ever moves
+  earlier, never to one in the future, and a scan keeps it, as a work's
+  date in a library only moves earlier as its copies come. The report
+  counts the works moved.
+- **Matches** aren't built yet: a movie or show Plex matched to another
+  entry keeps this server's match.
 
 ## Smart collections and playlists
 

@@ -324,6 +324,9 @@ pub struct Item {
     /// Seconds since 1970.
     #[serde(default)]
     pub last_viewed_at: Option<i64>,
+    /// When Plex added it: seconds since 1970.
+    #[serde(default)]
+    pub added_at: Option<i64>,
     /// 0 to 10.
     #[serde(default)]
     pub user_rating: Option<f64>,
