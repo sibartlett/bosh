@@ -280,6 +280,9 @@ button.episode-still[aria-disabled="true"] img {
   /* Long titles wrap between words, a word breaking only when it must. */
   overflow-wrap: break-word;
   hyphens: auto;
+  /* Its own block beside the floated buttons: the title (one inline-block
+     button) narrows to fit beside them rather than dropping below. */
+  display: flow-root;
 }
 /* The title opens the row: the whole summary, and a file's path for administrators. */
 .ep-open {
