@@ -1160,3 +1160,17 @@ async fn a_light_logo_that_stops_coming_makes_way_too() {
     s.run_out().await;
     assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/b.png".into()), Some("light".into())));
 }
+
+#[tokio::test]
+async fn a_logo_that_fails_for_now_stays_the_best() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("a", 0, WHITE), ("b", 0, WHITE)]);
+    s.pictures.set("/a.png", StatusCode::INTERNAL_SERVER_ERROR, Vec::new());
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run().await;
+    assert_eq!(s.pictures.asked(), ["/a.png"], "the next isn't tried for a passing failure");
+    s.pictures.set("/a.png", StatusCode::OK, logo(WHITE));
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    s.run_out().await;
+    assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("light".into())));
+}

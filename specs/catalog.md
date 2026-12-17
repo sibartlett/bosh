@@ -555,7 +555,8 @@ the administrator turns it off.
   ahead of the dark, then in the provider's order; a tier is never given
   up for tone. A logo's tone is only known once it's fetched, so the
   first three of a tier are tried in turn: the best is fetched, and when
-  it's dark, or doesn't come, the next of the three becomes the best, is
+  it's dark, or won't come by trying again soon (not there, or not a
+  picture), the next of the three becomes the best, is
   fetched, and takes over if it's light (the dark one shown meanwhile, as
   any best takes over). When all three are dark, the provider's first is
   the best again; those past the third aren't fetched to find out, and

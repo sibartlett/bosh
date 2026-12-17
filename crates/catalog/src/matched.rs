@@ -1067,7 +1067,7 @@ async fn write_provider_artwork(
         }
     }
     if kinds.contains_key("logo") {
-        rank_logos(tx, work).await?;
+        rank_logos(tx, work, now).await?;
     }
     // The provider's best is chosen, unless the owner's, a local or the
     // file's own picture is, or one of the provider's that's fetched while
@@ -1114,28 +1114,37 @@ pub const LOGOS_TRIED: i64 = 3;
 /// Ranks `work`'s provider logos (catalog.md#artwork): by tier, then the
 /// light among the first [`LOGOS_TRIED`] of their tier ahead of the rest,
 /// then in the provider's order. One whose tone isn't known yet counts as
-/// light, so it's fetched as the best and read; one that's failed to come
-/// (since it was last fetched) is held back, whatever its tone;
-/// one found dark, or failing, makes way for the next. Those past the
+/// light, so it's fetched as the best and read; one that won't come by
+/// trying again soon (its wait is longer than any passing failure's, as of
+/// `now`) is held back, whatever its tone: one found dark, or not to be
+/// had, makes way for the next. Those past the
 /// first few are held back whatever their tone (one fetched for the owner
 /// to see doesn't change what's chosen). When every one tried is dark,
 /// the provider's first is the best again. Logos kept before tiers were
 /// (no `listed`) keep their rank.
-pub(crate) async fn rank_logos(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+pub(crate) async fn rank_logos(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    now: i64,
+) -> Result<(), CatalogError> {
+    // Only a failure for good waits longer than a passing one can.
+    let passing = now.saturating_add(context::ms(FETCH_AGAIN_AT_MOST));
     sqlx::query!(
         "UPDATE artwork SET rank = ranked.n
          FROM (SELECT id AS this, ROW_NUMBER() OVER (ORDER BY tier, held_back, listed, id) - 1 AS n
                FROM (SELECT id, tier, listed,
-                            NOT (place < ?2 AND fetch_tries = 0 AND (tone IS 'light' OR tone IS NULL))
+                            NOT (place < ?2 AND (tone IS 'light' OR tone IS NULL)
+                                 AND NOT (blob IS NULL AND fetch_retry_at IS NOT NULL AND fetch_retry_at > ?3))
                                 AS held_back
-                     FROM (SELECT id, tier, listed, tone, fetch_tries,
+                     FROM (SELECT id, tier, listed, tone, blob, fetch_retry_at,
                                   ROW_NUMBER() OVER (PARTITION BY tier ORDER BY listed, id) - 1 AS place
                            FROM artwork
                            WHERE work_id = ?1 AND kind = 'logo' AND source = 'provider'
                              AND listed IS NOT NULL))) AS ranked
          WHERE id = ranked.this",
         work,
-        LOGOS_TRIED
+        LOGOS_TRIED,
+        passing
     )
     .execute(&mut **tx)
     .await?;

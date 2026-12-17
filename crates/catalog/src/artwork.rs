@@ -319,7 +319,7 @@ impl Catalog {
             return Ok(true);
         };
         if tone.is_some() {
-            crate::matched::rank_logos(&mut tx, work).await?;
+            crate::matched::rank_logos(&mut tx, work, self.context.now_ms()).await?;
         }
         take_over(&mut tx, work, &picture.kind).await?;
         drop_unlisted(&mut tx, work).await?;
@@ -367,11 +367,20 @@ impl Catalog {
         if picture.kind == "logo"
             && let ArtworkOwner::Work(work) = picture.owner
         {
-            crate::matched::rank_logos(&mut tx, work).await?;
+            let chosen = || {
+                sqlx::query_scalar!(
+                    r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = 'logo' AND chosen = 1"#,
+                    work
+                )
+            };
+            let before = chosen().fetch_optional(&mut *tx).await?;
+            crate::matched::rank_logos(&mut tx, work, now).await?;
             crate::matched::choose_best(&mut tx, work, "logo").await?;
-            // Its listings may show another logo now: the work is read again.
-            let seq = next_seq(&mut tx).await?;
-            sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+            // Another logo shown: its listings are read again.
+            if chosen().fetch_optional(&mut *tx).await? != before {
+                let seq = next_seq(&mut tx).await?;
+                sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+            }
         }
         tx.commit().await?;
         Ok(tries)
@@ -457,7 +466,7 @@ impl Catalog {
             return Ok(false);
         };
         if let Some(work) = work {
-            crate::matched::rank_logos(&mut tx, work).await?;
+            crate::matched::rank_logos(&mut tx, work, self.context.now_ms()).await?;
             take_over(&mut tx, work, "logo").await?;
             drop_unlisted(&mut tx, work).await?;
             let seq = next_seq(&mut tx).await?;
