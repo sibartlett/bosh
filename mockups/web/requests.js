@@ -452,13 +452,17 @@
     const kind = titleOf(ref).kind;
     const libs = targetsFor(kind);
     const lib = library || libs[0]?.id;
-    const had = R.list.find((r) => r.ref === ref && r.state === "failed");
+    // A want is one title, into one library, for one choice of what (a season, all of it…):
+    // asking for another season of a show makes a want of its own. Request again passes no
+    // choice, and takes up the failed want as it was.
+    const sameWhat = (r) => what === undefined || (r.what || "") === (what || "");
+    const had = R.list.find((r) => r.ref === ref && r.state === "failed" && sameWhat(r));
     if (had) {
       had.state = "requested";
-      had.why = "";
+      had.why = had.plain = "";
       if (!had.by.includes(me())) had.by.push(me());
     } else {
-      const same = R.list.find((r) => r.ref === ref && r.library === lib && r.state !== "available");
+      const same = R.list.find((r) => r.ref === ref && r.library === lib && sameWhat(r) && r.state !== "available");
       if (same) {
         if (!same.by.includes(me())) same.by.push(me());
       } else
@@ -470,8 +474,9 @@
     const r = R.list.find((x) => x.id === id);
     if (!r) return;
     const t = titleOf(r.ref).title;
-    // Your own request takes you off the want; an administrator's Remove takes the whole request.
-    if (r.by.length > 1 && mine(r) && !mock.admin) r.by = r.by.filter((p) => p !== me());
+    // Removing your own request takes you off the want, which goes with the last who asked;
+    // an administrator's Remove on someone else's takes the whole request.
+    if (r.by.length > 1 && mine(r)) r.by = r.by.filter((p) => p !== me());
     else R.list.splice(R.list.indexOf(r), 1);
     say(`Removed the request for ${t}.`);
   }
@@ -815,6 +820,15 @@
     if (!show || !mayRequest() || !targetsFor("show").length) return;
     const missing = missingSeasons(show);
     if (!missing.length) return;
+    // Choosing another season, or opening an episode, redraws the season's panel
+    // without a route: draw its box again for the season now chosen.
+    const panel = view.querySelector("#season-panel");
+    if (panel && !panel.rqWatched) {
+      panel.rqWatched = true;
+      new MutationObserver(() => {
+        if (panel.isConnected && !panel.querySelector(".rq-season")) showPage(id);
+      }).observe(panel, { childList: true });
+    }
     // The hero: Request beside My List, until every missing season is asked for.
     const open = missing.filter((n) => !seasonRequest(id, n));
     const actions = view.querySelector(".sheet-actions");
@@ -859,12 +873,12 @@
 
   let reqView = "mine";
   function requestsPage([, sub]) {
-    if (!wanting() && !mock.admin) {
+    if (!mayRequest()) {
       view.className = "library";
       view.innerHTML = emptyState(
         "search",
         "Nothing here",
-        "Requests are for profiles that may ask for titles.",
+        "This page isn’t open to this profile.",
         '<a class="empty-link" href="#home">Go to Home</a>',
         "h1",
       );
@@ -1114,7 +1128,11 @@
 
   extraPages.discover = { title: () => "Discover", active: "discover", render: discoverPage };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
-  extraPages.tmdb = { title: (parts) => T[parts[1]]?.[1] || "Bosh", active: "", render: tmdbPage };
+  extraPages.tmdb = {
+    title: (parts) => (beyond() && T[parts[1]]?.[1]) || "Nothing here",
+    active: "",
+    render: tmdbPage,
+  };
 
   /* ---------- Settings → Automation ---------- */
 
@@ -1184,8 +1202,11 @@
     kind = c?.kind || (kind === "sonarr" ? "sonarr" : "radarr");
     const name = kindName(kind);
     const port = kind === "radarr" ? "7878" : "8989";
-    const tested = c || RQ.adding?.test === "ok";
-    const test = RQ.adding?.test || (c ? "ok" : "");
+    // What's been typed and tested on this form, kept through Test's redraw.
+    const form = c?.id || "new-" + kind;
+    const draft = RQ.adding?.form === form ? RQ.adding : {};
+    const test = draft.test || (c ? "ok" : "");
+    const tested = test === "ok";
     const roots = c?.roots || rootsOf(kind);
     const profiles = c?.profiles || PROFILES;
     const testLine =
@@ -1197,10 +1218,10 @@
             ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>Nothing answered at that address. Check the address and port, and that ${name} is running.</span></p>`
             : "";
     return `${A().areaHead("automation", { title: c ? `Edit ${c.name}` : `Add ${name}`, back: ["#settings/automation", "Automation"] })}
-      <form class="rq-conn-form" data-rq-conn="${c?.id || "new-" + kind}" novalidate>
-        <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(c?.name || name)}" autocomplete="off"></div>
-        <div class="field"><label for="rq-address">Address</label><input id="rq-address" class="mono" value="${esc(c?.address || RQ.adding?.address || "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="mono has-toggle" value="${c ? "••••••••••••••••••••••••••••" + esc(c.key) : ""}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
+      <form class="rq-conn-form" data-rq-conn="${form}" novalidate>
+        <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(draft.name ?? c?.name ?? name)}" autocomplete="off"></div>
+        <div class="field"><label for="rq-address">Address</label><input id="rq-address" class="mono" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
+        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="mono has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
         <div class="row-actions"><button type="button" class="btn secondary" data-rq-test="${kind}">Test</button></div>
         ${testLine}
         ${
@@ -1209,11 +1230,11 @@
         <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
             : ""
         }
-        <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><a class="btn quiet" href="#settings/automation">Cancel</a>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
+        <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><a class="btn quiet" href="${connected() ? "#settings/automation" : "#settings/connections"}">Cancel</a>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
       </form>`;
   }
   // Automation is listed once a connection exists, or while the first is added.
-  const automationListed = () => connected() || RQ.adding;
+  const automationListed = () => connected() || !!RQ.adding?.form.startsWith("new-");
   function listArea() {
     const adm = A();
     if (!adm?.addArea) return;
@@ -1232,7 +1253,9 @@
           ? `Edit ${conn(parts[2]).name}`
           : "Automation",
     page: (parts) => {
-      if (parts[2] === "new" && !RQ.adding) RQ.adding = { kind: parts[3] };
+      // A form's draft lasts while its form is open: leaving it, or opening another, starts afresh.
+      const form = parts[2] === "new" ? `new-${parts[3] === "sonarr" ? "sonarr" : "radarr"}` : parts[2];
+      if (RQ.adding?.form !== form) RQ.adding = form ? { form } : null;
       listArea();
       if (!automationListed())
         return `${A().areaHead("automation")}<p class="area-sub">Add Radarr or Sonarr from Connections first.</p>`;
@@ -1244,7 +1267,7 @@
   };
   // Connections offers the first one: requests begin here.
   function connectionsExtra() {
-    if (view.querySelector(".rq-first")) return;
+    if (!mock.admin || view.querySelector(".rq-first")) return;
     const body = view.querySelector(".settings-body");
     if (!body) return;
     body.insertAdjacentHTML(
@@ -1270,11 +1293,53 @@
 
   /* ---------- Presses ---------- */
 
-  const redraw = (focusSel) => {
+  // Where focus goes after a press redraws the page: the same place, found again.
+  // A card by its title and which of that title's cards it was; a Requests row by
+  // its place in the list (the next one, once it's removed); the page's own actions.
+  const FOCUSABLE = "button:not([disabled]), a[href]";
+  function spot(el) {
+    const card = el.closest(".rq-card");
+    if (card) {
+      const href = card.querySelector("a.entry").getAttribute("href");
+      const nth = [...view.querySelectorAll(".rq-card")]
+        .filter((c) => c.querySelector(`a.entry[href="${href}"]`))
+        .indexOf(card);
+      return () => {
+        const again = [...view.querySelectorAll(".rq-card")].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[
+          nth
+        ];
+        return again && [...again.querySelectorAll(FOCUSABLE)].at(-1);
+      };
+    }
+    const row = el.closest(".rq-row");
+    if (row) {
+      const i = [...view.querySelectorAll(".rq-row")].indexOf(row);
+      return () => {
+        const rows = [...view.querySelectorAll(".rq-row")];
+        return (rows[i] || rows[i - 1])?.querySelector(".rq-row-title") || headingOf(view.querySelector("h1"));
+      };
+    }
+    if (el.closest(".rq-season"))
+      return () => view.querySelector(".rq-season button") || view.querySelector(".season-tabs [aria-selected=true]");
+    // The page's own: its Remove, else its Request, else the first of its actions.
+    return () =>
+      [".rq-actions [data-rq-remove]", ".rq-actions .rq-ask", ".rq-ask-quiet", ".sheet-actions button"]
+        .map((sel) => view.querySelector(sel))
+        .find(Boolean);
+  }
+  const headingOf = (h) => {
+    h?.setAttribute("tabindex", "-1");
+    return h;
+  };
+  // Redraw in place: the window's and each poster row's scroll kept, focus where it was.
+  const redraw = (from) => {
     const y = scrollY;
+    const rows = [...view.querySelectorAll(".poster-row")].map((r) => r.scrollLeft);
+    const find = from && spot(from);
     route();
     scrollTo(0, y);
-    if (focusSel) view.querySelector(focusSel)?.focus({ preventScroll: true });
+    view.querySelectorAll(".poster-row").forEach((r, i) => (r.scrollLeft = rows[i] || 0));
+    find?.()?.focus({ preventScroll: true });
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(
@@ -1284,29 +1349,33 @@
     e.preventDefault();
     if (t.dataset.rqAsk) {
       ask(t.dataset.rqAsk);
-      redraw(`[data-rq-status], [data-rq-remove], .rq-line`);
+      redraw(t);
     } else if (t.dataset.rqRemove) {
       removeRequest(t.dataset.rqRemove);
-      redraw("[data-rq-ask], .rq-ask, h1");
+      redraw(t);
     } else if (t.dataset.rqSeason) {
       const [id, n] = t.dataset.rqSeason.split("/");
       ask(id, { what: `Season ${n}`, library: "shows" });
-      redraw(".rq-season button, .rq-season");
+      redraw(t);
     } else if (t.dataset.rqList) {
       const ref = t.dataset.rqList;
       if (myListRefs.has(ref)) myListRefs.delete(ref);
       else myListRefs.add(ref);
       say(myListRefs.has(ref) ? "Added to My List." : "Removed from My List.");
-      redraw(`[data-rq-list="${ref}"]`);
+      redraw();
+      view.querySelector(`[data-rq-list="${ref}"]`)?.focus({ preventScroll: true });
     } else if (t.dataset.rqTest) {
       const address = view.querySelector("#rq-address")?.value.trim();
       const key = view.querySelector("#rq-key")?.value.trim();
       RQ.adding = {
-        ...(RQ.adding || {}),
+        form: t.closest("form").dataset.rqConn,
+        name: view.querySelector("#rq-name")?.value.trim(),
         address,
+        key,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
       };
-      redraw("[data-rq-test]");
+      redraw();
+      view.querySelector("[data-rq-test]")?.focus({ preventScroll: true });
     } else if (t.dataset.rqDrop) {
       const c = conn(t.dataset.rqDrop);
       A().askFirst?.({
@@ -1344,19 +1413,28 @@
       let what = form.querySelector("[name=rq-what]:checked")?.value;
       if (what === "seasons") {
         const picked = [...form.querySelectorAll("[name=rq-season]:checked")].map((x) => x.value);
-        what = picked.length > 1 ? `Seasons ${picked.join(", ")}` : `Season ${picked[0] || 1}`;
+        // Nothing ticked asks for nothing: say so, and leave the choice open.
+        if (!picked.length) {
+          say("Choose a season to request.");
+          form.querySelector("[name=rq-season]")?.focus();
+          return;
+        }
+        what = picked.length > 1 ? `Seasons ${picked.join(", ")}` : `Season ${picked[0]}`;
       }
       const library = form.querySelector("[name=rq-lib]:checked")?.value;
-      form.closest("[popover]")?.hidePopover();
+      const menu = form.closest("[popover]");
+      const opener = document.querySelector(`[popovertarget="${menu.id}"]`);
+      menu.hidePopover();
       ask(ref, { what, library });
-      redraw(`[data-rq-status], .rq-line, .rq-season`);
+      redraw(opener);
     } else if (form.dataset.rqConn) {
       const id = form.dataset.rqConn;
       const name = view.querySelector("#rq-name").value.trim();
       if (id.startsWith("new-")) {
         const kind = id.slice(4);
         RQ.connections.push({
-          id: kind,
+          // A second Radarr or Sonarr needs an id of its own.
+          id: RQ.connections.some((x) => x.id === kind) ? `${kind}-${RQ.connections.length + 1}` : kind,
           kind,
           name: name || kindName(kind),
           address: view.querySelector("#rq-address").value.trim(),
@@ -1375,6 +1453,7 @@
         const c = conn(id);
         Object.assign(c, {
           name: name || c.name,
+          address: view.querySelector("#rq-address").value.trim() || c.address,
           root: view.querySelector("#rq-root").value,
           profile: view.querySelector("#rq-profile").value,
         });
@@ -1503,6 +1582,7 @@
       Object.assign(r, {
         state: v,
         why: v === "failed" ? "Radarr found no copy that fits its HD-1080p profile." : "",
+        ...(v === "downloading" && { pct: r.pct ?? 42, left: r.left ?? "about 25 min" }),
         plain: v === "failed" ? "No copy turned up in the quality this server takes." : "",
       });
     else

@@ -455,8 +455,8 @@ and balance; numbers that change in place (times, counts) are tabular.
   Moving in, Playback, Live TV), People (Users), This server (Server,
   Network, Connections, Other apps), Upkeep (Backups, Logs). An
   area joins the list when it's built, not before: Sharing (People),
-  Servers (This server), Automation and Notifications (Upkeep) come with
-  their phases. People holds Users alone until Sharing joins it; a group
+  Servers (This server), Automation (Media, after Live TV) and
+  Notifications (Upkeep) come with their phases. People holds Users alone until Sharing joins it; a group
   of one still reads as a heading over its area, and keeps Users where
   it will stay. Account's side list is the same: Notifications and Your
   data join it when they're built. An area's title is `heading` size. A
@@ -1839,17 +1839,18 @@ request sees its Request.
   "Downloading", so it isn't taken for [offline downloads](#downloads).
   - *On a page* (`.rq-status`, in place of Request, on a row of its own so
     My List keeps its place under it): the state's line in
-    `md` weight 600, a progress bar while it's on its way (a 6px track, the
-    fill `primary`) or a slow sweep while it's looked for or added (still
-    under reduced motion), then a quiet line: the sub-line, what was asked
+    `lg` weight 500, a progress bar while it's on its way (a 4px track,
+    the fill `spring` on the art and `primary` on a phone's page) or a slow
+    sweep while it's looked for or added (a held segment under reduced
+    motion), then a quiet line: the sub-line, what was asked
     ("Season 3"), who asked ("Requested by Simon and you"), and the library
     when there's more than one. Couldn't get it adds **Request again**.
     **Remove request** sits beside My List as a secondary action, for the
     one who asked or an administrator; a member who shares the want is
-    only taken off it.
+    only taken off it, and the want goes with the last who asked.
   - *On a card* (`.rq-line`): the icon and the state's words in `sm`,
-    toned (`muted` while it waits, `primary` on its way, `success` ready,
-    `danger` failed), and a 3px progress line along the poster's foot while
+    toned (`ink-soft` while it waits, `primary-strong` on its way or ready,
+    `danger` failed), and a 4px progress line along the poster's foot while
     it's on its way. One line, cut short if need be; being added reads
     "Almost ready" on a card.
 - **A title that isn't here** (`index.html#tmdb/<id>`; `tm-dune-2`,
