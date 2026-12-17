@@ -1963,6 +1963,10 @@ dialog.ask-discard {
 .art-grid.art-logo {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
+.logo-opt,
+.logo-tile {
+  min-width: 0;
+}
 .logo-tile {
   display: grid;
   place-items: center;
@@ -1986,7 +1990,7 @@ dialog.ask-discard {
 }
 .logo-as-text {
   color: var(--color-on-night);
-  font: var(--font-display-weight) var(--text-heading) / 1.05 var(--font-display);
+  font: var(--font-display-weight) var(--text-subheading) / 1.1 var(--font-display);
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
   text-align: center;
   text-wrap: balance;
