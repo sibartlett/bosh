@@ -35,11 +35,14 @@
 
 /* Size: the same area for every shape (so a wide, short logo and a tall,
    square one weigh the same), then held inside a maximum width and height.
-   --side is the side of a square logo of that area. */
-.title-box .title-logo {
+   --side is the side of a square logo of that area; the carousel's sizes
+   are the default, and a work's hero sets its own (work.css). */
+:where(.title-box) .title-logo {
   --side: 200px;
   --max-w: 500px;
   --max-h: 150px;
+}
+.title-box .title-logo {
   display: block;
   width: min(var(--max-w), 100cqi, calc(var(--max-h) * var(--ratio)), calc(var(--side) * sqrt(var(--ratio))));
   max-width: none;

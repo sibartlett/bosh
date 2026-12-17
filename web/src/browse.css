@@ -70,7 +70,7 @@
     transform 300ms ease-out;
 }
 .cover img.loaded,
-.film-banner img.loaded,
+.film-banner > img.loaded,
 .backdrop.loaded {
   opacity: 1;
 }
@@ -598,7 +598,7 @@ progress::-moz-progress-bar {
 .poster-only .back {
   margin: 0;
 }
-.film-banner img {
+.film-banner > img {
   position: absolute;
   inset: 0;
   display: block;

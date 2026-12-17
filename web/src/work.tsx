@@ -410,7 +410,7 @@ export function WorkHero({
         />
       ) : null}
       <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>
-      <div className="lead-copy">
+      <div className="lead-copy dark-island">
         <div className="sheet-info">
           <TitleBox as="h1" title={work.title} logo={drawnLogo(work)} sizes={leadLogoSizes} />
           {facts}

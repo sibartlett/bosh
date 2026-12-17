@@ -64,24 +64,28 @@
     var(--color-night) 70%
   );
 }
-/* The copy is a dark island: the theme's dark colors (light-dark()) give
-   the actions, links and focus ring their night versions. */
-.lead-copy {
+/* The copy is a dark island (tokens.css declares the tokens again on
+   .dark-island): Play, the quiet actions, links and the focus ring take
+   their night versions in both themes. */
+.dark-island {
   color-scheme: dark;
+}
+/* The actions' menus and dialogs open over the page, so they keep the
+   page's theme. */
+.dark-island :is([popover], dialog) {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] .dark-island :is([popover], dialog) {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .dark-island :is([popover], dialog) {
+  color-scheme: dark;
+}
+.lead-copy {
   width: min(54%, 660px);
   padding: 64px 0 var(--lead-inset) var(--lead-inset);
   container-type: inline-size;
   color: var(--color-on-night);
-}
-/* The actions' menus open over the page, so they keep the page's theme. */
-.lead-copy [popover] {
-  color-scheme: light dark;
-}
-:root[data-theme="light"] .lead-copy [popover] {
-  color-scheme: light;
-}
-:root[data-theme="dark"] .lead-copy [popover] {
-  color-scheme: dark;
 }
 .lead-copy h1 {
   color: var(--color-on-night);
@@ -156,8 +160,8 @@
 .film-sheet > .sheet-main {
   flex: 0 1 auto;
 }
-.film-sheet:not(:has(.sheet-main > *)) {
-  margin-top: 0;
+.film-sheet > .sheet-main:not(:has(> *)) {
+  display: none;
 }
 .film-sheet .sheet-story {
   margin: 0;
