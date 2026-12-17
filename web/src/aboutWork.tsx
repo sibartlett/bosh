@@ -293,12 +293,14 @@ const MAKERS = 4;
  */
 export function faces(credits: readonly Credit[]): { row: Entry[]; total: number; more: boolean } {
   const { cast, crew } = entries(credits);
-  // Who acts in what they made, where the row is sure to show their part, is that face only.
-  const sure = new Set(cast.slice(0, ROW - MAKERS).map((e) => e.person));
-  const makers = crew
-    .filter((e) => e.makes !== Infinity && !sure.has(e.person))
+  const lead = crew
+    .filter((e) => e.makes !== Infinity)
     .sort((a, b) => a.makes - b.makes)
     .slice(0, MAKERS);
+  // Who acts in what they made, billed where the cast's places reach, is
+  // that face only; one billed past them is a maker's face instead.
+  const billed = new Map(cast.map((e, i) => [e.person, i]));
+  const makers = lead.filter((e) => !((billed.get(e.person) ?? Infinity) < ROW - lead.length));
   const making = new Set(makers.map((e) => e.person));
   const shown = [...cast.filter((e) => !making.has(e.person)).slice(0, ROW - makers.length), ...makers];
   const row = shown.length > 0 ? shown : crew.slice(0, ROW);
@@ -534,7 +536,8 @@ function Credits({ work }: { work: { id: string; title: string; credits: readonl
 /** What's like a work, in the libraries, as the profile may see it: best first. */
 export function relatedQuery(work: string) {
   return {
-    // Not under ["work", id]: playing it, or a change to it alone, isn't asked again of what's like it.
+    // Not under ["work", id], so a change to the work alone doesn't ask
+    // again; the lists' refreshes (marks, My List, the catalog) do.
     queryKey: ["related", work],
     queryFn: () => call(api.GET("/api/v1/works/{id}/related", { params: { path: { id: work } } })),
   };

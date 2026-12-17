@@ -74,7 +74,8 @@ const titleSays = {
   audio_description: /descripti(?:on|ve)/i,
   commentary: /commentary/i,
   // Words split on anything not a letter or digit, "_" too ("English_SDH").
-  hearing_impaired: /(?:^|[^\p{L}\p{N}])sdh(?![\p{L}\p{N}])|hearing[\W_]*impaired|hard[\W_]*of[\W_]*hearing/iu,
+  hearing_impaired:
+    /(?:^|[^\p{L}\p{N}])(?:sdh|hearing[^\p{L}\p{N}]+impaired|hard[^\p{L}\p{N}]+of[^\p{L}\p{N}]+hearing)(?![\p{L}\p{N}])/iu,
   original: /(?:^|[^\p{L}\p{N}])original(?![\p{L}\p{N}])/iu,
   forced: /forced/i,
 };

@@ -38,3 +38,10 @@ test("See all isn't offered when the row already has everyone", () => {
   expect(row.map((face) => face.person)).toEqual(["a"]);
   expect(more).toBe(false);
 });
+
+test("a director billed within the cast's places keeps their part, in billing order", () => {
+  const cast = Array.from({ length: 20 }, (_, i) => credit(`c${i}`, "cast", `Part ${i}`));
+  const { row } = faces([...cast, credit("c17", "director")]);
+  expect(row.map((face) => face.person)).toEqual(cast.map((c) => c.person));
+  expect(row[17]?.part).toBe("Part 17");
+});
