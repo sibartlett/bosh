@@ -413,8 +413,8 @@ export function WorkHero({
         ) : null}
       </div>
       <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>
-      <div className="lead-copy dark-island">
-        <div className="sheet-info">
+      <div className={wide ? "lead-copy dark-island" : "lead-copy"}>
+        <div className={wide ? "sheet-info" : "sheet-info dark-island"}>
           <TitleBox as="h1" title={work.title} logo={drawnLogo(work)} sizes={leadLogoSizes} />
           {facts}
         </div>
@@ -491,10 +491,16 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
     // The row's width and each action's (Play becoming Resume, a label
     // changing); splitting changes only the row's height, so its own
     // height changing is passed over.
-    let width = element.getBoundingClientRect().width;
+    let width = -1;
     const watch = new ResizeObserver((entries) => {
-      const resized = entries.some((entry) => entry.target !== element || entry.contentRect.width !== width);
-      width = element.getBoundingClientRect().width;
+      let resized = false;
+      for (const entry of entries) {
+        if (entry.target !== element) resized = true;
+        else if (entry.contentRect.width !== width) {
+          width = entry.contentRect.width;
+          resized = true;
+        }
+      }
       if (resized) measure();
     });
     const observe = () => {

@@ -22,15 +22,16 @@
   /* The picture is clipped in its frame, not the hero, so the actions'
      menus can open past its foot. */
   overflow: visible;
-  isolation: isolate;
   border-radius: var(--radius-lg);
   background: var(--color-night);
   color: var(--color-on-night);
 }
+/* First in the hero, so what follows it paints over it: no stacking
+   context of the hero's own, as the actions' menus must rise over the
+   page's bars and rows. */
 .lead-frame {
   position: absolute;
   inset: 0;
-  z-index: -1;
   overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
@@ -69,24 +70,30 @@
     var(--color-night) 70%
   );
 }
-/* On a wide screen the copy is a dark island (tokens.css declares the
-   tokens again on .dark-island): Play, the quiet actions, links and the
-   focus ring take their night versions in both themes. A phone's actions
-   sit on the page, in its theme. */
-@media (min-width: 681px) {
-  .dark-island {
-    color-scheme: dark;
-  }
-  /* The actions' menus and dialogs open over the page, so they keep the
-     page's theme. */
-  .dark-island :is([role="dialog"], dialog) {
-    color-scheme: light dark;
-  }
-  :root[data-theme="light"] .dark-island :is([role="dialog"], dialog) {
-    color-scheme: light;
-  }
-  :root[data-theme="dark"] .dark-island :is([role="dialog"], dialog) {
-    color-scheme: dark;
+/* A dark island (tokens.css declares the tokens again on .dark-island):
+   Play, the quiet actions, links and the focus ring take their night
+   versions in both themes. On a wide screen it's the hero's copy; on a
+   phone its night band only, as the actions sit on the page. */
+.dark-island {
+  color-scheme: dark;
+}
+/* The actions' menus and dialogs open over the page, so they keep the
+   page's theme. */
+.dark-island :is([role="dialog"], dialog) {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] .dark-island :is([role="dialog"], dialog) {
+  color-scheme: light;
+}
+:root[data-theme="dark"] .dark-island :is([role="dialog"], dialog) {
+  color-scheme: dark;
+}
+.lead-copy {
+  position: relative;
+}
+@media (width > 680px) {
+  .lead-copy .link-button {
+    color: var(--color-on-night);
   }
   /* In the hero the actions keep their one-row layout (the phone's
      stacked one is for the page's own column). When the row can't hold
@@ -117,9 +124,6 @@
 }
 .lead-copy .watched-mark {
   color: var(--color-spring);
-}
-.lead-copy .link-button {
-  color: var(--color-on-night);
 }
 /* Three lines of the story, More for the rest. */
 .lead-story {
@@ -183,7 +187,7 @@
 .film-sheet > .side-facts dd {
   margin: 0;
 }
-@media (max-width: 680px) {
+@media (width <= 680px) {
   /* A phone: the picture on top, fading into a night band that holds the
      logo or title and the facts; the actions follow on the page. They're
      the hero's still (the copy holds them at every width, so turning the
