@@ -980,10 +980,10 @@ fn is_default_audio(media: &MediaInfo, index: i64) -> bool {
     media.default_audio().is_some_and(|d| d.index == index)
 }
 
-/// Commentary or audio description, by its title.
+/// Commentary (by its title) or audio description (as the file marks it,
+/// else by its title).
 fn is_extra(s: &MediaStream) -> bool {
-    let title = s.title.as_deref().unwrap_or_default().to_lowercase();
-    title.contains("commentary") || title.contains("description")
+    s.is_audio_description() || s.title.as_deref().unwrap_or_default().to_lowercase().contains("commentary")
 }
 
 fn dedup(reasons: Vec<Reason>) -> Vec<Reason> {
@@ -1379,6 +1379,18 @@ mod tests {
         assert_eq!(d.audio, Some(3), "the main sound the browser plays as it is");
         assert_eq!(d.method, Method::Remux, "not the default track, and a browser doesn't switch: remuxed");
         assert_eq!(d.reasons, [Reason::AudioTrack]);
+    }
+
+    #[test]
+    fn audio_description_is_chosen_only_where_its_language_has_nothing_else() {
+        // Marked so by the file, untitled, and first of its language.
+        let mut described = audio(1, "aac", 2, "eng");
+        described.audio_description = true;
+        let m = media(vec![video("h264", 1920, 1080), described.clone(), audio(2, "aac", 2, "eng")]);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(2));
+        assert_eq!(audio_of_language(&m, "eng").map(|s| s.index), Some(2));
+        let alone = media(vec![video("h264", 1920, 1080), described]);
+        assert_eq!(audio_of_language(&alone, "eng").map(|s| s.index), Some(1));
     }
 
     /// The audio chosen for a profile wanting `languages`, on a browser,

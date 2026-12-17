@@ -31,7 +31,8 @@ use crate::util::{file_key, input_arg, input_options};
 /// is mirrored, which only RGA's turning needs: a job or conversion that
 /// encodes on it reads them again where they're missing
 /// ([`Prober::with_rockchip_details`]), rather than every library re-read.
-pub const VERSION: u32 = 1;
+/// 2: audio description, from the streams' dispositions.
+pub const VERSION: u32 = 2;
 
 const CACHE_ENTRIES: usize = 4096;
 /// Packets read from the start of an MP4 or MOV file with its streams, for
@@ -717,6 +718,7 @@ pub fn parse_ffprobe_json(json: &[u8], path: &Path) -> anyhow::Result<MediaInfo>
                 stream.channels = s.channels;
                 stream.channel_layout = s.channel_layout.clone();
                 stream.sample_rate = s.sample_rate.as_deref().and_then(|r| r.parse().ok());
+                stream.audio_description = disposition("visual_impaired") || disposition("descriptions");
             }
             StreamKind::Subtitle => {
                 stream.text_based = Some(is_text_subtitle_codec(&codec));
@@ -1047,6 +1049,29 @@ mod tests {
             parse_ffprobe_json(SAMPLE.as_bytes(), Path::new("/m/movie.mkv")).unwrap().video().unwrap().mirrored,
             None
         );
+    }
+
+    /// Audio description, as the stream's disposition marks it: Matroska's
+    /// FlagVisualImpaired and MPEG-TS's audio type are `visual_impaired`,
+    /// an MP4's `kind` box `descriptions`.
+    #[test]
+    fn reads_whether_audio_is_described() {
+        let described = |disposition: &str, title: &str| {
+            let json = format!(
+                r#"{{"streams":[{{"index":0,"codec_name":"aac","codec_type":"audio","channels":2,
+                "disposition":{{{disposition}}},"tags":{{"title":"{title}"}}}}],"format":{{"duration":"10.0"}}}}"#
+            );
+            let info = parse_ffprobe_json(json.as_bytes(), Path::new("/m/movie.mkv")).unwrap();
+            let audio = info.streams[0].clone();
+            (audio.audio_description, audio.is_audio_description())
+        };
+        assert_eq!(described(r#""default":1,"visual_impaired":1"#, "English"), (true, true));
+        assert_eq!(described(r#""descriptions":1"#, ""), (true, true));
+        assert_eq!(described(r#""default":1,"visual_impaired":0"#, "Surround 5.1"), (false, false));
+        // A file that only names it.
+        assert_eq!(described(r#""default":0"#, "Audio Description"), (false, true));
+        let info = parse_ffprobe_json(SAMPLE.as_bytes(), Path::new("/m/movie.mkv")).unwrap();
+        assert!(info.streams.iter().all(|s| !s.audio_description));
     }
 
     /// Captions in the frames (a TV recording's CEA-608), as ffprobe says.

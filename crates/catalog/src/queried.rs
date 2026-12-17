@@ -858,15 +858,22 @@ watch AS MATERIALIZED (
             .collect())
     }
 
-    /// The tagline, audience rating and studios of `works`, by id; a work
-    /// with none of them is left out.
+    /// What a work's page shows of `works` beyond their facts, by id: the
+    /// tagline, audience rating, studios (a show's networks) and countries,
+    /// and the original language. A work not there is left out.
     pub async fn work_details(&self, works: &[Uuid]) -> Result<HashMap<Uuid, WorkDetails>, CatalogError> {
         let wanted = ids_json(works);
         let mut read = self.db.read().begin().await?;
+        // A rating kept before its provider was is TMDB's, the only
+        // provider that has given one.
         let mut found: HashMap<Uuid, WorkDetails> = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", tagline, audience_rating FROM works
-               WHERE id IN (SELECT unhex(value) FROM json_each(?1))
-                 AND (tagline IS NOT NULL OR audience_rating IS NOT NULL)"#,
+            r#"SELECT id AS "id!: Uuid", tagline, audience_rating, audience_votes,
+                      CASE WHEN audience_rating IS NOT NULL THEN coalesce(
+                        NULLIF(CASE WHEN json_valid(details) THEN json_extract(details, '$.audience_provider') END, ''),
+                        'tmdb') END AS "audience_provider?: String",
+                      NULLIF(CASE WHEN json_valid(details) THEN json_extract(details, '$.original_language') END, '')
+                        AS "original_language?: String"
+               FROM works WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
             wanted
         )
         .fetch_all(&mut *read)
@@ -876,21 +883,30 @@ watch AS MATERIALIZED (
             let details = WorkDetails {
                 tagline: r.tagline.filter(|t| !t.trim().is_empty()),
                 audience_rating: r.audience_rating,
+                audience_votes: r.audience_votes,
+                audience_provider: r.audience_provider,
+                original_language: r.original_language,
                 studios: Vec::new(),
+                countries: Vec::new(),
             };
             (r.id, details)
         })
         .collect();
-        let studios = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", value FROM work_tags
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'studio'
-               ORDER BY work_id, position, value"#,
+        let tags = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", kind, value FROM work_tags
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('studio', 'country')
+               ORDER BY work_id, kind, position, value"#,
             wanted
         )
         .fetch_all(&mut *read)
         .await?;
-        for row in studios {
-            found.entry(row.work).or_default().studios.push(row.value);
+        for row in tags {
+            if let Some(work) = found.get_mut(&row.work) {
+                match row.kind.as_str() {
+                    "studio" => work.studios.push(row.value),
+                    _ => work.countries.push(row.value),
+                }
+            }
         }
         Ok(found)
     }
@@ -900,7 +916,15 @@ watch AS MATERIALIZED (
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorkDetails {
     pub tagline: Option<String>,
-    /// The providers' audience rating, 0 to 10.
+    /// The providers' audience rating, 0 to 10, from how many votes, and
+    /// which provider gave it (`tmdb`).
     pub audience_rating: Option<f64>,
+    pub audience_votes: Option<i64>,
+    pub audience_provider: Option<String>,
+    /// The language it was made in, as a code (`en`, `ja`), once matched.
+    pub original_language: Option<String>,
+    /// Its studios, or a show's networks, in the provider's order.
     pub studios: Vec<String>,
+    /// The countries it was made in, as ISO 3166 codes, in the provider's order.
+    pub countries: Vec<String>,
 }

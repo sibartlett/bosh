@@ -88,10 +88,12 @@ async fn server() -> Server {
     (commentary.channels, commentary.title) = (Some(2), Some("Commentary".into()));
     let mut forced = stream(3, StreamKind::Subtitle, "subrip", Some("eng"));
     forced.forced = true;
+    let mut described = stream(4, StreamKind::Audio, "aac", Some("eng"));
+    (described.channels, described.audio_description) = (Some(2), true);
     let info = MediaInfo {
         container: Some("matroska".into()),
         duration_ms: Some(600_000),
-        streams: vec![video, main, commentary, forced],
+        streams: vec![video, main, commentary, forced, described],
         ..MediaInfo::default()
     };
     for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
@@ -275,9 +277,12 @@ async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
     assert_eq!(copy["dynamic_range"], "sdr");
     assert_eq!(copy["available"], true);
     let audio: Vec<i64> = copy["audio_tracks"].as_array().unwrap().iter().map(|a| a["id"].as_i64().unwrap()).collect();
-    assert_eq!(audio, [1, 2]);
+    assert_eq!(audio, [1, 2, 4]);
     assert_eq!(copy["audio_tracks"][0]["channels"], 6);
     assert_eq!(copy["audio_tracks"][1]["title"], "Commentary");
+    let described: Vec<bool> =
+        copy["audio_tracks"].as_array().unwrap().iter().map(|a| a["audio_description"] == true).collect();
+    assert_eq!(described, [false, false, true], "as the file marks it");
     assert_eq!(copy["audio"], 1, "the file's default");
     let subtitles = copy["subtitle_tracks"].as_array().unwrap();
     assert_eq!(subtitles.len(), 2, "the file's and the one beside it: {subtitles:?}");

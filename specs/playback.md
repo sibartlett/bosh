@@ -368,8 +368,9 @@ Without a track asked for, the server chooses, as Pley does:
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time
   ([Subtitles](#subtitles)).
-- **Track**, of that language: the main sound (never commentary or audio
-  description unless chosen); then the one this device plays best: as it is
+- **Track**, of that language: the main sound (never commentary, by its
+  title, or audio description, as the file marks it or by its title
+  ([scanning.md](scanning.md#reading-a-file)), unless chosen); then the one this device plays best: as it is
   rather than converted (its codec, with no more channels than the device
   decodes of it); the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the

@@ -25975,9 +25975,14 @@
         "required": [
           "id",
           "codec",
-          "default"
+          "default",
+          "audio_description"
         ],
         "properties": {
+          "audio_description": {
+            "type": "boolean",
+            "description": "It describes the picture for people who can't see it: as the file\nmarks it, else as its title says."
+          },
           "channels": {
             "type": [
               "integer",
@@ -42543,6 +42548,8 @@
           "id",
           "title",
           "genres",
+          "studios",
+          "countries",
           "ids",
           "credits",
           "origin",
@@ -42554,6 +42561,29 @@
           "seasons"
         ],
         "properties": {
+          "audience_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider the audience rating is from: `tmdb`."
+          },
+          "audience_rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Its provider's audience rating, 0 to 10, once matched: what a page\nshows as an outside score, naming `audience_provider`."
+          },
+          "audience_votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many votes `audience_rating` is from, when the provider says."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether one of its episodes plays now."
@@ -42574,6 +42604,13 @@
               "null"
             ],
             "description": "Its age rating (`TV-MA`) in the library's country, when known."
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries it was made in, as ISO 3166 codes (`US`), in the\nprovider's order."
           },
           "credits": {
             "type": "array",
@@ -42691,6 +42728,13 @@
             "type": "string",
             "description": "`provider` once matched online, `unidentified` while it's titled\nas its folders' names say, or `owners_own`."
           },
+          "original_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language it was made in, as a code (`en`, `ja`), once matched."
+          },
           "original_title": {
             "type": [
               "string",
@@ -42721,6 +42765,13 @@
               "null"
             ],
             "description": "`continuing`, `ended` or `canceled`, once matched."
+          },
+          "studios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its networks, in the provider's order."
           },
           "summary": {
             "type": [
@@ -44953,6 +45004,8 @@
           "kind",
           "title",
           "genres",
+          "studios",
+          "countries",
           "ids",
           "credits",
           "origin",
@@ -44963,6 +45016,29 @@
           "copies"
         ],
         "properties": {
+          "audience_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider the audience rating is from: `tmdb`."
+          },
+          "audience_rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Its provider's audience rating, 0 to 10, once matched: what a page\nshows as an outside score, naming `audience_provider`."
+          },
+          "audience_votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many votes `audience_rating` is from, when the provider says."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether one of its copies plays now."
@@ -44990,6 +45066,13 @@
               "$ref": "#/components/schemas/CopyInfo"
             },
             "description": "Its copies, newest first."
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries it was made in, as ISO 3166 codes (`US`), in the\nprovider's order."
           },
           "credits": {
             "type": "array",
@@ -45098,6 +45181,13 @@
             "type": "string",
             "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
           },
+          "original_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language it was made in, as a code (`en`, `ja`), once matched."
+          },
           "original_title": {
             "type": [
               "string",
@@ -45145,7 +45235,20 @@
               }
             ]
           },
+          "studios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its studios, or a show's networks, in the provider's order."
+          },
           "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tagline": {
             "type": [
               "string",
               "null"

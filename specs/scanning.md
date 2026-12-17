@@ -310,6 +310,15 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   nor stops one; its seek previews are queued once it's probed, at the
   same class, where it's a video that needs them. A metered location probes by ranges, never reading whole
   files.
+- **Audio description**: an audio track is marked as one by its
+  disposition, as FFprobe reads it: `visual_impaired` (Matroska's
+  FlagVisualImpaired, an MPEG-TS audio type) or `descriptions` (an MP4's
+  `kind` box). A file that only names it in the track's title ("Audio
+  Description", "Descriptive audio") counts too, read as it's described or
+  played, so a probe from before the flag was read needs nothing new. The
+  prober's version went up for it (2), so every file is probed again in
+  the background, as for any better prober
+  ([catalog.md](catalog.md#files)).
 - **Tags**: for music, title, artists, album, disc and track, and any
   MusicBrainz ids (as Picard writes them); for books, title, authors,
   narrators, series and an ASIN where present; for video, title and date

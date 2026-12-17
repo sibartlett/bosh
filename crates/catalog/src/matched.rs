@@ -1259,7 +1259,8 @@ pub(crate) async fn apply(
     } else {
         current.runtime
     };
-    let (rating, votes) = if may("audience_rating", &mut sources) {
+    let rating_ours = may("audience_rating", &mut sources);
+    let (rating, votes) = if rating_ours {
         if replace {
             (found.rating, found.votes)
         } else {
@@ -1324,6 +1325,15 @@ pub(crate) async fn apply(
         let ratings: Map<String, Value> =
             found.content_ratings.iter().map(|(country, rating)| (country.clone(), rating.clone().into())).collect();
         details.insert("content_ratings".into(), Value::Object(ratings));
+    }
+    // Which provider the audience rating is from, kept with it, for a
+    // client to name the source of the score (catalog.md#fields).
+    if rating_ours {
+        if found.rating.is_some() {
+            details.insert("audience_provider".into(), Value::String(provider.to_owned()));
+        } else if replace {
+            details.remove("audience_provider");
+        }
     }
     // A refresh without one keeps what was kept; another match, its own.
     match &found.original_language {

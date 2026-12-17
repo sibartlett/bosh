@@ -267,6 +267,13 @@ pub struct MediaStream {
     pub channel_layout: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<i64>,
+    /// The file marks it as audio description, for people who can't see
+    /// the picture: ffprobe's `visual_impaired` disposition (Matroska's
+    /// FlagVisualImpaired, MPEG-TS's audio type) or `descriptions` (an MP4's
+    /// `kind` box). [`MediaStream::is_audio_description`] also reads the
+    /// title, for files that only name it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_description: bool,
 
     // ---- subtitle ----
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,6 +323,18 @@ pub fn video_range_label(
 }
 
 impl MediaStream {
+    /// Whether it's an audio description: marked so
+    /// ([`MediaStream::audio_description`]), or titled so where a file only
+    /// names it ("Audio Description", "Descriptive audio").
+    pub fn is_audio_description(&self) -> bool {
+        self.kind == StreamKind::Audio
+            && (self.audio_description
+                || self.title.as_deref().is_some_and(|t| {
+                    let t = t.to_lowercase();
+                    t.contains("description") || t.contains("descriptive")
+                }))
+    }
+
     /// [`MediaStream::rotation`] from 0 to 359 degrees; 0 when not turned.
     pub fn rotation_degrees(&self) -> i64 {
         self.rotation.unwrap_or(0).rem_euclid(360)
