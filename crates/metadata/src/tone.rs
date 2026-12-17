@@ -26,8 +26,10 @@ pub(crate) const BOUNDS: Bounds = Bounds { max_pixels: 8_388_608, max_side: 8192
 /// Logos read at once: each up to 32 MB or so decoded.
 pub const TONES_AT_ONCE: usize = 1;
 static TONES: Semaphore = Semaphore::const_new(TONES_AT_ONCE);
-/// Light from this average relative luminance: mid gray (L* 50) and up.
-const LIGHT_FROM: f32 = 0.18;
+/// Light from this average relative luminance: 3:1 against `night`
+/// (DESIGN.md), the dark a logo sits on, in every theme (their `night`s
+/// are 0.010 to 0.011), the contrast large text and graphics need.
+const LIGHT_FROM: f32 = 0.134;
 /// Logos without a tone read from the catalog at a time.
 const PAGE: u32 = 32;
 
@@ -170,9 +172,10 @@ mod tests {
     #[test]
     fn colors_go_by_their_luminance() {
         assert_eq!(of_pixels(&filled(8, 8, [240, 200, 40], 255)), Some(Tone::Light), "gold");
-        assert_eq!(of_pixels(&filled(8, 8, [200, 16, 46], 255)), Some(Tone::Dark), "deep red");
+        assert_eq!(of_pixels(&filled(8, 8, [229, 9, 20], 255)), Some(Tone::Light), "bright red: 4.3:1 on night");
+        assert_eq!(of_pixels(&filled(8, 8, [200, 16, 46], 255)), Some(Tone::Dark), "deep red: under 3:1");
         assert_eq!(of_pixels(&filled(8, 8, [29, 78, 216], 255)), Some(Tone::Dark), "royal blue");
-        assert_eq!(of_pixels(&filled(8, 8, [140, 140, 140], 255)), Some(Tone::Light), "past mid gray");
+        assert_eq!(of_pixels(&filled(8, 8, [140, 140, 140], 255)), Some(Tone::Light), "mid gray");
     }
 
     #[test]

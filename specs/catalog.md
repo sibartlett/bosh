@@ -541,7 +541,8 @@ the administrator turns it off.
   `clearlogo` beside the files wins over it, as local artwork does.
 - **A logo's tone**, `light` or `dark`, is read once from its pixels
   when it's kept: the average relative luminance of what shows, each
-  pixel weighted by its alpha, light from mid gray (0.18) up. A provider's
+  pixel weighted by its alpha, light from 3:1 contrast against
+  `night` (0.134) up, as it sits on `night` in every theme. A provider's
   is read as it's fetched; the others (beside the files, an owner's,
   those kept before tones were) by the next artwork run, from their
   copies in `blobs/`, never fetched again for it (one whose copy is gone is
