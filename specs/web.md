@@ -21,8 +21,9 @@ administrators, and Dismiss once it's finished) and the works it finds
 arriving with Bosh's ticket mark; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
-with its banner, poster, facts (year, runtime, age rating, genres, and
-Released beside the poster), story, "Directed by", Play or Resume split
+led by its backdrop with no poster ([Title logos](#title-logos)), its
+title or logo and facts (year, runtime, age rating, genres) on the
+hero's night, then the story, Released, "Directed by", Play or Resume split
 with From the start, the place, the playback line opening How it plays
 (copy, audio, subtitles, sent with the play request), and Cast & crew
 (round portraits or initials, a person's jobs as one credit, searchable
@@ -830,25 +831,24 @@ time left on the end's status.
 ## Title logos
 
 A film's or show's `logo` picture ([catalog.md](catalog.md#artwork))
-stands in for its title where the title sits over art. Draw what the
-server sends: its chosen logo, the picture's width and height, and its
-`logo_tone`.
+stands in for its title where the title sits on night or over art. Draw
+what the server sends: its chosen logo, the picture's width and height,
+and its `logo_tone`.
 
-- **Where**: Home's carousel, full and compact, on every layout and on a
-  TV. A film's or show's page keeps its title as text on the page's
-  surface, beside the poster, in both themes and on a TV. The player
-  shows none. (This is option C. Options A, the logo also on a work's
-  backdrop, and B, below, wait on the owner's choice,
-  [DESIGN.md](../DESIGN.md#title-logos).)
-- **Option B, if chosen**: a film's or show's page has no poster. Its
-  banner is a night panel with the backdrop set into it (on the right,
-  its left edge faded, on wide screens; at the top, fading into a band
-  below, on phones), and the logo or the title as text, with the facts
-  line, on the night beside or below the picture. With no backdrop, the
-  poster blurred and darkened fills the panel. A show's seasons are
-  poster tiles, the season's poster with its name, the chosen one
-  ringed, when every season has a poster (otherwise tabs, as now). Choose artwork and
-  Edit details stay in More.
+- **Where**: Home's carousel, full and compact, and a film's or show's
+  page, on every layout and on a TV. The player shows none.
+- **A work's page** has no poster; its backdrop leads it
+  ([DESIGN.md](../DESIGN.md#title-logos)). On a wide screen the hero spans
+  the page's column, the picture under all of it with night over its
+  left, and the logo or title as text, the facts, three lines of the
+  synopsis (More for the rest), Play and its actions, and the playback
+  line sit on that night; the byline and side facts follow below it. On
+  a phone the picture sits on top, fading into a night band with the
+  logo or title and the facts, and the rest follows on the page. With no
+  backdrop, the poster blurred and darkened fills the hero. A show's
+  seasons are poster tiles, the season's poster with its name, the
+  chosen one ringed, when every season has a poster (otherwise tabs).
+  Choose artwork and Edit details stay in More.
 - **Fallbacks**: the title as text when the work has no logo, when its
   `logo_tone` is `dark` (a dark logo is never drawn over art, nor put on
   a plate), and when the logo fails to load or hasn't come within 2
@@ -863,8 +863,7 @@ server sends: its chosen logo, the picture's width and height, and its
 - **Size**: the same area for every shape, held inside a maximum width
   and height per layout ([DESIGN.md](../DESIGN.md#title-logos)): at most
   500 by 150 CSS pixels in the full carousel, 440 by 112 in the compact
-  one, 300 by 104 on phones; under option B, 440 by 140 on a work's
-  page.
+  one, 300 by 104 on phones; 420 by 140 on a work's page.
 - **Widths asked for**: the logo is offered to the browser at 480, 720,
   1080 and 1600 pixels as a PNG (`srcset`, with its laid-out width in
   `sizes`), so a phone at 3× (300 CSS pixels) and a desktop at 2× (500)
@@ -872,9 +871,10 @@ server sends: its chosen logo, the picture's width and height, and its
   750) fetches 1080; a 4K TV fetches 1600, or the largest the server
   keeps ([scanning.md](scanning.md#fetching)).
 - **Screen readers** read the heading's text, which stays in the heading
-  while the logo shows; the logo's picture is `alt=""`. The title's link
-  keeps its focus ring around the logo; on a TV, focus lands on Details
-  as without one.
+  while the logo shows; the logo's picture is `alt=""`. The carousel's
+  title link keeps its focus ring around the logo; on a TV, focus lands
+  on Details in the carousel and on Play on a work's page, as without
+  one.
 
 ## Libraries
 
@@ -1009,7 +1009,8 @@ What it shows and in what order comes with the work from the server:
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
-- **Seasons and episodes** for a show: seasons as tabs, opening on the
+- **Seasons and episodes** for a show: seasons as their posters (tabs
+  when a season has none), opening on the
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of
   summary, marked watched or with their progress. Episodes still to air

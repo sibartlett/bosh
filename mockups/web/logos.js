@@ -1,21 +1,19 @@
-// Title logos (DESIGN.md#title-logos; specs/web.md#title-logos): a work's
-// logo in place of its title where the title already sits over art. Loaded
-// after the feature scripts; it redraws the titles index.html drew, after
-// every page (renderHooks).
+// Title logos and the work's page that leads with its backdrop
+// (DESIGN.md#title-logos, #film-and-show-pages; specs/web.md#title-logos).
+// A work's logo stands in for its title where the title sits over art or
+// night: Home's carousel, and a work's page, whose backdrop leads it with no
+// poster. Loaded after the feature scripts; it redraws what index.html drew,
+// after every page (renderHooks).
 //
 // The mockup's switches, in the address:
-//   ?logos=c        Option C (the default): Home's carousel only.
-//                   A work's page keeps its serif title on the page's surface.
-//   ?logos=a        Option A: Home's carousel, and a work's page puts its logo
-//                   on the backdrop (bottom left, over a dark gradient), its
-//                   title kept as a heading for screen readers only.
-//   ?logos=b        Option B (recommended): a work's page is led by its backdrop, with no
-//                   poster: the logo (or the title as text) and the facts sit
-//                   on night beside or below the picture, never on it.
-//   ?bfallback=blur|plain  B with no backdrop: the poster blurred and
-//                   enlarged (the default, recommended), or a plain night panel.
+//   ?wide=hero|columns  A work's page on a wide screen (desktop, TV), for the
+//                   owner to compare: the story and the actions in the hero
+//                   (the default, recommended), or the hero holding only the
+//                   title and facts, with two columns under it.
+//   ?bfallback=blur|plain  With no backdrop: the poster blurred and enlarged
+//                   (the default), or a plain night panel.
 //   ?backdrop=none  The work's page pretends it has no backdrop.
-//   ?seasons=posters|tabs  B's seasons as poster tiles (the default) or tabs.
+//   ?seasons=posters|tabs  Seasons as poster tiles (the default) or tabs.
 //   ?busy=1         Home's carousel leads with the busiest backdrop (The Sheep
 //                   Detectives: a cast lined up edge to edge on a bright sky).
 //   ?logoload=wait  Each logo comes 1.2 s after the page: its box is held at
@@ -23,22 +21,21 @@
 //   ?logoload=slow  Each logo comes 3.5 s after the page: the title shows as
 //                   text after 2 s, and the logo crossfades over it.
 //   ?logoload=fail  No logo comes: the title shows as text after 2 s.
-//   ?darklogo=shadow|plate  A dark logo drawn over art with a soft light
-//                   shadow, or on a light plate: both tried and rejected, so
-//                   the owner can see why (by default a dark logo isn't drawn).
+//   ?darklogo=shadow|plate  A dark logo drawn with a soft light shadow, or on
+//                   a light plate: both tried and rejected, so the owner can
+//                   see why (by default a dark logo isn't drawn).
 //   ?slide=N        Home's carousel opens on slide N (1 to 6).
 //
 // The logos are fictional lettering made for the mockup (logos/), not the
 // films' own: the server's are TMDB's transparent PNGs.
 (() => {
   const params = new URLSearchParams(location.search);
-  const option = ["a", "b"].includes(params.get("logos")) ? params.get("logos") : "c";
+  const wide = params.get("wide") === "columns" ? "columns" : "hero";
   const fallback = params.get("bfallback") === "plain" ? "plain" : "blur";
   const noBackdrop = params.get("backdrop") === "none";
   const seasonPosters = params.get("seasons") !== "tabs";
   const load = ["wait", "slow", "fail"].includes(params.get("logoload")) ? params.get("logoload") : "";
   const darkTry = ["shadow", "plate"].includes(params.get("darklogo")) ? params.get("darklogo") : "";
-  document.documentElement.dataset.logos = option;
 
   // What the server gives with a work: its chosen logo's picture (address,
   // width and height, as every picture comes) and `logo_tone`. Stick's is
@@ -70,7 +67,6 @@
     return chosen[id] || LOGOS[id] || null;
   }
   window.boshLogos = {
-    option,
     of: logoOf,
     drawn: (logo) => drawn(logo),
     offered: (id) => [...(LOGOS[id] ? [{ ...LOGOS[id], from: "TMDB · English" }] : []), ...(OTHERS[id] || [])],
@@ -170,55 +166,29 @@
     }
   }
 
-  // Option A: a work's page puts its logo on the backdrop, and its title
-  // becomes a heading for screen readers. With no logo, a dark one, or no
-  // backdrop, the page keeps its title as text, as in option C.
-  function pageLogo(id) {
-    const banner = view.querySelector(".title .film-banner");
-    if (banner && noBackdrop) {
-      banner.querySelectorAll(":scope > img").forEach((img) => img.remove());
-      banner.classList.add("poster-only");
-    }
-    if (option === "b") return pageLead(id);
-    if (option !== "a") return;
-    const heading = view.querySelector(".title .sheet-info h1");
-    const logo = logoOf(id);
-    if (!banner || !heading || !drawn(logo) || banner.querySelector(".banner-logo")) return;
-    banner.insertAdjacentHTML(
-      "beforeend",
-      `<div class="banner-logo title-box" aria-hidden="true"><span class="title-text">${heading.innerHTML}</span>${logoMarkup(logo, "(max-width: 680px) 60vw, 440px")}</div>`,
-    );
-    // Its box holds the title as text too, shown there (as in the carousel)
-    // if the logo is late or never comes, so the page doesn't move.
-    const box = banner.querySelector(".banner-logo");
-    const place = () => {
-      if (!banner.contains(box)) return watch.disconnect();
-      const art = !banner.classList.contains("poster-only");
-      banner.classList.toggle("has-logo", art);
-      heading.classList.toggle("logo-heading", art);
-      view.querySelector(".film-sheet")?.classList.toggle("has-banner-logo", art);
-    };
-    // The backdrop is attached after the page draws (attachBackdrop).
-    const watch = new MutationObserver(place);
-    watch.observe(banner, { attributes: true, attributeFilter: ["class"], childList: true });
-    arrive(box);
-    place();
-  }
-
-  // Option B: the page is led by its backdrop, with no poster. The picture
-  // keeps to the right on wide screens (its left edge fading into night) and
-  // to the top on phones (its foot fading into a night band); the logo, or
-  // the title as text, and the facts sit on that night, never on the picture.
-  // Play and the rest stay on the page's surface below. Without a backdrop:
-  // the poster blurred and enlarged, else a plain night panel.
+  // A work's page is led by its backdrop, with no poster. The picture runs
+  // under the whole hero, with night rising over its left (its foot on
+  // phones), and the logo, or the title as text, and the facts sit on that
+  // near-solid night. On a wide screen the story and the actions join them
+  // (?wide=hero), or stay below in two columns (?wide=columns); on a phone
+  // the picture sits on top, fading into a night band, and the rest stays
+  // on the page below. Without a backdrop: the poster, blurred and
+  // enlarged, else a plain night panel.
+  const wideScreen = matchMedia("(min-width: 681px)");
   function pageLead(id) {
     const banner = view.querySelector(".title .film-banner");
     const sheet = view.querySelector(".title .film-sheet");
     const info = sheet?.querySelector(".sheet-info");
     const heading = info?.querySelector("h1");
     if (!banner || !info || !heading || banner.querySelector(".b-copy")) return;
-    sheet.classList.add("b-sheet");
+    if (noBackdrop) {
+      banner.querySelectorAll(":scope > img").forEach((img) => img.remove());
+      banner.classList.add("poster-only");
+    }
+    sheet.classList.add("b-sheet", `b-${wide}`);
+    banner.classList.add("b-lead", `b-${wide}`);
     const poster = sheet.querySelector(".sheet-poster")?.getAttribute("src");
+    // The backdrop is attached after the page draws (attachBackdrop).
     const place = () => {
       const art = !banner.classList.contains("poster-only") && !noBackdrop;
       banner.classList.toggle("b-art", art);
@@ -227,13 +197,14 @@
       if (!art && banner.dataset.fallback === "blur" && !banner.querySelector(".b-blur"))
         banner.insertAdjacentHTML("afterbegin", `<img class="b-blur" src="${poster}" alt="">`);
     };
-    banner.classList.add("b-lead");
     banner.insertAdjacentHTML("beforeend", `<div class="b-copy"></div>`);
-    banner.querySelector(".b-copy").append(info);
+    const copy = banner.querySelector(".b-copy");
+    copy.append(info);
     leadTitle(heading, id);
     place();
     new MutationObserver(place).observe(banner, { attributes: true, attributeFilter: ["class"] });
-    // A show's seasons keep their posters, as tiles in place of the tabs.
+    if (wide === "hero") heroParts(sheet, copy);
+    // Seasons keep their posters, as tiles in place of the tabs.
     const show = id.startsWith("show-") && shows.find((s) => s.id === id);
     const tabs = view.querySelector(".season-tabs");
     if (show && tabs && seasonPosters && show.seasons.every((s) => s.poster)) {
@@ -252,7 +223,46 @@
     }
   }
 
-  // B's heading: the logo, or the title as text.
+  // ?wide=hero: on a wide screen the synopsis (three lines, with More for
+  // the rest) and the actions move into the hero, after the facts; on a
+  // phone they stay on the page below the band. The byline (Directed by,
+  // Starring) stays below, with the facts.
+  function heroParts(sheet, copy) {
+    const main = sheet.querySelector(".sheet-main");
+    const actions = sheet.querySelector(".sheet-actions");
+    const story = sheet.querySelector(".sheet-story");
+    const synopsis = story?.querySelector("p:not(.sheet-byline)");
+    if (!main || !actions || !story || !synopsis) return;
+    const blurb = document.createElement("div");
+    blurb.className = "b-blurb";
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "link-button b-more";
+    more.textContent = "More";
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => {
+      const open = blurb.classList.toggle("is-open");
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open ? "Less" : "More";
+    };
+    const fit = () => {
+      if (!copy.isConnected) return wideScreen.removeEventListener("change", fit);
+      if (wideScreen.matches) {
+        blurb.append(synopsis, more);
+        copy.append(blurb, actions);
+        // More only when the synopsis runs past its three lines.
+        more.hidden = !blurb.classList.contains("is-open") && synopsis.scrollHeight <= synopsis.clientHeight + 1;
+      } else {
+        story.prepend(synopsis);
+        blurb.remove();
+        main.insertBefore(actions, story);
+      }
+    };
+    wideScreen.addEventListener("change", fit);
+    fit();
+  }
+
+  // The heading: the logo, or the title as text.
   function leadTitle(heading, id) {
     const logo = logoOf(id);
     if (!drawn(logo)) return;
@@ -279,24 +289,16 @@
     });
     if (view.querySelector(".home-feature")) heroLogos();
     if (location.hash.slice(1).split("/")[1] !== id) return;
-    if (option === "a") {
-      view.querySelector(".title .banner-logo")?.remove();
-      view.querySelector(".title .film-banner")?.classList.remove("has-logo");
-      view.querySelector(".title .sheet-info h1")?.classList.remove("logo-heading");
-      view.querySelector(".title .film-sheet")?.classList.remove("has-banner-logo");
-      pageLogo(id);
-    } else if (option === "b") {
-      const heading = view.querySelector(".title .b-copy h1");
-      if (!heading) return;
-      if (heading.classList.contains("title-box")) untitle(heading);
-      leadTitle(heading, id);
-    }
+    const heading = view.querySelector(".title .b-copy h1");
+    if (!heading) return;
+    if (heading.classList.contains("title-box")) untitle(heading);
+    leadTitle(heading, id);
   }
 
   renderHooks.push((parts) => {
     const [route0, id] = parts;
     if (!route0 || route0 === "home") heroLogos();
-    if ((route0 === "title" || route0 === "show") && id) pageLogo(id);
+    if ((route0 === "title" || route0 === "show") && id) pageLead(id);
   });
 
   // The mockup's controls.
@@ -311,10 +313,9 @@
   };
   const group = addMock(
     "Title logos",
-    `<label>Option <select data-logo-option>
-      <option value="c"${option === "c" ? " selected" : ""}>C: over art only</option>
-      <option value="a"${option === "a" ? " selected" : ""}>A: also on a work's backdrop</option>
-      <option value="b"${option === "b" ? " selected" : ""}>B: a work's page led by its backdrop, no poster (recommended)</option>
+    `<label>A work's page, wide <select data-logo-wide>
+      <option value="hero"${wide === "hero" ? " selected" : ""}>The story and actions in the hero (recommended)</option>
+      <option value="columns"${wide === "columns" ? " selected" : ""}>Two columns under the hero</option>
     </select></label>
     <label>Arriving <select data-logo-load>
       <option value=""${!load ? " selected" : ""}>With the page</option>
@@ -339,12 +340,12 @@
     <a href="${here({ fresh: "1", busy: "1", slide: "" }, "home")}">Home, the busiest backdrop</a>
     <a href="#title/film-6800063149">A film with the busiest backdrop</a>
     <a href="#title/film-6805950597">A film with a plain landscape and no logo</a>
-    <a href="#show/show-slow-horses/season-5">A show's season (B: season posters)</a>
+    <a href="#show/show-slow-horses/season-5">A show's season (season posters)</a>
     <a href="${here({ backdrop: "none" }, "title/film-6821732138")}">A film without a backdrop</a>`,
   );
   const reload = (k, v) => (location.href = here({ [k]: v }));
-  group.querySelector("[data-logo-option]").onchange = (e) =>
-    reload("logos", e.target.value === "c" ? "" : e.target.value);
+  group.querySelector("[data-logo-wide]").onchange = (e) =>
+    reload("wide", e.target.value === "hero" ? "" : e.target.value);
   group.querySelector("[data-logo-load]").onchange = (e) => reload("logoload", e.target.value);
   group.querySelector("[data-logo-dark]").onchange = (e) => reload("darklogo", e.target.value);
 })();

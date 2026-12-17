@@ -1,12 +1,10 @@
-/* Title logos: a work's logo in place of its title where the title sits
-   over art (DESIGN.md#title-logos; logos.js). Night surfaces only: a logo is
-   never drawn on paper. */
+/* Title logos, and a work's page led by its backdrop (DESIGN.md#title-logos;
+   logos.js). Night surfaces only: a logo is never drawn on paper. */
 
 /* The title's box: the text title and the logo stacked in one cell, bottom
    aligned, so the box is held at the logo's own size (from its width and
    height) before it comes, and grows only upward if the text takes over. */
-.title-box > a,
-.banner-logo {
+.title-box > a {
   display: inline-grid;
   align-items: end;
   justify-items: start;
@@ -126,121 +124,58 @@
   filter: none;
 }
 
-/* Option A: the logo on a work's backdrop, bottom left over a dark
-   gradient, its left edge on the title's column. */
-.title .film-banner {
-  container-type: inline-size;
-}
-.film-banner .banner-logo {
-  position: absolute;
-  z-index: 2;
-  left: calc(clamp(12px, 2vw, 30px) + clamp(125px, 16vw, 220px) + clamp(20px, 3vw, 48px));
-  bottom: clamp(20px, 2.6vw, 34px);
-  display: none;
-}
-.film-banner.has-logo .banner-logo {
-  display: inline-grid;
-}
-.film-banner .banner-logo .title-text {
-  font: var(--font-display-weight) var(--text-title) / 1.05 var(--font-display);
-  color: var(--color-on-night);
-}
-.film-banner .banner-logo .title-logo {
-  --side: 190px;
-  --max-w: min(440px, 46cqi);
-  --max-h: min(130px, 12cqi);
-}
-.film-banner.has-logo::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(
-      70% 120% at 30% 100%,
-      color-mix(in srgb, var(--color-night) 86%, transparent),
-      color-mix(in srgb, var(--color-night) 58%, transparent) 45%,
-      transparent 80%
-    ),
-    linear-gradient(0deg, color-mix(in srgb, var(--color-night) 55%, transparent), transparent 50%);
-}
-.film-banner.has-logo .back {
-  z-index: 2;
-}
-.sheet-info h1.logo-heading {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.has-banner-logo .sheet-info {
-  padding-top: 18px;
-}
-.has-banner-logo .sheet-facts {
-  margin-top: 0;
-}
-@media (max-width: 680px) {
-  .film-banner .banner-logo {
-    left: 14px;
-    bottom: 26px;
-  }
-  .film-banner .banner-logo .title-logo {
-    --side: 120px;
-    --max-w: 60cqi;
-    --max-h: 64px;
-  }
-  .film-banner.has-logo::after {
-    background:
-      radial-gradient(
-        110% 120% at 0% 100%,
-        color-mix(in srgb, var(--color-night) 80%, transparent),
-        color-mix(in srgb, var(--color-night) 40%, transparent) 45%,
-        transparent 78%
-      ),
-      linear-gradient(0deg, color-mix(in srgb, var(--color-night) 40%, transparent), transparent 50%);
-  }
-  /* Beside the poster, the facts alone: one to a line, so the block isn't a
-     lone line at the top. */
-  .has-banner-logo .sheet-info {
-    padding-top: 10px;
-  }
-  .has-banner-logo .sheet-facts {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    font-size: var(--text-sm);
-  }
-  .has-banner-logo .sheet-facts > [aria-hidden="true"] {
-    display: none;
-  }
-}
-
-/* Option B: a work's page led by its backdrop, with no poster. The picture
-   keeps to the right on wide screens, its left edge fading into night, and
-   the logo or title and the facts sit on that night, never on the picture.
-   Play and the rest stay on the page's surface below. */
+/* A work's page, led by its backdrop with no poster. The hero spans the
+   page's column, as Home's carousel does; the picture runs under all of it,
+   with night rising over its left and foot, and the copy (the logo or
+   title, the facts, and with ?wide=hero the story and actions) sits on
+   the near-solid night at its left. Its height follows the screen, and
+   grows with what it holds. */
 .title .film-banner.b-lead.b-lead {
-  aspect-ratio: 27/10;
+  --lead-inset: clamp(24px, 3.4vw, 48px);
+  max-width: none;
+  aspect-ratio: auto;
+  display: grid;
+  align-items: end;
+  /* The TV zooms the page by 1.5, so a share of the screen is divided by it. */
+  --vw: calc(1vw / var(--tv-zoom, 1));
+  --vh: calc(1vh / var(--tv-zoom, 1));
+  min-height: min(clamp(320px, calc(30 * var(--vw)), 520px), calc(60 * var(--vh)));
   overflow: hidden;
+  isolation: isolate;
   border-radius: var(--radius-lg);
   background: var(--color-night);
   color: var(--color-on-night);
   margin-bottom: 0;
 }
+.title .film-banner.b-lead.b-hero {
+  min-height: min(clamp(400px, calc(38 * var(--vw)), 640px), calc(72 * var(--vh)));
+}
+.b-lead > img {
+  z-index: -2;
+}
 .b-lead.b-art > img:not(.b-blur) {
-  left: auto;
-  right: 0;
-  width: 68%;
-  object-position: center 30%;
-  mask-image: linear-gradient(90deg, transparent, #000 34%);
+  object-position: center 25%;
+}
+.b-lead::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-night) 28%,
+      color-mix(in srgb, var(--color-night) 86%, transparent) 42%,
+      color-mix(in srgb, var(--color-night) 40%, transparent) 60%,
+      transparent 76%
+    ),
+    linear-gradient(0deg, color-mix(in srgb, var(--color-night) 55%, transparent), transparent 45%);
 }
 .b-lead .back,
 .b-lead.poster-only .back {
   position: absolute;
-  z-index: 2;
+  z-index: 1;
   top: 14px;
   left: 14px;
   padding: 8px 16px;
@@ -248,13 +183,14 @@
   background: color-mix(in srgb, var(--color-night) 87%, transparent);
   color: var(--color-on-night);
 }
+/* The copy is a dark island: the theme's dark colors (light-dark()) give
+   the actions, links and focus ring their night versions. */
 .b-copy {
-  position: absolute;
-  z-index: 2;
-  left: clamp(24px, 3.4vw, 48px);
-  bottom: clamp(22px, 3vw, 40px);
-  width: min(38%, 440px);
+  color-scheme: dark;
+  width: min(54%, 660px);
+  padding: 64px 0 var(--lead-inset) var(--lead-inset);
   container-type: inline-size;
+  color: var(--color-on-night);
 }
 .b-copy .sheet-info {
   padding: 0;
@@ -271,7 +207,7 @@
 }
 .b-copy .title-logo {
   --side: 190px;
-  --max-w: 100cqi;
+  --max-w: min(100cqi, 420px);
   --max-h: 140px;
 }
 .b-copy .sheet-facts,
@@ -287,8 +223,40 @@
 .b-copy .link-button {
   color: var(--color-on-night);
 }
-/* Without a backdrop: the poster, blurred and enlarged (recommended), or a
-   plain night panel with the missing art's glow. */
+/* ?wide=hero: three lines of the synopsis, More for the rest. */
+.b-blurb {
+  margin-top: 14px;
+  max-width: 60ch;
+}
+.b-blurb p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--color-on-night);
+  text-wrap: pretty;
+}
+.b-blurb.is-open p {
+  display: block;
+}
+.b-blurb .b-more {
+  margin-top: 2px;
+  color: var(--color-on-night-soft);
+  font-size: var(--text-sm);
+}
+.b-copy .sheet-actions {
+  margin-top: 20px;
+}
+/* In the hero the actions keep their one-row layout: the phone's stacked
+   one (the actions container query) is for the page's own column. */
+@media (min-width: 681px) {
+  .b-copy .sheet-actions {
+    container-type: normal;
+  }
+}
+/* Without a backdrop: the poster, blurred and enlarged, or a plain night
+   panel with the missing art's glow. */
 .b-lead .b-blur {
   position: absolute;
   inset: -12%;
@@ -304,10 +272,12 @@
     var(--color-night) 70%
   );
 }
-/* The sheet below: one column, the side facts after the story. */
-.film-sheet.b-sheet {
+/* The page below the hero: its column, no poster, the side facts after
+   the story. */
+.title .film-sheet.b-sheet {
+  max-width: none;
   grid-template-columns: minmax(0, 1fr);
-  padding-inline: clamp(24px, 3.4vw, 48px);
+  padding-inline: 0;
 }
 .b-sheet .sheet-poster {
   display: none;
@@ -324,14 +294,58 @@
   margin-top: 20px;
 }
 .b-sheet .sheet-side dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 40px;
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  justify-content: start;
+  column-gap: 40px;
   margin-top: 16px;
 }
-.b-sheet .sheet-side dl > div,
 .b-sheet .sheet-side dd {
-  margin-inline-end: 0;
+  margin: 0;
+}
+@media (min-width: 681px) {
+  /* ?wide=hero: under the hero, only the byline and the facts, in a row. */
+  .b-sheet.b-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 12px clamp(32px, 5vw, 72px);
+    margin-top: 22px;
+  }
+  .b-sheet.b-hero .sheet-story {
+    margin: 0;
+  }
+  .b-sheet.b-hero .sheet-main {
+    order: -1;
+  }
+  .b-sheet.b-hero .sheet-byline {
+    margin: 0;
+  }
+  .b-sheet.b-hero .sheet-side dl {
+    margin: 0;
+  }
+  /* ?wide=columns: the actions, quality and story on the left, the facts
+     on the right. */
+  .film-sheet.b-sheet.b-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 280px);
+    column-gap: clamp(32px, 5vw, 80px);
+  }
+  .b-sheet.b-columns .sheet-side {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 20px;
+  }
+  .b-sheet.b-columns .sheet-side dl {
+    grid-template-rows: none;
+    grid-auto-flow: row;
+    margin-top: 0;
+    padding-left: 24px;
+    border-left: 1px solid var(--color-line);
+  }
+  .b-sheet.b-columns .sheet-side dd {
+    margin-bottom: 12px;
+  }
 }
 /* A show's seasons, as their posters. */
 .season-tabs.has-posters {
@@ -379,11 +393,17 @@
   outline-offset: 2px;
 }
 @media (max-width: 680px) {
+  /* A phone: the picture on top, fading into a night band that holds the
+     logo or title and the facts; the rest stays on the page below. */
   .title .film-banner.b-lead.b-lead {
-    aspect-ratio: auto;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
     border-radius: var(--radius-md);
+  }
+  .b-lead::after {
+    display: none;
   }
   .b-lead.b-art > img:not(.b-blur) {
     position: relative;
@@ -404,9 +424,6 @@
     left: 10px;
   }
   .b-copy {
-    position: relative;
-    left: auto;
-    bottom: auto;
     width: auto;
     margin-top: -30px;
     padding: 0 16px 18px;

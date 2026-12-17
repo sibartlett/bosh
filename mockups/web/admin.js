@@ -1713,12 +1713,10 @@
       }
       if (changed.some((f) => f[0] === "title")) {
         // A heading holding a logo (logos.js) keeps it: only its text changes,
-        // in the <bdi> a title in another script has; so does option A's
-        // title kept on the backdrop.
-        for (const el of [view.querySelector(".sheet-info h1"), view.querySelector(".banner-logo")]) {
-          const text = el?.querySelector(".title-text") || el;
-          if (text) (text.querySelector("bdi") || text).replaceChildren(draft.now.title.value);
-        }
+        // in the <bdi> a title in another script has.
+        const h1 = view.querySelector(".sheet-info h1");
+        const text = h1?.querySelector(".title-text") || h1;
+        if (text) (text.querySelector("bdi") || text).replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: that work's cards show the new title at once
         // (in the <bdi> a title in another script has), and their names say it:
         // the link's starts with it, the ⋯'s ("More for …") ends with it.
