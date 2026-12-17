@@ -53,6 +53,25 @@ pub struct WorkToPlay {
     pub copies: Vec<CopyToPlay>,
 }
 
+/// What a show's episodes' copies hold, each different picture and audio
+/// track once ([`Catalog::show_formats`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShowFormats {
+    pub pictures: Vec<PictureFormat>,
+    /// Each audio stream as its probe has it, JSON: what a track's marks
+    /// and words are read from.
+    pub audio: Vec<String>,
+}
+
+/// A copy's picture, as its first file was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureFormat {
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// `sdr`, `hdr10`, `dolby_vision`…
+    pub dynamic_range: Option<String>,
+}
+
 /// A copy of a work, with its parts in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyToPlay {
@@ -154,6 +173,61 @@ pub enum Kept {
 }
 
 impl Catalog {
+    /// The pictures and audio tracks of `show`'s episodes' copies in the
+    /// libraries `access` sees, of the episodes it sees, each different one
+    /// once: what its page's Picture and sound sums up (web.md#a-works-page).
+    /// One query: a copy's first file has its picture in columns, its audio
+    /// streams in its probe.
+    pub async fn show_formats(&self, access: &Access, show: Uuid) -> Result<ShowFormats, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let rows = sqlx::query!(
+            r#"WITH seen AS (
+                 SELECT DISTINCT p.file_id AS id
+                 FROM works w JOIN copies c ON c.work_id = w.id
+                 JOIN copy_parts p ON p.copy_id = c.id
+                      AND p.position = (SELECT MIN(q.position) FROM copy_parts q WHERE q.copy_id = c.id)
+                 WHERE w.root_id = ?1 AND w.kind = 'episode'
+                   AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
+                                                  JOIN locations m ON m.id = g.location_id
+                                                  WHERE q.copy_id = c.id
+                                                    AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               )
+               SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String"
+               FROM seen JOIN files f ON f.id = seen.id
+               WHERE f.width IS NOT NULL OR f.dynamic_range IS NOT NULL
+               UNION
+               SELECT NULL, NULL, NULL, a.value
+               FROM seen JOIN files f ON f.id = seen.id,
+                    json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
+               WHERE a.value ->> '$.kind' = 'audio'"#,
+            show,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut formats = ShowFormats::default();
+        for row in rows {
+            match row.stream {
+                Some(stream) => formats.audio.push(stream),
+                None => formats.pictures.push(PictureFormat {
+                    width: row.width,
+                    height: row.height,
+                    dynamic_range: row.dynamic_range,
+                }),
+            }
+        }
+        Ok(formats)
+    }
+
     /// A work `access` sees and its copies in the libraries it sees,
     /// newest first, each with its parts; `None` if there's no such work,
     /// or it isn't seen (catalog.md#access): a copy elsewhere isn't read.

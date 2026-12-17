@@ -734,6 +734,8 @@ pub struct SubtitleTrack {
     pub text: bool,
     /// A subtitle file beside the video, not a track in it.
     pub external: bool,
+    /// The marks its label names ([`crate::offered::label_marks`]).
+    pub label_marks: Vec<crate::offered::Mark>,
 }
 
 impl SubtitleTrack {
@@ -753,6 +755,7 @@ impl SubtitleTrack {
             commentary: stream.is_commentary(),
             text: subtitles::is_text(stream),
             external: stream.external,
+            label_marks: crate::offered::label_marks(stream),
         }
     }
 }

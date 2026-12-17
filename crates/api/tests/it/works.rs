@@ -14,7 +14,7 @@ use axum::response::Response;
 use catalog::{NewLibrary, NewLocation, PlayedTo, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -270,6 +270,7 @@ async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
     assert_eq!(heat["duration_ms"], 600_000);
     assert_eq!(heat["library"]["name"], "Movies");
     assert_eq!(heat["library"]["id"], s.library.to_string());
+    assert_eq!(heat["library"]["language"], "en", "what Original language is said against");
     let copies = heat["copies"].as_array().unwrap();
     assert_eq!(copies.len(), 1);
     let copy = &copies[0];
@@ -288,10 +289,17 @@ async fn a_work_has_its_copies_tracks_and_the_profiles_place() {
     assert_eq!(marks("commentary"), [false, true, false], "by its title");
     assert_eq!(marks("original"), [true, false, false], "as the file marks it");
     assert_eq!(marks("hearing_impaired"), [false, false, false]);
+    let labelled: Vec<&Value> = copy["audio_tracks"].as_array().unwrap().iter().map(|a| &a["label_marks"]).collect();
+    assert_eq!(
+        labelled,
+        [&json!(["original"]), &json!([]), &json!(["audio_description"])],
+        "a label says what its title doesn't: Commentary is the title"
+    );
     assert_eq!(copy["audio"], 1, "the file's default");
     let subtitles = copy["subtitle_tracks"].as_array().unwrap();
     assert_eq!(subtitles.len(), 2, "the file's and the one beside it: {subtitles:?}");
     assert_eq!(subtitles[0]["forced"], true);
+    assert_eq!(subtitles[0]["label_marks"], json!(["forced"]));
     assert_eq!(subtitles[1]["external"], true);
     assert_eq!(copy["subtitles"], 3, "forced, in the audio's language");
 

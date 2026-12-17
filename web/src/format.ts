@@ -4,6 +4,7 @@
 import { caseless } from "./caseless";
 import { i18n, locale, t } from "./i18n";
 import { languageName } from "./names";
+import type { components } from "./schema";
 
 /** "2 hr 10 min", "42 min", "under a minute". */
 export function duration(ms: number): string {
@@ -66,44 +67,37 @@ export function channels(count?: number | null): string | null {
   return t("audio.channels", { count });
 }
 
-/**
- * Whether a track's title already says what a mark says, as the server reads
- * titles (`MediaStream::titled_*`): then the mark isn't said twice.
- */
-const titleSays = {
-  audio_description: /descripti(?:on|ve)/i,
-  commentary: /commentary/i,
-  // Words split on anything not a letter or digit, "_" too ("English_SDH").
-  hearing_impaired:
-    /(?:^|[^\p{L}\p{N}])(?:sdh|hearing[^\p{L}\p{N}]+impaired|hard[^\p{L}\p{N}]+of[^\p{L}\p{N}]+hearing)(?![\p{L}\p{N}])/iu,
-  original: /(?:^|[^\p{L}\p{N}])original(?![\p{L}\p{N}])/iu,
-  forced: /forced/i,
-};
+/** A mark a track's label names after its language and title. */
+export type TrackMark = components["schemas"]["TrackMark"];
 
-/** The marks a track's title doesn't already say, in words. */
+/**
+ * The marks the server says a track's label names, in words, in its order:
+ * those the track has that its title doesn't already say, as the server
+ * reads titles, so a mark isn't said twice.
+ */
 export function markWords(
-  track: { title?: string | null } & Partial<Record<keyof typeof titleSays, boolean>>,
-  words: Partial<Record<keyof typeof titleSays, string>>,
+  track: { label_marks?: readonly TrackMark[] },
+  words: Partial<Record<TrackMark, string>>,
 ): string[] {
-  return (Object.keys(words) as (keyof typeof titleSays)[])
-    .filter((mark) => track[mark] && !titleSays[mark].test(track.title ?? ""))
-    .map((mark) => words[mark]!);
+  // A page kept from an older server has none.
+  return (track.label_marks ?? []).flatMap((mark) => words[mark] ?? []);
 }
 
 /**
  * An audio track in a few words: "English 5.1", "English · Commentary",
- * "English 5.1 · Audio description", with the marks its title doesn't say.
+ * "English 5.1 · Audio description", with the marks its title doesn't say;
+ * Original left out where `original` is false.
  */
-export function audioLabel(track: {
-  id: number;
-  language?: string | null;
-  title?: string | null;
-  channels?: number | null;
-  audio_description?: boolean;
-  commentary?: boolean;
-  hearing_impaired?: boolean;
-  original?: boolean;
-}): string {
+export function audioLabel(
+  track: {
+    id: number;
+    language?: string | null;
+    title?: string | null;
+    channels?: number | null;
+    label_marks?: readonly TrackMark[];
+  },
+  { original = true }: { original?: boolean } = {},
+): string {
   const language = track.language ? languageName(track.language) : null;
   const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)]
     .filter(Boolean)
@@ -113,7 +107,7 @@ export function audioLabel(track: {
     audio_description: t("audio.description"),
     commentary: t("audio.commentary"),
     hearing_impaired: t("audio.hearingImpaired"),
-    original: t("audio.original"),
+    ...(original ? { original: t("audio.original") } : {}),
   });
   return [first, titled ? track.title : null, ...marks].filter(Boolean).join(" · ");
 }

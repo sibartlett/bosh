@@ -26019,6 +26019,26 @@
           "last"
         ]
       },
+      "AudioFormatInfo": {
+        "type": "object",
+        "description": "A main audio track's language and channels.",
+        "properties": {
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the file names it (`eng`, `fre`…); null when undetermined."
+          }
+        }
+      },
       "AudioOutput": {
         "type": "object",
         "description": "A stream's sound.",
@@ -26055,7 +26075,8 @@
           "audio_description",
           "commentary",
           "hearing_impaired",
-          "original"
+          "original",
+          "label_marks"
         ],
         "properties": {
           "audio_description": {
@@ -26089,6 +26110,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Its stream index: what a play request's `audio` names."
+          },
+          "label_marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackMark"
+            },
+            "description": "The marks its label names after its language and title, in order:\n`audio_description`, `commentary`, `hearing_impaired`, `original`,\neach it has that its title doesn't already say (\"Commentary with\nthe director\" names no `commentary`; web.md#the-player)."
           },
           "language": {
             "type": [
@@ -36312,6 +36340,33 @@
         "format": "binary",
         "description": "A picture's bytes, as the OpenAPI document describes them."
       },
+      "PictureFormatInfo": {
+        "type": "object",
+        "description": "A copy's picture: its size and dynamic range.",
+        "properties": {
+          "dynamic_range": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`, once read."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "PictureInfo": {
         "type": "object",
         "description": "A picture, as a listing gives it.",
@@ -42736,7 +42791,8 @@
               "available",
               "episodes",
               "watched_episodes",
-              "seasons"
+              "seasons",
+              "formats"
             ],
             "properties": {
               "available": {
@@ -42789,6 +42845,10 @@
                   "null"
                 ],
                 "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+              },
+              "formats": {
+                "$ref": "#/components/schemas/ShowFormatsInfo",
+                "description": "What its episodes' copies here hold, summed up: its page's Picture\nand sound (web.md#a-works-page)."
               },
               "genres": {
                 "type": "array",
@@ -42932,6 +42992,35 @@
           }
         ],
         "description": "A show, as its page shows it."
+      },
+      "ShowFormatsInfo": {
+        "type": "object",
+        "description": "What a show's episodes' copies in the libraries the profile sees hold,\neach different picture and sound once.",
+        "required": [
+          "pictures",
+          "audio",
+          "audio_description"
+        ],
+        "properties": {
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioFormatInfo"
+            },
+            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description."
+          },
+          "audio_description": {
+            "type": "boolean",
+            "description": "Whether any has an audio description."
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PictureFormatInfo"
+            },
+            "description": "Their pictures' sizes and dynamic ranges, as read."
+          }
+        }
       },
       "ShowMode": {
         "type": "string",
@@ -43777,7 +43866,8 @@
           "hearing_impaired",
           "commentary",
           "picture",
-          "external"
+          "external",
+          "label_marks"
         ],
         "properties": {
           "codec": {
@@ -43808,6 +43898,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Its stream index: what a play request's `subtitles` names."
+          },
+          "label_marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackMark"
+            },
+            "description": "The marks its label names after its language and title, in order:\n`forced`, `hearing_impaired`, `commentary`, each it has that its\ntitle doesn't already say (web.md#the-player)."
           },
           "language": {
             "type": [
@@ -44399,6 +44496,17 @@
             "description": "As the target shows it: \"English · 5.1\"."
           }
         }
+      },
+      "TrackMark": {
+        "type": "string",
+        "description": "A mark a track's label names: \"English 5.1 · Audio description\".",
+        "enum": [
+          "audio_description",
+          "commentary",
+          "hearing_impaired",
+          "original",
+          "forced"
+        ]
       },
       "TranscoderNow": {
         "type": "object",
@@ -45569,7 +45677,8 @@
         "required": [
           "id",
           "name",
-          "kind"
+          "kind",
+          "language"
         ],
         "properties": {
           "id": {
@@ -45578,6 +45687,10 @@
           },
           "kind": {
             "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "The language its metadata is fetched in, BCP 47 (`en`, `pt-BR`):\na page's Original language is said when the work's isn't this."
           },
           "name": {
             "type": "string"

@@ -230,6 +230,75 @@ async fn a_show_has_its_facts_credits_and_seasons_counted() {
 }
 
 #[tokio::test]
+async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
+    use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let stream = |index: i64, kind: StreamKind, language: Option<&str>| MediaStream {
+        index,
+        kind,
+        codec: "aac".into(),
+        language: language.map(Into::into),
+        ..MediaStream::default()
+    };
+    let mut hd = stream(0, StreamKind::Video, None);
+    (hd.width, hd.height) = (Some(1920), Some(1080));
+    let mut uhd = stream(0, StreamKind::Video, None);
+    (uhd.width, uhd.height, uhd.dynamic_range) = (Some(3840), Some(2160), Some(transcoder_api::DynamicRange::Hdr10));
+    let audio = |index: i64, language: &str, channels: i64| MediaStream {
+        channels: Some(channels),
+        ..stream(index, StreamKind::Audio, Some(language))
+    };
+    let commentary = MediaStream { title: Some("Commentary".into()), ..audio(2, "ger", 2) };
+    let described = MediaStream { audio_description: true, ..audio(3, "eng", 2) };
+    // The first episode in HD, heard in English with a commentary; the
+    // second in 4K HDR, in English and French, described too.
+    let first = MediaInfo { streams: vec![hd, audio(1, "eng", 6), commentary], ..MediaInfo::default() };
+    let second =
+        MediaInfo { streams: vec![uhd, audio(1, "eng", 6), audio(2, "fre", 2), described], ..MediaInfo::default() };
+    for file in s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap() {
+        let info = if file.path.contains("Severance S01E01") {
+            &first
+        } else if file.path.contains("Severance S01E02") {
+            &second
+        } else {
+            continue;
+        };
+        let probed = catalog::Probed {
+            probe: serde_json::to_string(info).unwrap(),
+            version: 1,
+            media: playback::probe::summary(info),
+        };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
+    }
+    let detail = s.get(&format!("/api/v1/shows/{show}")).await;
+    assert_eq!(detail["library"]["language"], "en");
+    let formats = &detail["formats"];
+    let mut pictures: Vec<(i64, &str)> = formats["pictures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["height"].as_i64().unwrap(), p["dynamic_range"].as_str().unwrap()))
+        .collect();
+    pictures.sort_unstable();
+    assert_eq!(pictures, [(1080, "sdr"), (2160, "hdr10")], "each episode's picture");
+    let mut sound: Vec<(&str, i64)> = formats["audio"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["language"].as_str().unwrap(), a["channels"].as_i64().unwrap()))
+        .collect();
+    sound.sort_unstable();
+    assert_eq!(sound, [("eng", 6), ("fre", 2)], "English once, and neither the commentary nor the description");
+    assert_eq!(formats["audio_description"], true);
+
+    // A show with nothing read has nothing to sum up.
+    let office = s.work("show", "The Office").await;
+    let office = s.get(&format!("/api/v1/shows/{office}")).await;
+    assert_eq!(office["formats"], json!({ "pictures": [], "audio": [], "audio_description": false }));
+}
+
+#[tokio::test]
 async fn a_season_lists_its_episodes_with_the_profiles_place() {
     let s = server().await;
     let show = s.work("show", "Severance").await;

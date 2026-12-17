@@ -1167,6 +1167,7 @@ const subtitleTracks = [
     hearing_impaired: true,
     picture: false,
     external: false,
+    label_marks: ["hearing_impaired"],
   },
   {
     id: 3,
@@ -1178,6 +1179,7 @@ const subtitleTracks = [
     hearing_impaired: false,
     picture: true,
     external: false,
+    label_marks: ["forced"],
   },
 ];
 
@@ -1274,7 +1276,7 @@ test("subtitles the server refused aren't asked for again", async () => {
 });
 
 test("subtitles the server left out aren't asked for again", async () => {
-  const tracks = [{ ...subtitleTracks[1], id: 5, language: "eng", forced: false }];
+  const tracks = [{ ...subtitleTracks[1], id: 5, language: "eng", forced: false, label_marks: [] }];
   let n = 0;
   const sent = signedIn({
     "POST /api/v1/play": () => {

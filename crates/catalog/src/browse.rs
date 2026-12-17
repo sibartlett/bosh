@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, Library, WorkSummary};
+use crate::{Access, Catalog, CatalogError, Library, LibraryOf, WorkSummary};
 
 /// What changed in a library ([`Catalog::library_changes`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -262,11 +262,12 @@ impl Catalog {
         Ok(())
     }
 
-    /// The libraries `work` is in that `access` sees, in the shared order.
-    pub async fn libraries_of(&self, access: &Access, work: Uuid) -> Result<Vec<Library>, CatalogError> {
+    /// The libraries `work` is in that `access` sees, in the shared order,
+    /// each with its language.
+    pub async fn libraries_of(&self, access: &Access, work: Uuid) -> Result<Vec<LibraryOf>, CatalogError> {
         let libraries = access.libraries_json();
         Ok(sqlx::query!(
-            r#"SELECT b.id AS "id!: Uuid", b.name, b.kind FROM library_works lw JOIN libraries b ON b.id = lw.library_id
+            r#"SELECT b.id AS "id!: Uuid", b.name, b.kind, b.language FROM library_works lw JOIN libraries b ON b.id = lw.library_id
                WHERE lw.work_id = ?1 AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                ORDER BY b.position, b.name"#,
             work,
@@ -275,7 +276,7 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?
         .into_iter()
-        .map(|row| Library { id: row.id, name: row.name, kind: row.kind })
+        .map(|row| LibraryOf { id: row.id, name: row.name, kind: row.kind, language: row.language })
         .collect())
     }
 

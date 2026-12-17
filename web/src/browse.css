@@ -723,6 +723,14 @@ progress::-moz-progress-bar {
 .choice:has(input:checked) {
   background: var(--color-well);
 }
+/* Its words keep to the column: a long folder breaks after its slashes,
+   and a part longer than the column anywhere. */
+.choice > span {
+  min-width: 0;
+}
+.broken-path {
+  overflow-wrap: anywhere;
+}
 .choice input {
   margin: 3px 0 0;
   accent-color: var(--color-primary);

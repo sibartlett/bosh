@@ -34,10 +34,10 @@ import {
   FactsLine,
   facts,
   MoreLikeThis,
+  formatsOf,
   pictureAndSound,
   providerName,
   sharedFacts,
-  useLibraryLanguage,
 } from "./aboutWork";
 import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
@@ -193,7 +193,6 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.audio !== undefined ? { audio: chosen.audio } : {}),
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
-  const libraryLanguage = useLibraryLanguage(work.library?.id);
   const folders = useFolders(admin);
   const wide = !useMediaQuery(PHONE);
   const actions = (
@@ -231,7 +230,7 @@ function Loaded({ work }: { work: WorkDetail }) {
       </ActionRow>
     </>
   );
-  const sound = pictureAndSound(work.copies);
+  const sound = pictureAndSound(formatsOf(work.copies));
   return (
     <article className="title">
       <WorkHero
@@ -258,7 +257,7 @@ function Loaded({ work }: { work: WorkDetail }) {
         bylines={bylines(work, "movie")}
         facts={[
           ...facts(!!work.date && { term: t("released"), value: longDate(work.date) }),
-          ...sharedFacts(work, "movie", libraryLanguage),
+          ...sharedFacts(work, "movie"),
           ...facts(
             !!sound && { term: t("about.pictureAndSound"), value: sound, wide: true },
             work.watched && { term: t("about.watchStatus"), value: t("watched") },
@@ -609,7 +608,15 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
   const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
   const range = copy.dynamic_range ? rangeName(copy.dynamic_range) : t("work:notYetRead");
   const { bytes, files } = copyBytes(copy);
-  const place = [files > 0 ? size(bytes) : null, where].filter(Boolean).join(" · ");
+  const bytesWords = files > 0 ? size(bytes) : null;
+  // A folder may be longer than the column: it breaks after its slashes.
+  const place = (bytesWords || where) && (
+    <>
+      {bytesWords}
+      {bytesWords && where && " · "}
+      {where && <BrokenPath path={where} />}
+    </>
+  );
   const lines: NoteLine[] = [{ text: [range, audio ? audioLabel(audio) : null].filter(Boolean).join(" · ") }];
   if (!place && copy.available) return lines;
   return [
@@ -692,7 +699,7 @@ export function PlaybackLine(props: {
       </Fragment>
     ) : null,
     // The menu says which track is the original; the line says what plays.
-    audio ? audioLabel({ ...audio, original: false }) : null,
+    audio ? audioLabel(audio, { original: false }) : null,
     copy.subtitle_tracks.length === 0 ? null : subtitlesWords,
   ].filter(Boolean);
   /** Where a copy is: its folder, once the libraries' folders are known. */
@@ -843,6 +850,23 @@ function Choice(props: {
         </span>
       </span>
     </label>
+  );
+}
+
+/** A path, broken after its separators where it doesn't fit; a part longer than a line breaks anywhere. */
+export function BrokenPath({ path, className }: { path: string; className?: string }) {
+  return (
+    <span className={className ? `broken-path ${className}` : "broken-path"}>
+      {path
+        .match(/[^\\/]*[\\/]?/g)
+        ?.filter(Boolean)
+        .map((part, i) => (
+          <Fragment key={i}>
+            {part}
+            <wbr />
+          </Fragment>
+        ))}
+    </span>
   );
 }
 

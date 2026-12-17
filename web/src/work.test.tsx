@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const movies = { id: "l1", name: "Movies", kind: "movies" };
+const movies = { id: "l1", name: "Movies", kind: "movies", language: "en" };
 const member = { ...me, profile: { ...me.profile, role: "member" } };
 const photo = (id: string) => ({ address: `/api/v1/people/${id}/photo?v=ab`, hash: "ab" });
 
@@ -174,11 +174,12 @@ test("See all is Cast & crew as a page of its own, which a person's page goes ba
 
 test("the details say what the library holds and the facts it has, and leave out the rest", async () => {
   signedIn({
-    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...movies, language: "en-US", country: "US" } }),
     "GET /api/v1/works/w1": () => ({
       status: 200,
       body: {
         ...tenet,
+        // The library's language with its region: the original's is said once it isn't English.
+        library: { ...movies, language: "en-US" },
         genres: ["Action", "Thriller", "Science Fiction"],
         tagline: "Time runs out.",
         original_title: "Tenet: Inversion",
@@ -219,7 +220,7 @@ test("the details say what the library holds and the facts it has, and leave out
   expect(fact("Countries")?.textContent).toBe("United Kingdom and United States");
   // In its own language, marked as such.
   expect(fact("Original title")?.querySelector("[lang=fr]")?.textContent).toBe("Tenet: Inversion");
-  expect(await within(details).findByText("Original language")).toBeTruthy();
+  expect(within(details).getByText("Original language")).toBeTruthy();
   expect(fact("Original language")?.textContent).toBe("French");
   // The outside score, named by where it's from.
   expect(fact("TMDB score")?.textContent).toBe("7.2 out of 10 · 22.4K votes");
@@ -232,7 +233,6 @@ test("the details say what the library holds and the facts it has, and leave out
 
 test("a sparse film's details have only what it has, and no row of faces", async () => {
   signedIn({
-    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...movies, language: "en", country: "US" } }),
     "GET /api/v1/works/w1": () => ({
       status: 200,
       body: { ...tenet, credits: [], original_language: "en", studios: [], countries: [] },
@@ -295,7 +295,16 @@ test("How it plays doesn't say a track is the original, which its menu does", as
             ...tenet.copies[0],
             audio: 1,
             audio_tracks: [
-              { id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true, original: true },
+              {
+                id: 1,
+                codec: "eac3",
+                language: "en",
+                channels: 6,
+                title: null,
+                default: true,
+                original: true,
+                label_marks: ["original"],
+              },
             ],
           },
         ],

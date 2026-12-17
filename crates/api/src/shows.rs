@@ -102,6 +102,71 @@ pub(crate) struct ShowDetail {
     next: Option<ShowNextInfo>,
     /// Its seasons in order, specials last.
     seasons: Vec<SeasonInfo>,
+    /// What its episodes' copies here hold, summed up: its page's Picture
+    /// and sound (web.md#a-works-page).
+    formats: ShowFormatsInfo,
+}
+
+/// What a show's episodes' copies in the libraries the profile sees hold,
+/// each different picture and sound once.
+#[derive(Serialize, ToSchema, Default, Debug, PartialEq, Eq)]
+pub(crate) struct ShowFormatsInfo {
+    /// Their pictures' sizes and dynamic ranges, as read.
+    pictures: Vec<PictureFormatInfo>,
+    /// Their main audio's languages and channels: neither commentary nor
+    /// an audio description.
+    audio: Vec<AudioFormatInfo>,
+    /// Whether any has an audio description.
+    audio_description: bool,
+}
+
+/// A copy's picture: its size and dynamic range.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct PictureFormatInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    /// `sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`, once read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dynamic_range: Option<String>,
+}
+
+/// A main audio track's language and channels.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct AudioFormatInfo {
+    /// As the file names it (`eng`, `fre`…); null when undetermined.
+    language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channels: Option<i64>,
+}
+
+impl From<catalog::ShowFormats> for ShowFormatsInfo {
+    /// Each audio track read as a copy's own are ([`playback::offered::audio_track`]):
+    /// its language as a tag, its marks from the file and its title.
+    fn from(formats: catalog::ShowFormats) -> Self {
+        let mut info = Self {
+            pictures: formats
+                .pictures
+                .into_iter()
+                .map(|p| PictureFormatInfo { width: p.width, height: p.height, dynamic_range: p.dynamic_range })
+                .collect(),
+            ..Self::default()
+        };
+        // A stream that isn't read as one (a probe from an older prober) is left out.
+        for stream in formats.audio.iter().filter_map(|s| serde_json::from_str::<transcoder_api::MediaStream>(s).ok()) {
+            let track = playback::offered::audio_track(&stream);
+            if track.audio_description {
+                info.audio_description = true;
+            } else if !track.commentary {
+                let audio = AudioFormatInfo { language: track.language, channels: track.channels };
+                if !info.audio.contains(&audio) {
+                    info.audio.push(audio);
+                }
+            }
+        }
+        info
+    }
 }
 
 /// Why a show's Play plays the episode it does.
@@ -344,7 +409,9 @@ async fn show(
         None => None,
     };
     let (logo, logo_tone) = logo_of(catalog, id).await?;
+    let formats = catalog.show_formats(access, id).await?.into();
     Ok(Some(ShowDetail {
+        formats,
         episodes,
         watched_episodes,
         next,

@@ -12,6 +12,7 @@ const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   commentary: false,
   picture: false,
   external: false,
+  label_marks: [],
   ...given,
 });
 
@@ -31,29 +32,30 @@ test("a track is named by its language, then its title and flags, said once", ()
   expect(subtitleLabel(track({ language: "eng", title: "English SDH", hearing_impaired: true }))).toBe(
     "English · English SDH",
   );
-  expect(subtitleLabel(track({ language: "eng", forced: true }))).toBe("English · Forced");
+  expect(subtitleLabel(track({ language: "eng", forced: true, label_marks: ["forced"] }))).toBe("English · Forced");
   expect(subtitleLabel(track({ title: "Signs" }))).toBe("Signs");
   expect(subtitleLabel(track({}))).toBe("Track 2");
   expect(subtitleLabel(track({ language: "qqx" }))).toBe("qqx");
 });
 
-test("a track's marks are said where its title doesn't say them", () => {
-  expect(subtitleLabel(track({ language: "eng", commentary: true }))).toBe("English · Commentary");
+test("a track's marks are said as the server names them, in its order", () => {
+  expect(subtitleLabel(track({ language: "eng", commentary: true, label_marks: ["commentary"] }))).toBe(
+    "English · Commentary",
+  );
+  // The server names no mark its title already says.
   expect(subtitleLabel(track({ language: "eng", title: "Director's commentary", commentary: true }))).toBe(
     "English · Director's commentary",
   );
-  expect(subtitleLabel(track({ language: "eng", hearing_impaired: true }))).toBe("English · SDH");
-  expect(subtitleLabel(track({ language: "eng", title: "Hard of hearing", hearing_impaired: true }))).toBe(
-    "English · Hard of hearing",
-  );
-  // "SDH" as a word, not inside another.
-  expect(subtitleLabel(track({ language: "eng", title: "Sdhfoo", hearing_impaired: true }))).toBe(
-    "English · Sdhfoo · SDH",
-  );
-  // Words end at "_" too, as the server reads them.
-  expect(subtitleLabel(track({ language: "eng", title: "English_SDH", hearing_impaired: true }))).toBe(
-    "English · English_SDH",
-  );
+  expect(
+    subtitleLabel(
+      track({ language: "eng", forced: true, hearing_impaired: true, label_marks: ["forced", "hearing_impaired"] }),
+    ),
+  ).toBe("English · Forced · SDH");
+  expect(
+    subtitleLabel(
+      track({ language: "eng", title: "Sdhfoo", hearing_impaired: true, label_marks: ["hearing_impaired"] }),
+    ),
+  ).toBe("English · Sdhfoo · SDH");
 });
 
 test("cues are read from WebVTT, with or without hours, and what isn't a cue is left out", () => {

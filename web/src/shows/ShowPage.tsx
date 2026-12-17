@@ -21,6 +21,7 @@ import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
 import {
   ActionRow,
+  BrokenPath,
   MoreMenu,
   PlaybackLine,
   shownCopy,
@@ -32,17 +33,7 @@ import {
   type Chosen,
   type Flash,
 } from "../work";
-import {
-  bylines,
-  CastRow,
-  Details,
-  FactsLine,
-  facts,
-  MoreLikeThis,
-  pictureAndSound,
-  sharedFacts,
-  useLibraryLanguage,
-} from "../aboutWork";
+import { bylines, CastRow, Details, FactsLine, facts, MoreLikeThis, pictureAndSound, sharedFacts } from "../aboutWork";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
@@ -167,7 +158,6 @@ function Loaded({
       </button>
     ) : null;
   const allWatched = count.here > 0 && count.watched >= count.here;
-  const libraryLanguage = useLibraryLanguage(show.library?.id);
 
   // Play: the next episode, else the first from the start.
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
@@ -286,7 +276,8 @@ function Loaded({
       </ActionRow>
     </>
   );
-  const sound = playsDetail.data ? pictureAndSound(playsDetail.data.copies) : null;
+  // A page kept from an older server has no summary.
+  const sound = show.formats ? pictureAndSound(show.formats) : null;
   const status = show.status && ["continuing", "ended", "canceled"].includes(show.status) ? show.status : null;
   return (
     <article className="title show-page">
@@ -314,11 +305,11 @@ function Loaded({
         bylines={bylines(show, "show")}
         facts={[
           ...facts(
-            !!folder && { term: t("side.folder"), value: <Folder path={folder} /> },
+            !!folder && { term: t("side.folder"), value: <BrokenPath className="side-path" path={folder} /> },
             !!show.first_aired && { term: t("side.firstAired"), value: longDate(show.first_aired) },
             !!status && { term: t("side.status"), value: t(`side.statuses.${status as "continuing"}`) },
           ),
-          ...sharedFacts(show, "show", libraryLanguage),
+          ...sharedFacts(show, "show"),
           ...facts(
             !!sound && { term: t("work:about.pictureAndSound"), value: sound, wide: true },
             unidentified
@@ -342,22 +333,5 @@ function Loaded({
       <MoreLikeThis work={show} />
       <InCollections work={show.id} libraryKind="shows" />
     </article>
-  );
-}
-
-/** A folder's path, broken after its separators. */
-function Folder({ path }: { path: string }) {
-  return (
-    <span className="side-path">
-      {path
-        .match(/[^\\/]*[\\/]?/g)
-        ?.filter(Boolean)
-        .map((part, i) => (
-          <span key={i}>
-            {part}
-            <wbr />
-          </span>
-        ))}
-    </span>
   );
 }

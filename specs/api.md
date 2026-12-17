@@ -15,7 +15,10 @@ each offers and the profile's place (`/api/v1/works/{id}`, with its
 release date, genres, age rating, ids and credits, each audio track's
 marks, `audio_description`, `commentary`, `hearing_impaired` and
 `original`, and each subtitle track's `hearing_impaired` and `commentary`
-([scanning.md](scanning.md#reading-a-file)), and each copy's
+([scanning.md](scanning.md#reading-a-file)), with `label_marks`, the
+marks a track's label names after its language and title, those its
+title doesn't already say, in a label's order ([web.md](web.md#the-player)),
+the `library` it's in with that library's `language`, and each copy's
 files for administrators), a person with their works the profile can see and
 their photo (`/api/v1/people/{id}`, `/photo`), administrators' tools for a
 work (its candidates by title or by id, `/api/v1/metadata/candidates`,
@@ -39,7 +42,12 @@ from ([catalog.md](catalog.md#fields)); and the chosen title logo, `logo`, once 
 the title as text in place of a dark logo; so do the cards of rows that
 show a backdrop, Home's carousel and Continue Watching, an episode's its
 show's,
-[catalog.md](catalog.md#artwork)) and a season's episodes,
+[catalog.md](catalog.md#artwork); a show's also gives `formats`, what
+its episodes' copies the profile may see hold, each different one once:
+their `pictures` (size and dynamic range), their main audio's languages
+and channels (`audio`, neither commentary nor audio description) and
+whether any has an `audio_description`, read from each copy's first file
+in one query, for its page's Picture and sound) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place
 (`/api/v1/shows/{id}/seasons/{number}`; an episode is a work, so
 `/works/{id}` has its guest stars and copies), the candidates of a show

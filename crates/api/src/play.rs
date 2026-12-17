@@ -592,6 +592,34 @@ pub(crate) struct SubtitleTrackInfo {
     picture: bool,
     /// A subtitle file beside the video, rather than a track in it.
     external: bool,
+    /// The marks its label names after its language and title, in order:
+    /// `forced`, `hearing_impaired`, `commentary`, each it has that its
+    /// title doesn't already say (web.md#the-player).
+    label_marks: Vec<TrackMark>,
+}
+
+/// A mark a track's label names: "English 5.1 · Audio description".
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TrackMark {
+    AudioDescription,
+    Commentary,
+    HearingImpaired,
+    Original,
+    Forced,
+}
+
+impl From<playback::offered::Mark> for TrackMark {
+    fn from(mark: playback::offered::Mark) -> Self {
+        use playback::offered::Mark;
+        match mark {
+            Mark::AudioDescription => Self::AudioDescription,
+            Mark::Commentary => Self::Commentary,
+            Mark::HearingImpaired => Self::HearingImpaired,
+            Mark::Original => Self::Original,
+            Mark::Forced => Self::Forced,
+        }
+    }
 }
 
 impl From<&playback::SubtitleTrack> for SubtitleTrackInfo {
@@ -607,6 +635,7 @@ impl From<&playback::SubtitleTrack> for SubtitleTrackInfo {
             commentary: t.commentary,
             picture: !t.text,
             external: t.external,
+            label_marks: t.label_marks.iter().copied().map(TrackMark::from).collect(),
         }
     }
 }
