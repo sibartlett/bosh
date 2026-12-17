@@ -47,7 +47,7 @@ changes them.
 | `rule` | The recording rule, or later the connection, request or list, that made it |
 | `library` | Where its copy goes |
 | `by` | The profile that made the rule or asked |
-| `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them; `upgrade_wanted` if built-in downloads are taken on |
+| `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them, and `failed`, with why, when one refuses or loses it; `upgrade_wanted` if built-in downloads are taken on |
 | `since`, `until` | When it was made; when it stops being wanted (a recording rule's airing ends) |
 
 - **Recording rules make wants** ([live.md](live.md#recordings)): a rule
@@ -123,8 +123,8 @@ AUTO-7. Nothing in the server depends on automation:
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added. Until then nothing offers to ask
-  for a title that isn't here, and Discover
+  Radarr or Sonarr connection is added. Until then nothing offers to
+  request a title that isn't here, and Discover
   shows only the libraries' own titles ([catalog.md](catalog.md#discover));
   no one's search looks beyond the libraries.
 
@@ -137,6 +137,10 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
+| `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "library"? }`) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
+| `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
+| `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 
 - Wants change by the rules that make them (a recording rule in
   `/live/…`, from phase 7 a person's request), never directly.
@@ -181,13 +185,24 @@ approval (decided by the owner, #642 and its follow-up):
   asked can open it ([catalog.md](catalog.md#libraries)).
 - **Radarr and Sonarr** (AUTO-9): connections with the `Fulfiller` role
   ([integrations.md](integrations.md#roles)) that take wants and report
-  progress until the file arrives, from their queues and their webhooks;
-  what they import is added as it arrives, through `scan`. Their
+  progress until the file arrives, read from their APIs; what they import
+  is added as it arrives, through `scan`. Their webhooks (grab, import,
+  delete) only prompt the server to read their APIs at once: a webhook's
+  body is never believed, so a forged one costs no more than a read
+  ([Security](#security)). Their
   monitored titles show as `fulfiller` wants, so the calendar and the
   work's page know what's coming either way.
 - **Following a request**: on the work's page and on Requests, the
-  profile's own requests with their state (searching, downloading,
-  importing, available), kept current by the event stream. Notifications
+  profile's own requests with their state (requested, which covers a
+  title not yet out or not yet found; searching; downloading; importing;
+  available; failed, with why), kept current by the event stream.
+  Administrators see everyone's there, and may remove any.
+- **Removing a request** removes its want. In Radarr or Sonarr the title
+  is unmonitored, and taken out if the request added it and it has no
+  file yet; files are never deleted from Bosh.
+- **Who may request**: the Wanting limit is off by default for members'
+  profiles and for an administrator's other profiles, and on for
+  administrators' main profiles; an administrator turns it on for others. Notifications
   aren't needed for it: the `requests` kind's "ready to watch" follows
   when notifications are built
   ([notifications.md](notifications.md#phases)).
@@ -195,29 +210,10 @@ approval (decided by the owner, #642 and its follow-up):
   after the request flow works.
 - **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
   and, for the phase's exit test, against real Radarr and Sonarr in
-  Docker on a test machine, with no indexer that fetches anything real.
+  Docker on a test machine, with a local fake Torznab indexer and a
+  download client that serve a small test file: nothing real is fetched.
 
 Movie release dates are a separate calendar follow-up.
-
-## Phase 8: Approvals
-
-For households whose other members request:
-
-- **Approval** (AUTO-5): a request from a profile whose rules need
-  approval waits for an administrator, or for a rule, before it becomes
-  a want; administrators approve or decline it on Requests, and see the
-  ones waiting in the top bar's indicator ([web.md](web.md#shape)). The
-  Wanting limit holds the approval rules for each profile
-  ([accounts.md](accounts.md#limits)).
-- **A waiting request** places its work in the library it would go to, so
-  the person who asked can open it; a declined or withdrawn request's
-  work goes as [catalog.md](catalog.md#when-works-go) says.
-- **Notifications**: the `requests` kind's approved and declined, once
-  notifications are built ([notifications.md](notifications.md#phases)).
-- **Importing from Seerr** (AUTO-8, later): import existing requests once,
-  preserving their states and matching requesters to Bosh profiles.
-  The importer needs a way to handle unmatched accounts. Bosh handles
-  new requests itself, without ongoing synchronization with Seerr.
 
 ### Titles that aren't here
 
@@ -258,6 +254,29 @@ whom:
 - **Not in the Jellyfin-compatible API**
   ([jellyfin.md](jellyfin.md#not-offered)): requesting is the web client's.
 
+## Phase 8: Approvals
+
+For households whose other members request:
+
+- **When it arrives**: profiles that may request keep going straight
+  through, with no approval rule, until an administrator sets one; the
+  Requests page says so to administrators.
+- **Approval** (AUTO-5): a request from a profile whose rules need
+  approval waits for an administrator, or for a rule, before it becomes
+  a want; administrators approve or decline it on Requests, and see the
+  ones waiting in the top bar's indicator ([web.md](web.md#shape)). The
+  Wanting limit holds the approval rules for each profile
+  ([accounts.md](accounts.md#limits)).
+- **A waiting request** places its work in the library it would go to, so
+  the person who asked can open it; a declined or withdrawn request's
+  work goes as [catalog.md](catalog.md#when-works-go) says.
+- **Notifications**: the `requests` kind's approved and declined, once
+  notifications are built ([notifications.md](notifications.md#phases)).
+- **Importing from Seerr** (AUTO-8, later): import existing requests once,
+  preserving their states and matching requesters to Bosh profiles.
+  The importer needs a way to handle unmatched accounts. Bosh handles
+  new requests itself, without ongoing synchronization with Seerr.
+
 ## Under consideration
 
 Not committed ([PLAN.md](../PLAN.md#under-consideration)); recorded here
@@ -280,7 +299,10 @@ so the design leaves room:
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
 | `invalid` | 422 | A range over 92 days, or `follow` on what isn't a show |
-| `forbidden` | 403 | `all=true` from someone not an administrator |
+| `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off |
+| `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
+| `already_here` | 409 | A request for a title the server has, or one already requested |
+| `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
 
 ## Limits
 
@@ -296,6 +318,11 @@ so the design leaves room:
 - A calendar feed's address opens only that profile's calendar, carries
   titles and times only (no addresses, no other profiles), and ends when
   the profile signs out everywhere or makes a new one.
+- **Webhooks** are reached by the connection's own key in the address,
+  made by the server (128 bits), compared in constant time, and made
+  again when the connection is; an unknown connection or key answers 404.
+  A webhook's body is never believed: it only prompts a read of that
+  connection's API, at most once a second.
 - Nobody sees another profile's recordings or follows, except
   administrators, who see recordings (they use the server's connections)
   but not follows.

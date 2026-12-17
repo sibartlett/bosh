@@ -1592,16 +1592,17 @@ approval; phase 8 adds approval for other members. The calendar is in
 version 1.
 
 - **Request** (phase 7): one button, for a profile allowed to request
-  ([accounts.md](accounts.md#limits)), on a work and wherever a title
-  that isn't here is met, in the places
+  ([accounts.md](accounts.md#limits)), on a work, on a show's missing
+  seasons, and wherever a title that isn't here is met, in the places
   [automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr) lists; a show by
   season, all of it, or its coming episodes. It goes straight to Radarr
   or Sonarr, and the work's page shows their progress until it arrives.
 - **Requests page** (phase 7): the profile's requests and their state
-  (searching, downloading, importing, available); until notifications
+  (requested, searching, downloading, importing, available, failed with
+  why); for administrators, everyone's, with Remove. Until notifications
   are built it's where a person learns one is ready. From phase 8, also
-  waiting for approval and declined, and for administrators everyone's,
-  to approve or decline, and the approval rules.
+  waiting for approval and declined, approving and declining, and the
+  approval rules.
 - **Discover** (with phase 7): rows for finding something to watch, in
   the libraries and, with requests, beyond them
   ([catalog.md](catalog.md#discover)); in the navigation only when it has

@@ -107,7 +107,7 @@ themselves, except where marked:
 | **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
 | **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1d |
 | **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1d |
-| Telegram, Pushover, Gotify, webhooks | Notifier connections | 7, with extensions |
+| Telegram, Pushover, Gotify, webhooks | Notifier connections | With extensions (under consideration) |
 
 - **Jellyfin's apps** show no server notifications, so people who use
   only those get web push (from the web client once), email, or a
@@ -343,8 +343,8 @@ pub trait Notifier: Send + Sync {
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
 - **Requests**: ready to watch once notifications are built (requests
-  ship first, in phase 7); approved and declined with phase 8's
-  approvals ([automation.md](automation.md#phase-8-approvals)).
+  ship first, in phase 7); approved and declined from phase 8, once
+  notifications are built ([automation.md](automation.md#phase-8-approvals)).
 - **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors
