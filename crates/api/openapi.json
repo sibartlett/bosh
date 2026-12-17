@@ -5714,7 +5714,7 @@
             }
           },
           "503": {
-            "description": "The connection isn't open, or the service can't be reached",
+            "description": "The connection isn't open, the service can't be reached, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)",
             "content": {
               "application/json": {
                 "schema": {

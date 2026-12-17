@@ -300,14 +300,20 @@ pub trait Fulfiller: Send + Sync {
     /// Adds a title it hasn't, into the connection's root folder and
     /// quality profile, monitoring [`Add::part`] of it. A title it has
     /// already is [`FulfillerError::Exists`]; one it can't look up,
-    /// [`FulfillerError::NotFound`].
+    /// [`FulfillerError::NotFound`]. A show wanted for some
+    /// [`Part::Episodes`] is added with none monitored, and none looked
+    /// for: a new show's episodes are listed only once the service has
+    /// read them, so they're monitored with [`Fulfiller::monitor`] and
+    /// looked for with [`Fulfiller::search`] once [`Fulfiller::episodes`]
+    /// lists them.
     fn add<'a>(&'a self, add: &'a Add) -> BoxFuture<'a, Result<Title>>;
 
     /// Monitors `part` of a title, or stops monitoring it. Stopping
     /// [`Part::Whole`] of a show stops monitoring the show itself, so it
     /// looks for nothing more; starting it monitors the show and its
     /// seasons but specials. Starting any other part of a show monitors
-    /// the show too.
+    /// the show too. Starting episodes of a show whose episodes aren't
+    /// listed yet is [`FulfillerError::Unavailable`], to try again.
     fn monitor<'a>(&'a self, title: TitleId, part: &'a Part, monitored: bool) -> BoxFuture<'a, Result<()>>;
 
     /// Looks for `part` of a title now. Nothing still to air is looked

@@ -247,8 +247,19 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         }
     };
     let status = client.status().await.map_err(failed)?;
-    // Builds of v3 before it named itself say nothing: taken on trust.
-    if status.app_name.as_deref().is_some_and(|name| !name.eq_ignore_ascii_case(app.name())) {
+    let named = match status.app_name.as_deref() {
+        Some(name) => name.eq_ignore_ascii_case(app.name()),
+        // Early builds of v3 don't say: told apart by how they name files.
+        None => {
+            let naming: Value = client.get(&["config", "naming"], &[], ANSWER_AT_MOST).await.map_err(failed)?;
+            let field = match app {
+                App::Radarr => "standardMovieFormat",
+                App::Sonarr => "standardEpisodeFormat",
+            };
+            naming.get(field).is_some()
+        }
+    };
+    if !named {
         return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name())));
     }
     let (folders, profiles) =
@@ -272,9 +283,10 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         }
         None => {
             let first = folders.iter().find(|f| f.accessible).or(folders.first());
-            let first = first.map(|f| f.path.clone()).ok_or_else(|| reason("fulfiller.no_root_folders"))?;
-            facts.push(Fact::new("fulfiller.root_folder").with("path", first.clone()));
-            first
+            let first = first.ok_or_else(|| reason("fulfiller.no_root_folders"))?;
+            let key = if first.accessible { "fulfiller.root_folder" } else { "fulfiller.root_folder_gone" };
+            facts.push(Fact::new(key).with("path", first.path.clone()));
+            first.path.clone()
         }
     };
     let quality_profile = match settings.quality_profile {

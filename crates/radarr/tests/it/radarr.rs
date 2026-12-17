@@ -144,10 +144,24 @@ async fn a_connection_that_isnt_radarr_doesnt_open() {
         open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
         "fulfiller.not_the_service"
     );
+    sonarr.set_nameless(true);
+    assert_eq!(
+        open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
+        "fulfiller.not_the_service",
+        "an early Sonarr 3, which doesn't say its name"
+    );
     let signed_in = json!({ "address": "http://user:secret@127.0.0.1:1/", "api_key": KEY });
     assert_eq!(open(signed_in).await, "fulfiller.address_not_web");
     setup.fake.set_root_folders(&[]);
     assert_eq!(open(setup.settings(json!({}))).await, "fulfiller.no_root_folders");
+}
+
+#[tokio::test]
+async fn an_early_radarr_3_opens_though_it_doesnt_say_its_name() {
+    let setup = setup().await;
+    setup.fake.set_nameless(true);
+    let id = setup.add(setup.settings(json!({}))).await;
+    assert!(setup.connections.open(id).await.is_ok());
 }
 
 #[tokio::test]

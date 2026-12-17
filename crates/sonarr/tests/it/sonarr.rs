@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use automation_api::conformance::{self, Fixture};
-use automation_api::{Add, Fulfiller, Part, Searching, TitleId, TitleIds, fulfiller_of};
+use automation_api::{Add, Fulfiller, FulfillerError, Part, Searching, TitleId, TitleIds, fulfiller_of};
 use context::Context;
 use integrations::{Connections, Registry, Role, SecretKey};
 use serde_json::{Value, json};
@@ -182,11 +182,14 @@ async fn coming_episodes_are_those_still_to_air() {
 async fn episodes_asked_for_are_searched_for_once_aired() {
     let s = setup().await;
     let part = Part::Episodes(vec![(1, 2), (2, 2)]);
+    s.fake.set_unread(true);
     let id = s.add(part.clone(), true).await;
     // Added with none monitored: Sonarr lists the episodes only once it
     // has read them, and they're monitored and looked for then.
-    assert_eq!(s.monitored(id).await, Vec::<(u32, u32)>::new());
     assert!(s.commands().is_empty());
+    assert!(matches!(s.shows.monitor(id, &part, true).await, Err(FulfillerError::Unavailable(_))));
+    s.fake.set_unread(false);
+    assert_eq!(s.monitored(id).await, Vec::<(u32, u32)>::new());
     s.shows.monitor(id, &part, true).await.unwrap();
     s.shows.search(id, &part).await.unwrap();
     assert_eq!(s.monitored(id).await, vec![(1, 2), (2, 2)]);

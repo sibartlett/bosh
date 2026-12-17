@@ -397,13 +397,16 @@ impl Fulfiller for Shows {
                     self.put_series(title, series).await
                 }
                 Part::Episodes(_) => {
+                    let ids = self.episode_ids(title, part).await?;
+                    if monitored && ids.is_empty() && self.episodes(title).await?.is_empty() {
+                        return Err(FulfillerError::Unavailable("Sonarr hasn't listed the show's episodes yet".into()));
+                    }
                     // Only starting needs the show monitored too.
                     if monitored {
                         let mut series = self.series(title).await?;
                         series.insert("monitored".into(), json!(true));
                         self.put_series(title, series).await?;
                     }
-                    let ids = self.episode_ids(title, part).await?;
                     self.monitor_episodes(ids, monitored).await
                 }
                 Part::Coming => {

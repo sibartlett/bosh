@@ -4,7 +4,7 @@
 //! parts of the v3 API the integrations use, in their shape, under any URL
 //! base, and refuses any other key than its own:
 //!
-//! - both: `system/status`, `rootfolder`, `qualityprofile`, `health`,
+//! - both: `system/status`, `config/naming`, `rootfolder`, `qualityprofile`, `health`,
 //!   `queue`, `history/since`, `command` (listing and queuing);
 //! - Radarr: `movie` (listing, by `tmdbId`, by id, adding, taking out),
 //!   `movie/lookup/tmdb`, `movie/editor`;
@@ -57,6 +57,8 @@ struct State {
     key: String,
     now: i64,
     down: bool,
+    nameless: bool,
+    unread: bool,
     root_folders: Vec<String>,
     profiles: Vec<(i64, String)>,
     health: Vec<&'static str>,
@@ -100,6 +102,8 @@ impl FakeServarr {
             key: key.to_owned(),
             now,
             down: false,
+            nameless: false,
+            unread: false,
             root_folders: vec!["/media/one".into(), "/media/two".into()],
             profiles: vec![(1, "Any".into()), (4, "HD-1080p".into())],
             health: Vec::new(),
@@ -134,6 +138,18 @@ impl FakeServarr {
     /// whose series take a language profile.
     pub fn set_version(&self, version: &str) {
         self.state.lock().unwrap().version = version.to_owned();
+    }
+
+    /// From now on its status leaves its name out, as early builds of v3
+    /// did.
+    pub fn set_nameless(&self, nameless: bool) {
+        self.state.lock().unwrap().nameless = nameless;
+    }
+
+    /// While set, it lists no episodes, as Sonarr before it has read a
+    /// show it just added.
+    pub fn set_unread(&self, unread: bool) {
+        self.state.lock().unwrap().unread = unread;
     }
 
     /// From now on every call fails, as a service that's down.
@@ -225,7 +241,12 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
     };
     let app = state.app;
     match (method.as_str(), segments.as_slice()) {
+        ("GET", ["system", "status"]) if state.nameless => ok(json!({"version": state.version})),
         ("GET", ["system", "status"]) => ok(json!({"appName": app.name(), "version": state.version})),
+        ("GET", ["config", "naming"]) => ok(match app {
+            App::Radarr => json!({"renameMovies": false, "standardMovieFormat": "{Movie Title} ({Release Year})"}),
+            App::Sonarr => json!({"renameEpisodes": false, "standardEpisodeFormat": "{Series Title} - {episode}"}),
+        }),
         ("GET", ["rootfolder"]) => ok(Value::Array(
             state
                 .root_folders
@@ -449,6 +470,7 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
             state.series[at] = series.clone();
             (StatusCode::ACCEPTED, axum::Json(state.with_statistics(&series))).into_response()
         }
+        ("GET", ["episode"]) if app == App::Sonarr && state.unread => ok(json!([])),
         ("GET", ["episode"]) if app == App::Sonarr => {
             let series = param("seriesId").and_then(|t| t.parse::<i64>().ok());
             ok(Value::Array(
