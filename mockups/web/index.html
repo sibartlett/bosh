@@ -6722,7 +6722,8 @@
         tv: tvIcon,
         collection: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
       };
-      return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol]}"/></svg><${level}>${escapeText(title)}</${level}><p>${escapeText(description)}</p>${action}</section>`;
+      // A symbol is one of these, or a path of a feature's own icon.
+      return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol] ?? symbol}"/></svg><${level}>${escapeText(title)}</${level}><p>${escapeText(description)}</p>${action}</section>`;
     }
     // A movie library's grid: Movies holds every film; another movie library its own.
     function browseMovies(pool = films, route = "library") {
@@ -9634,7 +9635,9 @@
       const active = extra?.active || (page === "title" ? "library" : page === "show" ? "shows" : page);
       const currentLibrary = accessibleLibraries.find((library) => library.id === active);
       const libraryButton = mobileNav.querySelector("button");
-      if (currentLibrary) libraryButton.setAttribute("aria-current", "location");
+      // Highlighted for anything the Libraries sheet holds: a library, or Discover and Requests at its head.
+      const inSheet = currentLibrary || document.querySelector(`#mobile-libraries [data-destination="${active}"]`);
+      if (inSheet) libraryButton.setAttribute("aria-current", "location");
       else libraryButton.removeAttribute("aria-current");
       document.querySelectorAll(":is(#destinations,.mobile-nav,#mobile-libraries) a[data-destination]").forEach((a) => {
         a.removeAttribute("aria-current");

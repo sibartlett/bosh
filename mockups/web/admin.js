@@ -2737,8 +2737,12 @@
 
   // Popovers that open beside their button (the copies picker and Manage).
   function placeBy(pop, anchor) {
-    // On phones menus are sheets from the bottom (index.html), not placed by their button.
-    if (matchMedia("(max-width:680px)").matches) {
+    // On phones menus are sheets from the bottom (index.html), not placed by their button;
+    // on a TV a .tv-panel menu is a panel in the middle of the screen (its own CSS).
+    if (
+      matchMedia("(max-width:680px)").matches ||
+      (document.documentElement.classList.contains("tv") && pop.matches(".tv-panel"))
+    ) {
       pop.style.cssText = "";
       return;
     }

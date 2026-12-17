@@ -39,17 +39,13 @@
     clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7.5V12l3 2",
     search: "M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
     arrive: "M3 12h11 M10 8l4 4-4 4 M14 4h6v16h-6",
-    sort: "M4 12h10 M4 7h16 M4 17h5",
     alert: "M12 4 2.8 19.5h18.4z M12 10v4.5 M12 17.2h.01",
     play: "M8 5.5v13l10-6.5z",
     remove: "M6.5 6.5l11 11M17.5 6.5l-11 11",
     again: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5",
     down: "M7 10l5 5 5-5",
-    plug: "M9 3v5 M15 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
     film: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
     tv: "M3 7h18v13H3z M8 2l4 5 4-5",
-    more: "M5 12h.01M12 12h.01M19 12h.01",
-    right: "M9.5 6l6 6-6 6",
   };
   const ic = (name, cls = "rq-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
@@ -306,7 +302,6 @@
   };
   // A box set's films that aren't here, by their title (box-sets.js keeps them without ids).
   const byTitle = Object.fromEntries(Object.entries(T).map(([id, t]) => [t[1].toLowerCase(), id]));
-  byTitle["the hunger games: catching fire"] = "tm-catching-fire";
 
   /* ---------- Requests, and the wants they made ---------- */
 
@@ -385,6 +380,11 @@
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
   const mine = (r) => r.by.includes(me());
+  // Who may remove a request: whoever asked, or an administrator.
+  const canRemove = (r) => mine(r) || mock.admin;
+  // A show's request that covers season n.
+  const seasonRequest = (id, n) =>
+    R.list.find((r) => r.ref === id && (r.what === `Season ${n}` || r.what === "Every missing season"));
   const titleOf = (ref) => {
     if (T[ref]) return { kind: T[ref][0], title: T[ref][1], year: T[ref][2], art: T[ref][3] };
     const f = films.find((x) => x[0] === ref);
@@ -399,8 +399,13 @@
   const dateLabel = (iso) =>
     new Intl.DateTimeFormat("en", { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(iso));
 
-  // What a state says: its words, a line under them, and its tone.
+  // What a state says: its words, a line under them, its tone, and its
+  // words where there's little room (a season's tile, a card).
   function stateText(r) {
+    const s = stateWords(r);
+    return { ...s, short: { downloading: "On its way", importing: "Almost ready" }[r.state] || s.head };
+  }
+  function stateWords(r) {
     const t = T[r.ref];
     const comes = t?.[5] && t[5] > today ? t[5] : "";
     switch (r.state) {
@@ -475,15 +480,14 @@
   // and, with more than one library to go to, which.
   let menuSeq = 0;
   // A button that opens the choice, followed by the choice: `button(id)` draws the button.
+  // A title can be met twice on one page (Discover's rows), so each menu has its own id.
   const withMenu = (ref, opts, button) => {
-    const menu = choiceMenu(ref, opts);
-    return button(menu.match(/id="([^"]+)"/)[1]) + menu;
+    const id = `rq-menu-${ref}-${++menuSeq}`;
+    return button(id) + choiceMenu(ref, opts, id);
   };
-  function choiceMenu(ref, { seasons, missing } = {}) {
+  function choiceMenu(ref, { seasons, missing } = {}, id) {
     const kind = titleOf(ref).kind;
     const libs = targetsFor(kind);
-    // A title can be met twice on one page (Discover's rows), so each menu has its own id.
-    const id = `rq-menu-${ref}-${++menuSeq}`;
     const libChoice =
       libs.length > 1
         ? `<fieldset class="rq-field"><legend>Add it to</legend>${libs
@@ -522,7 +526,7 @@
             : ""
         }</fieldset>`
         : "";
-    return `<div class="flyout more-menu rq-menu" id="${id}" popover aria-label="Request ${esc(titleOf(ref).title)}">
+    return `<div class="flyout more-menu rq-menu tv-panel btn-set" id="${id}" popover aria-label="Request ${esc(titleOf(ref).title)}">
       <form class="rq-form" data-rq-form="${ref}">${showChoice}${libChoice}
         <div class="rq-form-actions"><button class="btn primary rq-send">Request</button><button type="button" class="btn quiet" popovertarget="${id}" popovertargetaction="hide">Cancel</button></div>
       </form></div>`;
@@ -573,7 +577,7 @@
   // Remove, beside My List: the asker's own, or anyone's for an administrator.
   function removeControl(ref) {
     const r = wantOf(ref);
-    if (!r || !(mine(r) || mock.admin)) return "";
+    if (!r || !canRemove(r)) return "";
     return `<button type="button" class="sheet-secondary rq-remove" data-rq-remove="${r.id}">${ic("remove", "icon")}Remove request</button>`;
   }
 
@@ -583,7 +587,7 @@
     if (r) {
       const s = stateText(r);
       // A card is narrow: being added says only that it's nearly there.
-      const head = r.state === "importing" ? "Almost ready" : s.head;
+      const head = r.state === "importing" ? s.short : s.head;
       return `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
     }
     if (!mayRequest() || !targetsFor(titleOf(ref).kind).length) return "";
@@ -597,9 +601,9 @@
     return `<button type="button" class="rq-small" data-rq-ask="${ref}" aria-label="Request ${esc(titleOf(ref).title)}">${ic("request")}Request</button>`;
   }
   // The stand-in for TMDB's poster: a stock picture, lettered as a poster is.
-  const standIn = (ref, cls = "") => {
+  const standIn = (ref, cls = "", extra = "") => {
     const t = T[ref];
-    return `<span class="cover rq-cover ${cls}"><img src="${t[3]}" alt="" loading="lazy"><span class="rq-letter" aria-hidden="true">${esc(t[1])}</span></span>`;
+    return `<span class="cover rq-cover ${cls}"><img src="${t[3]}" alt="" loading="lazy"><span class="rq-letter" aria-hidden="true">${esc(t[1])}</span>${extra}</span>`;
   };
   // A title that isn't here, as a card: its poster, title, year and "Not here", then Request.
   function notHereCard(ref, part = "") {
@@ -611,7 +615,7 @@
       r?.state === "downloading"
         ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
         : "";
-    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : ", not here"}">${standIn(ref).replace("</span></span>", `</span>${progress}</span>`)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
+    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
   }
 
   /* ---------- The page of a title that isn't here ---------- */
@@ -765,7 +769,7 @@
     const on = parts[2] === "everywhere";
     if (!on) {
       const empty = view.querySelector(".empty-state");
-      const action = `<div class="rq-everywhere"><a class="btn secondary" href="${base}/everywhere">${ic("search")}Search everywhere</a><p>Films and shows that aren’t here, to request</p></div>`;
+      const action = `<div class="rq-everywhere btn-set"><a class="btn secondary" href="${base}/everywhere">${ic("search")}Search everywhere</a><p>Films and shows that aren’t here, to request</p></div>`;
       // With nothing here, looking beyond is the way on: it leads, and Edit search follows.
       if (empty) {
         empty.querySelector("a.empty-link")?.remove();
@@ -812,9 +816,7 @@
     const missing = missingSeasons(show);
     if (!missing.length) return;
     // The hero: Request beside My List, until every missing season is asked for.
-    const open = missing.filter(
-      (n) => !R.list.some((r) => r.ref === id && (r.what === `Season ${n}` || r.what === "Every missing season")),
-    );
+    const open = missing.filter((n) => !seasonRequest(id, n));
     const actions = view.querySelector(".sheet-actions");
     if (open.length && actions && !actions.querySelector(".rq-ask-quiet")) {
       const list = actions.querySelector("[data-save-film], .sheet-secondary:not(.tv-start)");
@@ -832,23 +834,24 @@
     const n =
       Number(season?.replace("season-", "")) ||
       Number(view.querySelector(".season-tabs [aria-selected=true]")?.dataset.season);
-    const r = R.list.find((x) => x.ref === id && (x.what === `Season ${n}` || x.what === "Every missing season"));
+    const r = seasonRequest(id, n);
     // Each tile of a season that isn't all here carries a mark.
     view.querySelectorAll(".season-tabs [data-season]").forEach((tab) => {
       const k = Number(tab.dataset.season);
       if (!missing.includes(k) || tab.querySelector(".rq-tab-mark")) return;
-      const got = R.list.find((x) => x.ref === id && (x.what === `Season ${k}` || x.what === "Every missing season"));
+      const got = seasonRequest(id, k);
       const all = allMissing(show, k);
       tab.insertAdjacentHTML(
         "beforeend",
-        `<small class="rq-tab-mark${got ? " is-asked" : ""}">${got ? stateText(got).head.replace(/ · .*/, "") : all ? "Not here" : "Partly here"}</small>`,
+        `<small class="rq-tab-mark${got ? " is-asked" : ""}">${got ? stateText(got).short : all ? "Not here" : "Partly here"}</small>`,
       );
       if (all && !got) tab.classList.add("rq-tab-absent");
     });
     if (!missing.includes(n)) return;
+    const st = r && stateText(r);
     const html = r
-      ? `<div class="rq-season is-${stateText(r).tone}">${ic(stateText(r).icon)}<p><strong>${esc(stateText(r).head)}</strong><span>${esc(whoAsked(r))}</span></p>${mine(r) || mock.admin ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">Remove request</button>` : ""}</div>`
-      : `<div class="rq-season">${ic("request")}<p><strong>${allMissing(show, n) ? "This season isn’t here" : `${missingCount(show, n)} episodes aren’t here`}</strong></p><button type="button" class="btn secondary small" data-rq-season="${id}/${n}">Request season ${n}</button></div>`;
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong><span>${esc(whoAsked(r))}</span></p>${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">Remove request</button>` : ""}</div>`
+      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${allMissing(show, n) ? "This season isn’t here" : `${missingCount(show, n)} episodes aren’t here`}</strong></p><button type="button" class="btn secondary small" data-rq-season="${id}/${n}">Request season ${n}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
   }
 
@@ -883,19 +886,19 @@
     const seg = mock.admin
       ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(mine).length}</small></a><a href="#requests/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
       : "";
-    view.className = "library rq-requests";
+    view.className = "library rq-requests btn-set";
     const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${seg}</div>`;
     if (!groups.length) {
       view.innerHTML =
         head +
         emptyState(
-          "search",
+          P.requests,
           reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
           beyond()
             ? "Request a film or show from its page, from Search, or from Discover."
             : "Request a missing season from its show’s page.",
           beyond() ? `<a class="empty-link" href="#discover">Go to Discover</a>` : "",
-        ).replace(/<path d="[^"]*"/, `<path d="${P.requests}"`);
+        );
       return;
     }
     view.innerHTML =
@@ -925,13 +928,12 @@
       r.state === "downloading"
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(t.title)}: on its way"></progress>`
         : "";
-    const canRemove = mine(r) || mock.admin;
     const actions = [
       r.state === "available" ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
       r.state === "failed" && wanting()
         ? `<button type="button" class="btn secondary small" data-rq-ask="${r.ref}">${ic("again")}Request again</button>`
         : "",
-      canRemove && r.state !== "available"
+      canRemove(r) && r.state !== "available"
         ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">Remove</button>`
         : "",
     ].join("");
@@ -946,19 +948,23 @@
   /* ---------- Discover ---------- */
 
   const filmById = (id) => films.find((f) => f[0] === id);
-  const card = (item) => {
-    if (typeof item !== "string") return "";
-    if (T[item]) return beyond() ? notHereCard(item) : "";
-    if (item.startsWith("show-")) {
-      const s = shows.find((x) => x.id === item);
-      return s ? showEntry(s) : "";
-    }
-    const f = filmById(item);
-    return f ? entry(f) : "";
-  };
+  // Whether an item has a card here: a title that isn't here only for a profile that sees them.
+  const hasCard = (item) =>
+    T[item] ? beyond() : item.startsWith("show-") ? shows.some((x) => x.id === item) : !!filmById(item);
+  const card = (item) =>
+    !hasCard(item)
+      ? ""
+      : T[item]
+        ? notHereCard(item)
+        : item.startsWith("show-")
+          ? showEntry(shows.find((x) => x.id === item))
+          : entry(filmById(item));
   // The rows, in order: what's new everywhere, then what's personal, then
   // the libraries' own. With requests on, TMDB's lists hold what isn't here.
-  function discoverRows() {
+  // Discover needs this many rows to be in the navigation.
+  const ENOUGH_ROWS = 3;
+  // The rows; `draw` makes each item's card (by default), or only says whether it has one.
+  function discoverRows(draw = card) {
     const unwatched = films.filter((f) => formats[f[0]]?.[0] !== "Watched").map((f) => f[0]);
     const onRows = [
       [
@@ -1062,17 +1068,17 @@
       ["Trending this week", ["film-6821732138", "film-1880810604", "film-6793590242"]], // TMDB's list cut to what's here: often nearly empty
     ];
     const rows = (beyond() ? onRows : offRows)
-      .map(([name, items]) => [name, items.map(card).filter(Boolean)])
+      .map(([name, items]) => [name, items.map(draw).filter(Boolean)])
       // A row with fewer than fill one line (6) is left out.
       .filter(([, cards]) => cards.length >= 6);
     return thin ? rows.slice(0, 2) : rows;
   }
-  const discoverShown = () => discoverRows().length >= 3;
+  const discoverShown = () => discoverRows(hasCard).length >= ENOUGH_ROWS;
   function discoverPage() {
     const rows = discoverRows();
     view.className = "library rq-discover";
     const head = `<div class="library-head"><div class="library-name">${ic("discover", "")}<h1>Discover</h1></div></div>`;
-    if (rows.length < 3) {
+    if (rows.length < ENOUGH_ROWS) {
       view.innerHTML =
         head +
         emptyState(
@@ -1117,7 +1123,7 @@
     c.health === "ok"
       ? '<span class="pill ok">Working</span>'
       : c.health === "warning"
-        ? `<span class="pill rq-warn">Working, with a problem</span>`
+        ? `<span class="pill caution-pill">Working, with a problem</span>`
         : c.health === "refused"
           ? '<span class="pill bad">Key refused</span>'
           : '<span class="pill bad">Can’t reach it</span>';
@@ -1165,21 +1171,23 @@
           .join("")}</ul>
       </section>`;
   }
+  // What a new connection's test finds: its root folders and quality profiles.
+  const rootsOf = (kind) =>
+    kind === "radarr"
+      ? [
+          ["/movies", "4.2 TB free"],
+          ["/kids", "4.2 TB free"],
+        ]
+      : [["/tv", "4.2 TB free"]];
+  const PROFILES = ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"];
   function connectionForm(c, kind) {
     kind = c?.kind || (kind === "sonarr" ? "sonarr" : "radarr");
     const name = kindName(kind);
     const port = kind === "radarr" ? "7878" : "8989";
-    const tested = c || RQ.adding?.tested;
+    const tested = c || RQ.adding?.test === "ok";
     const test = RQ.adding?.test || (c ? "ok" : "");
-    const roots =
-      c?.roots ||
-      (kind === "radarr"
-        ? [
-            ["/movies", "4.2 TB free"],
-            ["/kids", "4.2 TB free"],
-          ]
-        : [["/tv", "4.2 TB free"]]);
-    const profiles = c?.profiles || ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"];
+    const roots = c?.roots || rootsOf(kind);
+    const profiles = c?.profiles || PROFILES;
     const testLine =
       test === "ok"
         ? `<p class="rq-test ok" role="status">${A().svg("check")}<span>${name} ${c?.version || "5.14"} answered.</span></p>`
@@ -1297,7 +1305,6 @@
         ...(RQ.adding || {}),
         address,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
-        tested: !!address && !!key,
       };
       redraw("[data-rq-test]");
     } else if (t.dataset.rqDrop) {
@@ -1355,15 +1362,9 @@
           address: view.querySelector("#rq-address").value.trim(),
           key: "e91b",
           root: view.querySelector("#rq-root").value,
-          roots:
-            kind === "radarr"
-              ? [
-                  ["/movies", "4.2 TB free"],
-                  ["/kids", "4.2 TB free"],
-                ]
-              : [["/tv", "4.2 TB free"]],
+          roots: rootsOf(kind),
           profile: view.querySelector("#rq-profile").value,
-          profiles: ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD"],
+          profiles: PROFILES,
           version: "5.14",
           health: "ok",
           checked: "just now",
@@ -1424,9 +1425,6 @@
     if (r0 === "my-list") myListExtra();
     if (r0 === "search") searchEverywhere(parts);
     if (r0 === "settings" && id === "connections") connectionsExtra();
-    // The Libraries sheet on phones is highlighted for Discover and Requests too.
-    const sheet = document.querySelector(".mobile-nav button[popovertarget=mobile-libraries]");
-    if (sheet && (r0 === "discover" || r0 === "requests")) sheet.setAttribute("aria-current", "location");
   });
   listArea();
   // A phone turned wide, or a wide window narrowed, redraws the page of a title that isn't here.

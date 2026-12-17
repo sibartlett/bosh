@@ -12,51 +12,13 @@
   stroke-linejoin: round;
 }
 
-/* ---- Buttons on the watching pages, as Settings has them ---- */
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 8px 16px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  font: 500 var(--text-base)/1.2 var(--font-sans);
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.small {
+/* ---- Settings' buttons (admin.css, through .btn-set), with a small size and focus ---- */
+.btn-set .btn.small {
   min-height: 36px;
   padding: 6px 14px;
   font-size: var(--text-sm);
 }
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.primary {
-  background: var(--color-primary);
-  color: var(--color-on-night);
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.primary:hover {
-  background: var(--color-primary-hover);
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.secondary {
-  background: var(--color-raised);
-  border-color: var(--color-line-control);
-  color: var(--color-ink);
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.secondary:hover {
-  background: var(--color-well);
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.quiet {
-  background: transparent;
-  color: var(--color-ink-soft);
-  padding-inline: 12px;
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn.quiet:hover {
-  background: var(--color-well);
-  color: var(--color-ink);
-}
-:is(.rq-requests, .rq-everywhere, .rq-season, .rq-menu) .btn:focus-visible {
+.btn-set .btn:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -160,11 +122,6 @@
   min-width: min(100%, 320px);
   max-width: 440px;
 }
-/* In a page's actions the state has the row to itself, so My List keeps
-   its place in the row under it whatever the state. */
-.rq-actions > .rq-status {
-  max-width: none;
-}
 .rq-actions > .rq-status > :is(progress, .rq-busy) {
   max-width: 440px;
 }
@@ -252,10 +209,6 @@
 .rq-status-actions:empty {
   display: none;
 }
-.rq-status-actions .rq-remove .rq-icon {
-  width: 16px;
-  height: 16px;
-}
 .rq-status.is-go .rq-status-head .rq-icon,
 .rq-status.is-done .rq-status-head .rq-icon {
   color: var(--color-spring);
@@ -264,7 +217,6 @@
   color: var(--color-danger-on-night);
 }
 /* On a phone the hero's actions sit on the page, not the art. */
-.rq-sheet .rq-status-sub,
 .film-sheet .rq-status-sub {
   color: var(--color-muted);
 }
@@ -328,12 +280,14 @@
 .rq-line {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 6px;
   margin-top: 6px;
   color: var(--color-ink-soft);
   font: 500 var(--text-sm)/1.3 var(--font-sans);
 }
 .rq-line .rq-icon {
+  flex: none;
   width: 15px;
   height: 15px;
 }
@@ -415,9 +369,6 @@
   color: var(--color-on-night);
   font-weight: 500;
 }
-.rq-actions {
-  align-items: flex-start;
-}
 .rq-blurb p {
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -470,6 +421,7 @@
 /* The Request, or its state, leads the row; the quiet actions follow it. */
 .sheet-actions.rq-actions {
   flex-wrap: wrap;
+  align-items: flex-start;
 }
 .title .film-sheet.rq-sheet {
   margin-top: 20px;
@@ -477,12 +429,14 @@
 .person-works.rq-other {
   margin-top: var(--space-section);
 }
-.rq-actions > .rq-ask,
-.rq-actions > .rq-status {
+.rq-actions > .rq-ask {
   flex: 0 1 auto;
 }
+/* The state has the row to itself, so My List keeps its place in the row
+   under it whatever the state. */
 .rq-actions > .rq-status {
-  flex-basis: 100%;
+  flex: 0 1 100%;
+  max-width: none;
   margin-bottom: 4px;
 }
 @container actions (max-width:600px) {
@@ -584,6 +538,7 @@
   border-top: 1px solid var(--color-line);
 }
 .rq-row {
+  position: relative;
   display: grid;
   grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) auto;
   align-items: center;
@@ -629,6 +584,8 @@
   margin: 0;
 }
 .rq-row-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -660,10 +617,6 @@
 }
 
 /* ---- Settings → Automation ---- */
-.adm .pill.rq-warn {
-  background: var(--color-caution-soft);
-  color: var(--color-ink);
-}
 .rq-conns,
 .rq-targets {
   margin: 12px 0 16px;
@@ -780,14 +733,14 @@
 }
 
 /* On a TV the choice is a panel in the middle of the screen, as Download's
-   is, so it's never below the fold and the arrows stay inside it. The
-   shared placer sets top and left inline; the panel overrides it. */
+   is, so it's never below the fold and the arrows stay inside it (the
+   shared placer leaves a .tv-panel alone there). */
 .tv .rq-menu {
-  inset: 0 !important;
+  inset: 0;
   margin: auto;
   width: min(440px, calc(100vw - 48px));
   height: fit-content;
-  max-height: calc(100dvh - 48px) !important;
+  max-height: calc(100dvh - 48px);
 }
 
 /* Touch: the menu's buttons and the Requests rows' controls at 44px. */
@@ -799,30 +752,16 @@
   }
 }
 /* A card's state stays on one line, its icon whole. */
-.rq-line {
-  min-width: 0;
-}
-.rq-line .rq-icon,
-.rq-line svg {
-  flex: none;
-}
 .rq-line span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 /* The whole row opens the title; its actions sit above that. */
-.rq-row {
-  position: relative;
-}
 .rq-row-title::after {
   content: "";
   position: absolute;
   inset: 0;
-}
-.rq-row-actions {
-  position: relative;
-  z-index: 1;
 }
 /* Add Radarr or Sonarr, for an administrator, drawn as the quiet actions beside it. */
 .rq-actions a.sheet-secondary {
