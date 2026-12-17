@@ -194,6 +194,26 @@
         "addressHelp": "The address of an XMLTV guide. It can hold your sign-in, so it's kept as a secret.",
         "file": "Guide file",
         "fileHelp": "Or the full path of an XMLTV file on this computer."
+      },
+      "radarr": {
+        "address": "Address",
+        "addressHelp": "Radarr's address, as you open it in a browser, such as http://192.168.1.20:7878.",
+        "apiKey": "API key",
+        "apiKeyHelp": "From Radarr's Settings → General.",
+        "rootFolder": "Root folder",
+        "rootFolderHelp": "Where Radarr puts the movies you request. Without one, its first.",
+        "qualityProfile": "Quality profile",
+        "qualityProfileHelp": "The quality Radarr gets them in. Without one, its first."
+      },
+      "sonarr": {
+        "address": "Address",
+        "addressHelp": "Sonarr's address, as you open it in a browser, such as http://192.168.1.20:8989.",
+        "apiKey": "API key",
+        "apiKeyHelp": "From Sonarr's Settings → General.",
+        "rootFolder": "Root folder",
+        "rootFolderHelp": "Where Sonarr puts the shows you request. Without one, its first.",
+        "qualityProfile": "Quality profile",
+        "qualityProfileHelp": "The quality Sonarr gets them in. Without one, its first."
       }
     },
     "schedulesDirect": {
@@ -201,6 +221,10 @@
       "refused": "Schedules Direct refused that.",
       "unavailable": "Schedules Direct can't be reached just now. Try again in a moment.",
       "whereMissing": "Say the country and the postal code."
+    },
+    "fulfiller": {
+      "notOpen": "This connection isn't open. Its health says why.",
+      "unavailable": "It can't be reached just now. Try again in a moment."
     }
   },
   "catalog": {

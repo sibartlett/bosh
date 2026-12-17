@@ -15,6 +15,8 @@ publish = false
 [workspace.dependencies]
 accounts = { path = "crates/accounts" }
 addresses = { path = "crates/addresses" }
+automation = { path = "crates/automation" }
+automation-api = { path = "crates/automation-api" }
 # Its features (the integrations' own screens) are turned on by `bosh`.
 api = { path = "crates/api", default-features = false }
 backups = { path = "crates/backups" }
@@ -43,10 +45,13 @@ notifications = { path = "crates/notifications" }
 oidc = { path = "crates/oidc" }
 places = { path = "crates/places" }
 proxies = { path = "crates/proxies" }
+radarr = { path = "crates/radarr" }
 playback = { path = "crates/playback" }
 scan = { path = "crates/scan" }
 schedulesdirect = { path = "crates/schedulesdirect" }
 seal = { path = "crates/seal" }
+servarr = { path = "crates/servarr" }
+sonarr = { path = "crates/sonarr" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }
 tailscale = { path = "crates/tailscale" }

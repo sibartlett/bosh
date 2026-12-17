@@ -1,0 +1,190 @@
+//! The Radarr integration against a local stand-in for Radarr.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use automation_api::conformance::{self, Fixture};
+use automation_api::{Add, Fulfiller, FulfillerError, Part, TitleId, TitleIds, fulfiller_of};
+use context::Context;
+use integrations::{Connections, Health, OpenFailed, Registry, Role, SecretKey};
+use radarr::Radarr;
+use serde_json::{Value, json};
+use servarr::fake::{FakeMovie, FakeServarr};
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+fn heat() -> FakeMovie {
+    FakeMovie { tmdb: 949, imdb: "tt0113277", title: "Heat", year: 1995 }
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    connections: Connections,
+    fake: FakeServarr,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let fake = FakeServarr::radarr(KEY, Context::system().now_ms(), vec![heat()]).await;
+    let mut registry = Registry::new();
+    registry.register(Arc::new(Radarr)).unwrap();
+    // The connections' budgets go by the system's clock: a manual one
+    // would never let a window pass.
+    let connections =
+        Connections::new(Context::system(), db, registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    Setup { _dir: dir, connections, fake }
+}
+
+impl Setup {
+    fn settings(&self, more: Value) -> Value {
+        let mut settings = json!({ "address": self.fake.address().as_str(), "api_key": KEY });
+        if let (Some(settings), Value::Object(more)) = (settings.as_object_mut(), more) {
+            settings.extend(more);
+        }
+        settings
+    }
+
+    async fn add(&self, settings: Value) -> Uuid {
+        let radarr = self.connections.registry().get("radarr").unwrap().clone();
+        self.connections.store().create(radarr.as_ref(), "Radarr", &[Role::Fulfiller], settings).await.unwrap().id
+    }
+
+    async fn fulfiller(&self, more: Value) -> (Uuid, Arc<dyn Fulfiller>) {
+        let id = self.add(self.settings(more)).await;
+        self.connections.open(id).await.unwrap();
+        (id, fulfiller_of(self.connections.get(id).unwrap().as_ref()).unwrap())
+    }
+}
+
+struct RadarrFixture {
+    fulfiller: Arc<dyn Fulfiller>,
+    fake: FakeServarr,
+}
+
+impl Fixture for RadarrFixture {
+    fn fulfiller(&self) -> Arc<dyn Fulfiller> {
+        self.fulfiller.clone()
+    }
+
+    fn unadded(&self) -> TitleIds {
+        TitleIds { tmdb: Some(949), ..TitleIds::default() }
+    }
+
+    fn unknown(&self) -> TitleIds {
+        TitleIds { tmdb: Some(1), ..TitleIds::default() }
+    }
+
+    fn downloading(&self, title: TitleId, size: u64, left: u64, at: i64) {
+        self.fake.add_queued(json!({
+            "movieId": title, "status": "downloading", "trackedDownloadStatus": "ok",
+            "trackedDownloadState": "downloading", "size": size, "sizeleft": left, "downloadId": "SAB_1",
+        }));
+        let date = jiff_like(at);
+        self.fake.add_history(json!({"movieId": title, "eventType": "grabbed", "date": date, "downloadId": "SAB_1"}));
+    }
+}
+
+/// `at` (milliseconds since 1970) as the services write times.
+fn jiff_like(at: i64) -> String {
+    let (secs, ms) = (at / 1000, at % 1000);
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    assert_eq!(days, 0, "only the first day of 1970, for the suite's times");
+    format!("1970-01-01T{:02}:{:02}:{:02}.{ms:03}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[tokio::test]
+async fn radarr_passes_the_fulfillers_suite() {
+    let setup = setup().await;
+    let (_, fulfiller) = setup.fulfiller(json!({})).await;
+    let Setup { _dir, connections: _connections, fake } = setup;
+    conformance::run(&RadarrFixture { fulfiller, fake }).await;
+}
+
+#[tokio::test]
+async fn opening_says_what_it_found_and_what_titles_go_into() {
+    let setup = setup().await;
+    let id = setup.add(setup.settings(json!({}))).await;
+    let summary = setup.connections.open(id).await.unwrap();
+    let facts: Vec<(&str, Vec<&str>)> =
+        summary.facts.iter().map(|f| (f.key.as_str(), f.values.values().map(String::as_str).collect())).collect();
+    assert_eq!(
+        facts,
+        vec![
+            ("fulfiller.found", vec!["Radarr", "5.14.0.9383"]),
+            ("fulfiller.root_folder", vec!["/media/one"]),
+            ("fulfiller.quality_profile", vec!["Any"]),
+        ],
+        "without a choice, the first of each"
+    );
+
+    // Those chosen are where titles go.
+    let (_, fulfiller) = setup.fulfiller(json!({ "root_folder": "/media/two", "quality_profile": 4 })).await;
+    let add = Add { ids: TitleIds { tmdb: Some(949), ..TitleIds::default() }, part: Part::Whole, search: false };
+    let added = fulfiller.add(&add).await.unwrap();
+    assert_eq!(added.name, "Heat");
+    assert_eq!(added.year, Some(1995));
+    assert_eq!(added.ids.imdb.as_deref(), Some("tt0113277"));
+    assert_eq!(added.path.as_deref(), Some("/media/two/Heat (1995)"));
+    let movie = &setup.fake.movies()[0];
+    assert_eq!((movie["rootFolderPath"].as_str(), movie["qualityProfileId"].as_i64()), (Some("/media/two"), Some(4)));
+    assert_eq!(movie["monitored"], true);
+    assert!(setup.fake.commands().is_empty(), "not searched for, as asked");
+}
+
+#[tokio::test]
+async fn a_connection_that_isnt_radarr_or_whose_choices_are_gone_doesnt_open() {
+    let setup = setup().await;
+    let open = |settings: Value| async {
+        let id = setup.add(settings).await;
+        match setup.connections.open(id).await.unwrap_err() {
+            OpenFailed::Open(err) => err.reason.key,
+            err => panic!("{err:?}"),
+        }
+    };
+    let wrong_key = json!({ "address": setup.fake.address().as_str(), "api_key": "nope" });
+    assert_eq!(open(wrong_key).await, "fulfiller.key_refused");
+    let sonarr = FakeServarr::sonarr(KEY, 0, Vec::new()).await;
+    assert_eq!(
+        open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
+        "fulfiller.not_the_service"
+    );
+    assert_eq!(open(setup.settings(json!({ "root_folder": "/elsewhere" }))).await, "fulfiller.no_such_root_folder");
+    assert_eq!(open(setup.settings(json!({ "quality_profile": 99 }))).await, "fulfiller.no_such_quality_profile");
+    let signed_in = json!({ "address": "http://user:secret@127.0.0.1:1/", "api_key": KEY });
+    assert_eq!(open(signed_in).await, "fulfiller.address_not_web");
+    setup.fake.set_root_folders(&[]);
+    assert_eq!(open(setup.settings(json!({}))).await, "fulfiller.no_root_folders");
+}
+
+#[tokio::test]
+async fn files_are_never_deleted_with_a_movie() {
+    let setup = setup().await;
+    let (_, fulfiller) = setup.fulfiller(json!({})).await;
+    let add = Add { ids: TitleIds { tmdb: Some(949), ..TitleIds::default() }, part: Part::Whole, search: false };
+    let added = fulfiller.add(&add).await.unwrap();
+    fulfiller.remove(added.id).await.unwrap();
+    let deletes: Vec<String> = setup.fake.requests().into_iter().filter(|r| r.starts_with("DELETE")).collect();
+    assert_eq!(deletes, vec![format!("DELETE /movie/{}?deleteFiles=false&addImportExclusion=false", added.id)]);
+    let none = Add { ids: TitleIds { imdb: Some("tt0113277".into()), ..TitleIds::default() }, ..add };
+    assert_eq!(fulfiller.add(&none).await, Err(FulfillerError::NotFound), "found only by its TMDB id");
+}
+
+#[tokio::test]
+async fn health_follows_radarr_and_the_choices() {
+    let setup = setup().await;
+    let (id, _) = setup.fulfiller(json!({ "root_folder": "/media/two" })).await;
+    let health = || async { setup.connections.get(id).unwrap().health().await };
+    assert_eq!(health().await, Health::Online);
+    setup.fake.set_health(vec!["warning", "error"]);
+    assert!(matches!(health().await, Health::Degraded { reason } if reason.key == "fulfiller.errors"
+        && reason.values["count"] == "1"));
+    setup.fake.set_health(Vec::new());
+    setup.fake.set_root_folders(&["/media/one"]);
+    assert!(matches!(health().await, Health::Degraded { reason } if reason.key == "fulfiller.root_folder_gone"));
+    setup.fake.set_down(true);
+    assert!(matches!(health().await, Health::Offline { reason, .. } if reason.key == "cant_connect"));
+}

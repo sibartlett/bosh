@@ -2,8 +2,13 @@
 
 Status: **draft**. Expect changes. Built so far: the minimal
 [wants](#wants) Live TV's recordings make, kept in `crates/live`
-([live.md](live.md#as-built-recordings)). Not yet: the wanted list,
-following and the calendar.
+([live.md](live.md#as-built-recordings)); from phase 7, Radarr and Sonarr
+as connections with the `Fulfiller` role
+([integrations.md](integrations.md#radarr-and-sonarr)), their webhooks
+and the administrators' screens for them, with webhooks only marking
+their connection due a read (`crates/automation`). Not yet: the wanted
+list, following, the calendar, and requests and the reads that follow
+their progress.
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 builds
 requests through Radarr and Sonarr, with no approval and before
@@ -142,6 +147,8 @@ AUTO-7. Nothing in the server depends on automation:
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
+| `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
+| `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
 
 - Wants change by the rules that make them (a recording rule in
   `/live/…`, from phase 7 a person's request), never directly.
@@ -335,6 +342,12 @@ so the design leaves room:
 - **Webhooks** are reached by the connection's own key in the address,
   made by the server (128 bits), compared in constant time, and made
   again when the connection is; an unknown connection or key answers 404.
+  The key is made when an administrator first asks for the address, made
+  again only when one asks for a new one (changing the connection's
+  settings keeps it, so Radarr's and Sonarr's own settings needn't change
+  with them), and goes with the connection: one added again has a new
+  one. The address takes no token and no cookie opens it, so the web
+  client's own header isn't asked of it, and its body is never read.
   A webhook's body is never believed: it only prompts a read of that
   connection's API, at most once a second, with prompts in between
   gathered into one read after it. The server also reads each connection

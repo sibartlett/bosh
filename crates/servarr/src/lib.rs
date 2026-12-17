@@ -1,0 +1,814 @@
+//! What Radarr's and Sonarr's v3 APIs share, for the `radarr` and `sonarr`
+//! integrations ([integrations.md](../../../specs/integrations.md#crates)):
+//! both come from one code base, so a connection's settings, its key,
+//! opening it, its health, root folders, quality profiles, the queue, the
+//! history and commands are read the same way. Each integration adds its
+//! own titles: Radarr's movies, Sonarr's series and episodes.
+//!
+//! A connection's settings are the service's address (its URL base
+//! included, `http://nas:7878/radarr`), its API key (a secret, sent as
+//! `X-Api-Key`), and the root folder and quality profile titles are added
+//! in: without them, the first the service lists. Opening reads the
+//! service's status, so a key it refuses, or the other service's address,
+//! is said at once ("Test").
+//!
+//! The services' answers are untrusted: each is bounded in size and read
+//! into types that take only what's used. What they say in words (a
+//! health warning, why a download failed) is never passed on as it is.
+
+#[cfg(feature = "test-util")]
+pub mod fake;
+
+use std::fmt;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use automation_api::{
+    Event, EventKind, Failure, FulfillerError, HISTORY_AT_MOST, QUEUE_AT_MOST, QualityProfile, QueueState, Queued,
+    RootFolder, Searching, TEXT_AT_MOST,
+};
+use integrations::{
+    Call, Config, ConnectionContext, Fact, HeaderValue, Health, Limits, Method, OpenError, OutsideClient, OutsideError,
+    Reason, Secrets, StatusCode, Summary,
+};
+use reqwest::header::HeaderName;
+use schemars::Schema;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use url::Url;
+
+/// The setting that holds the service's address.
+pub const ADDRESS: &str = "address";
+/// The secret that holds the service's API key.
+pub const API_KEY: &str = "api_key";
+/// The setting that holds the root folder titles are added in.
+pub const ROOT_FOLDER: &str = "root_folder";
+/// The setting that holds the quality profile titles are added in.
+pub const QUALITY_PROFILE: &str = "quality_profile";
+
+/// The largest answer read: a title, a list of folders, a page of the
+/// queue.
+pub const ANSWER_AT_MOST: usize = 8 * 1024 * 1024;
+/// The largest list of titles read: a large library's, with each title's
+/// pictures and other names.
+pub const TITLES_ANSWER_AT_MOST: usize = 64 * 1024 * 1024;
+/// How long one call may take: adding a title waits on the service's
+/// look-up.
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Which service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum App {
+    Radarr,
+    Sonarr,
+}
+
+impl App {
+    /// The integration's id, and what its keys start with: `radarr`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Radarr => "radarr",
+            Self::Sonarr => "sonarr",
+        }
+    }
+
+    /// The name its status gives (`appName`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Radarr => "Radarr",
+            Self::Sonarr => "Sonarr",
+        }
+    }
+
+    /// The query a list of the queue or history takes to say which title
+    /// and episode each is of.
+    fn include(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Radarr => ("includeMovie", "false"),
+            Self::Sonarr => ("includeEpisode", "true"),
+        }
+    }
+}
+
+/// The settings both services take: the address and, if chosen, where
+/// titles go and in what quality. The key is a secret.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    address: String,
+    #[serde(default)]
+    root_folder: Option<String>,
+    #[serde(default)]
+    quality_profile: Option<i64>,
+}
+
+/// Both services' settings, as JSON Schema: titles and descriptions are
+/// keys of the server's catalogs (`connections.integrations.{radarr,sonarr}`).
+pub fn config_schema(app: App) -> Schema {
+    let [address, address_help, api_key, api_key_help, root_folder, root_folder_help, quality, quality_help] = match app
+    {
+        App::Radarr => [
+            "connections.integrations.radarr.address",
+            "connections.integrations.radarr.addressHelp",
+            "connections.integrations.radarr.apiKey",
+            "connections.integrations.radarr.apiKeyHelp",
+            "connections.integrations.radarr.rootFolder",
+            "connections.integrations.radarr.rootFolderHelp",
+            "connections.integrations.radarr.qualityProfile",
+            "connections.integrations.radarr.qualityProfileHelp",
+        ],
+        App::Sonarr => [
+            "connections.integrations.sonarr.address",
+            "connections.integrations.sonarr.addressHelp",
+            "connections.integrations.sonarr.apiKey",
+            "connections.integrations.sonarr.apiKeyHelp",
+            "connections.integrations.sonarr.rootFolder",
+            "connections.integrations.sonarr.rootFolderHelp",
+            "connections.integrations.sonarr.qualityProfile",
+            "connections.integrations.sonarr.qualityProfileHelp",
+        ],
+    };
+    let schema = serde_json::json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            ADDRESS: { "type": "string", "title": address, "description": address_help },
+            API_KEY: { "type": "string", "title": api_key, "description": api_key_help, "writeOnly": true },
+            ROOT_FOLDER: { "type": "string", "title": root_folder, "description": root_folder_help },
+            QUALITY_PROFILE: { "type": "integer", "title": quality, "description": quality_help },
+        },
+        "required": [ADDRESS, API_KEY],
+    });
+    match schema {
+        Value::Object(map) => Schema::from(map),
+        _ => Schema::default(),
+    }
+}
+
+/// The service's address from the settings: http or https, with a host
+/// and no sign-in in it, ending in `/` so the API's paths go under its URL
+/// base.
+pub fn address(config: &Config) -> Option<Url> {
+    config.parse::<Settings>().ok().and_then(|settings| base(&settings.address))
+}
+
+fn base(text: &str) -> Option<Url> {
+    let mut url = Url::parse(text.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    let path = format!("{}/", url.path().trim_end_matches('/'));
+    url.set_path(&path);
+    Some(url)
+}
+
+/// What both services' connections are limited to: they're the owner's
+/// own, usually on the local network, and say nothing of limits.
+pub fn limits() -> Limits {
+    Limits { per_window: 20, window: Duration::from_secs(1), at_once: 4 }
+}
+
+/// Where titles a connection adds go, and in what quality: the service's
+/// own ids, checked when it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    pub root_folder: String,
+    pub quality_profile: i64,
+}
+
+/// What the service says it is.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    #[serde(default)]
+    pub app_name: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+impl Status {
+    /// The version's first number: `4` for Sonarr 4.0.10.
+    pub fn major(&self) -> Option<u32> {
+        self.version.as_deref()?.split('.').next()?.parse().ok()
+    }
+}
+
+/// An open connection to the service: its address and key.
+pub struct Client {
+    app: App,
+    http: OutsideClient,
+    base: Url,
+    key: HeaderValue,
+    /// The service refused the key at the last call.
+    refused: AtomicBool,
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client").field("app", &self.app).finish_non_exhaustive()
+    }
+}
+
+/// A connection that opened: its client, what titles go in, what the
+/// service said of itself, and what "Test" shows.
+pub struct Opening {
+    pub client: Arc<Client>,
+    pub chosen: Chosen,
+    pub status: Status,
+    pub summary: Summary,
+}
+
+/// Checks the settings, reads the service's status, and chooses the root
+/// folder and quality profile: those set, which it must have, or its
+/// first.
+pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &Secrets) -> Result<Opening, OpenError> {
+    let reason = |key: &str| OpenError::new(Reason::new(key));
+    let settings: Settings = config.parse().map_err(|_| reason("settings_invalid"))?;
+    let base = base(&settings.address).ok_or_else(|| reason("fulfiller.address_not_web"))?;
+    let key = secrets.get(API_KEY).map(|key| key.expose().trim().to_owned()).filter(|key| !key.is_empty());
+    let key = key.ok_or_else(|| reason("settings_invalid"))?;
+    let mut key = HeaderValue::from_str(&key).map_err(|_| reason("fulfiller.key_refused"))?;
+    key.set_sensitive(true);
+    let client = Arc::new(Client { app, http: cx.http.clone(), base, key, refused: AtomicBool::new(false) });
+    let failed = |err: FulfillerError| match err {
+        FulfillerError::Refused => reason("fulfiller.key_refused"),
+        // Something answered, but not as the service would.
+        FulfillerError::Malformed(_) | FulfillerError::NotFound | FulfillerError::Rejected(_) => {
+            OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name()))
+        }
+        err => {
+            cx.log.info(&format!("{} can't be reached: {err}", app.name()));
+            reason("cant_connect")
+        }
+    };
+    let status = client.status().await.map_err(failed)?;
+    if status.app_name.as_deref() != Some(app.name()) {
+        return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name())));
+    }
+    let folders = client.root_folders().await.map_err(failed)?;
+    let root_folder = match settings.root_folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
+        Some(chosen) if folders.iter().any(|f| f.path == chosen) => chosen,
+        Some(_) => return Err(reason("fulfiller.no_such_root_folder")),
+        None => folders.first().map(|f| f.path.clone()).ok_or_else(|| reason("fulfiller.no_root_folders"))?,
+    };
+    let profiles = client.quality_profiles().await.map_err(failed)?;
+    let quality = match settings.quality_profile {
+        Some(chosen) => {
+            profiles.iter().find(|p| p.id == chosen).ok_or_else(|| reason("fulfiller.no_such_quality_profile"))?
+        }
+        None => profiles.first().ok_or_else(|| reason("fulfiller.no_quality_profiles"))?,
+    };
+    let mut found = Fact::new("fulfiller.found").with("service", app.name());
+    if let Some(version) = &status.version {
+        found = found.with("version", bounded(version, 40));
+    }
+    let summary = Summary {
+        facts: vec![
+            found,
+            Fact::new("fulfiller.root_folder").with("path", root_folder.clone()),
+            Fact::new("fulfiller.quality_profile").with("name", quality.name.clone()),
+        ],
+    };
+    let chosen = Chosen { root_folder, quality_profile: quality.id };
+    Ok(Opening { client, chosen, status, summary })
+}
+
+/// A health check's answer, from the service's own: offline while it can't
+/// be reached or refuses the key; degraded while the root folder or
+/// quality profile chosen has gone, or the service reports errors of its
+/// own (a download client or indexer it can't reach).
+pub async fn health(client: &Client, chosen: &Chosen) -> Health {
+    let offline = |err: FulfillerError| match err {
+        FulfillerError::Refused => Health::offline(Reason::new("fulfiller.key_refused")),
+        _ => Health::offline(Reason::new("cant_connect")),
+    };
+    let folders = match client.root_folders().await {
+        Ok(folders) => folders,
+        Err(err) => return offline(err),
+    };
+    if !folders.iter().any(|f| f.path == chosen.root_folder && f.accessible) {
+        return Health::Degraded { reason: Reason::new("fulfiller.root_folder_gone") };
+    }
+    match client.quality_profiles().await {
+        Ok(profiles) if profiles.iter().any(|p| p.id == chosen.quality_profile) => {}
+        Ok(_) => return Health::Degraded { reason: Reason::new("fulfiller.quality_profile_gone") },
+        Err(err) => return offline(err),
+    }
+    match client.issues().await {
+        Ok(0) => Health::Online,
+        Ok(errors) => Health::Degraded { reason: Reason::new("fulfiller.errors").with("count", errors.to_string()) },
+        Err(err) => offline(err),
+    }
+}
+
+/// `text` trimmed, and cut to at most `chars` characters.
+pub fn bounded(text: &str, chars: usize) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(chars) {
+        Some((at, _)) => text[..at].trim_end().to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+/// An ISO 8601 time, as both services write them, in milliseconds since
+/// 1970; `None` for none, or for .NET's "no date" (year 1).
+pub fn millis(text: Option<&str>) -> Option<i64> {
+    let ms = jiff::Timestamp::from_str(text?).ok()?.as_millisecond();
+    (ms > 0).then_some(ms)
+}
+
+/// What both services say a root folder is.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFolder {
+    path: String,
+    #[serde(default = "yes")]
+    accessible: bool,
+    #[serde(default)]
+    free_space: Option<i64>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct WireProfile {
+    id: i64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireIssue {
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+}
+
+/// A queue's page.
+#[derive(Deserialize)]
+struct WireQueue {
+    #[serde(default)]
+    records: Vec<WireQueued>,
+}
+
+/// An episode a queued download or a history event is of.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireEpisodeRef {
+    season_number: u32,
+    episode_number: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireQueued {
+    #[serde(default)]
+    movie_id: Option<i64>,
+    #[serde(default)]
+    series_id: Option<i64>,
+    #[serde(default)]
+    episode: Option<WireEpisodeRef>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    tracked_download_status: Option<String>,
+    #[serde(default)]
+    tracked_download_state: Option<String>,
+    #[serde(default)]
+    size: Option<f64>,
+    #[serde(default)]
+    sizeleft: Option<f64>,
+    #[serde(default)]
+    estimated_completion_time: Option<String>,
+    #[serde(default)]
+    download_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireEvent {
+    #[serde(default)]
+    movie_id: Option<i64>,
+    #[serde(default)]
+    series_id: Option<i64>,
+    #[serde(default)]
+    episode: Option<WireEpisodeRef>,
+    #[serde(default)]
+    event_type: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    download_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCommand {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    body: Option<WireCommandBody>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct WireCommandBody {
+    #[serde(default)]
+    movie_ids: Vec<i64>,
+    #[serde(default)]
+    series_id: Option<i64>,
+    #[serde(default)]
+    season_number: Option<u32>,
+    #[serde(default)]
+    episode_ids: Vec<i64>,
+}
+
+fn as_bytes(value: Option<f64>) -> Option<u64> {
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a size checked to be in range")]
+    value.filter(|v| v.is_finite() && *v >= 0.0 && *v < 1e18).map(|v| v as u64)
+}
+
+impl WireQueued {
+    fn read(self) -> Option<Queued> {
+        let title = self.movie_id.or(self.series_id).filter(|id| *id > 0)?;
+        let (size, left) = (as_bytes(self.size), as_bytes(self.sizeleft));
+        let state = match (self.tracked_download_state.as_deref(), self.tracked_download_status.as_deref()) {
+            (Some("failed" | "failedPending"), _) => QueueState::Failed(Failure::DownloadFailed),
+            (Some("ignored"), _) => QueueState::Failed(Failure::Ignored),
+            (Some("importBlocked"), _) => QueueState::Failed(Failure::ImportBlocked),
+            // Done downloading, but the service reports it can't go on.
+            (Some("importPending"), Some("warning" | "error")) => QueueState::Failed(Failure::ImportBlocked),
+            (Some("importPending" | "importing" | "imported"), _) => QueueState::Importing,
+            (_, Some("error")) => QueueState::Failed(Failure::DownloadFailed),
+            _ => match self.status.as_deref() {
+                Some("downloading") => {
+                    #[expect(clippy::cast_precision_loss, reason = "a fraction, shown as a percentage")]
+                    let done = match (size, left) {
+                        (Some(size), Some(left)) if size > 0 => (1.0 - left as f64 / size as f64).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    };
+                    QueueState::Downloading { done }
+                }
+                Some("completed") => QueueState::Importing,
+                Some("failed") => QueueState::Failed(Failure::DownloadFailed),
+                _ => QueueState::Waiting,
+            },
+        };
+        Some(Queued {
+            title,
+            episode: self.episode.map(|e| (e.season_number, e.episode_number)),
+            state,
+            size,
+            left,
+            done_at: millis(self.estimated_completion_time.as_deref()),
+            download: self.download_id.map(|d| bounded(&d, 200)),
+        })
+    }
+}
+
+impl WireEvent {
+    fn read(self) -> Option<Event> {
+        let title = self.movie_id.or(self.series_id).filter(|id| *id > 0)?;
+        let kind = match self.event_type.as_deref()? {
+            "grabbed" => EventKind::Grabbed,
+            "downloadFolderImported" | "movieFolderImported" | "seriesFolderImported" => EventKind::Imported,
+            "downloadFailed" => EventKind::Failed,
+            "downloadIgnored" => EventKind::Ignored,
+            "movieFileDeleted" | "episodeFileDeleted" => EventKind::FileDeleted,
+            _ => return None,
+        };
+        Some(Event {
+            title,
+            episode: self.episode.map(|e| (e.season_number, e.episode_number)),
+            kind,
+            at: millis(self.date.as_deref())?,
+            download: self.download_id.map(|d| bounded(&d, 200)),
+        })
+    }
+}
+
+impl WireCommand {
+    fn read(self) -> Vec<Searching> {
+        if !matches!(self.status.as_deref(), Some("queued" | "started")) {
+            return Vec::new();
+        }
+        let body = self.body.unwrap_or_default();
+        match self.name.as_deref() {
+            Some("MissingMoviesSearch" | "MissingEpisodeSearch") => vec![Searching::All],
+            Some("MoviesSearch") => body.movie_ids.into_iter().map(Searching::Title).collect(),
+            Some("SeriesSearch") => body.series_id.map(Searching::Title).into_iter().collect(),
+            Some("SeasonSearch") => match (body.series_id, body.season_number) {
+                (Some(series), Some(season)) => vec![Searching::Season(series, season)],
+                _ => Vec::new(),
+            },
+            Some("EpisodeSearch") if !body.episode_ids.is_empty() => vec![Searching::Episodes(body.episode_ids)],
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl Client {
+    pub fn app(&self) -> App {
+        self.app
+    }
+
+    /// The connection's outside client: its clock, for what's still to
+    /// air.
+    pub fn http(&self) -> &OutsideClient {
+        &self.http
+    }
+
+    /// The service refused the key at the last call.
+    pub fn refused(&self) -> bool {
+        self.refused.load(Ordering::Relaxed)
+    }
+
+    fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Url, FulfillerError> {
+        let mut url = self.base.clone();
+        {
+            let mut segments = url
+                .path_segments_mut()
+                .map_err(|()| FulfillerError::Unavailable(format!("{}'s address", self.app.name())))?;
+            segments.pop_if_empty();
+            segments.extend(["api", "v3"]);
+            segments.extend(path);
+        }
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Ok(url)
+    }
+
+    /// Sends a call to the API at `path` (its segments, after `api/v3`),
+    /// and reads the answer; a 404 is [`FulfillerError::NotFound`].
+    async fn call(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        at_most: usize,
+    ) -> Result<Vec<u8>, FulfillerError> {
+        let mut call = Call::new(method, self.url(path, query)?).timeout(CALL_TIMEOUT).at_most(at_most);
+        call.headers.insert(HeaderName::from_static("x-api-key"), self.key.clone());
+        if let Some(body) = body {
+            call.headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            call.body = Some(serde_json::to_vec(body).map_err(|err| FulfillerError::Malformed(err.to_string()))?);
+        }
+        let answer = self.http.send(call).await.map_err(|err| match err {
+            OutsideError::TooLarge { .. } => FulfillerError::Malformed("the answer is too large".into()),
+            err => FulfillerError::Unavailable(err.to_string()),
+        })?;
+        let name = self.app.name();
+        match answer.status {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                self.refused.store(true, Ordering::Relaxed);
+                Err(FulfillerError::Refused)
+            }
+            status if status.is_success() => {
+                self.refused.store(false, Ordering::Relaxed);
+                Ok(answer.body)
+            }
+            StatusCode::NOT_FOUND => {
+                self.refused.store(false, Ordering::Relaxed);
+                Err(FulfillerError::NotFound)
+            }
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => {
+                Err(FulfillerError::Unavailable(format!("{name} answered {}", answer.status.as_u16())))
+            }
+            // Its validation (a folder or profile gone, a title it won't
+            // take) and conflicts: of this request, not the connection.
+            status if status.is_client_error() => {
+                let said = String::from_utf8_lossy(&answer.body[..answer.body.len().min(500)]).into_owned();
+                Err(FulfillerError::Rejected(format!("{name} answered {}: {said}", status.as_u16())))
+            }
+            status => Err(FulfillerError::Unavailable(format!("{name} answered {}", status.as_u16()))),
+        }
+    }
+
+    /// GETs `path` and reads its JSON, of up to `at_most` bytes.
+    pub async fn get<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        at_most: usize,
+    ) -> Result<T, FulfillerError> {
+        let body = self.call(Method::GET, path, query, None, at_most).await?;
+        read(&body, path)
+    }
+
+    /// Sends `body` to `path` with `method` (`POST`, `PUT`), and reads
+    /// the JSON answered.
+    pub async fn send<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &[&str],
+        body: &Value,
+    ) -> Result<T, FulfillerError> {
+        let answer = self.call(method, path, &[], Some(body), ANSWER_AT_MOST).await?;
+        read(&answer, path)
+    }
+
+    /// Sends `body` to `path` with `method`, whatever is answered.
+    pub async fn send_only(&self, method: Method, path: &[&str], body: &Value) -> Result<(), FulfillerError> {
+        self.call(method, path, &[], Some(body), ANSWER_AT_MOST).await.map(drop)
+    }
+
+    /// DELETEs `path`.
+    pub async fn delete(&self, path: &[&str], query: &[(&str, &str)]) -> Result<(), FulfillerError> {
+        self.call(Method::DELETE, path, query, None, ANSWER_AT_MOST).await.map(drop)
+    }
+
+    pub async fn status(&self) -> Result<Status, FulfillerError> {
+        self.get(&["system", "status"], &[], ANSWER_AT_MOST).await
+    }
+
+    pub async fn root_folders(&self) -> Result<Vec<RootFolder>, FulfillerError> {
+        let folders: Vec<WireFolder> = self.get(&["rootfolder"], &[], ANSWER_AT_MOST).await?;
+        Ok(folders
+            .into_iter()
+            .filter(|f| !f.path.trim().is_empty())
+            .map(|f| RootFolder {
+                path: bounded(&f.path, TEXT_AT_MOST),
+                accessible: f.accessible,
+                free_bytes: f.free_space.and_then(|b| u64::try_from(b).ok()),
+            })
+            .collect())
+    }
+
+    pub async fn quality_profiles(&self) -> Result<Vec<QualityProfile>, FulfillerError> {
+        let profiles: Vec<WireProfile> = self.get(&["qualityprofile"], &[], ANSWER_AT_MOST).await?;
+        Ok(profiles.into_iter().map(|p| QualityProfile { id: p.id, name: bounded(&p.name, TEXT_AT_MOST) }).collect())
+    }
+
+    /// Sonarr 3's language profiles: a series added there needs one.
+    pub async fn language_profiles(&self) -> Result<Vec<QualityProfile>, FulfillerError> {
+        let profiles: Vec<WireProfile> = self.get(&["languageprofile"], &[], ANSWER_AT_MOST).await?;
+        Ok(profiles.into_iter().map(|p| QualityProfile { id: p.id, name: bounded(&p.name, TEXT_AT_MOST) }).collect())
+    }
+
+    /// How many errors the service reports of itself.
+    async fn issues(&self) -> Result<usize, FulfillerError> {
+        let issues: Vec<WireIssue> = self.get(&["health"], &[], ANSWER_AT_MOST).await?;
+        Ok(issues.iter().filter(|i| i.kind.as_deref() == Some("error")).count())
+    }
+
+    /// The downloads in its queue.
+    pub async fn queue(&self) -> Result<Vec<Queued>, FulfillerError> {
+        let size = QUEUE_AT_MOST.to_string();
+        let include = self.app.include();
+        let query = [("page", "1"), ("pageSize", size.as_str()), include];
+        let queue: WireQueue = self.get(&["queue"], &query, ANSWER_AT_MOST).await?;
+        Ok(queue.records.into_iter().take(QUEUE_AT_MOST).filter_map(WireQueued::read).collect())
+    }
+
+    /// What happened since `since` (milliseconds since 1970), oldest first.
+    pub async fn history(&self, since: i64) -> Result<Vec<Event>, FulfillerError> {
+        let since = jiff::Timestamp::from_millisecond(since)
+            .map_err(|_| FulfillerError::Malformed("a time out of range".into()))?
+            .to_string();
+        let query = [("date", since.as_str()), self.app.include()];
+        let events: Vec<WireEvent> = self.get(&["history", "since"], &query, ANSWER_AT_MOST).await?;
+        let mut events: Vec<Event> = events.into_iter().filter_map(WireEvent::read).collect();
+        events.sort_by_key(|e| e.at);
+        let skip = events.len().saturating_sub(HISTORY_AT_MOST);
+        Ok(events.split_off(skip))
+    }
+
+    /// Queues a command: `{ "name": "MoviesSearch", "movieIds": [1] }`.
+    pub async fn command(&self, body: &Value) -> Result<(), FulfillerError> {
+        self.send_only(Method::POST, &["command"], body).await
+    }
+
+    /// The searches it has queued or is running.
+    pub async fn searching(&self) -> Result<Vec<Searching>, FulfillerError> {
+        let commands: Vec<WireCommand> = self.get(&["command"], &[], ANSWER_AT_MOST).await?;
+        Ok(commands.into_iter().flat_map(WireCommand::read).collect())
+    }
+}
+
+fn read<T: DeserializeOwned>(body: &[u8], path: &[&str]) -> Result<T, FulfillerError> {
+    serde_json::from_slice(body).map_err(|err| FulfillerError::Malformed(format!("{}: {err}", path.join("/"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_keeps_its_url_base_and_never_a_sign_in() {
+        assert_eq!(base("http://nas:7878").unwrap().as_str(), "http://nas:7878/");
+        assert_eq!(base(" http://nas:7878/radarr/ ").unwrap().as_str(), "http://nas:7878/radarr/");
+        assert_eq!(base("https://nas/radarr?x=1#y").unwrap().as_str(), "https://nas/radarr/");
+        assert_eq!(base("http://user:secret@nas:7878"), None);
+        assert_eq!(base("ftp://nas"), None);
+        assert_eq!(base("nas:7878"), None);
+    }
+
+    #[test]
+    fn times_are_read_as_both_services_write_them() {
+        assert_eq!(millis(Some("1970-01-01T00:00:01Z")), Some(1000));
+        assert_eq!(millis(Some("2026-12-17T10:00:00.5Z")), Some(1_797_501_600_500));
+        assert_eq!(millis(Some("0001-01-01T00:00:00Z")), None, ".NET's no date");
+        assert_eq!(millis(Some("soon")), None);
+        assert_eq!(millis(None), None);
+    }
+
+    fn queued(json: Value) -> Option<Queued> {
+        serde_json::from_value::<WireQueued>(json).unwrap().read()
+    }
+
+    #[test]
+    fn a_queues_states_are_read_as_progress() {
+        let downloading = queued(serde_json::json!({
+            "movieId": 3, "status": "downloading", "trackedDownloadStatus": "ok",
+            "trackedDownloadState": "downloading", "size": 1000.0, "sizeleft": 250.0, "downloadId": "abc",
+        }))
+        .unwrap();
+        assert_eq!(downloading.title, 3);
+        assert_eq!(downloading.state, QueueState::Downloading { done: 0.75 });
+        assert_eq!((downloading.size, downloading.left), (Some(1000), Some(250)));
+        assert_eq!(downloading.download.as_deref(), Some("abc"));
+        let state = |json: Value| queued(json).unwrap().state;
+        assert_eq!(state(serde_json::json!({"movieId": 1, "status": "queued"})), QueueState::Waiting);
+        assert_eq!(state(serde_json::json!({"movieId": 1, "status": "paused"})), QueueState::Waiting);
+        assert_eq!(
+            state(serde_json::json!({"movieId": 1, "status": "completed", "trackedDownloadState": "importPending"})),
+            QueueState::Importing
+        );
+        assert_eq!(
+            state(serde_json::json!({"movieId": 1, "status": "completed", "trackedDownloadState": "importPending",
+                "trackedDownloadStatus": "warning"})),
+            QueueState::Failed(Failure::ImportBlocked)
+        );
+        assert_eq!(
+            state(serde_json::json!({"movieId": 1, "status": "failed", "trackedDownloadState": "failedPending"})),
+            QueueState::Failed(Failure::DownloadFailed)
+        );
+        assert_eq!(
+            state(serde_json::json!({"movieId": 1, "status": "warning", "trackedDownloadStatus": "error"})),
+            QueueState::Failed(Failure::DownloadFailed)
+        );
+        let episode = queued(serde_json::json!({"seriesId": 2, "episode": {"seasonNumber": 1, "episodeNumber": 4}}));
+        assert_eq!(episode.unwrap().episode, Some((1, 4)));
+        assert_eq!(queued(serde_json::json!({"status": "downloading"})), None, "of no title");
+        assert_eq!(
+            queued(serde_json::json!({"movieId": 1, "status": "downloading", "size": -1.0})).unwrap().size,
+            None,
+            "a size that can't be"
+        );
+    }
+
+    #[test]
+    fn searches_are_read_from_commands_queued_or_running() {
+        let commands: Vec<WireCommand> = serde_json::from_value(serde_json::json!([
+            {"name": "MoviesSearch", "status": "started", "body": {"movieIds": [1, 2]}},
+            {"name": "MoviesSearch", "status": "completed", "body": {"movieIds": [3]}},
+            {"name": "SeasonSearch", "status": "queued", "body": {"seriesId": 4, "seasonNumber": 2}},
+            {"name": "EpisodeSearch", "status": "queued", "body": {"episodeIds": [7, 8]}},
+            {"name": "MissingEpisodeSearch", "status": "queued"},
+            {"name": "RefreshMovie", "status": "started", "body": {"movieIds": [9]}},
+        ]))
+        .unwrap();
+        let searching: Vec<Searching> = commands.into_iter().flat_map(WireCommand::read).collect();
+        assert_eq!(
+            searching,
+            vec![
+                Searching::Title(1),
+                Searching::Title(2),
+                Searching::Season(4, 2),
+                Searching::Episodes(vec![7, 8]),
+                Searching::All,
+            ]
+        );
+    }
+
+    #[test]
+    fn history_events_are_read_by_kind() {
+        let event = |kind: &str| {
+            serde_json::from_value::<WireEvent>(serde_json::json!({
+                "movieId": 1, "eventType": kind, "date": "1970-01-01T00:00:02Z", "downloadId": "d",
+            }))
+            .unwrap()
+            .read()
+            .map(|e| e.kind)
+        };
+        assert_eq!(event("grabbed"), Some(EventKind::Grabbed));
+        assert_eq!(event("downloadFolderImported"), Some(EventKind::Imported));
+        assert_eq!(event("downloadFailed"), Some(EventKind::Failed));
+        assert_eq!(event("movieFileDeleted"), Some(EventKind::FileDeleted));
+        assert_eq!(event("movieFileRenamed"), None, "nothing to do with progress");
+    }
+}

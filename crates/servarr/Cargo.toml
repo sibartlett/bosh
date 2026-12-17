@@ -1,0 +1,30 @@
+[package]
+name = "servarr"
+description = "What Radarr's and Sonarr's v3 APIs share: the connection, root folders, quality profiles, health, the queue, history and commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+automation-api.workspace = true
+axum = { workspace = true, optional = true }
+integrations.workspace = true
+jiff.workspace = true
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, optional = true, features = ["net", "rt", "sync"] }
+url.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `fake`: a local server standing in for Radarr or Sonarr, for tests.
+test-util = ["dep:axum", "dep:tokio"]

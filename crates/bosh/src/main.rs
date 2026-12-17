@@ -601,7 +601,10 @@ fn run_once(
         // Signing in on the tailnet asks the local tailscaled who a browser
         // is, once the owner turns it on (accounts.md#tailscale).
         .with_tailscale(tailscale::LocalApi::new(config.tailscale_socket.clone()))
-        .with_downloads(downloads.clone());
+        .with_downloads(downloads.clone())
+        // Radarr's and Sonarr's webhooks mark their connections due a read
+        // (automation.md#security); the reads come with requests.
+        .with_hooks(automation::Hooks::new(context.clone(), db.clone()));
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with
         // `secret.key`'s secrets, sent over the public internet to the
@@ -1352,7 +1355,8 @@ fn origin(listen: SocketAddr) -> String {
     format!("http://{at}")
 }
 
-/// The integrations this build has: Live TV's as its features say.
+/// The integrations this build has: Live TV's, Radarr and Sonarr as its
+/// features say.
 fn built_integrations(context: &Context) -> Vec<Arc<dyn integrations::Integration>> {
     #[cfg_attr(
         not(any(
@@ -1360,9 +1364,11 @@ fn built_integrations(context: &Context) -> Vec<Arc<dyn integrations::Integratio
             feature = "xtream",
             feature = "hdhomerun",
             feature = "xmltv",
-            feature = "schedulesdirect"
+            feature = "schedulesdirect",
+            feature = "radarr",
+            feature = "sonarr"
         )),
-        expect(unused_mut, reason = "nothing more to add in a build without Live TV's integrations")
+        expect(unused_mut, reason = "nothing more to add in a build without Live TV's, Radarr or Sonarr")
     )]
     let mut built: Vec<Arc<dyn integrations::Integration>> =
         vec![Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
@@ -1378,6 +1384,10 @@ fn built_integrations(context: &Context) -> Vec<Arc<dyn integrations::Integratio
     built.push(Arc::new(schedulesdirect::SchedulesDirect::new(context.clone())));
     #[cfg(not(feature = "schedulesdirect"))]
     let _ = context;
+    #[cfg(feature = "radarr")]
+    built.push(Arc::new(radarr::Radarr));
+    #[cfg(feature = "sonarr")]
+    built.push(Arc::new(sonarr::Sonarr));
     built
 }
 

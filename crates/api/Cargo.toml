@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 accounts.workspace = true
 addresses.workspace = true
+automation.workspace = true
+automation-api.workspace = true
 axum = { workspace = true, features = ["ws"] }
 backups.workspace = true
 cast.workspace = true
@@ -74,6 +76,8 @@ live-m3u.workspace = true
 live-xmltv.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 moving-in = { workspace = true, features = ["test-util"] }
+radarr.workspace = true
+servarr = { workspace = true, features = ["test-util"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 places = { workspace = true, features = ["test-util"] }
 schedulesdirect = { workspace = true, features = ["test-util"] }

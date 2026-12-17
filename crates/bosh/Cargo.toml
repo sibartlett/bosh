@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 accounts.workspace = true
 api.workspace = true
+automation.workspace = true
 backups.workspace = true
 cast.workspace = true
 catalog.workspace = true
@@ -41,10 +42,12 @@ notifications.workspace = true
 oidc.workspace = true
 playback.workspace = true
 proxies.workspace = true
+radarr = { workspace = true, optional = true }
 scan.workspace = true
 schedulesdirect = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sonarr = { workspace = true, optional = true }
 sources-local.workspace = true
 sqlx.workspace = true
 tailscale.workspace = true
@@ -65,10 +68,13 @@ workspace = true
 
 [features]
 # Integrations, each behind a feature of its own (Live TV's,
-# live.md#providers); all are built unless a build leaves some out.
-default = ["m3u", "xtream", "hdhomerun", "xmltv", "schedulesdirect"]
+# live.md#providers; Radarr and Sonarr, automation.md); all are built
+# unless a build leaves some out.
+default = ["m3u", "xtream", "hdhomerun", "xmltv", "schedulesdirect", "radarr", "sonarr"]
 m3u = ["dep:live-m3u"]
 xtream = ["dep:live-xtream"]
 hdhomerun = ["dep:live-hdhomerun"]
 xmltv = ["dep:live-xmltv"]
 schedulesdirect = ["dep:schedulesdirect", "api/schedulesdirect"]
+radarr = ["dep:radarr"]
+sonarr = ["dep:sonarr"]

@@ -1,0 +1,213 @@
+//! Radarr's and Sonarr's connections
+//! ([automation.md](../../../specs/automation.md#the-api)): the webhook
+//! they call, by the connection's own key and without a token; and, for
+//! administrators, a connection's webhook address (made again on asking)
+//! and the root folders and quality profiles it can add titles in.
+//!
+//! A webhook's body is never read: a call with the right key only marks
+//! the connection due a read of its API ([`automation::Hooks`]). An unknown
+//! connection or key, or one not as the server makes them, answers 404,
+//! the same as no such route.
+
+use axum::Json;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use integrations::Role;
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorCode};
+
+/// A webhook from Radarr or Sonarr: the connection is read again soon.
+#[utoipa::path(
+    post,
+    path = "/automation/hooks/{connection}/{key}",
+    operation_id = "receive_automation_hook",
+    tag = "automation",
+    params(
+        ("connection" = Uuid, Path, description = "The connection's id"),
+        ("key" = String, Path, description = "The connection's webhook key"),
+    ),
+    responses(
+        (status = 204, description = "Taken: the connection is read again soon; what was sent isn't read"),
+        (status = 404, description = "No such connection, or not its key", body = ApiError),
+    ),
+    extensions(("x-access" = json!("key"))),
+)]
+pub(crate) async fn receive(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Response {
+    let Ok(Path((connection, key))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    let (Ok(connection), Some(hooks)) = (Uuid::parse_str(&connection), state.hooks.get()) else {
+        return ApiError::not_found().into_response();
+    };
+    match hooks.received(connection, &key).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal_error!("connections.unreadable", "a webhook's key can't be read: {err}"),
+    }
+}
+
+/// The connection, after checking the viewer is an administrator and the
+/// connection takes the `Fulfiller` role.
+async fn fulfiller_connection(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Uuid, Box<Response>> {
+    crate::libraries::admin(state, headers).await?;
+    let Ok(Path(id)) = id else {
+        return Err(Box::new(ApiError::not_found().into_response()));
+    };
+    match state.connections.store().get(id).await {
+        Ok(Some(info)) if info.roles.contains(&Role::Fulfiller) => Ok(id),
+        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(internal_error!("connections.unreadable", "the connections can't be read: {err}"))),
+    }
+}
+
+/// Where Radarr or Sonarr calls, for its Connect settings' webhook.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WebhookView {
+    /// The address's path on this server, with its key:
+    /// `/api/v1/automation/hooks/{connection}/{key}`.
+    path: String,
+}
+
+fn webhook(id: Uuid, made: Result<String, automation::HookError>) -> Response {
+    match made {
+        Ok(key) => Json(WebhookView { path: format!("/api/v1/automation/hooks/{id}/{key}") }).into_response(),
+        Err(err) => internal_error!("connections.unreadable", "a webhook's key can't be kept: {err}"),
+    }
+}
+
+/// The connection's webhook address, its key made if it has none.
+#[utoipa::path(
+    get,
+    path = "/connections/{id}/webhook",
+    operation_id = "get_connection_webhook",
+    tag = "connections",
+    params(("id" = Uuid, Path, description = "The Radarr or Sonarr connection's id")),
+    responses(
+        (status = 200, description = "Its webhook address", body = WebhookView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such Radarr or Sonarr connection", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn get_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let id = take!(fulfiller_connection(&state, &headers, id).await);
+    let Some(hooks) = state.hooks.get() else { return ApiError::not_found().into_response() };
+    webhook(id, hooks.key(id).await)
+}
+
+/// Makes the connection's webhook key again: the old address stops
+/// working.
+#[utoipa::path(
+    post,
+    path = "/connections/{id}/webhook",
+    operation_id = "renew_connection_webhook",
+    tag = "connections",
+    params(("id" = Uuid, Path, description = "The Radarr or Sonarr connection's id")),
+    responses(
+        (status = 200, description = "Its new webhook address", body = WebhookView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such Radarr or Sonarr connection", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn renew_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let id = take!(fulfiller_connection(&state, &headers, id).await);
+    let Some(hooks) = state.hooks.get() else { return ApiError::not_found().into_response() };
+    webhook(id, hooks.renew(id).await)
+}
+
+/// A folder Radarr or Sonarr can put titles in.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RootFolderView {
+    /// As the service sees it: the `root_folder` setting's value.
+    path: String,
+    /// The service can reach it.
+    accessible: bool,
+    free_bytes: Option<u64>,
+}
+
+/// A quality profile Radarr or Sonarr can get titles in.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QualityProfileView {
+    /// The `quality_profile` setting's value.
+    id: i64,
+    name: String,
+}
+
+/// What a Radarr or Sonarr connection can add titles in.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FulfillerChoices {
+    root_folders: Vec<RootFolderView>,
+    quality_profiles: Vec<QualityProfileView>,
+}
+
+/// The root folders and quality profiles the connection's service has, to
+/// choose where titles go and in what quality.
+#[utoipa::path(
+    get,
+    path = "/connections/{id}/fulfiller",
+    operation_id = "get_connection_fulfiller_choices",
+    tag = "connections",
+    params(("id" = Uuid, Path, description = "The Radarr or Sonarr connection's id")),
+    responses(
+        (status = 200, description = "Its choices", body = FulfillerChoices),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such Radarr or Sonarr connection", body = ApiError),
+        (status = 503, description = "The connection isn't open, or the service can't be reached", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn choices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let id = take!(fulfiller_connection(&state, &headers, id).await);
+    let Some(fulfiller) = state.connections.get(id).as_deref().and_then(automation_api::fulfiller_of) else {
+        return ApiError::new(ErrorCode::Unavailable, "connections.fulfiller.notOpen").into_response();
+    };
+    let unreachable = |err: automation_api::FulfillerError| {
+        tracing::info!(connection = %id, "a fulfiller's choices can't be read: {err}");
+        ApiError::new(ErrorCode::Unavailable, "connections.fulfiller.unavailable").into_response()
+    };
+    let folders = match fulfiller.root_folders().await {
+        Ok(folders) => folders,
+        Err(err) => return unreachable(err),
+    };
+    let profiles = match fulfiller.quality_profiles().await {
+        Ok(profiles) => profiles,
+        Err(err) => return unreachable(err),
+    };
+    Json(FulfillerChoices {
+        root_folders: folders
+            .into_iter()
+            .map(|f| RootFolderView { path: f.path, accessible: f.accessible, free_bytes: f.free_bytes })
+            .collect(),
+        quality_profiles: profiles.into_iter().map(|p| QualityProfileView { id: p.id, name: p.name }).collect(),
+    })
+    .into_response()
+}
