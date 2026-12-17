@@ -43007,7 +43007,7 @@
             "items": {
               "$ref": "#/components/schemas/AudioFormatInfo"
             },
-            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description."
+            "description": "Their main audio's languages and channels: neither commentary nor\nan audio description. The original language's first, then what\nplays by default, then by their place in the file."
           },
           "audio_description": {
             "type": "boolean",

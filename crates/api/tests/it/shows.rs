@@ -265,11 +265,11 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
         } else {
             continue;
         };
-        let probed = catalog::Probed {
-            probe: serde_json::to_string(info).unwrap(),
-            version: 1,
-            media: playback::probe::summary(info),
-        };
+        // A mark written as null is no mark: the English stream still counts.
+        let mut probe = serde_json::to_value(info).unwrap();
+        probe["streams"][1]["commentary"] = Value::Null;
+        probe["streams"][1]["audio_description"] = Value::Null;
+        let probed = catalog::Probed { probe: probe.to_string(), version: 1, media: playback::probe::summary(info) };
         assert!(s.catalog.probed(&file, &probed).await.unwrap());
     }
     let detail = s.get(&format!("/api/v1/shows/{show}")).await;
@@ -316,6 +316,7 @@ async fn a_shows_picture_and_sound_sums_up_its_episodes_copies() {
     assert_eq!(heights, [Some(1080)], "the 4K episode is hidden");
     let heard: Vec<transcoder_api::MediaStream> =
         limited.audio.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+    assert!(heard.iter().any(|s| s.language.as_deref() == Some("eng")), "the first episode's English: {heard:?}");
     assert!(
         heard.iter().all(|s| s.language.as_deref() != Some("fre") && !s.audio_description),
         "nor its French and its description: {heard:?}"
