@@ -103,16 +103,17 @@ impl Fixture {
         self.exec(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, date, year, origin, seq,
                                 audience_rating, audience_votes, added)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', ?5, 8.0, 500, ?4)",
-            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms()), Int(i64::from(n))],
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, 8.0, 500, ?4)",
+            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms())],
         )
         .await;
         self.exec(
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
-             VALUES (?1, ?2, ?2, 'movie', 1, 1)",
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added_seq)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1, (SELECT value + 1 FROM catalog_seq WHERE id = 1))",
             &[Id(&LIBRARY), Id(&id)],
         )
         .await;
+        self.exec("UPDATE catalog_seq SET value = value + 1 WHERE id = 1", &[]).await;
         let tmdb = n.to_string();
         self.exec(
             "INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', ?1, ?2)",

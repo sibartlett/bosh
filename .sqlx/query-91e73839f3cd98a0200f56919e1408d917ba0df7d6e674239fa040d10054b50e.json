@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT worked_out, fetched, asked,\n                      EXISTS (SELECT 1 FROM works w WHERE w.seq > discover_state.seq\n                              AND w.kind IN ('movie', 'show')) AS \"changed!: bool\"\n               FROM discover_state WHERE id = 0",
+  "query": "WITH here AS (SELECT count(*) AS held, coalesce(max(added_seq), 0) AS added_seq FROM library_works\n                             WHERE kind IN ('movie', 'show'))\n               SELECT d.worked_out, d.fetched, d.asked,\n                      (h.held <> d.held OR h.added_seq > d.added_seq) AS \"changed!: bool\"\n               FROM discover_state d, here h WHERE d.id = 0",
   "describe": {
     "columns": [
       {
@@ -53,5 +53,5 @@
       false
     ]
   },
-  "hash": "6c632538e3ca8544aa2dcc3a2c828020fe25158c55df578db0e53b31a8275b8c"
+  "hash": "91e73839f3cd98a0200f56919e1408d917ba0df7d6e674239fa040d10054b50e"
 }

@@ -1407,9 +1407,9 @@ with titles that aren't, which a profile allowed to request can request
 
 - **Rows**, in this order for a profile shown titles that aren't here:
   Trending this week (TMDB's, movies and shows); Because you watched, of
-  the movie or show (by an episode) the profile finished most lately in
-  the last 60 days that it still sees, of the 10 titles it finished most
-  lately (a show once, by its latest episode): TMDB's recommendations in its
+  the most recent of the 10 movies or shows the profile finished last in
+  the last 60 days (a show once, by its latest episode) that it still
+  sees: TMDB's recommendations in its
   order, those here as works, then the rest of what
   [More like this](#more-like-this) ranks; Coming soon, the next episode
   of each show the profile follows ([automation.md](automation.md#following))
@@ -1431,7 +1431,7 @@ with titles that aren't, which a profile allowed to request can request
   the genres, the network and the studio), and Trending and Popular, cut
   to what's here, come last.
 - **Shown when it has something to show**: which titles each row may
-  hold is worked out daily (hourly while the libraries change), so the page doesn't come and go as titles
+  hold is worked out daily (hourly while movies and shows come and go), so the page doesn't come and go as titles
   do; the profile's [Access](#access) is applied on every visit, so a
   limit changed at noon holds at once. Then, counted after Access: a row
   with fewer titles than fill one line (6) is left out, and with fewer
@@ -1452,8 +1452,8 @@ with titles that aren't, which a profile allowed to request can request
   The day's lists are worked out by the `discover.lists` job, which looks
   each hour, the first a minute after start (Activity → Tasks shows it as
   the other upkeep): the libraries' lists a day after they last were, or
-  an hour after while movies and shows change (arrive, are matched, are
-  moved in: a new server's libraries filling); TMDB's a day after they
+  an hour after while the libraries' movies and shows come and go (found,
+  matched, moved in, removed: a new server's libraries filling); TMDB's a day after they
   were last fetched. TMDB's lists that can't be fetched keep
   those kept, asked for again in an hour; with no TMDB connection, the
   libraries' lists are all there is. Visits read what's kept and never

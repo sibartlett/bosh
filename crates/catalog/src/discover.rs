@@ -22,10 +22,10 @@ use crate::not_here::{Kept, NewTitle, TitleNotHere, keepable};
 use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 
 /// The fewest titles a row shows: one line of posters.
-pub(crate) const DISCOVER_ROW_AT_LEAST: usize = 6;
+pub const DISCOVER_ROW_AT_LEAST: usize = 6;
 /// The fewest rows Discover shows; with fewer, it leaves the profile's
 /// navigation.
-pub(crate) const DISCOVER_ROWS_AT_LEAST: usize = 3;
+pub const DISCOVER_ROWS_AT_LEAST: usize = 3;
 /// The most titles a row shows.
 pub(crate) const DISCOVER_ROW_AT_MOST: usize = 20;
 
@@ -297,18 +297,19 @@ async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
 
 impl Catalog {
     /// What's due of Discover's daily work: the libraries' lists worked
-    /// out a day after they last were, or an hour after while movies and
-    /// shows change (arrive, are matched, are moved in: a new server's
-    /// libraries filling); TMDB's lists fetched a day after they last were,
+    /// out a day after they last were, or an hour after while the
+    /// libraries' movies and shows come and go (found, matched, moved in,
+    /// removed: a new server's libraries filling); TMDB's lists fetched a day after they last were,
     /// or an hour after they last couldn't be. Each a few minutes early, as
     /// the hourly job looks.
     pub async fn discover_due(&self) -> Result<DiscoverDue, CatalogError> {
         let now = self.context.now_ms();
         let state = sqlx::query!(
-            r#"SELECT worked_out, fetched, asked,
-                      EXISTS (SELECT 1 FROM works w WHERE w.seq > discover_state.seq
-                              AND w.kind IN ('movie', 'show')) AS "changed!: bool"
-               FROM discover_state WHERE id = 0"#
+            r#"WITH here AS (SELECT count(*) AS held, coalesce(max(added_seq), 0) AS added_seq FROM library_works
+                             WHERE kind IN ('movie', 'show'))
+               SELECT d.worked_out, d.fetched, d.asked,
+                      (h.held <> d.held OR h.added_seq > d.added_seq) AS "changed!: bool"
+               FROM discover_state d, here h WHERE d.id = 0"#
         )
         .fetch_optional(self.db.read())
         .await?;
@@ -354,7 +355,9 @@ impl Catalog {
         if libraries {
             work_out_library_lists(&mut tx).await?;
             sqlx::query!(
-                "UPDATE discover_state SET worked_out = ?1, seq = (SELECT coalesce(max(seq), 0) FROM works) WHERE id = 0",
+                "UPDATE discover_state SET worked_out = ?1, (held, added_seq) =
+                     (SELECT count(*), coalesce(max(added_seq), 0) FROM library_works WHERE kind IN ('movie', 'show'))
+                 WHERE id = 0",
                 now
             )
             .execute(&mut *tx)

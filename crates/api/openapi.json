@@ -31237,7 +31237,7 @@
             "items": {
               "$ref": "#/components/schemas/DiscoverCard"
             },
-            "description": "Its titles, 6 to 20 (rarely fewer: a work gone as the page is\nread), those here and those that aren't in one order."
+            "description": "Its titles, 6 to 20, those here and those that aren't in one order."
           },
           "kind": {
             "$ref": "#/components/schemas/DiscoverRowKind",

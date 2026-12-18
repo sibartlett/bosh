@@ -48,10 +48,12 @@ CREATE INDEX work_states_by_last_watched ON work_states (profile_id, last_watche
 CREATE TABLE discover_state (
     id                INTEGER PRIMARY KEY CHECK (id = 0),
     worked_out        INTEGER,
-    -- The works' newest `seq` when the libraries' lists were worked out: a
-    -- movie or show changed since (arrived, matched, moved in) works them
-    -- out again within the hour.
-    seq               INTEGER NOT NULL DEFAULT 0,
+    -- The libraries' movies and shows when their lists were worked out:
+    -- their newest `added_seq`, and how many there were. One arrived since
+    -- (found, matched, moved in) or gone works them out again within the
+    -- hour.
+    added_seq         INTEGER NOT NULL DEFAULT 0,
+    held              INTEGER NOT NULL DEFAULT 0,
     fetched           INTEGER,
     asked             INTEGER
 );
