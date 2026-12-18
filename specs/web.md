@@ -1658,7 +1658,7 @@ version 1.
     Request again and Remove are there, in the words the page already uses;
     the title's own page would hold only its state). Couldn't get
     first, then on the way, then ready and not yet watched, each newest
-    first; Following and watched requests stay off it. Its heading's
+    first; Following (unless it couldn't be got) and watched requests stay off it. Its heading's
     link, **All requests**, is Home's "All of My List" link. With none
     of these the row is left out and the page opens on the rows to
     request, an **All requests** button (secondary, small) in its head

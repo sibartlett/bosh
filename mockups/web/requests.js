@@ -677,7 +677,7 @@
   function again(id) {
     const r = R.list.find((x) => x.id === id);
     if (!r || !canAgain(r)) return;
-    // Asked again, it's the newest: first in On the way, among the 6 shown.
+    // Asked again, it's the newest: first in On the way.
     Object.assign(r, { state: "requested", why: "", plain: "", when: "just now" });
     R.list.splice(R.list.indexOf(r), 1);
     R.list.unshift(r);
@@ -1124,7 +1124,7 @@
     reqView = "mine";
     // Your requests, as cards: what needs a decision, what's coming, what's
     // ready and not yet watched. Following and watched ones stay on All requests.
-    const own = R.list.filter((r) => onYours(r) && !follows(r));
+    const own = R.list.filter((r) => onYours(r) && (r.state === "failed" || !follows(r)));
     const yours = [
       ...own.filter((r) => r.state === "failed"),
       ...own.filter((r) => r.state !== "failed" && r.state !== "available"),
@@ -1243,6 +1243,7 @@
       if (row)
         setTimeout(() => {
           row.classList.add("rq-arrived");
+          setTimeout(() => row.classList.remove("rq-arrived"), 1600);
           row.scrollIntoView({ block: "center" });
           row.querySelector(".rq-row-title").focus({ preventScroll: true });
         });
@@ -1347,7 +1348,7 @@
   // state, until the page is opened again; then they're only in the list above.
   const keptOnRows = new Set();
   addEventListener("hashchange", () => {
-    if (!location.hash.startsWith("#requests")) keptOnRows.clear();
+    if (location.hash !== "#requests") keptOnRows.clear();
   });
   const outDate = (ref) => (T[ref]?.[5] > today ? `Out ${dateLabel(T[ref][5])}` : "");
   function findRows() {
@@ -1614,14 +1615,14 @@
   function spot(el) {
     const card = el.closest(".rq-card");
     if (card) {
+      // Among the cards of the same part of the page: Your requests' cards share the rows' links.
+      const among = card.closest(".rq-yours") ? ".rq-yours .rq-card" : ".rq-card:not(.rq-yours .rq-card)";
       const href = card.querySelector("a.entry").getAttribute("href");
-      const nth = [...view.querySelectorAll(".rq-card")]
+      const nth = [...view.querySelectorAll(among)]
         .filter((c) => c.querySelector(`a.entry[href="${href}"]`))
         .indexOf(card);
       return () => {
-        const found = [...view.querySelectorAll(".rq-card")].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[
-          nth
-        ];
+        const found = [...view.querySelectorAll(among)].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[nth];
         return found && [...found.querySelectorAll(FOCUSABLE)].at(-1);
       };
     }
@@ -1661,13 +1662,15 @@
   // scrolls by as much, so the card pressed stays under the pointer.
   const redraw = (from) => {
     const y = scrollY;
-    const rows = [...view.querySelectorAll(".poster-row")].map((r) => r.scrollLeft);
+    // Each row's sideways scroll by its heading, as Your requests can appear above the rest.
+    const nameOfRow = (r) => r.closest("section")?.querySelector("h2")?.textContent;
+    const rows = new Map([...view.querySelectorAll(".poster-row")].map((r) => [nameOfRow(r), r.scrollLeft]));
     const find = from && spot(from);
     const card = from?.closest(".rq-find .rq-card");
     const before = card?.getBoundingClientRect().top;
     route();
     scrollTo(0, y);
-    view.querySelectorAll(".poster-row").forEach((r, i) => (r.scrollLeft = rows[i] || 0));
+    view.querySelectorAll(".poster-row").forEach((r) => (r.scrollLeft = rows.get(nameOfRow(r)) || 0));
     const found = find?.();
     const after = card && found?.closest(".rq-card")?.getBoundingClientRect().top;
     if (after !== undefined && before !== undefined) scrollBy(0, after - before);

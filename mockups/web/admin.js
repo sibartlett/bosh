@@ -465,7 +465,8 @@
     items.push(...(window.boshMovingIn?.attention() || []));
     // Forwarded requests from a proxy not on the list, for the owner (proxies.js).
     items.push(...(window.boshProxies?.attention() || []));
-    // A Radarr or Sonarr connection that can't be reached (requests.js).
+    // A Radarr or Sonarr connection that can't be reached, and other people's
+    // requests that couldn't be got (requests.js).
     items.push(...(window.boshRequests?.attention() || []));
     return items;
   }

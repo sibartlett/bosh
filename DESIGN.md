@@ -1998,7 +1998,7 @@ request sees its Request.
   cards in the shape of the rows to request under it, its heading's
   **All requests** link as Home's "All of My List". Couldn't get first,
   then on the way, then ready and not yet watched; Following and watched
-  requests stay off it. Each card's state sits at its foot: a 4px bar
+  requests stay off it, though a Following one that couldn't be got is on it. Each card's state sits at its foot: a 4px bar
   in `spring` along the poster's foot and "On its way · 42%" while it
   comes, "Requested" or "Looking for a copy" (`clock`, `search`), a
   small outlined **Play** once ready, and "Couldn't get it" in `danger`

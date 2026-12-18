@@ -589,6 +589,11 @@ a.rq-line.rq-why {
 .rq-yours .rq-card > .rq-line {
   min-height: 32px;
 }
+@media (pointer: coarse) {
+  .rq-yours .rq-card > .rq-line {
+    min-height: 44px;
+  }
+}
 a.rq-line.rq-why span {
   text-decoration: underline;
   text-underline-offset: 3px;
