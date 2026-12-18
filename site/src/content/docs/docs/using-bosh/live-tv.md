@@ -1,0 +1,49 @@
+---
+title: Watch and record live TV
+description: Tune in now or schedule a recording for later.
+sidebar:
+  order: 7
+---
+
+## Find a channel
+
+If you don’t see **Live TV**, ask your server administrator to check
+that Live TV is set up and your profile can watch it.
+
+1. Open **Live TV → Guide**. Choose **Now** to return to the current time.
+2. Open a program that’s on now and choose **Watch**. If you already
+   know the channel, find it under **Channels** instead.
+3. Pause the channel or drag back along the timeline to replay a moment.
+   Choose **Back to live** to catch up.
+
+When casting a channel, choose **Watch here** to pause or rewind.
+This stops playback on the TV and starts the live broadcast on your device.
+
+## Record a program or series
+
+If you can watch but don’t see **Record** on an upcoming program, ask
+whoever manages your profile to check **Can do → Live TV → Record programs**.
+
+Open a program in the guide and choose what to record.
+
+- **One airing**. Choose **Record** or **Record this movie**. If the
+  program has already started, you’ll only get the rest of it.
+- **A series**. Choose **Record series**. Pick **Every episode** or
+  **New episodes only**, then choose **Record the series**. Bosh uses
+  the guide to tell which episodes are new.
+
+Check **Recordings → Coming up** for the **Scheduled** label. If Bosh says
+a program will be missed, open it to see why and look for another airing.
+
+[Try recording in the demo guide](/demo/live). As Alex, choose a future
+program and schedule one airing. The demo simulates the schedule for
+this visit and won’t record a new video.
+
+## Watch a recording
+
+Open **Live TV → Recordings → Recorded** and choose a finished recording.
+You can also find it alongside other copies of the movie or episode in
+your library. To change future recordings, open **Recordings → Rules**.
+
+[Explore the demo recordings](/demo/live/recordings). **Recorded** has a
+sample you can play.

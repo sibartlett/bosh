@@ -23,6 +23,7 @@ export default defineConfig({
           label: "Running Bosh",
           items: [
             { autogenerate: { directory: "docs/getting-started" } },
+            { autogenerate: { directory: "docs/managing-your-household" } },
             { autogenerate: { directory: "docs/managing-your-server" } },
           ],
         },

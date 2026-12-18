@@ -1,0 +1,50 @@
+---
+title: Choose libraries and age limits
+description: Decide what a profile can watch and check why a particular title is hidden.
+sidebar:
+  order: 2
+---
+
+## Open a profile’s limits
+
+From your account’s main profile, open **Account → Profiles** and choose
+the person you want to manage. A server administrator can also go to
+**Settings → Users**, open an account and choose a profile.
+
+Use the **Sees** tab. Changes save automatically. You can narrow a profile’s
+access within the main profile’s limits. If an option is unavailable,
+check the main profile first. Viewing limits don’t apply to administrators.
+
+## Choose libraries
+
+Alex wants Maya to watch movies without seeing the family’s home videos.
+On Maya’s profile, Alex chooses **Libraries → Only these** and selects **Movies**.
+New libraries stay hidden until Alex adds them. **Every library** includes
+libraries added later.
+
+## Set an age limit
+
+Under **Age limit**, choose the option that works for your household.
+
+- **A rating** lets you choose a country and the highest rating to allow.
+- **An age** keeps the same limit until you change it.
+- **A birthday** raises the limit each year on the first day of the birth
+  month. Bosh only asks for the month and year, so the limit can change
+  before the birthday itself.
+
+If you want to review movies without a rating first, leave **Show unrated
+works** off. Check **Labels** for exceptions that let a profile see a
+title beyond its age limit.
+
+## Check a title
+
+In **What Maya sees**, find **Check a title**. On a small screen, choose
+**More** to expand the summary. Search for a movie and select it to see
+whether Maya can watch it and why.
+
+[Check Maya’s limits in the demo](/demo/account/profiles/demo-jamie).
+Search for _Tears of Steel_. The demo explains why the movie is hidden.
+It’s rated 16+ and Maya’s age limit starts at eight. You can change her
+age limit in this browser. **Reset demo** restores the sample household.
+
+On a shared device, [set a PIN on profiles with wider access](/docs/managing-your-household/accounts-and-profiles/#protect-a-profile-with-a-pin).

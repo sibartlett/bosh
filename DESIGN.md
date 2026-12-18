@@ -59,7 +59,7 @@ and the site's dark green without changing the header or the reading position.
 **Home.** Put search under Documentation. Give Watching Bosh and Running
 Bosh equal width and a short list of task links separated by fine rules.
 On phones, align the heading and search to the left and put watching first.
-Links can go straight to a section, such as sending a movie to a tablet.
+Keep guide titles and order in sync with the sidebar.
 
 **Guide.** Keep the text near 65 characters wide. Show the current guide
 underlined in the left navigation and section links on the right. Number
@@ -77,6 +77,19 @@ and Move from Plex. Installation uses linked platform headings so people
 can bookmark the steps for their server. The first library guide branches
 at the same choice as setup. The Plex guide separates preview from import
 and explains what Undo restores before someone uses it.
+
+Watching Bosh follows the tasks in order. Find something to watch leads
+to search and browsing. Control playback and subtitles covers the player.
+Use My List, playlists and collections separates saving a title, playing
+in order and browsing shared titles. Watch on a TV gives casting, phone
+controls and TV mode separate headings. Watch and record live TV follows
+a program from the guide to the finished recording.
+
+Under Running Bosh, Invite someone or add a profile, Choose libraries and
+age limits and Choose who can download use the same sample household.
+Readers can check what Maya sees and which device she can use in the demo.
+Name simulated actions beside their links. The index lists each guide once
+and leaves section links on the guide itself.
 
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the

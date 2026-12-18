@@ -68,6 +68,14 @@ try {
   await page.goto(origin + "/docs/");
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
+  for (const [query, guide] of [
+    ["subtitles", "using-bosh/playback"],
+    ["recordings", "using-bosh/live-tv"],
+    ["age limit", "managing-your-household/viewing-limits"],
+  ]) {
+    await input.fill(query);
+    await page.locator(`.matches a[href^="/docs/${guide}/"]`).waitFor();
+  }
   await input.fill("tablet");
   await page.locator('.matches a[href$="#send-a-movie-to-a-tablet"]').waitFor();
   await input.press("Enter");

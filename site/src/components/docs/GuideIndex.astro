@@ -2,12 +2,6 @@
 import { Icon } from "@astrojs/starlight/components";
 import Search from "./Search.astro";
 const groups = Astro.locals.starlightRoute.sidebar.filter(item => item.type === "group");
-const shortcuts = {
-  "/docs/using-bosh/watch-offline/": [
-    ["send-a-movie-to-a-tablet", "Send a movie to a tablet"],
-    ["find-your-downloads", "Find your downloads"],
-  ],
-};
 ---
 <div class="guide-index not-content">
   <Search />
@@ -16,12 +10,7 @@ const shortcuts = {
       <section>
         <h2>{group.label}</h2>
         {group.entries.map(entry => entry.type === "link" && (
-          <>
-            <a href={entry.href}>{entry.label}<Icon name="right-arrow" /></a>
-            {shortcuts[entry.href]?.map(([id, label]) => (
-              <a href={entry.href + "#" + id}>{label}<Icon name="right-arrow" /></a>
-            ))}
-          </>
+          <a href={entry.href}>{entry.label}<Icon name="right-arrow" /></a>
         ))}
       </section>
     ))}
