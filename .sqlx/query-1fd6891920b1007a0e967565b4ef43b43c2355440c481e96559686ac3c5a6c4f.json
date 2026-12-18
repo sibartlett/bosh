@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\",\n                      library_id AS \"library!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons, made,\n                      coming_since, title_id AS title\n               FROM requests WHERE (?1 IS NULL OR profile_id = ?1) AND (?2 IS NULL OR work_id = ?2)\n               ORDER BY made DESC, id",
+  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\",\n                      library_id AS \"library!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons, made,\n                      coming_since\n               FROM requests WHERE ?1 IS NULL OR profile_id = ?1\n               ORDER BY made DESC, id",
   "describe": {
     "columns": [
       {
@@ -101,21 +101,10 @@
             "name": "coming_since"
           }
         }
-      },
-      {
-        "name": "title",
-        "ordinal": 9,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "requests",
-            "name": "title_id"
-          }
-        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       true,
@@ -126,9 +115,8 @@
       false,
       true,
       false,
-      true,
       true
     ]
   },
-  "hash": "65e47ee87170a58ad4bd49fac45cc5a77f39dda6f8cca8fd162dbdf912e21365"
+  "hash": "1fd6891920b1007a0e967565b4ef43b43c2355440c481e96559686ac3c5a6c4f"
 }

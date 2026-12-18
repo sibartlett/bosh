@@ -664,7 +664,7 @@ impl MetadataProvider for Client {
             // most popular made in the language asked for (its first
             // subtag, `en` of `en-US`) are found instead.
             let original =
-                language.split('-').next().filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()));
+                Some(primary_language(language)).filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()));
             if matches!(list, DiscoverList::PopularMovies | DiscoverList::PopularShows) {
                 asked.extend([("sort_by", "popularity.desc"), ("include_adult", "false")]);
                 if let Some(original) = original {

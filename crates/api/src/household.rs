@@ -808,7 +808,9 @@ pub(crate) async fn delete_profile(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let deleted = state.accounts.delete_profile(&viewer, id).await;
-    crate::requests::release_soon(&state).await;
+    if deleted.is_ok() {
+        crate::requests::release_soon(&state).await;
+    }
     done(deleted)
 }
 
@@ -1159,7 +1161,9 @@ pub(crate) async fn delete_account(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let deleted = state.accounts.delete_account(&viewer, id).await;
-    crate::requests::release_soon(&state).await;
+    if deleted.is_ok() {
+        crate::requests::release_soon(&state).await;
+    }
     done(deleted)
 }
 

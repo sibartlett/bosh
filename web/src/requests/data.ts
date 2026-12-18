@@ -9,6 +9,7 @@ import { api, call, isAdmin, type Me } from "../api";
 import { andList, ago, longDate, percent } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
+import { allPages } from "../ui";
 
 export type RequestView = components["schemas"]["RequestView"];
 export type RequestOptions = components["schemas"]["RequestOptions"];
@@ -45,14 +46,11 @@ const REQUESTS_PAGE = 200;
  * page of them, as cards anywhere show a request's state by them.
  */
 export async function allRequests(all: boolean): Promise<{ requests: RequestView[] }> {
-  const requests: RequestView[] = [];
-  let after: string | undefined;
-  do {
+  const requests = await allPages(async (after) => {
     const query = { limit: REQUESTS_PAGE, ...(all ? { all: true } : {}), ...(after ? { after } : {}) };
     const page = await call(api.GET("/api/v1/requests", { params: { query } }));
-    requests.push(...page.requests);
-    after = page.next ?? undefined;
-  } while (after);
+    return { items: page.requests, next: page.next ?? undefined };
+  });
   return { requests };
 }
 

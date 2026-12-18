@@ -162,9 +162,6 @@ pub struct RequestRow {
     /// When it first asked for the show's coming episodes, or all of it:
     /// "coming" counts from then.
     pub coming_since: Option<i64>,
-    /// The Radarr or Sonarr title it was sent to; none for one made
-    /// before that was kept.
-    pub title: Option<i64>,
 }
 
 /// A request as stored, read by any query of them.
@@ -178,7 +175,6 @@ struct StoredRequest {
     seasons: Option<String>,
     made: i64,
     coming_since: Option<i64>,
-    title: Option<i64>,
 }
 
 impl From<StoredRequest> for RequestRow {
@@ -192,7 +188,6 @@ impl From<StoredRequest> for RequestRow {
             asked: Asked::read(&r.episodes, r.seasons.as_deref()),
             made: r.made,
             coming_since: r.coming_since,
-            title: r.title,
         }
     }
 }
@@ -226,7 +221,6 @@ pub struct NewRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasedRequest {
     pub id: i64,
-    pub connection: Uuid,
     /// The title it was sent to, where that was kept.
     pub title: Option<i64>,
     /// Its work, which may be gone.
@@ -505,7 +499,7 @@ impl Catalog {
             StoredRequest,
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
                       library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made,
-                      coming_since, title_id AS title
+                      coming_since
                FROM requests WHERE id = ?1"#,
             id
         )
@@ -545,18 +539,16 @@ impl Catalog {
         .await?)
     }
 
-    /// Requests: a profile's, or everyone's (`None`), newest first; or
-    /// those of a work (`work`), into any library.
-    pub async fn requests(&self, profile: Option<Uuid>, work: Option<Uuid>) -> Result<Vec<RequestRow>, CatalogError> {
+    /// Requests: a profile's, or everyone's (`None`), newest first.
+    pub async fn requests(&self, profile: Option<Uuid>) -> Result<Vec<RequestRow>, CatalogError> {
         let rows = sqlx::query_as!(
             StoredRequest,
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
                       library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made,
-                      coming_since, title_id AS title
-               FROM requests WHERE (?1 IS NULL OR profile_id = ?1) AND (?2 IS NULL OR work_id = ?2)
+                      coming_since
+               FROM requests WHERE ?1 IS NULL OR profile_id = ?1
                ORDER BY made DESC, id"#,
-            profile,
-            work
+            profile
         )
         .fetch_all(self.db.read())
         .await?;
@@ -576,7 +568,7 @@ impl Catalog {
             StoredRequest,
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
                       library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made,
-                      coming_since, title_id AS title
+                      coming_since
                FROM requests WHERE connection_id = ?1 AND (title_id = ?2 OR work_id = ?3)
                ORDER BY made DESC, id"#,
             connection,
@@ -605,7 +597,7 @@ impl Catalog {
             StoredRequest,
             r#"SELECT q.id AS "id!: Uuid", q.profile_id AS "profile!: Uuid", q.work_id AS "work!: Uuid",
                       q.library_id AS "library!: Uuid", q.connection_id AS "connection!: Uuid", q.episodes,
-                      q.seasons, q.made, q.coming_since, q.title_id AS title
+                      q.seasons, q.made, q.coming_since
                FROM requests q JOIN works w ON w.id = q.work_id
                WHERE (?1 IS NULL OR q.profile_id = ?1)
                  AND (?2 IS NULL OR q.made < ?2 OR (q.made = ?2 AND q.id > ?3))
@@ -804,7 +796,6 @@ impl Catalog {
             .into_iter()
             .map(|r| ReleasedRequest {
                 id: r.id,
-                connection,
                 title: r.title_id,
                 work: r.work,
                 asked: Asked::read(&r.episodes, r.seasons.as_deref()),

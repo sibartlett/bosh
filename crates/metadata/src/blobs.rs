@@ -160,7 +160,7 @@ pub enum Served {
 /// is being taken up again, not let go.
 pub const STORED_KEPT: Duration = Duration::from_secs(10 * 60);
 
-/// The most blobs remembered as just stored: past it, those stored longer
+/// How many blobs are remembered as just stored before those stored longer
 /// ago than [`STORED_KEPT`] are forgotten.
 const STORED_AT_MOST: usize = 4096;
 
@@ -169,8 +169,18 @@ const STORED_AT_MOST: usize = 4096;
 /// the store, as the removals it guards are.
 #[derive(Clone)]
 struct Stored {
-    at: Arc<std::sync::Mutex<HashMap<String, Duration>>>,
+    at: Arc<std::sync::Mutex<Kept>>,
     clock: Arc<dyn context::Clock>,
+}
+
+/// The hashes stored lately, and how many there may be before those
+/// stored long enough ago are forgotten: at least [`STORED_AT_MOST`],
+/// twice what a forgetting left, so a burst of stores doesn't look
+/// through them all at each.
+#[derive(Default)]
+struct Kept {
+    at: HashMap<String, Duration>,
+    forget_at: usize,
 }
 
 impl Default for Stored {
@@ -190,24 +200,25 @@ impl Stored {
         Self { at: Arc::default(), clock }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Duration>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Kept> {
         self.at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// `hash` is stored now.
     fn stored(&self, hash: &str) {
         let now = self.clock.elapsed();
-        let mut stored = self.lock();
-        if stored.len() >= STORED_AT_MOST {
-            stored.retain(|_, at| now.saturating_sub(*at) < STORED_KEPT);
+        let mut kept = self.lock();
+        if kept.at.len() >= kept.forget_at.max(STORED_AT_MOST) {
+            kept.at.retain(|_, at| now.saturating_sub(*at) < STORED_KEPT);
+            kept.forget_at = kept.at.len() * 2;
         }
-        stored.insert(hash.to_owned(), now);
+        kept.at.insert(hash.to_owned(), now);
     }
 
     /// Whether `hash` was stored within the last `kept`.
     fn lately(&self, hash: &str, kept: Duration) -> bool {
         let now = self.clock.elapsed();
-        self.lock().get(hash).is_some_and(|at| now.saturating_sub(*at) < kept)
+        self.lock().at.get(hash).is_some_and(|at| now.saturating_sub(*at) < kept)
     }
 }
 
@@ -509,7 +520,7 @@ mod tests {
         }
         clock.advance(STORED_KEPT);
         stored.stored("new");
-        assert_eq!(stored.lock().len(), 1, "those stored long ago are forgotten");
+        assert_eq!(stored.lock().at.len(), 1, "those stored long ago are forgotten");
         assert!(stored.lately("new", STORED_KEPT));
         assert!(!stored.lately("0", STORED_KEPT));
     }

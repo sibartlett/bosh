@@ -16,6 +16,11 @@ ALTER TABLE requests ADD COLUMN title_id INTEGER;
 
 CREATE INDEX requests_by_title ON requests (connection_id, title_id) WHERE title_id IS NOT NULL;
 
+-- Requests are listed a page at a time, newest first, a profile's or
+-- everyone's.
+CREATE INDEX requests_by_made ON requests (made DESC, id);
+CREATE INDEX requests_by_profile_made ON requests (profile_id, made DESC, id);
+
 -- Requests that went with their profile or library, still to be taken
 -- back in Radarr or Sonarr as removing them would have (the reads do it,
 -- each through its connection): what each asked, of which title, and the
@@ -37,26 +42,28 @@ CREATE INDEX requests_released_by_connection ON requests_released (connection_id
 -- A profile or library going takes its requests with it (their foreign
 -- keys): each is kept to be released first. A request whose connection
 -- is gone has nothing there to release.
+CREATE VIEW requests_to_release AS
+    SELECT r.profile_id, r.library_id, r.connection_id, r.title_id, r.work_id, r.episodes, r.seasons,
+           max(CASE i.provider WHEN 'tmdb' THEN i.value END) AS tmdb,
+           max(CASE i.provider WHEN 'tvdb' THEN i.value END) AS tvdb,
+           max(CASE i.provider WHEN 'imdb' THEN i.value END) AS imdb
+    FROM requests r
+    LEFT JOIN work_ids i ON i.work_id = r.work_id
+    WHERE EXISTS (SELECT 1 FROM connections c WHERE c.id = r.connection_id)
+    GROUP BY r.id;
+
 CREATE TRIGGER requests_released_with_profile BEFORE DELETE ON profiles
 BEGIN
     INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)
-        SELECT r.connection_id, r.title_id, r.work_id, r.episodes, r.seasons,
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'tmdb'),
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'tvdb'),
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'imdb')
-        FROM requests r
-        WHERE r.profile_id = old.id AND EXISTS (SELECT 1 FROM connections c WHERE c.id = r.connection_id);
+        SELECT connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb
+        FROM requests_to_release WHERE profile_id = old.id;
 END;
 
 CREATE TRIGGER requests_released_with_library BEFORE DELETE ON libraries
 BEGIN
     INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)
-        SELECT r.connection_id, r.title_id, r.work_id, r.episodes, r.seasons,
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'tmdb'),
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'tvdb'),
-               (SELECT value FROM work_ids WHERE work_id = r.work_id AND provider = 'imdb')
-        FROM requests r
-        WHERE r.library_id = old.id AND EXISTS (SELECT 1 FROM connections c WHERE c.id = r.connection_id);
+        SELECT connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb
+        FROM requests_to_release WHERE library_id = old.id;
 END;
 
 -- As 20270603000000's, and a request merged into another keeps the
@@ -80,9 +87,7 @@ BEGIN
                        ELSE (SELECT json_group_array(v) FROM (
                                  SELECT value AS v FROM json_each(COALESCE(requests.seasons, '[]'))
                                  UNION SELECT value FROM json_each(COALESCE(r.seasons, '[]')) ORDER BY 1)) END,
-        coming_since = CASE WHEN requests.coming_since IS NULL THEN r.coming_since
-                            WHEN r.coming_since IS NULL THEN requests.coming_since
-                            ELSE min(requests.coming_since, r.coming_since) END,
+        coming_since = COALESCE(min(requests.coming_since, r.coming_since), requests.coming_since, r.coming_since),
         title_id = COALESCE(requests.title_id, r.title_id)
         FROM requests AS r
         WHERE r.work_id = old.id AND requests.profile_id = r.profile_id AND requests.library_id = r.library_id

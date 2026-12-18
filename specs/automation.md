@@ -338,6 +338,8 @@ What building phase 7's requests settled, beyond the above:
   asks for is unmonitored, never what was monitored before any request.
   That happens at its connection's next read, which the deletion
   prompts; one whose service is down then is undone at a later read.
+  Several at once (a library deleted) are found in one list of the
+  service's titles, not one call each.
 - **A work merged** into another takes its requests with it, placed in
   their libraries; a profile's request meeting its own of the other work
   joins it.

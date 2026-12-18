@@ -422,7 +422,7 @@ impl Automation {
             return Ok(());
         }
         let catalog = &self.inner.catalog;
-        for request in catalog.requests(None, None).await? {
+        for request in catalog.requests(None).await? {
             if request.connection != connection {
                 continue;
             }

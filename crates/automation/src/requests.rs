@@ -522,7 +522,7 @@ impl Automation {
 
     /// A profile's requests (`Some`), or everyone's.
     pub async fn requests(&self, profile: Option<Uuid>) -> Result<Vec<RequestRow>, AutomationError> {
-        Ok(self.inner.catalog.requests(profile, None).await?)
+        Ok(self.inner.catalog.requests(profile).await?)
     }
 
     /// Removes a request: whoever made it (`asker`), or an administrator
@@ -644,9 +644,29 @@ impl Automation {
             return Ok(());
         }
         let _sending = self.hold(connection).await;
+        // Many at once (a library gone) are looked for in one list of
+        // what the service has, not one call each.
+        let listed = if released.len() > 1 {
+            match fulfiller.titles().await {
+                Ok(listed) => listed,
+                Err(err) => return Err(self.refused(connection, err).await),
+            }
+        } else {
+            Vec::new()
+        };
         for gone in released {
             let ids = TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() };
-            let found = if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() {
+            let known = |t: &&Title| match gone.title {
+                Some(id) => t.id == id,
+                None => {
+                    (ids.tmdb.is_some() && t.ids.tmdb == ids.tmdb)
+                        || (ids.tvdb.is_some() && t.ids.tvdb == ids.tvdb)
+                        || (ids.imdb.is_some() && t.ids.imdb == ids.imdb)
+                }
+            };
+            let found = if let Some(title) = listed.iter().find(known) {
+                Some(title.clone())
+            } else if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() {
                 None
             } else {
                 match fulfiller.title(&ids).await {
