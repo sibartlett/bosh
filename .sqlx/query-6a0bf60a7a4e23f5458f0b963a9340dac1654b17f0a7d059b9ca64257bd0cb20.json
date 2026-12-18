@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM my_list_titles WHERE profile_id = ?1 AND kind = ?2 AND tmdb = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6a0bf60a7a4e23f5458f0b963a9340dac1654b17f0a7d059b9ca64257bd0cb20"
+}

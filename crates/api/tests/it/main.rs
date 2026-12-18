@@ -25,6 +25,7 @@ mod logos;
 mod logs;
 mod moving_in;
 mod my_list;
+mod not_here;
 mod paging;
 mod people;
 mod places;

@@ -161,6 +161,7 @@ async fn a_works_related_works_are_tmdbs_here_in_its_order_as_cards() {
     let related = Related {
         recommended: vec!["1538".into(), "603".into()],
         similar: vec!["329865".into(), "348".into(), "1538".into()],
+        titles: Vec::new(),
     };
     let asked = WithoutRelated { id: heat, kind: "movie".into(), value: "949".into() };
     assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);

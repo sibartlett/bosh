@@ -26,7 +26,7 @@ use crate::works::internal;
 pub(crate) struct ListChange {
     /// In it, or not. A work already so is left as it is, keeping when it
     /// was added.
-    listed: bool,
+    pub(crate) listed: bool,
 }
 
 /// Whether a work is in the profile's My List, after a change.
@@ -35,6 +35,12 @@ pub(crate) struct ListState {
     listed: bool,
     /// As it was before: what Undo sends.
     was_listed: bool,
+}
+
+impl ListState {
+    pub(crate) fn new(changed: catalog::ListChanged) -> Self {
+        Self { listed: changed.now, was_listed: changed.was }
+    }
 }
 
 /// Puts a work in the signed-in profile's My List, or takes it out. Only
@@ -75,7 +81,7 @@ pub(crate) async fn set_listed(
         return *response;
     }
     match state.catalog.set_listed(viewer.profile, work, request.listed).await {
-        Ok(Some(changed)) => Json(ListState { listed: changed.now, was_listed: changed.was }).into_response(),
+        Ok(Some(changed)) => Json(ListState::new(changed)).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -168,6 +174,12 @@ pub(crate) struct MyList {
     next: Option<String>,
     /// Every work in it the profile sees.
     total: i64,
+    /// Titles that aren't here in it, the latest added first, on the
+    /// first page, for a profile shown them
+    /// (automation.md#titles-that-arent-here); one that's arrived is its
+    /// work among `items`. Not counted in `total`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_here: Vec<crate::not_here::NotHereCard>,
 }
 
 /// The signed-in profile's My List, the latest added first, a page at a
@@ -203,15 +215,26 @@ pub(crate) async fn list(
         Err(response) => return *response,
     };
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
+    let first = after.is_none();
     let page = match state.catalog.my_list(&effective.access, viewer.profile, after, limit, true).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
+    };
+    // Kept for a profile no longer shown them, but not listed.
+    let not_here = if first && crate::not_here::shown_beside(&state, &viewer, &effective.access).await {
+        match state.catalog.listed_titles(viewer.profile).await {
+            Ok(titles) => titles.into_iter().map(crate::not_here::card).collect(),
+            Err(err) => return internal(&err),
+        }
+    } else {
+        Vec::new()
     };
     match cards(&state, viewer.profile, &effective.access, page.items, false).await {
         Ok(items) => Json(MyList {
             items,
             next: page.next.map(|(at, id)| paging::write_keys(id, &at)),
             total: page.total.unwrap_or_default(),
+            not_here,
         })
         .into_response(),
         Err(err) => internal(&err),

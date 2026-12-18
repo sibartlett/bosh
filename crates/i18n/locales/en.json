@@ -260,6 +260,7 @@
       "tooManyLabels": "A work can have at most 50 labels.",
       "wantState": "That isn't a want's state.",
       "notListable": "My List holds movies and shows, not a season, an episode or an extra.",
+      "myListFull": "My List holds at most 500 titles that aren't here. Take some out first.",
       "rating": "A rating is a whole number from 1 to 10."
     },
     "rules": {
@@ -874,6 +875,13 @@
   "related": {
     "badQuery": "`limit` must be a number from 1 to 60."
   },
+  "notHere": {
+    "notShown": "Titles that aren't here aren't shown to this profile.",
+    "badQuery": "`q` is what to find, from 1 to 200 characters.",
+    "noTmdb": "There's no TMDB connection to ask. Add one in Connections.",
+    "tmdbUnreachable": "TMDB can't be reached now. Try again in a moment.",
+    "here": "That title is here: open it instead."
+  },
   "boxSets": {
     "unreadable": "Box sets couldn't be read or written.",
     "notAChange": "The body isn't a change to a box set.",
@@ -981,6 +989,10 @@
       "refusedThere": "It was refused there.",
       "episodes": "Episodes are all or coming.",
       "noWork": "Pick what to request.",
+      "noKind": "Say whether it's a movie or a show.",
+      "kind": "A title is a movie or a show.",
+      "tmdb": "That isn't a TMDB id.",
+      "workAndTmdb": "Request a work here or a title that isn't, not both.",
       "limit": "Ask for 1 to 1000.",
       "libraryKind": "Only a movies or shows library takes requests.",
       "connection": "Pick a Radarr connection for movies, or Sonarr for shows, that takes requests.",

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM my_list_titles WHERE profile_id = ?1 AND kind = ?2 AND tmdb = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "65a17e8c820fe6b38c1d2e7ff33b1906c1d61f9d0c2710c8838c9b2df5e29d20"
+}

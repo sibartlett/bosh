@@ -1033,7 +1033,11 @@ async fn want_for(
 
 /// Puts `work` (a movie or a show) in `library`, if it isn't there: a row
 /// with no copies, kept while a request asks for it there.
-async fn place(tx: &mut Transaction<'static, Sqlite>, work: Uuid, library: Uuid) -> Result<(), CatalogError> {
+pub(crate) async fn place(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    library: Uuid,
+) -> Result<(), CatalogError> {
     sqlx::query!(
         "INSERT OR IGNORE INTO library_works (library_id, work_id, parent_id, root_id, kind)
          SELECT ?2, id, parent_id, root_id, kind FROM works WHERE id = ?1",

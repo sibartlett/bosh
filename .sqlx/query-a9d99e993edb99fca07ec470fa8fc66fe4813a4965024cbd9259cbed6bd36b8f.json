@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"work!: Uuid\" FROM work_ids WHERE provider = 'tmdb' AND kind = ?1 AND value = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a9d99e993edb99fca07ec470fa8fc66fe4813a4965024cbd9259cbed6bd36b8f"
+}

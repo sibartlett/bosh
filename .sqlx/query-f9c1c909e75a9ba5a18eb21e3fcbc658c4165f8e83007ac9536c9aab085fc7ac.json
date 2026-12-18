@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM person_titles WHERE person_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f9c1c909e75a9ba5a18eb21e3fcbc658c4165f8e83007ac9536c9aab085fc7ac"
+}

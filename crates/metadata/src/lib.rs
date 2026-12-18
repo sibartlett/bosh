@@ -39,6 +39,7 @@ pub mod blobs;
 pub mod box_sets;
 pub mod cover;
 pub mod fix;
+pub mod not_here;
 pub mod people;
 pub mod picture;
 pub mod plate;
@@ -266,6 +267,10 @@ impl Matcher {
         if matched.changes() > before {
             matched.libraries.insert(library);
             self.announcer.send(WorksChange::Library(library));
+        }
+        // Titles in My List that the works matched now are.
+        if let Err(err) = self.catalog.tell_my_list_moves().await {
+            tracing::warn!("My List's titles that arrived can't be told: {err}");
         }
         result
     }

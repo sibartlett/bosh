@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM person_titles WHERE person_id IN\n                 (SELECT id FROM people WHERE titles_fetched IS NOT NULL AND titles_fetched < ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d198448a505028047357423e10f2492cd4df5efd46d92d3f9f593340211b5b8f"
+}

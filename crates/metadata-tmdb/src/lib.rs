@@ -4,7 +4,9 @@
 //! ratings, pictures, and the titles TMDB recommends with it and finds
 //! similar (`append_to_response`); a show's seasons, with
 //! their episodes, up to twenty a call, appended to the show's own answer;
-//! a person on their own.
+//! a person on their own, or with their movies and shows appended. For
+//! titles the server doesn't have (automation.md#titles-that-arent-here):
+//! a search of movies and shows at once, and a title's own details.
 //!
 //! A connection takes one secret, the owner's API key: TMDB's v3 key (sent
 //! as `api_key`) or its v4 read access token (sent as a bearer token).
@@ -31,12 +33,13 @@ use integrations::{
 };
 use metadata_api::{
     BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
-    MovieCandidate, MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, RELATED_AT_MOST, Related, Season,
-    Show, TEXT_AT_MOST, bounded,
+    MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture, ProviderError,
+    RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
 use serde::Deserialize;
+use serde_json::Value;
 use url::Url;
 
 /// Where TMDB's API is.
@@ -57,6 +60,12 @@ const MOVIE_AT_MOST: usize = 8 * 1024 * 1024;
 /// The most seasons asked for in one call: TMDB appends at most 20
 /// answers to one.
 const SEASONS_A_CALL: usize = 20;
+/// The size a title that isn't here has its poster fetched at, as a work's
+/// is.
+const TITLE_POSTER: &str = "w780";
+/// TMDB's genres of shows that aren't a person's work, but their guest
+/// spots: talk shows and news.
+const CHAT_GENRES: [u64; 2] = [10767, 10763];
 /// How long one call to TMDB may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -531,7 +540,12 @@ impl MetadataProvider for Client {
 
     /// The movie or show asked for with only its lists appended: its own
     /// details are a few KiB.
-    fn related<'a>(&'a self, kind: &'a str, id: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Related>>> {
+    fn related<'a>(
+        &'a self,
+        kind: &'a str,
+        id: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Option<Related>>> {
         Box::pin(async move {
             let path = match kind {
                 "movie" => "movie",
@@ -541,9 +555,9 @@ impl MetadataProvider for Client {
             if !is_id(id) {
                 return Ok(None);
             }
-            let query = [("append_to_response", "recommendations,similar")];
+            let query = [("append_to_response", "recommendations,similar"), ("language", language)];
             let found: Option<Appended> = self.get_json(&[path, id], &query).await?;
-            Ok(found.map(|found| related(found.recommendations, found.similar).unwrap_or_default()))
+            Ok(found.map(|found| related(kind_of(path), found.recommendations, found.similar).unwrap_or_default()))
         })
     }
 
@@ -576,8 +590,210 @@ impl MetadataProvider for Client {
         })
     }
 
+    /// TMDB's search of movies, shows and people at once (`search/multi`),
+    /// its people left out.
+    fn search_titles<'a>(
+        &'a self,
+        query: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Vec<TitleFound>>> {
+        Box::pin(async move {
+            let Some(query) = bounded(query, TEXT_AT_MOST) else {
+                return Ok(Vec::new());
+            };
+            let asked = [("query", query.as_str()), ("include_adult", "false"), ("language", language)];
+            let page: Option<ListPage> = self.get_json(&["search", "multi"], &asked).await?;
+            let mut found: Vec<TitleFound> = Vec::new();
+            for title in page.into_iter().flat_map(|p| p.results).filter_map(|entry| listed_title(&entry, None)) {
+                if !found.iter().any(|f| f.kind == title.kind && f.id == title.id) {
+                    found.push(title);
+                }
+            }
+            Ok(found)
+        })
+    }
+
+    fn title<'a>(
+        &'a self,
+        kind: &'a str,
+        id: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Option<TitleFound>>> {
+        Box::pin(async move {
+            let path = match kind {
+                "movie" => "movie",
+                "show" => "tv",
+                _ => return Ok(None),
+            };
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let found: Option<Value> = self.get_json(&[path, id], &[("language", language)]).await?;
+            let Some(found) = found else { return Ok(None) };
+            // One without a title, or an adult one, isn't shown.
+            let Some(mut title) = listed_title(&found, Some(kind_of(path))) else { return Ok(None) };
+            if title.kind == "show" {
+                let mut seasons: Vec<u32> = found
+                    .get("seasons")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s.get("season_number")?.as_u64())
+                    .filter_map(|n| u32::try_from(n).ok())
+                    .filter(|n| *n > 0)
+                    .collect();
+                seasons.sort_unstable();
+                seasons.dedup();
+                seasons.truncate(SEASONS_AT_MOST);
+                title.seasons = Some(seasons);
+            }
+            Ok(Some(title))
+        })
+    }
+
+    /// The person with their `combined_credits` appended.
+    fn person_with_titles<'a>(
+        &'a self,
+        id: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Option<metadata_api::PersonWithTitles>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let query = [("language", language), ("append_to_response", "combined_credits")];
+            let found: Option<TmdbPersonWithTitles> =
+                self.get_json_up_to(&["person", id], &query, MOVIE_AT_MOST).await?;
+            Ok(found.map(|found| {
+                let titles = found.combined_credits.map(CombinedCredits::into_titles).unwrap_or_default();
+                (found.person.into_person(), titles)
+            }))
+        })
+    }
+
     fn small_picture(&self, file: &str) -> Option<String> {
         small_picture(file)
+    }
+}
+
+/// Bosh's kind of what's at TMDB's `path` (`movie`, `tv`).
+fn kind_of(path: &str) -> &'static str {
+    if path == "tv" { "show" } else { "movie" }
+}
+
+/// A page of what TMDB lists (a search's results), each entry read on its
+/// own ([`listed_title`]).
+#[derive(Deserialize)]
+struct ListPage {
+    #[serde(default)]
+    results: Vec<Value>,
+}
+
+/// A movie or show as one of TMDB's lists gives it (a search's result, a
+/// recommendation, a person's credit), or its own details: `kind` where
+/// the entry doesn't say (`media_type`). Read field by field, so an entry
+/// with a field that isn't what it should be is passed over alone; so is
+/// a person, an adult title, or one without an id or a title.
+fn listed_title(entry: &Value, kind: Option<&'static str>) -> Option<TitleFound> {
+    let kind = match entry.get("media_type").and_then(Value::as_str) {
+        Some("movie") => "movie",
+        Some("tv") => "show",
+        Some(_) => return None,
+        None => kind?,
+    };
+    if entry.get("adult").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let id = entry.get("id")?.as_u64()?.to_string();
+    let text = |name: &str| entry.get(name).and_then(Value::as_str);
+    let (title, original, date) = match kind {
+        "movie" => ("title", "original_title", "release_date"),
+        _ => ("name", "original_name", "first_air_date"),
+    };
+    let title = text(title)
+        .and_then(|t| bounded(t, TEXT_AT_MOST))
+        .or_else(|| text(original).and_then(|t| bounded(t, TEXT_AT_MOST)))?;
+    let date = text(date).filter(|d| d.len() == 10 && year_of(d).is_some()).map(str::to_owned);
+    Some(TitleFound {
+        kind,
+        id,
+        title,
+        year: date.as_deref().and_then(year_of),
+        date,
+        overview: text("overview").and_then(|o| bounded(o, LONG_TEXT_AT_MOST)),
+        poster: text("poster_path").filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{TITLE_POSTER}{p}")),
+        seasons: None,
+    })
+}
+
+/// A person with their credits appended.
+#[derive(Deserialize)]
+struct TmdbPersonWithTitles {
+    #[serde(flatten)]
+    person: TmdbPerson,
+    #[serde(default)]
+    combined_credits: Option<CombinedCredits>,
+}
+
+/// A person's credits in movies and shows, each entry read on its own.
+#[derive(Deserialize, Default)]
+struct CombinedCredits {
+    #[serde(default)]
+    cast: Vec<Value>,
+    #[serde(default)]
+    crew: Vec<Value>,
+}
+
+impl CombinedCredits {
+    /// Their parts, cast first then crew in the jobs a work's page shows,
+    /// each part once, in at most [`PERSON_TITLES_AT_MOST`] titles; a
+    /// talk show's or the news's guest spot isn't their work.
+    fn into_titles(self) -> Vec<PersonTitle> {
+        let mut parts: Vec<PersonTitle> = Vec::new();
+        let cast = self.cast.into_iter().map(|entry| (Some("cast"), entry));
+        let crew = self.crew.into_iter().map(|entry| {
+            let role = entry.get("job").and_then(Value::as_str).and_then(crew_role);
+            (role, entry)
+        });
+        for (role, entry) in cast.chain(crew) {
+            let Some(role) = role else { continue };
+            let chat = entry
+                .get("genre_ids")
+                .and_then(Value::as_array)
+                .is_some_and(|genres| genres.iter().filter_map(Value::as_u64).any(|g| CHAT_GENRES.contains(&g)));
+            if chat {
+                continue;
+            }
+            let Some(title) = listed_title(&entry, None) else { continue };
+            let character = (role == "cast")
+                .then(|| entry.get("character").and_then(Value::as_str).and_then(|c| bounded(c, TEXT_AT_MOST)))
+                .flatten();
+            let same = |p: &PersonTitle| {
+                p.title.kind == title.kind && p.title.id == title.id && p.role == role && p.character == character
+            };
+            if !parts.iter().any(same) {
+                parts.push(PersonTitle { title, role, character });
+            }
+        }
+        // The newest titles, where there are more than are kept: TMDB's
+        // order isn't by date. Undated ones last.
+        let mut titles: Vec<(&str, &str, Option<&str>)> = Vec::new();
+        for p in &parts {
+            if !titles.iter().any(|(kind, id, _)| *kind == p.title.kind && *id == p.title.id) {
+                titles.push((p.title.kind, &p.title.id, p.title.date.as_deref()));
+            }
+        }
+        if titles.len() <= PERSON_TITLES_AT_MOST {
+            return parts;
+        }
+        titles.sort_by(|a, b| b.2.is_some().cmp(&a.2.is_some()).then(b.2.cmp(&a.2)));
+        let kept: Vec<(String, String)> = titles
+            .into_iter()
+            .take(PERSON_TITLES_AT_MOST)
+            .map(|(kind, id, _)| (kind.to_owned(), id.to_owned()))
+            .collect();
+        parts.retain(|p| kept.iter().any(|(kind, id)| kind == p.title.kind && *id == p.title.id));
+        parts
     }
 }
 
@@ -701,19 +917,12 @@ struct TmdbMovie {
 }
 
 /// A page of the works TMDB relates one to (`recommendations`, `similar`),
-/// as appended: only their ids are read. An entry without a number for
-/// one is passed over.
+/// as appended, each entry read on its own: an entry without a number
+/// for its id is passed over.
 #[derive(Deserialize, Default)]
 pub(crate) struct RelatedPage {
     #[serde(default)]
-    results: Vec<RelatedEntry>,
-}
-
-/// An entry of a [`RelatedPage`]: its id only, the rest passed over unread.
-#[derive(Deserialize)]
-struct RelatedEntry {
-    #[serde(default)]
-    id: Option<serde_json::Value>,
+    results: Vec<Value>,
 }
 
 /// A movie or show with only its lists appended
@@ -726,15 +935,25 @@ struct Appended {
     similar: Option<RelatedPage>,
 }
 
-/// The works TMDB relates one to, each once, in its order, at most
-/// [`RELATED_AT_MOST`] of each; `None` when neither list was answered.
-pub(crate) fn related(recommendations: Option<RelatedPage>, similar: Option<RelatedPage>) -> Option<Related> {
+/// The works TMDB relates a movie or show (`kind`) to, each once, in its
+/// order, at most [`RELATED_AT_MOST`] of each, with what the
+/// recommendations say of each of their titles of its kind; `None` when
+/// neither list was answered.
+pub(crate) fn related(
+    kind: &'static str,
+    recommendations: Option<RelatedPage>,
+    similar: Option<RelatedPage>,
+) -> Option<Related> {
     if recommendations.is_none() && similar.is_none() {
         return None;
     }
-    let ids = |page: Option<RelatedPage>| {
+    // A recommendation for adults is left out, as its reference would be:
+    // it's never wanted as one missing.
+    let ids = |page: &Option<RelatedPage>, recommended: bool| {
         let mut ids: Vec<String> = Vec::new();
-        for id in page.into_iter().flat_map(|p| p.results).filter_map(|entry| entry.id?.as_u64()) {
+        let entries = page.iter().flat_map(|p| &p.results);
+        let entries = entries.filter(|entry| !recommended || entry.get("adult").and_then(Value::as_bool) != Some(true));
+        for id in entries.filter_map(|entry| entry.get("id")?.as_u64()) {
             let id = id.to_string();
             if ids.len() < RELATED_AT_MOST && !ids.contains(&id) {
                 ids.push(id);
@@ -742,7 +961,15 @@ pub(crate) fn related(recommendations: Option<RelatedPage>, similar: Option<Rela
         }
         ids
     };
-    Some(Related { recommended: ids(recommendations), similar: ids(similar) })
+    let recommended = ids(&recommendations, true);
+    let mut recommended_titles: Vec<TitleFound> = Vec::new();
+    for title in recommendations.iter().flat_map(|p| &p.results).filter_map(|entry| listed_title(entry, Some(kind))) {
+        if title.kind == kind && recommended.contains(&title.id) && !recommended_titles.iter().any(|t| t.id == title.id)
+        {
+            recommended_titles.push(title);
+        }
+    }
+    Some(Related { recommended, similar: ids(&similar, false), recommended_titles })
 }
 
 /// A collection (a box set) as `/collection/{id}` gives it.
@@ -1087,7 +1314,7 @@ impl TmdbMovie {
                 let name = c.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST))?;
                 Some((c.id.to_string(), name))
             }),
-            related: related(self.recommendations, self.similar),
+            related: related("movie", self.recommendations, self.similar),
         }
     }
 }
@@ -1227,6 +1454,45 @@ fn image_language(code: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recommendation_for_adults_isnt_one() {
+        let page = |results: Value| Some(RelatedPage { results: serde_json::from_value(results).unwrap() });
+        // Held apart, as the check for words in a settings schema reads a
+        // quoted title as one.
+        let (one, two) = ("One", "Two");
+        let found = related(
+            "movie",
+            page(serde_json::json!([{"id": 1, "title": one}, {"id": 2, "title": two, "adult": true}, {"id": 3}])),
+            page(serde_json::json!([{"id": 2, "adult": true}])),
+        )
+        .unwrap();
+        assert_eq!((found.recommended, found.similar), (vec!["1".to_owned(), "3".to_owned()], vec!["2".to_owned()]));
+        assert_eq!(found.recommended_titles.len(), 1);
+    }
+
+    #[test]
+    fn a_persons_guest_spots_on_talk_shows_and_the_news_arent_their_work() {
+        // Titles as variables: a settings schema's check reads quoted ones
+        // in this file as words.
+        let (adult, no_id, kept) = ("Adult", "No id", "Kept");
+        let credits: CombinedCredits = serde_json::from_value(serde_json::json!({
+            "cast": [
+                {"id": 1, "media_type": "tv", "name": "Late Night", "genre_ids": [10767], "character": "Self"},
+                {"id": 2, "media_type": "tv", "name": "The News", "genre_ids": [10763, 99], "character": "Self"},
+                {"id": 3, "media_type": "tv", "name": "A Drama", "genre_ids": [18], "character": "Ann"},
+                {"id": 4, "media_type": "movie", "title": adult, "adult": true},
+                {"id": "five", "media_type": "movie", "title": no_id},
+                {"id": 6, "media_type": "movie", "title": 7},
+                {"id": 8, "media_type": "movie", "title": kept, "release_date": "2001-02-03", "genre_ids": "odd"},
+            ],
+            "crew": [{"id": 3, "media_type": "tv", "name": "A Drama", "job": "Producer"}],
+        }))
+        .unwrap();
+        let titles = credits.into_titles();
+        let parts: Vec<(&str, &str)> = titles.iter().map(|p| (p.title.id.as_str(), p.role)).collect();
+        assert_eq!(parts, [("3", "cast"), ("8", "cast"), ("3", "producer")], "an odd entry is passed over alone");
+    }
 
     #[test]
     fn keys_go_by_their_shape() {

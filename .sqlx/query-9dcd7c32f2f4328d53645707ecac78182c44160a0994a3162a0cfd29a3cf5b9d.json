@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS kept FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "kept",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9dcd7c32f2f4328d53645707ecac78182c44160a0994a3162a0cfd29a3cf5b9d"
+}

@@ -397,7 +397,7 @@ async fn language_of(state: &AppState, library: Option<Uuid>) -> Result<(String,
     Ok((defaults.language, defaults.country))
 }
 
-fn fix_failed(err: &FixError) -> Response {
+pub(crate) fn fix_failed(err: &FixError) -> Response {
     match err {
         FixError::NoProvider => ApiError::new(ErrorCode::Unavailable, "manage.noTmdb").into_response(),
         FixError::Provider(err) => {
@@ -542,7 +542,7 @@ pub(crate) async fn match_work(
 /// may have changed, and once the work is matched or merged, `libraries`
 /// and the library of the work it went into are told, search refreshed,
 /// and the new pictures and people's photos fetched.
-async fn fix_and_tell(
+pub(crate) async fn fix_and_tell(
     state: &AppState,
     work: Uuid,
     alike: &[(Uuid, i64)],

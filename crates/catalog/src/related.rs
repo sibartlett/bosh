@@ -27,6 +27,10 @@ pub struct Related {
     pub recommended: Vec<String>,
     /// What's like it by its genres and keywords (TMDB's `similar`).
     pub similar: Vec<String>,
+    /// What the provider's list of recommendations says of each, kept as
+    /// references for those that aren't here
+    /// (automation.md#titles-that-arent-here).
+    pub titles: Vec<crate::NewTitle>,
 }
 
 /// The most ids each list keeps: a page of TMDB's.
@@ -56,13 +60,17 @@ pub struct WithoutRelated {
 }
 
 /// Writes `related`, from `provider`, as `work`'s lists in place of those
-/// it had, as asked for `now`.
+/// it had, as asked for `now`, and keeps its recommendations' references
+/// as `kept` says; references no one was shown go once they're a week old
+/// ([`crate::not_here::forget_unshown`]), so a library's refreshes don't
+/// pile them up.
 pub(crate) async fn write(
     tx: &mut Tx,
     work: Uuid,
     provider: &str,
     related: &Related,
     now: i64,
+    kept: crate::not_here::Kept,
 ) -> Result<(), CatalogError> {
     sqlx::query!("DELETE FROM work_related WHERE work_id = ?1", work).execute(&mut **tx).await?;
     for (list, ids) in [("recommended", &related.recommended), ("similar", &related.similar)] {
@@ -83,7 +91,34 @@ pub(crate) async fn write(
         }
     }
     sqlx::query!("UPDATE works SET related_fetched = ?2 WHERE id = ?1", work, now).execute(&mut **tx).await?;
+    crate::not_here::keep(tx, &related.titles, now, kept).await?;
+    crate::not_here::forget_unshown(tx, now - crate::TITLES_KEPT_MS).await?;
     Ok(())
+}
+
+/// Whether `work` still has `provider`'s id `value` of its kind, as when
+/// its lists were asked for: and, when `waiting`, is still waiting for
+/// them. Lists written meanwhile (a match, a refresh, a merge) are kept.
+pub(crate) async fn still_asked(
+    tx: &mut Tx,
+    work: Uuid,
+    provider: &str,
+    value: &str,
+    waiting: bool,
+) -> Result<bool, CatalogError> {
+    let found = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!: i64" FROM works w
+           WHERE w.id = ?1 AND (NOT ?4 OR w.related_fetched IS NULL)
+             AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = ?2
+                         AND i.kind = w.kind AND i.value = ?3)"#,
+        work,
+        provider,
+        value,
+        waiting
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(found.is_some())
 }
 
 /// Forgets `work`'s lists, as when it's matched to another work with no
@@ -145,19 +180,8 @@ impl Catalog {
         let mut tx = self.db.write().await?;
         let mut count = 0;
         for (asked, related) in written {
-            let waiting = sqlx::query_scalar!(
-                r#"SELECT 1 AS "one!: i64" FROM works w
-                   WHERE w.id = ?1 AND w.related_fetched IS NULL
-                     AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = ?2
-                                 AND i.kind = w.kind AND i.value = ?3)"#,
-                asked.id,
-                provider,
-                asked.value
-            )
-            .fetch_optional(&mut *tx)
-            .await?;
-            if waiting.is_some() {
-                write(&mut tx, asked.id, provider, related, now).await?;
+            if still_asked(&mut tx, asked.id, provider, &asked.value, true).await? {
+                write(&mut tx, asked.id, provider, related, now, crate::not_here::Kept::Known).await?;
                 count += 1;
             }
         }

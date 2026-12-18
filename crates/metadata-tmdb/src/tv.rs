@@ -273,7 +273,7 @@ impl TmdbShow {
             content_ratings,
             credits,
             seasons,
-            related: crate::related(self.recommendations, self.similar),
+            related: crate::related("show", self.recommendations, self.similar),
         }
     }
 }

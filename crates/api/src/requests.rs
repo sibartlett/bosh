@@ -28,12 +28,18 @@ use crate::{AppState, Viewer};
 /// The most wants one answer lists.
 const WANTS_AT_MOST: u32 = 1000;
 
-/// A request (`POST /requests`): a work here, by its id. A movie, a show
-/// (with `seasons`, or `episodes`), or a show's season.
+/// A request (`POST /requests`): a work here, by its id, or a title that
+/// isn't here, by TMDB's id and its kind. A movie, a show (with `seasons`,
+/// or `episodes`), or a show's season.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RequestBody {
     /// The movie, show or season asked for.
     work: Option<Uuid>,
+    /// Instead of `work`, a title that isn't here: TMDB's id for it, as its
+    /// card gives it (automation.md#titles-that-arent-here).
+    tmdb: Option<String>,
+    /// With `tmdb`: `movie` or `show`.
+    kind: Option<String>,
     /// For a show: the seasons asked for.
     seasons: Option<Vec<u32>>,
     /// For a show, without `seasons`: `all` (the whole show, the default)
@@ -158,15 +164,20 @@ pub(crate) struct WantedQuery {
 /// always, its other profiles never, anyone else by its Wanting limit
 /// (accounts.md#limits).
 async fn may_request(state: &AppState, viewer: &Viewer) -> Result<(), Box<Response>> {
-    let unreadable = |err| Box::new(crate::profile_limits::unreadable(err));
-    let who = state.seer.who(viewer.profile).await.map_err(unreadable)?;
-    let who = limits::Who { admin: viewer.admin, ..who };
-    let own = state.seer.limits().of(viewer.profile).await.map_err(unreadable)?;
-    if limits::may_request(&who, &own) {
+    if may(state, viewer).await? {
         Ok(())
     } else {
         Err(Box::new(ApiError::new(ErrorCode::Forbidden, "requests.notAllowed").into_response()))
     }
+}
+
+/// Whether the viewer may request, as [`may_request`] tells.
+pub(crate) async fn may(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
+    let unreadable = |err| Box::new(crate::profile_limits::unreadable(err));
+    let who = state.seer.who(viewer.profile).await.map_err(unreadable)?;
+    let who = limits::Who { admin: viewer.admin, ..who };
+    let own = state.seer.limits().of(viewer.profile).await.map_err(unreadable)?;
+    Ok(limits::may_request(&who, &own))
 }
 
 fn automation(state: &AppState) -> Result<&::automation::Automation, Box<Response>> {
@@ -194,8 +205,8 @@ fn refused(err: ::automation::RequestError) -> Response {
 }
 
 /// Requests a work: a movie, or a show's seasons, all of it or its coming
-/// episodes. It goes straight to Radarr or Sonarr; asking again for what
-/// failed sends it again.
+/// episodes; or a title that isn't here, by TMDB's id. It goes straight to
+/// Radarr or Sonarr; asking again for what failed sends it again.
 #[utoipa::path(
     post,
     path = "/requests",
@@ -206,11 +217,11 @@ fn refused(err: ::automation::RequestError) -> Response {
         (status = 201, description = "Requested, or the profile's request widened", body = RequestView),
         (status = 400, description = "The body can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "The profile's Wanting limit is off", body = ApiError),
-        (status = 404, description = "No such work the profile sees", body = ApiError),
-        (status = 409, description = "`already_here`: nothing to get, or the profile asked already", body = ApiError),
-        (status = 422, description = "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from), or `no_library`", body = ApiError),
-        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached; `details.connection` names it", body = ApiError),
+        (status = 403, description = "The profile's Wanting limit is off; or, for `tmdb`, the profile isn't shown titles that aren't here", body = ApiError),
+        (status = 404, description = "No such work the profile sees; for `tmdb`, no such title kept, or TMDB no longer has it", body = ApiError),
+        (status = 409, description = "`already_here`: nothing to get, or the profile asked already; for `tmdb`, a work here, which `details.work` names", body = ApiError),
+        (status = 422, description = "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from, `tmdb` without a `kind` of `movie` or `show`, or not an id), or `no_library`", body = ApiError),
+        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -231,14 +242,22 @@ pub(crate) async fn request(
         Some("coming") => Some(::automation::EpisodesAsked::Coming),
         Some(_) => return ApiError::invalid("episodes", "requests.invalid.episodes").into_response(),
     };
-    // A work here, by its id; a title that isn't here comes by its TMDB id
-    // (automation.md#titles-that-arent-here).
-    let ask = match body.work {
-        Some(work) => ::automation::Ask { work, seasons: body.seasons, episodes, library: body.library },
-        None => return ApiError::invalid("work", "requests.invalid.noWork").into_response(),
-    };
     let asker = ::automation::Asker { profile: viewer.profile, access };
-    match automation.request(&asker, &ask).await {
+    // A work here, by its id; a title that isn't here, by TMDB's id
+    // (automation.md#titles-that-arent-here).
+    let requested = match (body.work, body.tmdb) {
+        (Some(_), Some(_)) => return ApiError::invalid("tmdb", "requests.invalid.workAndTmdb").into_response(),
+        (Some(work), None) => {
+            let ask = ::automation::Ask { work, seasons: body.seasons, episodes, library: body.library };
+            automation.request(&asker, &ask).await
+        }
+        (None, Some(tmdb)) => {
+            let title = Title { kind: body.kind, tmdb, seasons: body.seasons, episodes, library: body.library };
+            take!(request_title(&state, &viewer, automation, &asker, title).await)
+        }
+        (None, None) => return ApiError::invalid("work", "requests.invalid.noWork").into_response(),
+    };
+    match requested {
         Ok(made) => {
             let row = match state.catalog.request(made.request).await {
                 Ok(Some(row)) => row,
@@ -255,6 +274,93 @@ pub(crate) async fn request(
         }
         Err(err) => refused(err),
     }
+}
+
+/// A request for a title that isn't here, as asked.
+struct Title {
+    kind: Option<String>,
+    tmdb: String,
+    seasons: Option<Vec<u32>>,
+    episodes: Option<::automation::EpisodesAsked>,
+    library: Option<Uuid>,
+}
+
+/// Requests a title that isn't here (automation.md#titles-that-arent-here).
+/// Refused for a profile not shown such titles before anything is matched
+/// against works, so the answer says nothing of what the server holds;
+/// one that's here answers `already_here` with its work. Else its work is
+/// made from the reference in the library the request goes to, matched to
+/// TMDB's id at once (a show's seasons and episodes with it), and
+/// requested; a request that fails takes back the work it made.
+async fn request_title(
+    state: &AppState,
+    viewer: &Viewer,
+    automation: &::automation::Automation,
+    asker: &::automation::Asker,
+    title: Title,
+) -> Result<Result<::automation::Requested, ::automation::RequestError>, Box<Response>> {
+    let invalid = |field, why| Box::new(ApiError::invalid(field, why).into_response());
+    let Some(kind) = title.kind.as_deref() else { return Err(invalid("kind", "requests.invalid.noKind")) };
+    let goes_to = match kind {
+        "movie" => automation_api::Kind::Movies,
+        "show" => automation_api::Kind::Shows,
+        _ => return Err(invalid("kind", "requests.invalid.kind")),
+    };
+    if !crate::not_here::is_tmdb_id(&title.tmdb) {
+        return Err(invalid("tmdb", "requests.invalid.tmdb"));
+    }
+    if !crate::not_here::shown(state, viewer, &asker.access).await? {
+        return Err(Box::new(ApiError::new(ErrorCode::Forbidden, "notHere.notShown").into_response()));
+    }
+    let failed = |err: &catalog::CatalogError| Box::new(crate::works::internal(err));
+    if let Some(work) = state.catalog.work_by_tmdb(kind, &title.tmdb).await.map_err(|err| failed(&err))? {
+        return Err(Box::new(
+            ApiError::new(ErrorCode::AlreadyHere, "requests.alreadyHere")
+                .with_details(serde_json::json!({ "work": work }))
+                .into_response(),
+        ));
+    }
+    // What a request would refuse anyway, before a work is made for it.
+    if title.seasons.is_some() && title.episodes.is_some() {
+        return Err(invalid("seasons", "requests.invalid.seasonsAndEpisodes"));
+    }
+    if kind == "movie" && (title.seasons.is_some() || title.episodes.is_some()) {
+        return Err(invalid("seasons", "requests.invalid.movieParts"));
+    }
+    if title.seasons.as_ref().is_some_and(|s| s.is_empty() || s.len() > ::automation::SEASONS_AT_MOST) {
+        return Err(invalid("seasons", "requests.invalid.seasons"));
+    }
+    let library = match automation.library_for_title(asker, goes_to, title.library).await {
+        Ok(library) => library,
+        Err(err) => return Ok(Err(err)),
+    };
+    let made = state.catalog.work_for_title(kind, &title.tmdb, library).await.map_err(|err| failed(&err))?;
+    // Not kept: its page, or the card that named it, keeps it first.
+    let Some((work, made)) = made else { return Err(Box::new(ApiError::not_found().into_response())) };
+    let take_back = || async {
+        if made && let Err(err) = automation.take_back_title(work, kind, &title.tmdb).await {
+            tracing::warn!(%work, "a work made for a request that failed can't be taken back: {err}");
+        }
+    };
+    let matched = crate::manage::fix_and_tell(state, work, &[], "tmdb", &title.tmdb, vec![library]).await;
+    let work = match matched.map(|(fixed, _)| fixed) {
+        Ok(metadata::fix::Fixed::Merged { into }) => into,
+        Ok(metadata::fix::Fixed::NotFound) => {
+            take_back().await;
+            return Err(Box::new(ApiError::not_found().into_response()));
+        }
+        Ok(_) => work,
+        Err(err) => {
+            take_back().await;
+            return Err(Box::new(crate::manage::fix_failed(&err)));
+        }
+    };
+    let ask = ::automation::Ask { work, seasons: title.seasons, episodes: title.episodes, library: Some(library) };
+    let requested = automation.request(asker, &ask).await;
+    if requested.is_err() {
+        take_back().await;
+    }
+    Ok(requested)
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`).

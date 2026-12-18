@@ -936,7 +936,7 @@ async fn the_backfill_keeps_lists_written_meanwhile_and_a_failure_ends_only_it()
     // that match wrote stays.
     let asked = s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap();
     assert_eq!(asked.len(), 1);
-    let found = catalog::Related { recommended: vec!["841".into()], similar: Vec::new() };
+    let found = catalog::Related { recommended: vec!["841".into()], similar: Vec::new(), titles: Vec::new() };
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE work_ids SET value = '4000' WHERE work_id = ?1 AND provider = 'tmdb'")
         .bind(heat)

@@ -69,6 +69,7 @@ pub mod moving_in;
 mod my_list;
 mod needs_match;
 mod network;
+mod not_here;
 mod paging;
 mod people;
 mod pictures;
@@ -1061,6 +1062,10 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(people::get))
         .routes(routes!(people::photo))
         .routes(routes!(search::search))
+        .routes(routes!(not_here::search))
+        .routes(routes!(not_here::get))
+        .routes(routes!(not_here::poster))
+        .routes(routes!(not_here::set_listed))
 }
 
 /// Collections, rules' counts and pinned rows; the

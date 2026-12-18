@@ -220,13 +220,7 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]
     // A new cover is when old ones pile up: those no listing has named for
     // a month go, pictures and all.
     match catalog.forget_unseen_covers().await {
-        Ok(gone) => {
-            for old in gone {
-                if let Err(err) = blobs.remove(&old).await {
-                    tracing::warn!("an old cover's picture can't be removed: {err}");
-                }
-            }
-        }
+        Ok(gone) => blobs.remove_all(&gone, "an old cover's picture").await,
         Err(err) => tracing::warn!("old covers can't be forgotten: {err}"),
     }
     Ok(Some(hash))

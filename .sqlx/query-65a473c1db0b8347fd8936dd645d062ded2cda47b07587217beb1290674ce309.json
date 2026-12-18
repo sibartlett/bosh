@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO my_list_titles (profile_id, kind, tmdb, added) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "65a473c1db0b8347fd8936dd645d062ded2cda47b07587217beb1290674ce309"
+}

@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.related_fetched, w.kind AS \"kind!: String\", i.value AS \"value?: String\",\n                      (SELECT json_group_array(r.value) FROM (\n                           SELECT r.value FROM work_related r\n                           WHERE r.work_id = w.id AND r.list = 'recommended' AND r.provider = 'tmdb'\n                             AND NOT EXISTS (SELECT 1 FROM work_ids o WHERE o.provider = 'tmdb' AND o.kind = w.kind\n                                             AND o.value = r.value)\n                           ORDER BY r.position) r) AS \"absent!: String\"\n               FROM works w\n               LEFT JOIN work_ids i ON i.work_id = w.id AND i.provider = 'tmdb' AND i.kind = w.kind\n               WHERE w.id = ?1 AND w.kind IN ('movie', 'show') LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "related_fetched",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "related_fetched"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "value?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "absent!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "33399599df27bac906d22d7d21b52cb3f9b3a65cddbb50ddff4224305dfc8588"
+}

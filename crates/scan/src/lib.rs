@@ -486,6 +486,22 @@ impl Scanner {
         stop: impl Fn() -> bool,
         scanned: &mut Scanned,
     ) -> Result<(), ScanError> {
+        let result = self.scan_location(location, job, stop, scanned).await;
+        // Titles in My List that the works read now are (by their files'
+        // TMDB ids).
+        if let Err(err) = self.catalog.tell_my_list_moves().await {
+            tracing::warn!("My List's titles that arrived can't be told: {err}");
+        }
+        result
+    }
+
+    async fn scan_location(
+        &self,
+        location: Uuid,
+        job: Option<&JobCx>,
+        stop: impl Fn() -> bool,
+        scanned: &mut Scanned,
+    ) -> Result<(), ScanError> {
         let Some(target) = self.catalog.scan_target(location).await? else {
             return Ok(());
         };

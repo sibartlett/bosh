@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.value, p.language FROM people p JOIN person_ids i ON i.person_id = p.id\n               WHERE p.id = ?1 AND i.provider = 'tmdb' AND (p.titles_fetched IS NULL OR p.titles_fetched < ?2)\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "value",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "person_ids",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "language",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "language"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a27ccaa531160e2b13590973fb35369dee2bf54f1306761d084649c8771ffede"
+}

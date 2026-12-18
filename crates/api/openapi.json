@@ -17095,6 +17095,275 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/not-here/{kind}/{tmdb}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A title that isn't here, for its page: fetched from TMDB when it isn't\nkept, or was over a week ago, or a show's seasons aren't known. `409`\nnaming the work when the server has it and the profile sees it.",
+        "operationId": "get_title_not_here",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movie` or `show`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdb",
+            "in": "path",
+            "description": "TMDB's id for it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotHerePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such title for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It's here: `details.work` is its work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "It isn't kept, and TMDB can't be asked now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/not-here/{kind}/{tmdb}/my-list": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Puts a title that isn't here in the signed-in profile's My List, or\ntakes it out. Once it's here, its work is in My List in its place,\nkeeping when it was added. `409` naming the work when it's here already.",
+        "operationId": "set_title_not_here_in_my_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movie` or `show`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdb",
+            "in": "path",
+            "description": "TMDB's id for it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such title for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It's here: `details.work` is its work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "My List holds as many titles that aren't here as it may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/not-here/{kind}/{tmdb}/poster": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A title's poster, as TMDB has it, or made smaller as `width` asks:\nfetched by the server the first time it's asked for, never by the\nbrowser from TMDB.",
+        "operationId": "get_title_not_here_poster",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movie` or `show`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdb",
+            "in": "path",
+            "description": "TMDB's id for it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The poster",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The poster is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such title for the profile, or no poster of it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/notifications/push": {
       "get": {
         "tags": [
@@ -20770,7 +21039,7 @@
         "tags": [
           "automation"
         ],
-        "summary": "Requests a work: a movie, or a show's seasons, all of it or its coming\nepisodes. It goes straight to Radarr or Sonarr; asking again for what\nfailed sends it again.",
+        "summary": "Requests a work: a movie, or a show's seasons, all of it or its coming\nepisodes; or a title that isn't here, by TMDB's id. It goes straight to\nRadarr or Sonarr; asking again for what failed sends it again.",
         "operationId": "request_work",
         "requestBody": {
           "content": {
@@ -20814,7 +21083,7 @@
             }
           },
           "403": {
-            "description": "The profile's Wanting limit is off",
+            "description": "The profile's Wanting limit is off; or, for `tmdb`, the profile isn't shown titles that aren't here",
             "content": {
               "application/json": {
                 "schema": {
@@ -20824,7 +21093,7 @@
             }
           },
           "404": {
-            "description": "No such work the profile sees",
+            "description": "No such work the profile sees; for `tmdb`, no such title kept, or TMDB no longer has it",
             "content": {
               "application/json": {
                 "schema": {
@@ -20834,7 +21103,7 @@
             }
           },
           "409": {
-            "description": "`already_here`: nothing to get, or the profile asked already",
+            "description": "`already_here`: nothing to get, or the profile asked already; for `tmdb`, a work here, which `details.work` names",
             "content": {
               "application/json": {
                 "schema": {
@@ -20844,7 +21113,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from), or `no_library`",
+            "description": "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from, `tmdb` without a `kind` of `movie` or `show`, or not an id), or `no_library`",
             "content": {
               "application/json": {
                 "schema": {
@@ -20854,7 +21123,7 @@
             }
           },
           "503": {
-            "description": "`connection_down`: Radarr or Sonarr can't be reached; `details.connection` names it",
+            "description": "`connection_down`: Radarr or Sonarr can't be reached, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked",
             "content": {
               "application/json": {
                 "schema": {
@@ -21170,6 +21439,79 @@
           },
           "401": {
             "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/search/everywhere": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Search everywhere: movies and shows TMDB finds for `q` that aren't\nhere, in its order. Only now is the query sent to TMDB, once each time;\nthe libraries' own results are `/search`'s.",
+        "operationId": "search_everywhere",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What to find, 1 to 200 characters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What TMDB found that isn't here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotHereList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`q` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile isn't shown titles that aren't here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no TMDB connection, or TMDB can't be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -24814,7 +25156,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Movies like a movie, or shows like a show, that the profile sees, best\nfirst: what TMDB recommends with it that's here, then its similar\ntitles, then the rest by what they share (a collection, people,\ngenres, years). A film's box set is left out, as its page shows it in a\nrow of its own; a hidden one's films rank as any others.",
+        "summary": "Movies like a movie, or shows like a show, that the profile sees, best\nfirst: what TMDB recommends with it that's here, then its similar\ntitles, then the rest by what they share (a collection, people,\ngenres, years). A film's box set is left out, as its page shows it in a\nrow of its own; a hidden one's films rank as any others. For a profile\nshown titles that aren't here, TMDB's recommendations that aren't here\nfollow, apart: kept with the refresh's own call, and asked for again\nwhen shown a week after.",
         "operationId": "list_related_works",
         "parameters": [
           {
@@ -35694,6 +36036,13 @@
             ],
             "description": "Passed as `after`, the next page; none at the end."
           },
+          "not_here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotHereCard"
+            },
+            "description": "Titles that aren't here in it, the latest added first, on the\nfirst page, for a profile shown them\n(automation.md#titles-that-arent-here); one that's arrived is its\nwork among `items`. Not counted in `total`."
+          },
           "total": {
             "type": "integer",
             "format": "int64",
@@ -36187,6 +36536,127 @@
           "start",
           "caught_up"
         ]
+      },
+      "NotHereCard": {
+        "type": "object",
+        "description": "A title that isn't here, as a card shows it: a work's card without the\nlibrary, marked by its kind and TMDB's id.",
+        "required": [
+          "kind",
+          "tmdb",
+          "title"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`movie` or `show`."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotHerePoster",
+                "description": "Its poster, through the server; none when TMDB has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "tmdb": {
+            "type": "string",
+            "description": "TMDB's id for it: its page's address, and what a request names."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "NotHereList": {
+        "type": "object",
+        "description": "Titles that aren't here.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotHereCard"
+            },
+            "description": "In TMDB's order."
+          }
+        }
+      },
+      "NotHerePage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotHereCard"
+          },
+          {
+            "type": "object",
+            "required": [
+              "my_list"
+            ],
+            "properties": {
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its first release, `YYYY-MM-DD`; a show's first episode's."
+              },
+              "my_list": {
+                "type": "boolean",
+                "description": "Whether it's in the profile's My List."
+              },
+              "overview": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seasons": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "description": "A show's seasons, by number, specials left out."
+              }
+            }
+          }
+        ],
+        "description": "A title that isn't here, as its page shows it."
+      },
+      "NotHerePoster": {
+        "type": "object",
+        "description": "Where a title's poster is, through the server.",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to fetch it; with `v` once it's been fetched, kept a year."
+          },
+          "hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its SHA-256, once it's been fetched."
+          }
+        }
       },
       "NotKept": {
         "type": "object",
@@ -36898,6 +37368,13 @@
           "name": {
             "type": "string"
           },
+          "not_here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonTitleInfo"
+            },
+            "description": "Their other work, titles that aren't here, newest first, each with\ntheir part, for a profile shown them\n(automation.md#titles-that-arent-here)."
+          },
           "photo": {
             "oneOf": [
               {
@@ -37130,6 +37607,26 @@
           "incomplete",
           "left_out"
         ]
+      },
+      "PersonTitleInfo": {
+        "type": "object",
+        "description": "A title that isn't here a person is credited in, and their part in it.",
+        "required": [
+          "title",
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleInfo"
+            },
+            "description": "Their roles in it, cast first."
+          },
+          "title": {
+            "$ref": "#/components/schemas/NotHereCard"
+          }
+        }
       },
       "PersonWorkInfo": {
         "type": "object",
@@ -40990,6 +41487,13 @@
               "$ref": "#/components/schemas/WorkInfo"
             },
             "description": "The best first; none for a work that isn't a movie or a show."
+          },
+          "not_here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotHereCard"
+            },
+            "description": "TMDB's recommendations that aren't here, in its order, after the\nranking and apart from it, for a profile shown them\n(automation.md#titles-that-arent-here); at most `limit`."
           }
         }
       },
@@ -41566,7 +42070,7 @@
       },
       "RequestBody": {
         "type": "object",
-        "description": "A request (`POST /requests`): a work here, by its id. A movie, a show\n(with `seasons`, or `episodes`), or a show's season.",
+        "description": "A request (`POST /requests`): a work here, by its id, or a title that\nisn't here, by TMDB's id and its kind. A movie, a show (with `seasons`,\nor `episodes`), or a show's season.",
         "properties": {
           "episodes": {
             "type": [
@@ -41574,6 +42078,13 @@
               "null"
             ],
             "description": "For a show, without `seasons`: `all` (the whole show, the default)\nor `coming` (only episodes still to air)."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `tmdb`: `movie` or `show`."
           },
           "library": {
             "type": [
@@ -41594,6 +42105,13 @@
               "minimum": 0
             },
             "description": "For a show: the seasons asked for."
+          },
+          "tmdb": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Instead of `work`, a title that isn't here: TMDB's id for it, as its\ncard gives it (automation.md#titles-that-arent-here)."
           },
           "work": {
             "type": [

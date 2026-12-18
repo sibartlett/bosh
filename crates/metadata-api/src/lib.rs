@@ -39,6 +39,9 @@ pub const SEASONS_AT_MOST: usize = 100;
 pub const EPISODES_AT_MOST: usize = 500;
 /// The most guest stars an episode's credits keep.
 pub const GUESTS_AT_MOST: usize = 20;
+/// The most titles a person's other credits keep: a long career's films
+/// and shows, past their guest spots.
+pub const PERSON_TITLES_AT_MOST: usize = 300;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
@@ -183,6 +186,41 @@ pub struct Related {
     pub recommended: Vec<String>,
     /// What's like it by its genres and keywords (TMDB's `similar`).
     pub similar: Vec<String>,
+    /// What the list of recommendations says of each, in its order: kept
+    /// for those that aren't here, at no further call
+    /// (automation.md#titles-that-arent-here).
+    pub recommended_titles: Vec<TitleFound>,
+}
+
+/// A movie or show as one of the provider's lists gives it (a search's
+/// result, a recommendation, a person's credit): enough to show it, for
+/// a title the server doesn't have (automation.md#titles-that-arent-here).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleFound {
+    /// `movie` or `show`.
+    pub kind: &'static str,
+    /// The provider's own id for it.
+    pub id: String,
+    pub title: String,
+    /// Its first release, `YYYY-MM-DD`; a show's first episode's.
+    pub date: Option<String>,
+    pub year: Option<i32>,
+    pub overview: Option<String>,
+    /// Where its poster is, at the size the server serves from.
+    pub poster: Option<String>,
+    /// A show's seasons by number, specials (`0`) left out: only from
+    /// [`MetadataProvider::title`], which asks for the show itself.
+    pub seasons: Option<Vec<u32>>,
+}
+
+/// A person's part in a title, as their own credits list it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonTitle {
+    pub title: TitleFound,
+    /// `cast`, `director`, `writer`, `producer`, `composer` or `creator`.
+    pub role: &'static str,
+    /// Whom they play, for cast.
+    pub character: Option<String>,
 }
 
 /// A box set (a film series) as the provider lists it, in the language
@@ -349,11 +387,40 @@ pub trait MetadataProvider: Send + Sync {
 
     /// What the provider relates the movie (`kind` `movie`) or show
     /// (`show`) with its own `id` to, on its own: for works matched before
-    /// [`Movie::related`] and [`Show::related`] were kept. `None` if it has
-    /// no such work, or keeps no such lists.
-    fn related<'a>(&'a self, kind: &'a str, id: &'a str) -> BoxFuture<'a, Result<Option<Related>>> {
-        let _ = (kind, id);
+    /// [`Movie::related`] and [`Show::related`] were kept, or asked again;
+    /// the recommendations' titles in `language`. `None` if it has no such
+    /// work, or keeps no such lists.
+    fn related<'a>(&'a self, kind: &'a str, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Related>>> {
+        let _ = (kind, id, language);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Movies and shows `query` names, as the provider ranks them, at most
+    /// a page of them, in `language`: one request (Search everywhere,
+    /// automation.md#titles-that-arent-here). None from a provider that
+    /// can't search both at once.
+    fn search_titles<'a>(&'a self, query: &'a str, language: &'a str) -> BoxFuture<'a, Result<Vec<TitleFound>>> {
+        let _ = (query, language);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The movie (`kind` `movie`) or show (`show`) with the provider's own
+    /// `id`, as a page shows a title that isn't here: its own details,
+    /// nothing appended. `None` if it has none.
+    fn title<'a>(&'a self, kind: &'a str, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<TitleFound>>> {
+        let _ = (kind, id, language);
+        Box::pin(async { Ok(None) })
+    }
+
+    /// The person with the provider's own `id`, with the movies and shows
+    /// they're credited in, in one request; `None` if it has none. A
+    /// provider that can't answer both at once gives the person alone.
+    fn person_with_titles<'a>(
+        &'a self,
+        id: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PersonWithTitles>>> {
+        Box::pin(async move { Ok(self.person(id, language).await?.map(|person| (person, Vec::new()))) })
     }
 
     /// Where the provider keeps the picture named `file` (the last part of
@@ -361,6 +428,9 @@ pub trait MetadataProvider: Send + Sync {
     /// candidates; `None` for a name it doesn't give.
     fn small_picture(&self, file: &str) -> Option<String>;
 }
+
+/// A person, with the movies and shows they're credited in.
+pub type PersonWithTitles = (Person, Vec<PersonTitle>);
 
 /// The name a picture's address ends in: what
 /// [`MetadataProvider::small_picture`] takes.

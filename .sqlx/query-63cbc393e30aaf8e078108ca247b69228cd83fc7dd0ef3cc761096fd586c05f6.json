@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO titles_not_here (kind, tmdb, title, year, fetched)\n             SELECT ?2, ?3, w.title, w.year, ?4 FROM works w WHERE w.id = ?1\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "63cbc393e30aaf8e078108ca247b69228cd83fc7dd0ef3cc761096fd586c05f6"
+}

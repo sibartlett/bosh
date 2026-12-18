@@ -561,6 +561,11 @@ fn settings_refused(err: &SettingsError) -> Text {
 }
 
 fn internal(err: &StoreError) -> Response {
+    unreadable(err)
+}
+
+/// The connections can't be read or written.
+pub(crate) fn unreadable(err: &StoreError) -> Response {
     internal_error!("connections.unreadable", "the connections can't be read or written: {err}")
 }
 
