@@ -1312,7 +1312,7 @@
   }
   window.boshRequests = {
     // For Can do → Requests (household.js): shown once a library takes requests.
-    takes: () => connected() && Object.keys(RQ.targets).length > 0,
+    takes: () => Object.values(RQ.targets).some((t) => conn(t.connection)),
     may: (id) => wantingIds.has(id),
     setMay: (id, on) => (on ? wantingIds.add(id) : wantingIds.delete(id)),
     // What needs an administrator (the toolbar's indicator, admin.js).
@@ -1432,7 +1432,7 @@
       // Test keeps a new connection, as it's what answers for its folders and
       // profiles; Cancel takes it back.
       const form = RQ.adding.form;
-      if (RQ.adding.made) Object.assign(conn(RQ.adding.made) || {}, { address });
+      if (RQ.adding.made) Object.assign(conn(RQ.adding.made) || {}, { address, key: key.slice(-4) });
       if (form.startsWith("new-") && RQ.adding.test === "ok" && !RQ.adding.made) {
         const kind = form.slice(4);
         const id = freeId(kind);
@@ -1463,10 +1463,12 @@
       location.hash = connected() ? "#settings/automation" : "#settings/connections";
     } else if (t.dataset.rqHookCopy) {
       const c = conn(t.dataset.rqHookCopy);
-      navigator.clipboard?.writeText(hookAddress(c)).then(
-        () => say("Copied."),
-        () => say("It couldn’t be copied."),
-      );
+      if (!navigator.clipboard) say("It couldn’t be copied.");
+      else
+        navigator.clipboard.writeText(hookAddress(c)).then(
+          () => say("Copied."),
+          () => say("It couldn’t be copied."),
+        );
     } else if (t.dataset.rqHookRenew) {
       const c = conn(t.dataset.rqHookRenew);
       A().askFirst?.({
@@ -1487,6 +1489,8 @@
         confirm: "Remove",
         onConfirm: () => {
           RQ.connections.splice(RQ.connections.indexOf(c), 1);
+          // Its libraries take no requests until another takes its place.
+          for (const [lib, t] of Object.entries(RQ.targets)) if (t.connection === c.id) delete RQ.targets[lib];
           RQ.saved = `Removed ${c.name}.`;
           listArea();
           paintDestinations();
@@ -1587,14 +1591,25 @@
     const lib = serverSample.libraries.find((l) => l.id === libId);
     const choices = RQ.connections.filter((x) => x.kind === (lib.kind === "shows" ? "sonarr" : "radarr"));
     const t = RQ.targets[libId] || {};
+    // The root folders are the chosen connection's, drawn again as another is chosen.
+    const rootOptions = (c, root) =>
+      c
+        ? `<option value="">The connection’s own (${esc(c.root)})</option>${c.roots.map(([p, free]) => `<option value="${esc(p)}"${p === root ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}`
+        : "";
     A().openDialog?.(
       `${A().closeX?.() || ""}<h2 id="adm-dialog-title">Where ${esc(lib.name)}’s requests go</h2>
       <div class="rq-target-form" data-lib="${libId}">
       <div class="field"><label for="rq-t-conn">Send requests to</label><select id="rq-t-conn"><option value="">Takes no requests</option>${choices.map((c) => `<option value="${c.id}"${c.id === t.connection ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-      <div class="field"><label for="rq-t-root">Root folder</label><select id="rq-t-root"><option value="">The connection’s own (${esc(choices[0]?.root || "")})</option>${(choices[0]?.roots || []).map(([p, free]) => `<option value="${esc(p)}"${p === t.root ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint" id="rq-t-root-hint">Choose the folder that is one of the library’s, whatever Radarr or Sonarr calls it, so what arrives is found.</p></div></div>
+      <div class="field"><label for="rq-t-root">Root folder</label><select id="rq-t-root">${rootOptions(conn(t.connection) || choices[0], t.root)}</select><p class="hint" id="rq-t-root-hint">Choose the folder that is one of the library’s, whatever Radarr or Sonarr calls it, so what arrives is found.</p></div></div>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-rq-tsave="${libId}">Save</button></div>`,
       false,
     );
+    const pick = document.querySelector("#rq-t-conn");
+    pick?.addEventListener("change", () => {
+      const root = document.querySelector("#rq-t-root");
+      root.innerHTML = rootOptions(conn(pick.value), "");
+      root.closest(".field").hidden = !pick.value;
+    });
   }
   document.addEventListener("click", (e) => {
     const save = e.target.closest?.("[data-rq-tsave]");
@@ -1625,7 +1640,8 @@
     if (r0 === "search") searchEverywhere(parts);
     if (r0 === "settings" && id === "connections") connectionsExtra();
     // Leaving Automation's forms drops an unsaved draft; Settings' list is drawn
-    // again without it (the first connection's Automation goes with it).
+    // again without it (the first connection's Automation goes with it). A
+    // connection Test kept stays, as the web client's does; only Cancel takes it back.
     if (RQ.adding && !(r0 === "settings" && id === "automation")) {
       const was = automationListed();
       RQ.adding = null;

@@ -514,6 +514,9 @@
 .rq-season progress::-moz-progress-bar {
   background: var(--color-primary);
 }
+.rq-season .rq-busy:after {
+  background: var(--color-primary);
+}
 
 /* ---- Search everywhere ---- */
 .rq-everywhere:not(section) {
