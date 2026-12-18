@@ -136,8 +136,8 @@ pub struct UnplayableFiles {
     pub missing: i64,
     /// Those in a location that's offline.
     pub offline: i64,
-    /// The title's copies with a file that plays now: those its Forget
-    /// leaves.
+    /// The title's copies, not hidden, with a file that plays now: those
+    /// its Forget leaves.
     pub playable: i64,
 }
 
@@ -491,10 +491,14 @@ impl Catalog {
         found.playable = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM works w JOIN copies c ON c.work_id = w.id
                WHERE (w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1)
+                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                  AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                              JOIN locations l ON l.id = f.location_id
-                             WHERE p.copy_id = c.id AND f.missing_since IS NULL AND l.reachable = 1
-                               AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
+                             WHERE p.copy_id = c.id
+                               AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                             JOIN locations l ON l.id = f.location_id
+                             WHERE p.copy_id = c.id AND f.missing_since IS NULL AND l.reachable = 1)"#,
             work,
             libraries
         )

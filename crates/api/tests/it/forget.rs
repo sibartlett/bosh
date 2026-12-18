@@ -442,5 +442,11 @@ async fn a_stack_missing_a_disc_is_left_by_its_titles_forget_and_counted_as_left
     // The missing disc stays while the other is there: nothing to forget,
     // and the copy stays.
     assert_eq!(s.unplayable(kill_bill).await, json!({ "missing": 0, "offline": 0, "playable": 1 }));
+    assert_eq!(s.forget(kill_bill).await, json!({ "files": 0 }));
     assert_eq!(s.copies(kill_bill).await, ["missing"]);
+    // Its hold over, the copy is hidden, and isn't counted as one that
+    // stays.
+    s.catalog.set_holding(s.a, false).await.unwrap();
+    assert_eq!(s.copies(kill_bill).await, Vec::<String>::new());
+    assert_eq!(s.unplayable(kill_bill).await, json!({ "missing": 0, "offline": 0, "playable": 0 }));
 }
