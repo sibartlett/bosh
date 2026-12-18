@@ -15,6 +15,7 @@ mod collections;
 mod connections;
 mod discover;
 mod downloads;
+mod forget;
 mod household;
 mod libraries;
 mod limits;

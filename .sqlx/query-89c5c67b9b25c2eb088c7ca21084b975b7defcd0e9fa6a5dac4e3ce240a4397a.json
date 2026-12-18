@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM files WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "89c5c67b9b25c2eb088c7ca21084b975b7defcd0e9fa6a5dac4e3ce240a4397a"
+}

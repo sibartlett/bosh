@@ -229,6 +229,7 @@ function Loaded({
             choice={choice}
             code={going ? code : undefined}
             note={playNote}
+            forgets={{ work: show.id, title: show.title }}
           />
         ) : count.here === 0 && !caughtUp ? (
           <p className="next-note">{t("next.noneHere")}</p>

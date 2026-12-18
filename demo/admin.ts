@@ -386,6 +386,9 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       items: folders.map((path) => ({ path, name: path.split("/").at(-1)! })),
     } satisfies Schema["FolderList"];
   }
+  // Every file of the demo's titles plays: nothing to forget.
+  if (/^\/api\/v1\/works\/[^/]+\/unplayable$/.test(path))
+    return { missing: 0, offline: 0, playable: 1 } satisfies Schema["UnplayableInfo"];
   const library = /^\/api\/v1\/libraries\/([^/]+)(?:\/(scan|rows))?$/.exec(path);
   const info = shown.find(({ id }) => id === library?.[1]);
   if (info) {
@@ -422,6 +425,8 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
           scanning: false,
           scan_queued: false,
           walk_every_hours: 24,
+          missing: 0,
+          holding: false,
           watched: false,
           last_scanned: timeFrom(-hour),
         },

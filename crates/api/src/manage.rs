@@ -1114,6 +1114,98 @@ pub(crate) async fn scan(
     }
 }
 
+// ---- Forget its files that can't play ------------------------------------
+
+/// A title's files that can't play now: what its Forget forgets.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct UnplayableInfo {
+    /// Those a scan found gone from their folder.
+    missing: i64,
+    /// Those in a folder the server can't reach now.
+    offline: i64,
+    /// Its copies with a file that plays now, which Forget leaves.
+    playable: i64,
+}
+
+/// A title's files that can't play now, its seasons' and episodes' too, in
+/// the libraries the profile sees: missing, or in an offline folder (but
+/// for a disc of a stack while another of its discs plays).
+#[utoipa::path(
+    get,
+    path = "/works/{id}/unplayable",
+    operation_id = "get_unplayable",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its files that can't play", body = UnplayableInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn unplayable(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = take!(manager(&state, &headers).await);
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
+    match state.catalog.unplayable_files(&access, work).await {
+        Ok(found) => Json(UnplayableInfo { missing: found.missing, offline: found.offline, playable: found.playable })
+            .into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Forgets a title's files that can't play now, as `/unplayable` lists
+/// them, offline ones among them: an administrator says they're gone for
+/// good (scanning.md#finding-changes). Nothing on disk is touched, and
+/// files that play stay. Copies left with no file go, and works with no
+/// copy left go as catalog.md#when-works-go says. Can't be undone.
+#[utoipa::path(
+    post,
+    path = "/works/{id}/forget",
+    operation_id = "forget_unplayable",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Forgotten", body = crate::libraries::Forgotten),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+        (status = 409, description = "A folder its files are in is being scanned", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn forget(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = take!(manager(&state, &headers).await);
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
+    // A scan running holds the files it knows: they're forgotten once it's
+    // done, if they still can't play then.
+    match state.catalog.forget_unplayable(&access, work, |location| crate::libraries::scanning(&state, location)).await
+    {
+        Ok(Some(forgot)) => {
+            for &library in &forgot.libraries {
+                publish(&state, library);
+            }
+            Json(crate::libraries::Forgotten { files: forgot.files }).into_response()
+        }
+        Ok(None) => ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

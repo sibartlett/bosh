@@ -25,12 +25,40 @@ and episode.
 2. If the folder is **Offline**, reconnect the drive or network share,
    [check access](/docs/managing-your-server/media-folders/#check-access)
    and choose **Check again**. Leave the library in place while the
-   drive is disconnected. **The files are gone** is for files you’ve
+   drive is disconnected. **Forget files…** is for files you’ve
    permanently removed.
 3. If you just copied the file, wait at least a minute after the copy
    finishes. Bosh skips files that may still be changing.
 4. When the folder is **Online**, choose **Scan now**. Wait for the scan
    to finish and check the file count.
+
+## When a title says it can't play
+
+If you delete a file, Bosh hides its title at the next scan, as if it had
+been removed. Bosh keeps the file's details for a day. If you put the file
+back in its place within that day, the title returns with its watch
+progress, tracks and previews.
+
+When a title shows **Can't play right now**, the message says why:
+
+- **Its files are in a folder the server can't reach** means the drive
+  or share is offline. Reconnect it and choose **Try again**. The title
+  plays again when the folder is back.
+- **Its files are missing** means the folder is online, but the files
+  aren't in it. Bosh shows titles like this only when many files went
+  missing at once, in case a drive or share is only partly connected.
+  Put the files back, or forget them if they're gone for good.
+
+To forget a title's files that can't play, sign in as an administrator
+and open the title. Choose **Forget files…** under the message, or
+**More → Forget files…** when some of its copies still play. On a show's
+page, this forgets the files of every episode that can't play. The dialog
+says how many files it forgets and what happens to the title. Files that
+still play are kept, and nothing on disk is touched.
+
+When many files went missing from one folder, **Settings → Libraries**
+shows how many on that folder's row. Choose **Forget files…** there
+to forget only the missing files. The folder's other files stay.
 
 If a request is stuck at **Adding to**, [check where Radarr or Sonarr
 put the file](/docs/managing-your-server/connect-radarr-and-sonarr/#make-sure-arrivals-are-found).

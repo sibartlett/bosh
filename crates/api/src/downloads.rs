@@ -1357,7 +1357,13 @@ async fn keyed(state: &AppState, key: &str) -> Result<(Downloads, Keyed), Box<Re
         Err(err) => return Err(Box::new(unreadable(err))),
     };
     let effective = state.seer.effective(keyed.profile, false).await.map_err(|err| Box::new(unreadable(err)))?;
-    let sees = state.catalog.sees(&effective.access, keyed.work).await.map_err(|err| Box::new(unreadable(err)))?;
+    // As check-in judges it: a copy hidden for its day is kept.
+    let sees = state
+        .catalog
+        .keeps_all(&effective.access, &[keyed.work])
+        .await
+        .map_err(|err| Box::new(unreadable(err)))?
+        .contains(&keyed.work);
     let out_of_reach = state
         .catalog
         // A file from a copy gone, for a profile limited to some libraries,

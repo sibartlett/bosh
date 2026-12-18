@@ -394,14 +394,23 @@
     "asking": "Asking…",
     "checking": "Checking…",
     "checkAgain": "Check again",
-    "gone": "The files are gone…",
+    "gone": "Forget files…",
     "cantRead": "Bosh can't read this folder. Its {{files}} show as unavailable, and nothing has been removed: when the folder comes back, they return as they were.",
-    "checkDisk": "Check that the disk is on and the share is mounted. If the files are gone for good, say so and Bosh tidies up.",
+    "checkDisk": "Check that the disk is on and the share is mounted. If the files are gone for good, forget them and Bosh tidies up.",
     "forget": {
-      "title": "Forget the {{files}} in {{name}}?",
+      "title_one": "Forget the unreachable file in {{name}}?",
+      "title_other": "Forget the {{shown}} unreachable files in {{name}}?",
       "confirm": "Forget {{files}}",
       "forgetting": "Forgetting…",
       "more": "The files Bosh knew in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as new."
+    },
+    "held": {
+      "title": "{{files}} missing.",
+      "body": "So many went at once that Bosh is keeping them, in case they come back.",
+      "forgetTitle_one": "Forget the missing file in {{name}}?",
+      "forgetTitle_other": "Forget the {{shown}} missing files in {{name}}?",
+      "more": "The files missing from <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The files there now stay.",
+      "said": "Forgot {{files}}."
     },
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",
     "back": "Libraries",

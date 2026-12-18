@@ -24,6 +24,8 @@ const folder = {
   files: 1342,
   watched: true,
   walk_every_hours: 24,
+  missing: 0,
+  holding: false,
   last_scanned: "2026-11-24T09:31:00Z",
 };
 const detail = (more: Record<string, unknown> = {}) => ({
@@ -837,17 +839,57 @@ test("an offline folder says what that means, is checked again, and its files ca
   stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
   expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
 
-  await userEvent.click(screen.getByRole("button", { name: "The files are gone…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget the 1,342 files in Movies?" });
+  await userEvent.click(screen.getByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 1,342 unreachable files in Movies?" });
   expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(0);
 
-  await userEvent.click(screen.getByRole("button", { name: "The files are gone…" }));
+  await userEvent.click(screen.getByRole("button", { name: "Forget files…" }));
   await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 1,342 files" }));
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(1);
   await waitFor(() => expect(screen.queryByText(/Offline since/)).toBeNull());
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a folder holding its missing files says how many, and forgets only those while it's online", async () => {
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail(gone ? { files: 6655 } : { files: 6655, missing: 120, holding: true }),
+    }),
+    "POST /api/v1/libraries/l1/locations/f1/forget-missing": () => {
+      gone = true;
+      return { status: 200, body: { files: 120 } };
+    },
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText("120 files missing.")).toBeTruthy();
+  const row = screen.getByText("/media/Movies").closest("li") as HTMLElement;
+  // Online still: its pill says so, and only its missing files can go.
+  expect(within(row).getByText("Online")).toBeTruthy();
+  expect(within(row).getByText("So many went at once that Bosh is keeping them, in case they come back.")).toBeTruthy();
+  await userEvent.click(within(row).getByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 120 missing files in Movies?" });
+  expect(within(dialog).getByText("Nothing on disk is touched: Bosh only reads.")).toBeTruthy();
+  expect(within(dialog).getByText(/The files there now stay\./)).toBeTruthy();
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Forget 120 files" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget-missing")).toHaveLength(1);
+  expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(0);
+  await waitFor(() => expect(screen.queryByText("120 files missing.")).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a folder with missing files it isn't holding shows nothing of them", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ files: 10, missing: 2, holding: false }) }),
+  });
+  start("/settings/libraries");
+  const row = (await screen.findByText("/media/Movies")).closest("li") as HTMLElement;
+  expect(within(row).queryByText(/missing/)).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Forget files…" })).toBeNull();
 });
 
 test("an offline folder's row has a quiet Offline pill and its folder's icon, not the indicator's danger", async () => {

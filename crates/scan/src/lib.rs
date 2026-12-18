@@ -64,9 +64,16 @@ pub const SCAN_LOCATION: &str = "scan.location";
 pub const SETTLE: Duration = Duration::from_secs(60);
 
 /// More files than this missing, and more than a fifth of a location's, may
-/// be the location going rather than its files: none is removed
+/// be the location going rather than its files: none is removed or hidden
 /// (scanning.md#finding-changes).
 const MANY_MISSING: usize = 20;
+
+/// Whether `absent` files missing of a location's `known` are so many that
+/// it may be the location going rather than its files: none is removed,
+/// and they show as missing rather than hidden.
+fn holds(absent: usize, known: usize) -> bool {
+    absent > MANY_MISSING && absent * 5 > known
+}
 
 /// How far ahead of the server's clock a file's time may be and still be
 /// the time it's being written at, by a share's clock that runs fast.
@@ -807,8 +814,21 @@ impl Scanner {
         scanned.settling += nfos.settling.len();
 
         self.catalog.set_reachable(location, true).await?;
-        self.catalog.files_missing(&missing).await?;
+        // Those back first, so that a hold ending doesn't hide them.
         self.catalog.files_returned(&returned).await?;
+        // Whether so many are missing that they're held, as far as is known
+        // now (a file written again in a missing one's place may still take
+        // it, below): before they're marked, so held files never hide.
+        // Those found missing now, and those missing before and still.
+        let absent = |replaced: &HashSet<Uuid>| {
+            missing.iter().filter(|id| !replaced.contains(id)).count()
+                + known
+                    .iter()
+                    .filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id))
+                    .count()
+        };
+        self.catalog.set_holding(location, holds(absent(&replaced), known.len())).await?;
+        self.catalog.files_missing(&missing).await?;
         scanned.moved = moved.len();
 
         // Every file there now, by the stack its name puts it in; and the
@@ -1079,13 +1099,13 @@ impl Scanner {
             }
             scanned.settling += settling.len();
         }
-        let still_missing =
-            known.iter().filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id)).count();
-        let absent = scanned.missing + still_missing;
-        if absent > MANY_MISSING && absent * 5 > known.len() {
+        let absent = absent(&replaced);
+        let holding = holds(absent, known.len());
+        self.catalog.set_holding(location, holding).await?;
+        if holding {
             // A share half mounted, a disk going: what's there plays, what
-            // isn't shows so, and none is removed until it's back (or,
-            // later, an administrator says it's gone).
+            // isn't shows as missing, and none is removed until it's back
+            // or an administrator forgets them.
             tracing::warn!(%location, absent, "so many files are missing that none is removed");
             scanned.holding = true;
         } else {

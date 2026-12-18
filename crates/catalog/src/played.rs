@@ -104,6 +104,27 @@ impl CopyToPlay {
     pub fn reachable(&self) -> bool {
         !self.parts.is_empty() && self.parts.iter().all(|p| p.reachable)
     }
+
+    /// Why it can't play now, if it can't: a file of it is missing, else
+    /// one is in a location that's offline.
+    pub fn unplayable(&self) -> Option<Unplayable> {
+        if self.parts.iter().any(|p| p.missing) {
+            Some(Unplayable::Missing)
+        } else if self.reachable() {
+            None
+        } else {
+            Some(Unplayable::Offline)
+        }
+    }
+}
+
+/// Why a copy or a file can't play now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unplayable {
+    /// A scan found its file gone from a location that's online.
+    Missing,
+    /// Its location can't be reached now: it plays when that's back.
+    Offline,
 }
 
 /// A file a copy plays, and where it is.
@@ -116,6 +137,10 @@ pub struct PartToPlay {
     pub size: i64,
     /// Its location is reachable and the file isn't missing.
     pub reachable: bool,
+    /// A scan found it gone from its location, which is holding its
+    /// missing files (scanning.md#finding-changes): it won't play when an
+    /// offline location is back.
+    pub missing: bool,
     pub container: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
@@ -126,6 +151,20 @@ pub struct PartToPlay {
     pub end: Option<i64>,
     /// The subtitle files beside it, as the scan last found them.
     pub subtitles: Vec<crate::SubtitleSidecar>,
+}
+
+impl PartToPlay {
+    /// Why it can't be read now, if it can't: it's missing, else its
+    /// location is offline.
+    pub fn unplayable(&self) -> Option<Unplayable> {
+        if self.missing {
+            Some(Unplayable::Missing)
+        } else if self.reachable {
+            None
+        } else {
+            Some(Unplayable::Offline)
+        }
+    }
 }
 
 /// Where a profile was in a work's edition.
@@ -263,6 +302,17 @@ impl Catalog {
     /// newest first, each with its parts; `None` if there's no such work,
     /// or it isn't seen (catalog.md#access): a copy elsewhere isn't read.
     pub async fn work_to_play(&self, access: &Access, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        self.to_play(access, work, false).await
+    }
+
+    /// [`Catalog::work_to_play`], with the copies hidden as gone
+    /// (catalog.md#when-works-go) too, for the day their record is kept: a
+    /// download made of one still reports what was played of it.
+    pub async fn work_to_play_kept(&self, access: &Access, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        self.to_play(access, work, true).await
+    }
+
+    async fn to_play(&self, access: &Access, work: Uuid, kept: bool) -> Result<Option<WorkToPlay>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         // One snapshot, so a copy isn't read without its parts.
         let mut read = self.db.read().begin().await?;
@@ -275,7 +325,11 @@ impl Catalog {
                FROM works w
                WHERE w.id = ?1
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                      OR (?4 AND EXISTS (SELECT 1 FROM copies hc JOIN copy_parts hp ON hp.copy_id = hc.id
+                                         JOIN files hf ON hf.id = hp.file_id JOIN locations hl ON hl.id = hf.location_id
+                                         WHERE hc.work_id = w.id AND hc.id IN (SELECT copy_id FROM hidden_copies)
+                                           AND hl.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -286,7 +340,8 @@ impl Catalog {
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
             work,
             libraries,
-            rules
+            rules,
+            kept
         )
         .fetch_optional(&mut *read)
         .await?
@@ -301,13 +356,15 @@ impl Catalog {
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
+                 AND (?3 OR c.id NOT IN (SELECT copy_id FROM hidden_copies))
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                 JOIN locations m ON m.id = g.location_id
                                                 WHERE q.copy_id = c.id
                                                   AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                ORDER BY c.added DESC, c.id DESC, p.position"#,
             work,
-            libraries
+            libraries,
+            kept
         )
         .fetch_all(&mut *read)
         .await?;
@@ -331,6 +388,7 @@ impl Catalog {
                     path: part.path,
                     size: part.size,
                     reachable: part.location_reachable && part.missing_since.is_none(),
+                    missing: part.missing_since.is_some(),
                     container: part.container,
                     width: part.width,
                     height: part.height,

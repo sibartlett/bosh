@@ -67,14 +67,22 @@
     "othersOffline_other": "{{count, number}} other copies offline",
     "offline": "{{copies}} offline",
     "unreachable": "Offline: its folder can't be reached",
-    "offlineMark": "Offline"
+    "offlineMark": "Offline",
+    "missing": "{{copies}} missing",
+    "othersMissing_one": "another copy missing",
+    "othersMissing_other": "{{count, number}} other copies missing",
+    "gone": "Missing: its files are gone from their folder",
+    "missingMark": "Missing"
   },
   "plays": {
     "subtitlesAsUsual": "Subtitles as usual",
     "subtitlesOf": "{{track}} subtitles",
     "subtitlesOff": "Subtitles off",
     "everyCopyOffline": "every copy offline",
+    "everyCopyMissing": "every copy missing",
+    "noCopyPlays": "no copy plays",
     "offline": "offline",
+    "missing": "missing",
     "title": "How it plays",
     "copy": "Copy",
     "bestForEach": "Best for each device",
@@ -123,9 +131,11 @@
     "count_other": "{{count, number}} files",
     "online": "Online",
     "offline": "Offline",
+    "missing": "Missing",
     "part": "Part {{n, number}}",
     "file": "File",
     "unreachable": "(can't be reached)",
+    "gone": "(missing)",
     "container": "Container",
     "video": "Video",
     "size": "Size",
@@ -203,7 +213,8 @@
     "editHint": "Title, summary, genres and more",
     "artHint": "Poster, backdrop and logo",
     "scan": "Scan its folder",
-    "scanHint": "Look for changed or new files now"
+    "scanHint": "Look for changed or new files now",
+    "forget": "Forget files…"
   },
   "edit": {
     "title": "Edit details",
@@ -304,5 +315,26 @@
   },
   "save": "Save",
   "saving": "Saving…",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "forget": {
+    "open": "Forget files…",
+    "files_one": "{{shown}} file",
+    "files_other": "{{shown}} files",
+    "titleMissing_one": "Forget the missing file?",
+    "titleMissing_other": "Forget {{shown}} missing files?",
+    "titleOffline_one": "Forget the unreachable file?",
+    "titleOffline_other": "Forget {{shown}} unreachable files?",
+    "titleMixed_one": "Forget the file that can't play?",
+    "titleMixed_other": "Forget {{shown}} files that can't play?",
+    "none": "Nothing is left to forget.",
+    "unchanged": "{{title}} has no files left that can't play.",
+    "confirm": "Forget {{files}}",
+    "forgetting": "Forgetting…",
+    "onlyReads": "Nothing on disk is touched: Bosh only reads.",
+    "offline_one": "{{files}} is in a folder the server can't reach: forget it only if it's gone for good.",
+    "offline_other": "{{files}} are in folders the server can't reach: forget them only if they're gone for good.",
+    "stays": "The files that play stay, and {{title}} with them.",
+    "leaves": "{{title}} leaves its library. If its files come back, they're scanned as new.",
+    "said": "Forgot {{files}}."
+  }
 }

@@ -320,14 +320,27 @@
   </div></section>${episodes}`;
   }
 
-  // Unavailable: Play can't start, and the page says why, in the server's words.
+  // Unavailable: Play can't start, and the page says why, in the server's words:
+  // its folder is offline, or (?missing) its files are missing from a folder
+  // that's there, held as so many went at once. An administrator can forget them.
+  const missingFiles = new URLSearchParams(location.search).has("missing");
+  const heldLocation = serverSample.libraries.flatMap((l) => l.locations).find((l) => l.missing);
   function unavailableNotice() {
-    const where =
-      mock.admin && offlineLocation
+    const owner = escapeText(
+      (Object.values(sampleProfiles).find((p) => p.role === "Owner") || { name: "Whoever runs this server" }).name,
+    );
+    const where = missingFiles
+      ? mock.admin && heldLocation
+        ? `Its files are missing from <span class="raw-path">${escapeText(heldLocation.path)}</span>.`
+        : `Its files are missing. ${owner}, who runs this server, can bring it back.`
+      : mock.admin && offlineLocation
         ? `Its files are in <span class="raw-path">${escapeText(offlineLocation.path)}</span>, which the server hasn't been able to reach since ${clock(offlineLocation.offlineSince)}.`
-        : `Its files are in a folder the server can't reach right now. ${escapeText((Object.values(sampleProfiles).find((p) => p.role === "Owner") || { name: "Whoever runs this server" }).name)}, who runs this server, can bring it back.`;
-    return `<div class="state-notice is-unavailable" id="unavailable-note">${draw(paths.unavailable)}<div><p><strong>Can't play right now.</strong> ${where} Nothing has been removed: it plays again when the folder is back.</p>
-  <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<a href="#settings/libraries">See the location in Settings</a>' : ""}</p></div></div>`;
+        : `Its files are in a folder the server can't reach right now. ${owner}, who runs this server, can bring it back.`;
+    const removed = missingFiles
+      ? "Nothing has been removed: it plays again if they're put back."
+      : "Nothing has been removed: it plays again when the folder is back.";
+    return `<div class="state-notice is-unavailable" id="unavailable-note">${draw(paths.unavailable)}<div><p><strong>Can't play right now.</strong> ${where} ${removed}</p>
+  <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<button type="button" class="btn quiet danger" data-forget-title>Forget files…</button><a href="#settings/libraries">See the location in Settings</a>' : ""}</p></div></div>`;
   }
   function markUnavailable(id) {
     if (!unavailable.has(id)) return;
@@ -350,6 +363,16 @@
       if (e.target.closest('.sheet-actions [aria-disabled="true"]')) {
         e.preventDefault();
         e.stopImmediatePropagation();
+        return;
+      }
+      if (e.target.closest("[data-forget-title]")) {
+        const title = view.querySelector("h1")?.textContent || "this title";
+        window.boshAdmin?.askFirst({
+          title: `Forget the ${missingFiles ? "missing" : "unreachable"} file?`,
+          body: `<p>Nothing on disk is touched: Bosh only reads.</p>${missingFiles ? "" : "<p>1 file is in a folder the server can't reach: forget it only if it's gone for good.</p>"}<p>${escapeText(title)} leaves its library. If its files come back, they're scanned as new.</p>`,
+          confirm: "Forget 1 file",
+          onConfirm: () => say("Forgot 1 file.", alertRegion),
+        });
         return;
       }
       const retry = e.target.closest("[data-retry-play]");
@@ -833,6 +856,11 @@
     [stillHref(), "Continue Watching, a show without a still"],
     ["#title/film-6830390267", "An unavailable movie"],
   ];
+  {
+    const q = new URLSearchParams(location.search);
+    q.set("missing", "1");
+    links.push([`?${q}#title/film-6830390267`, "An unavailable movie, its files missing"]);
+  }
   const group = addMock(
     "States",
     `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}

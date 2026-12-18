@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM works w JOIN copies c ON c.work_id = w.id\n               WHERE (w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1)\n                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)\n                 AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                             JOIN locations l ON l.id = f.location_id\n                             WHERE p.copy_id = c.id\n                               AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                 AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                             JOIN locations l ON l.id = f.location_id\n                             WHERE p.copy_id = c.id AND f.missing_since IS NULL AND l.reachable = 1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2feab13a2431cb15c778370771abc54869ff44c2ff3ad854211e5fcef19c16ba"
+}

@@ -194,6 +194,41 @@ impl Catalog {
         Ok(seen.into_iter().collect())
     }
 
+    /// [`Catalog::sees_all`], counting a work whose copies in the libraries
+    /// `access` sees are hidden as gone (catalog.md#when-works-go): for the
+    /// day their record is kept, a download made of one stays.
+    pub async fn keeps_all(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids = crate::ids_json(works);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let seen = sqlx::query_scalar!(
+            r#"SELECT w.id AS "id!: Uuid" FROM works w
+               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                      OR EXISTS (SELECT 1 FROM copies hc JOIN copy_parts hp ON hp.copy_id = hc.id
+                                 JOIN files hf ON hf.id = hp.file_id JOIN locations hl ON hl.id = hf.location_id
+                                 WHERE hc.work_id = w.id AND hc.id IN (SELECT copy_id FROM hidden_copies)
+                                   AND hl.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            ids,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(seen.into_iter().collect())
+    }
+
     /// Which of `copies` `access` doesn't reach: each with a part in a
     /// library it doesn't see, so [`Catalog::work_to_play`] doesn't offer
     /// it; and with `gone_too`, each gone, whose library can't be told.

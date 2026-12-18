@@ -10690,6 +10690,90 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/libraries/{id}/locations/{location}/forget-missing": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Forgets the missing files a scan of a folder held: so many were missing\nat once that none was taken for gone, and an administrator says they\nare (scanning.md#finding-changes). Only files a scan found gone are\nforgotten, online or offline; nothing on disk is touched. Their copies\ngo, and works with no other copy go as catalog.md#when-works-go says.\nCan't be undone.",
+        "operationId": "forget_missing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forgotten",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The folder is being scanned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/libraries/{id}/locations/{location}/scan": {
       "post": {
         "tags": [
@@ -24708,6 +24792,80 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/forget": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Forgets a title's files that can't play now, as `/unplayable` lists\nthem, offline ones among them: an administrator says they're gone for\ngood (scanning.md#finding-changes). Nothing on disk is touched, and\nfiles that play stay. Copies left with no file go, and works with no\ncopy left go as catalog.md#when-works-go says. Can't be undone.",
+        "operationId": "forget_unplayable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forgotten",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A folder its files are in is being scanned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/hidden": {
       "put": {
         "tags": [
@@ -25407,6 +25565,70 @@
           },
           "404": {
             "description": "There's no such work, or it has no files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/unplayable": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A title's files that can't play now, its seasons' and episodes' too, in\nthe libraries the profile sees: missing, or in an offline folder (but\nfor a disc of a stack while another of its discs plays).",
+        "operationId": "get_unplayable",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its files that can't play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnplayableInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
             "content": {
               "application/json": {
                 "schema": {
@@ -30670,6 +30892,17 @@
             "format": "int64",
             "description": "The subtitles that show unless others are asked for: the profile's\nchoice for the work, else its subtitle setting, else the file's\nflags. Null for none."
           },
+          "unavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable",
+                "description": "Why it doesn't play now, when it doesn't."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "video_codec": {
             "type": [
               "string",
@@ -32775,6 +33008,17 @@
             "type": "integer",
             "format": "int64",
             "description": "Bytes."
+          },
+          "unavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable",
+                "description": "Why it can't be read now, when it can't."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "video_codec": {
             "type": [
@@ -35560,6 +35804,8 @@
           "root",
           "reachable",
           "files",
+          "missing",
+          "holding",
           "watched",
           "walk_every_hours",
           "scanning"
@@ -35575,6 +35821,10 @@
             "format": "int64",
             "description": "Its files there now."
           },
+          "holding": {
+            "type": "boolean",
+            "description": "Whether its last scan found so many files missing that it took none\nfor gone: they show as missing, until they're back or forgotten\n(`/forget-missing`)."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -35585,6 +35835,11 @@
               "null"
             ],
             "description": "When its last scan that read it to the end began; none before its\nfirst has."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its files a scan found gone that are still known: hidden, and\nremoved after a day, unless `holding`."
           },
           "offline_since": {
             "type": [
@@ -46708,6 +46963,14 @@
           }
         }
       },
+      "Unavailable": {
+        "type": "string",
+        "description": "Why a copy or a file can't play now.",
+        "enum": [
+          "missing",
+          "offline"
+        ]
+      },
       "UndoInfo": {
         "type": "object",
         "description": "What Undo restores: the latest run's backup, through Backups' restore.",
@@ -46748,6 +47011,32 @@
             "format": "int64",
             "description": "How many browsers were signed out with it.",
             "minimum": 0
+          }
+        }
+      },
+      "UnplayableInfo": {
+        "type": "object",
+        "description": "A title's files that can't play now: what its Forget forgets.",
+        "required": [
+          "missing",
+          "offline",
+          "playable"
+        ],
+        "properties": {
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those a scan found gone from their folder."
+          },
+          "offline": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those in a folder the server can't reach now."
+          },
+          "playable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its copies with a file that plays now, which Forget leaves."
           }
         }
       },

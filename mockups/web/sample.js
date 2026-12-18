@@ -126,6 +126,8 @@ const serverSample = {
           online: true,
           lastScan: "2026-11-24T06:14",
           files: 4810,
+          // So many went missing at once that the scan holds them (Settings → Libraries).
+          missing: 120,
         },
       ],
     },

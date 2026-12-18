@@ -760,8 +760,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
   administrators; a copy that's offline adds "(4K unavailable)" in
-  `caution`, for administrators: a watcher can't fix it, and finds why in
-  How it plays). It opens **How it plays**, always below its line (the
+  `caution`, for administrators, and one whose files are gone "(1080p
+  missing)": a watcher can't fix it, and finds why in How it plays). It opens **How it plays**, always below its line (the
   page moves up to make room, never over the top bar), its groups side
   by side from 900px (Copy | Audio | Subtitles) so it fits without
   scrolling; a sheet on phones, with Done. Copy shows only when there are
@@ -5264,7 +5264,8 @@ Save ([Saving in a dialog](#saving-in-a-dialog)). Anything that can't be undone 
 files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
-files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
+unreachable files in Movies?", Forget 212 files): Bosh only reads. The
+action that opens it is **Forget files…** wherever files are forgotten. Opening Settings asks
 nothing: when the server refuses a change because administration hasn't
 been confirmed in the last 4 hours, Bosh asks for the password (and the
 code, with two-step), a passkey or a single sign-on sign-in, then sends the
@@ -5718,6 +5719,18 @@ What the mockup uses, and the rules for the client:
   dialog.
 - **Unavailable is trouble**, not a problem: `well` and the offline icon;
   danger stays for real failures.
+- **Missing is not offline**: a work whose files are gone says "Its files
+  are missing from /media/Movies" and that it plays again if they're put
+  back; one whose folder can't be reached says the folder. An
+  administrator gets a quiet danger "Forget files…" under it (and in
+  More), asking "Forget the missing file?" ("Forget 3 missing
+  files?", "unreachable" for files in a folder that's offline, "that
+  can't play" for a mix); the heading doesn't name the title, as the
+  page does, and the text says what happens to it ("Heat leaves its
+  library…"). A folder whose missing files
+  Bosh is keeping, as so many went at once, says "120 files missing." on
+  its row in Settings → Libraries, with Forget files…, asking "Forget the
+  120 missing files in Movies?".
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
 - **The limits editor in three tabs** (Sees, Can do, Profile), each line

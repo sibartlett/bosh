@@ -701,6 +701,9 @@ pub(crate) struct CopyInfo {
     duration_ms: Option<i64>,
     /// Whether it plays now: every file of it there, and readable.
     available: bool,
+    /// Why it doesn't play now, when it doesn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable: Option<Unavailable>,
     /// Its picture's size, once known.
     #[serde(skip_serializing_if = "Option::is_none")]
     width: Option<i64>,
@@ -738,6 +741,28 @@ pub(crate) struct CopyInfo {
     files: Vec<FileInfo>,
 }
 
+/// Why a copy or a file can't play now.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Unavailable {
+    /// A scan found its file gone from its folder, which is online: it
+    /// won't play when anything comes back. Such files show only while
+    /// their folder's scan holds them, so many being missing at once
+    /// (scanning.md#finding-changes); otherwise their copies are hidden.
+    Missing,
+    /// Its folder can't be reached now: it plays again when that's back.
+    Offline,
+}
+
+impl From<catalog::Unplayable> for Unavailable {
+    fn from(why: catalog::Unplayable) -> Self {
+        match why {
+            catalog::Unplayable::Missing => Self::Missing,
+            catalog::Unplayable::Offline => Self::Offline,
+        }
+    }
+}
+
 /// A file of a copy, as Copies and files shows it to administrators.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct FileInfo {
@@ -747,6 +772,9 @@ pub(crate) struct FileInfo {
     size: i64,
     /// Whether it can be read now: its location reachable, the file there.
     available: bool,
+    /// Why it can't be read now, when it can't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable: Option<Unavailable>,
     /// As the probe read it: `matroska`, `mp4`…
     #[serde(skip_serializing_if = "Option::is_none")]
     container: Option<String>,
@@ -873,6 +901,7 @@ async fn detail(
             edition: copy.edition.clone(),
             duration_ms: copy.duration,
             available: copy.reachable(),
+            unavailable: copy.unplayable().map(Into::into),
             width: offer.width,
             height: offer.height,
             dynamic_range: offer.dynamic_range,
@@ -954,6 +983,7 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
         path: format!("{root}/{}", part.path),
         size: part.size,
         available: part.reachable,
+        unavailable: part.unplayable().map(Into::into),
         container: part.container.clone(),
         video_codec: video.as_ref().and_then(|v| v.get("codec")?.as_str().map(str::to_owned)),
         width: part.width,

@@ -1848,7 +1848,8 @@ This server, and Notifications Upkeep, with their phases.
   left once known, else "Working out the time left…"), else when it was
   last scanned; each folder's row says how it finds changes, its last
   scan and files, and, offline, since when, with Check again and Forget
-  for files gone for good, which asks first. Needs a match lists each
+  for files gone for good, which asks first; a folder holding its missing
+  files says how many, with Forget for those alone. Needs a match lists each
   work waiting with its path, what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
@@ -2164,8 +2165,16 @@ confirmed web-client session:
 - **A newer server**: when the server's version changes while the page is
   open, a note offers to reload.
 - **An unavailable work**: Play can't start; the page says why (with the
-  location and since when, for administrators), that nothing was
-  removed, and offers Try again.
+  location and since when, for administrators): its files are in a
+  folder that's offline, or missing from one that's there (a location
+  holding its missing files; others are hidden), that nothing was
+  removed, and offers Try again; administrators also have **Forget
+  files…**, when one of its files can be forgotten, which forgets its
+  files that can't play (a show's episodes' too) once asked ("Forget
+  the missing file?", "Forget 3 unreachable files?"; the dialog's text
+  names the title and says whether it stays), and More has **Forget
+  files…** whenever one of its files can't. The playback line says a copy
+  is missing rather than offline.
 - **An empty server**: Home says there's nothing to watch yet, and offers
   administrators Add a library.
 
