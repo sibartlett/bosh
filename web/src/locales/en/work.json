@@ -326,6 +326,7 @@
     "titleOffline_other": "Forget {{title}}'s {{shown}} unreachable files?",
     "titleMixed_one": "Forget {{title}}'s file that can't play?",
     "titleMixed_other": "Forget {{title}}'s {{shown}} files that can't play?",
+    "none": "Nothing of {{title}} is left to forget.",
     "confirm": "Forget {{files}}",
     "forgetting": "Forgetting…",
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",

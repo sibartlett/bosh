@@ -2034,7 +2034,10 @@
     if (goneMissing) {
       const loc = locById(goneMissing.dataset.goneMissing);
       askFirst({
-        title: `Forget the ${num(loc.missing)} missing files in ${esc(loc.lib.name)}?`,
+        title:
+          loc.missing === 1
+            ? `Forget the missing file in ${esc(loc.lib.name)}?`
+            : `Forget the ${num(loc.missing)} missing files in ${esc(loc.lib.name)}?`,
         body: `<p>Nothing on disk is touched: Bosh only reads.</p><p>The files missing from <span class="mono">${esc(loc.path)}</span> leave ${esc(loc.lib.name)}, with the copies they are. Works with no copy left go from the library. The files there now stay.</p>`,
         confirm: `Forget ${num(loc.missing)} files`,
         onConfirm: () => {
@@ -2049,7 +2052,10 @@
     if (gone) {
       const loc = locById(gone.dataset.gone);
       askFirst({
-        title: `Forget the ${num(loc.files)} unreachable files in ${esc(loc.lib.name)}?`,
+        title:
+          loc.files === 1
+            ? `Forget the unreachable file in ${esc(loc.lib.name)}?`
+            : `Forget the ${num(loc.files)} unreachable files in ${esc(loc.lib.name)}?`,
         body: `<p>Nothing on your disk is touched. Bosh stops waiting for <span class="mono">${esc(loc.path)}</span> and forgets the copies it found there.</p><p>${serverSample.unavailable.length} works have no other copy. They stay while anyone has progress, ratings or a list with them in it, and the rest go from the library in 30 days.</p><p>If the folder comes back, its files are scanned as new. This can't be undone.</p>`,
         confirm: `Forget ${num(loc.files)} files`,
         onConfirm: () => {
