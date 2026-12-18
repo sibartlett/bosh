@@ -1,5 +1,5 @@
-/* Requests through Radarr and Sonarr, and Discover (requests.js;
-   DESIGN.md → Requests and Discover). */
+/* Requests through Radarr and Sonarr, and Requests' rows of titles that
+   aren't here (requests.js; DESIGN.md → Requests). */
 
 .rq-icon {
   width: 18px;
@@ -557,6 +557,11 @@
 .rq-group h2 {
   font-size: var(--text-subheading);
   line-height: var(--text-subheading--line-height);
+}
+/* The rows of titles to request, under the profile's requests: the last
+   group's closing line parts them, with a section's space after it. */
+.rq-find.after-groups {
+  margin-top: var(--space-section);
 }
 .rq-rows {
   margin: var(--space-stack) 0 0;

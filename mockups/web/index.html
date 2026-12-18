@@ -3204,6 +3204,13 @@
       border-block: 5px solid transparent;
       border-left: 8px solid var(--color-ink);
     }
+    /* Coming soon's episodes don't play yet: their line has no play mark. */
+    .resume-row .coming-card small::before {
+      content: none;
+    }
+    .coming-card {
+      text-decoration: none;
+    }
     @media (hover: none) {
       html:not(.tv, .pad) .resume-item .resume-hide {
         inset: calc(100% - var(--resume-lines)) 0 auto auto;
@@ -6459,14 +6466,14 @@
       const myList = navLink("my-list", "My List", myListIcon);
       const live = window.boshLiveNav?.() || "";
       const downloads = window.boshDownloadsNav?.() || "";
-      // Discover and Requests (requests.js), where they show: after Live TV in
-      // the sidebar; on phones, at the head of the Libraries sheet.
-      const discover = (window.boshDiscoverNav?.() || "") + (window.boshRequestsNav?.() || "");
+      // Requests (requests.js), where it shows: after Live TV in the sidebar;
+      // on phones, at the head of the Libraries sheet.
+      const requests = window.boshRequestsNav?.() || "";
       const libraryLinks =
         libraries ??
         accessibleLibraries.map((lib) => navLink(lib.id, lib.name, lib.icon, shared(lib.icon) && lib.name[0])).join("");
       destinations.innerHTML =
-        home + myList + downloads + live + discover + '<p class="nav-label">Libraries</p>' + libraryLinks;
+        home + myList + downloads + live + requests + '<p class="nav-label">Libraries</p>' + libraryLinks;
       mobileNav.innerHTML =
         home +
         '<button type="button" popovertarget="mobile-libraries"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h10a2 2 0 0 1 2 2v11"/></svg>Libraries</button>' +
@@ -6474,7 +6481,7 @@
         downloads +
         live;
       mobileLibraries.querySelector(".mobile-library-links").innerHTML =
-        (discover ? `<div class="mobile-browse">${discover}</div>` : "") + libraryLinks;
+        (requests ? `<div class="mobile-browse">${requests}</div>` : "") + libraryLinks;
     }
     paintDestinations();
     mobileLibraries.addEventListener("click", (e) => {
@@ -8734,7 +8741,7 @@
     // A show is followed (an alert for its new episodes; the calendar when it has a page) once
     // it's in My List or recently watched, or by hand from More; stopping by
     // hand wins until the profile follows again (specs/automation.md#following).
-    const following = new Set(["show-slow-horses", "show-stick"]),
+    const following = new Set(["show-slow-horses", "show-stick", "show-ted-lasso", "show-dark-matter"]),
       unfollowed = new Set();
     // Shows followed only because they joined My List: leaving it ends that follow.
     const followedForList = new Set();
@@ -9541,8 +9548,50 @@
         { passive: true },
       );
     }
+    // Because you watched (specs/catalog.md#home-and-rows): what's here like the
+    // most recent film or show the profile finished, TMDB's recommendations
+    // first. Only works here, as every row of Home.
+    function becauseYouWatched() {
+      const ids = [
+        "film-6821732138",
+        "film-1896844187",
+        "film-6830390267",
+        "film-6786409023",
+        "film-1880810604",
+        "film-6788867495",
+      ];
+      const cards = ids
+        .map((id) => films.find((f) => f[0] === id))
+        .filter(Boolean)
+        .map(entry);
+      return cards.length ? shelf("Because you watched Tenet", cards.join("")) : "";
+    }
+    // Coming soon: the next episode of each show the profile follows, airing
+    // today or in the next 90 days, soonest first. Its cards are episodes, as
+    // Continue Watching's, and open the episode's season; nothing plays yet.
+    // The sample's shows mostly end with what's aired: their next episodes are made up here.
+    const madeUpNext = {
+      "show-slow-horses": { season: 5, ep: [5, "Scars", 50, "2026-11-27"] },
+      "show-ted-lasso": { season: 4, ep: [2, "The Return", 45, "2026-12-03"] },
+      "show-dark-matter": { season: 2, ep: [3, "Superposition", 55, "2026-12-10"] },
+    };
+    function comingSoon() {
+      const soon = shows
+        .filter((s) => following.has(s.id))
+        .map((s) => ({ show: s, next: showSummary(s).upcoming || madeUpNext[s.id] }))
+        .filter(({ next }) => next && (new Date(next.ep[3]) - new Date(today)) / 864e5 <= 90)
+        .sort((a, b) => a.next.ep[3].localeCompare(b.next.ep[3]));
+      if (!soon.length) return "";
+      const card = ({ show, next }) => {
+        const code = epCode(show, next.season, next.ep);
+        const when = next.ep[3] === today ? "Airs today" : airsLabel(next.ep[3]);
+        return `<a class="resume-card coming-card" href="#show/${show.id}/season-${next.season}" aria-label="${escapeText(show.title)}, ${code}, ${escapeText(next.ep[1])}, ${when}"><img src="${next.ep[5] || show.backdrop.src}" alt="" loading="lazy"><strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(next.ep[1])}</span><small>${when}</small></a>`;
+      };
+      return `<section class="movie-shelf"><div class="heading"><h2>Coming soon</h2>${soon.length > 1 ? shelfControls("Coming soon") : ""}</div><div class="poster-row resume-row">${soon.map(card).join("")}</div></section>`;
+    }
     function homePage(features) {
-      const rest = new URLSearchParams(location.search).has("fresh") ? "" : continueItems();
+      const fresh = new URLSearchParams(location.search).has("fresh");
+      const rest = fresh ? "" : continueItems();
       const list = myListItems();
       // The rows administrators put on Home, in their order (collections.js).
       const pinned = window.boshHomeRows
@@ -9556,6 +9605,8 @@
      : ""
  }
  ${featureCarousel(features)}
+ ${fresh ? "" : becauseYouWatched()}
+ ${comingSoon()}
  ${list.length ? shelf("My List", list.join(""), '<a href="#my-list">All of My List</a>') : ""}
  ${pinned.map((c) => `<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join("")}`;
     }
@@ -9635,7 +9686,7 @@
       const active = extra?.active || (page === "title" ? "library" : page === "show" ? "shows" : page);
       const currentLibrary = accessibleLibraries.find((library) => library.id === active);
       const libraryButton = mobileNav.querySelector("button");
-      // Highlighted for anything the Libraries sheet holds: a library, or Discover and Requests at its head.
+      // Highlighted for anything the Libraries sheet holds: a library, or Requests at its head.
       const inSheet = currentLibrary || document.querySelector(`#mobile-libraries [data-destination="${active}"]`);
       if (inSheet) libraryButton.setAttribute("aria-current", "location");
       else libraryButton.removeAttribute("aria-current");

@@ -310,7 +310,7 @@
   ];
   // Rows on Home and on each library's home, in the administrators' order.
   const rows = {
-    home: ["recently-added", "kids-recently-added", "late-night", "holiday-favorites"],
+    home: ["recently-added", "top-unwatched", "kids-recently-added", "late-night", "holiday-favorites"],
     library: ["recently-released", "top-rated", "late-night", "holiday-favorites", "trending"],
     "kids-movies": ["kids-recently-added", "christmas", "kids-animated"],
   };
@@ -2403,6 +2403,8 @@
         where === "home"
           ? [
               ["Continue Watching", "Each person’s own"],
+              ["Because you watched", "Each person’s own"],
+              ["Coming soon", "Each person’s followed shows"],
               ["My List", "Each person’s own"],
               ["Live TV now", "Each person’s favorite channels"],
             ]

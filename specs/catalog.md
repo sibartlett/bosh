@@ -75,7 +75,7 @@ Contents: [Principles](#principles) · [Libraries](#libraries) ·
 [Identity and ids](#identity-and-ids) · [Metadata](#metadata) ·
 [Artwork](#artwork) · [People](#people) · [People's data](#peoples-data) ·
 [Collections and playlists](#collections-and-playlists) ·
-[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) · [Discover](#discover) ·
+[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) · [Requests' rows](#requests-rows) ·
 [Live TV in the catalog](#live-tv-in-the-catalog) · [Search](#search) ·
 [Changes](#changes) · [Access](#access) · [Storage](#storage) ·
 [Open questions](#open-questions)
@@ -340,7 +340,7 @@ A work's state on this server comes from two places:
   from phase 7, people's requests and Radarr and Sonarr connections do
   too, and downloads would if taken on.
 - **Titles that aren't here** (phase 7): what Search everywhere,
-  Discover, a person's other work and More like this show of titles the
+  Requests' rows, a person's other work and More like this show of titles the
   server has no copy of ([automation.md](automation.md#titles-that-arent-here))
   are kept as TMDB references, not works, so browsing doesn't fill the
   catalog. One opens as a page drawn from the reference, and My List can
@@ -1216,12 +1216,46 @@ its newest eligible episode's arrival.
 |---|---|
 | Continue Watching | Movies and episodes part way through, and each recently watched show's next episode ([Next up](#next-up)), the most recent first |
 | Continue Listening | Audiobooks part way through (phase 5) |
+| Because you watched *title* | What's here like the movie or show the profile finished last ([below](#because-you-watched-and-coming-soon)) |
+| Coming soon | The next episode of each show the profile follows, airing today or in the next 90 days ([below](#because-you-watched-and-coming-soon)) |
 | My List | The profile's list, its 20 newest |
 | Live TV now | What's on the profile's favorite channels, then the channels it watches most, where it may watch Live TV |
 | The administrators' rows | Collections put on Home, in the order administrators chose ([Pinned rows](#pinned-rows)) |
 
 **A library's home**: Continue Watching for that library, then the
 collections put on that library's home, in their order.
+
+### Because you watched and Coming soon
+
+Two rows about what's here, personal to the profile, moved to Home from
+Discover when Discover went (decided by the owner, RQ9; replaced in RQ9,
+to be built). Neither holds a title that isn't here, whatever the
+profile may see or request: those are [Requests' rows](#requests-rows).
+
+- **Because you watched *title***: of the 10 movies or shows the profile
+  finished last in the last 60 days (a show once, by its latest
+  episode), the most recent it still sees; its title names the row. It
+  holds TMDB's recommendations for that title that are here, as works,
+  in TMDB's order, then the rest of what [More like this](#more-like-this)
+  ranks, each once, at most 20, and never the title itself or anything
+  the profile has watched (a show it has started counts as watched, as
+  the Watch status filter has it). With nothing finished in 60 days
+  there's no row.
+- **Coming soon**: the next episode of each show the profile follows
+  ([automation.md](automation.md#following)) airing today or in the
+  next 90 days, today by the server's time zone (profiles have none of
+  their own), the soonest first, a show once, at most 20. Episodes, not
+  shows: a card is the episode, as Continue Watching's are, and opens
+  its season; nothing plays until it's here. Films coming to cinemas
+  aren't here, so they're on Requests, not Home.
+- **Worked out on each visit**, from what's kept: a work's TMDB lists
+  come with its refresh and More like this's score is one query, so
+  Home never waits for TMDB; Access applies as to every row. A row
+  left empty isn't shown, as Home's other rows aren't; neither has a
+  least number of titles.
+- **Not pinned or moved**: they're the profile's own, as Continue
+  Watching is, so they keep their place before My List and aren't in
+  Arrange Home's rows. Top Unwatched, which is a collection, is (below).
 
 Home and a library's home are the first screens people open, so they
 never wait for the database's writer, which a scan or a move-in can hold
@@ -1239,7 +1273,14 @@ make again):
 | Recently Added | Newest first by when the work arrived (a show by its newest episode's; earlier, when moving in brought when Plex had it: [moving-in.md](moving-in.md#the-librarys-care)), copies from source servers by when they reached this server | Home, and the library's home |
 | Recently Released | Released in the last year, newest first (a show by its first air date) | The library's home |
 | Top Rated | The providers' audience rating, highest first, with at least 100 votes | The library's home |
-| Top Unwatched | Top Rated, unwatched by the viewer | Nowhere, until moved |
+| Top Unwatched | Top Rated, unwatched by the viewer | Home (from RQ9) |
+
+Top Unwatched starts on Home after Recently Added (decided by the
+owner, RQ9; to be built): a new library's is put there, and a server
+from before gets each movie and show library's put there once, after
+its Recently Added, unless an administrator has already placed it.
+Administrators move or remove it as any row. Collections with one name
+on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
 Music and audiobook libraries have Recently Added only. Built-in names
 are in each profile's language until an administrator renames them. Built
@@ -1401,91 +1442,74 @@ query on the indexes credits and genres already have.
   marked, to request
   ([automation.md](automation.md#titles-that-arent-here)).
 
-## Discover
+## Requests' rows
 
-A page of rows for finding something to watch, across every library the
-profile sees, composed by the server as Home is
-([Home and rows](#home-and-rows)). Its rows mix what's here, which plays,
-with titles that aren't, which a profile allowed to request can request
-([automation.md](automation.md#titles-that-arent-here)). Designed in RQ1
-([DESIGN.md](../DESIGN.md#requests-and-discover)), built in RQ6.
+Rows of titles that aren't here, to request, under the profile's
+requests on the Requests page ([web.md](web.md#requests-and-the-calendar)).
+They replace Discover (designed in RQ1, built in RQ6), which mixed what's
+here with what isn't; what's here went to Home
+([Because you watched and Coming soon](#because-you-watched-and-coming-soon)),
+and Discover's genre, network and studio rows went with it: an
+administrator who wants one makes a smart collection and puts it on Home
+([Pinned rows](#pinned-rows)). Decided by the owner in RQ9; replaced in
+RQ9, to be built
+([DESIGN.md](../DESIGN.md#requests)).
 
-- **Rows**, in this order for a profile shown titles that aren't here:
-  Trending this week (TMDB's, movies and shows); Because you watched, of
-  the most recent of the 10 movies or shows the profile finished last in
-  the last 60 days (a show once, by its latest episode) that it still
-  sees: TMDB's recommendations in its
-  order, those here as works, then the rest of what
-  [More like this](#more-like-this) ranks; Coming soon, the next episode
-  of each show the profile follows ([automation.md](automation.md#following))
-  airing today or in the next 90 days (today by the server's time zone,
-  as profiles have none of their own) and the films TMDB says are coming to cinemas
-  in the server's country, the soonest first; Highly rated, not seen yet
-  (the libraries' own, with at least 100 votes, as Top Rated, without the
-  movies the profile watched and the shows it has started, as the Watch
-  status filter has them);
+- **Rows**, in this order: Trending this week (TMDB's, movies and shows);
   Popular (the movies and shows most popular on TMDB that were made in
   the server's language, one of each in turn: TMDB's own popular lists
   are the world's whatever the country, so a server in English would
   otherwise lead with Turkish and Korean hits; a language TMDB names
   otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
-  names it); two genres, the one most movies and shows here have and,
-  of the next four most common with at least enough to fill a line (6),
-  the one whose titles it shares least of, as a share of the candidate's
-  own (Drama sharing 10 of its 25 before Family sharing 9 of its 10; the
-  more common on a tie; with none of those, simply the next most common),
-  so the two rows don't hold the same titles (Comedy and Family would),
-  each the best rated first (by audience rating, then votes, then the
-  newest), those with fewer than Top Rated's 100 votes after the rest, as
-  Highly rated leaves them out, and the unrated last; the network most shows here are from; and the studio
-  most films are from, each newest first. TMDB's
-  lists are matched to works here by TMDB id first, so a title here is
-  always its work.
-- **With requests off** (no Radarr or Sonarr connection, or a profile
-  that doesn't see titles that aren't here or may not request), only what's here: Discover is then a way into the
-  libraries themselves, leaning on the rows the libraries make (TMDB's
-  trending list, cut to what's here, is often nearly empty). The
-  libraries' rows lead (Because you watched, Highly rated, Coming soon,
-  the genres, the network and the studio), and Trending and Popular, cut
-  to what's here, come last.
-- **Each row leads with its own**: as the page is composed, in the order
-  its rows are shown and after Access and each row's own filtering, a
-  title in the first line (6) of a row shown above moves to the end of a
-  row below, in that row's order, rather than leading it again; a title
-  here and one that isn't alike. Nothing is dropped for it, so no row and
-  no page goes because of it (a row past 20 keeps the same 20 titles).
-  Because you watched keeps its own order otherwise; Coming soon keeps
-  its order, soonest first, though its first line counts for the rows
-  below. A row whose titles all led rows above keeps its own order.
-- **Shown when it has something to show**: which titles each row may
-  hold is worked out daily (hourly while movies and shows come and go), so the page doesn't come and go as titles
-  do; the profile's [Access](#access) is applied on every visit, so a
-  limit changed at noon holds at once. Then, counted after Access: a row
-  with fewer titles than fill one line (6) is left out, and with fewer
-  than 3 rows left Discover isn't in that profile's navigation. With requests on, TMDB's rows fill it
-  however small the libraries are. A row shows at most 20.
-- **Titles that aren't here** show only to profiles that may see them,
-  with what's fetched for them, as
-  [automation.md](automation.md#titles-that-arent-here) says.
-- **What goes out**: TMDB's lists (trending this week, the most popular
-  movies and shows made in the server's language, upcoming films for the
-  server's country), fetched once
-  a day for the server and the same for everyone, in the server's
-  language; nothing of a profile's is sent. Their titles are kept as
-  references, and kept past a week while the lists name them.
-- **And Recommended**: a library's Recommended stays the library's own;
-  Discover sits beside it, the whole server's (decided in RQ1).
-- Built: `GET /api/v1/discover` (the rows, none when there are fewer than
-  3) and `GET /api/v1/discover/shown` (whether it's in the navigation).
-  The day's lists are worked out by the `discover.lists` job, which looks
-  each hour, the first a minute after start (Activity → Tasks shows it as
-  the other upkeep): the libraries' lists a day after they last were, or
-  an hour after while the libraries' movies and shows come and go (found,
-  matched, moved in, removed: a new server's libraries filling); TMDB's a day after they
-  were last fetched. TMDB's lists that can't be fetched keep
-  those kept, asked for again in an hour; with no TMDB connection, the
-  libraries' lists are all there is. Visits read what's kept and never
-  wait for TMDB. Not in the Jellyfin-compatible API.
+  names it); Coming to cinemas (the films TMDB says are coming to
+  cinemas in the server's country, the soonest first, each with its
+  date); More like what you requested (TMDB's recommendations for the
+  titles of the profile's 5 latest requests, a season's being its
+  show's, taken from each in turn, a title once).
+- **Only titles that aren't here**: TMDB's lists are matched to works by
+  TMDB id first, and a title the server has, whether or not the profile
+  sees it, is left out (decided by the owner, RQ9), as is a title that
+  already has a request, by anyone: it's in the list above, or on its
+  way. A title requested from a row keeps its card, with its state,
+  until the page is opened again.
+- **Only for a profile that may request titles that aren't here**: one
+  whose access is the whole server and whose Wanting limit lets it
+  request ([automation.md](automation.md#titles-that-arent-here)), once
+  a library takes requests. Everyone else sees no rows: a member who
+  may not request but still has requests sees only them, and one with
+  neither doesn't have the page. Not on Everyone's, an administrator's
+  view of the household's requests.
+- **Each row leads with its own**: in the order the rows are shown and
+  after each row's filtering, a title in the first line (6) of a row
+  above moves to the end of a row below, in that row's order, rather
+  than leading it again; nothing is dropped for it. Coming to cinemas
+  keeps its order, soonest first.
+- **Shown when it has a line**: a row with fewer titles than fill one
+  line (6) is left out; at most 20 each. With no rows (TMDB's lists not
+  fetched yet on a new server, no TMDB connection, or every title
+  requested or here), the page is the profile's requests alone, or,
+  with none, its empty state.
+- **What goes out**: TMDB's three lists (trending this week, the most
+  popular movies and shows made in the server's language, upcoming
+  films for the server's country), fetched once a day for the server
+  and the same for everyone, in the server's language; a requested
+  title is a work, so its recommendations are the TMDB lists its refresh
+  keeps ([More like this](#more-like-this)), not asked for per visit. Nothing of a profile's is sent. Their titles are kept
+  as references, and kept past a week while the lists name them.
+- **The lists' job** (replaced in RQ9, to be built): `discover.lists`
+  becomes `tmdb.lists` and fetches only TMDB's three lists, a day after
+  they were last fetched, looking each hour, the first a minute after
+  start (Activity → Tasks shows it as the other upkeep); lists that
+  can't be fetched keep those kept, asked for again in an hour, and with
+  no TMDB connection nothing is fetched. The libraries' lists Discover
+  worked out daily (Highly rated, the genres, the network, the studio,
+  Because you watched and Coming soon) go: Home works out its two rows
+  on each visit. Visits read what's kept and never wait for TMDB. Not in
+  the Jellyfin-compatible API.
+- **And Recommended**: a library's Recommended stays the library's own.
+- **Built in RQ6, to be replaced**: `GET /api/v1/discover` and
+  `GET /api/v1/discover/shown`, and the job above; [api.md](api.md#screens-the-server-composes)
+  says what takes their place.
 
 ## Live TV in the catalog
 

@@ -187,7 +187,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Navigation**: Home, My List, Downloads (where this device keeps them:
   [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
-  group; administrators too, who set it up from Settings → Live TV), Discover (after My List and Live TV, where they show, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may request, from phase 7), and Search; the
+  group; administrators too, who set it up from Settings → Live TV), Requests (after My List and Live TV, where it may request or has requests, from phase 7; Discover stood beside it from RQ6 until RQ9), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
@@ -202,7 +202,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
   the same list from the bottom bar and is highlighted on library and detail
   pages. Home, My List, Downloads and Live TV are direct destinations;
-  Discover and Requests sit at the head of the Libraries sheet.
+  Requests sits at the head of the Libraries sheet.
   On desk widths the sidebar collapses to its icons using the control by
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
@@ -816,10 +816,19 @@ time left on the end's status.
 - **Rows** as the server composes them
   ([api.md](api.md#screens-the-server-composes)): in
   [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
-  next episodes, Continue Listening, My List, Live TV now, then the
-  administrators' rows), and others the server adds; a row type the web
+  next episodes, Continue Listening, Because you watched, Coming soon,
+  My List, Live TV now, then the administrators' rows, Top Unwatched
+  among them from RQ9), and others the server adds; a row type the web
   client doesn't know is skipped.
-- Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
+- **Because you watched** and **Coming soon** (RQ9, to be built): the
+  first as a shelf of the library's own poster cards, titled "Because
+  you watched Tenet"; the second as a row of episode cards in Continue
+  Watching's shape (the still, the show, the code and title, and "Airs
+  today", "Arrives tomorrow", "Arrives Friday" or "Arrives December 3"
+  in place of the time left, with no play mark), each opening its
+  season. Neither has a whole list to open
+  ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
+- Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
   started or should know of, in one slim strip, never stacked: a move from
@@ -1608,7 +1617,7 @@ version 1.
   A title that isn't here has a page of its own (title, year, poster and
   overview from TMDB) with Request; a card that isn't here says so, and
   opens it. A downloading request reads "On its way", not to be taken
-  for offline downloads ([DESIGN.md](../DESIGN.md#requests-and-discover)).
+  for offline downloads ([DESIGN.md](../DESIGN.md#requests)).
   Built: on a film's or show's page the button gives way to the request's
   state, with a bar while it downloads, who asked and Remove request; a
   missing season says how many episodes aren't here, with Request season
@@ -1633,21 +1642,26 @@ version 1.
   a member's page and its navigation entry stay while it has requests,
   though it may make no more (Wanting turned off, or no library it sees
   taking them); empty, it says "Nothing requested yet" and leads to
-  Discover while Discover is in the navigation, else to Search; its
+  Discover while Discover is in the navigation, else to Search (from
+  RQ9, to be built: to Search, or to the rows below in its place); its
   requests are read 200 a page, every page, as cards elsewhere show a
   request's state by them;
   it's read again every 15 seconds while one is moving, besides the
   event stream.
-- **Discover** (with phase 7): rows for finding something to watch, in
-  the libraries and, with requests, beyond them
-  ([catalog.md](catalog.md#discover)); in the navigation only when it has
-  enough to show. It sits beside a library's Recommended, which stays
-  the library's own. Built: the page icon and title, then the server's
-  rows as Home's shelves, the library's own cards for what's here and
-  cards marked "Not here" with Request for the rest; with too little to
-  show, "Not enough to discover yet" and Go to Home. In the sidebar after
-  Live TV, and at the head of the phones' Libraries sheet, which stays
-  highlighted on it.
+- **Rows to request** (RQ9, to be built, in Discover's place): under the
+  profile's requests, for a profile that may request titles that aren't
+  here, rows of them only, each a card marked "Not here" with Request:
+  Trending this week, Popular, Coming to cinemas (each card with its
+  date, "Out December 4") and More like what you requested
+  ([catalog.md](catalog.md#requests-rows)), as Home's shelves. Yours
+  only, not Everyone's. With no requests the page leads with the rows,
+  with no empty state; with neither, "Nothing requested yet" and
+  Search, or, with no TMDB connection, an administrator's Go to
+  Connections and a member's line about missing seasons. A title
+  requested from a row keeps its card, with its state, until the page
+  is opened again. Discover (built in RQ6: rows of what's here and not
+  here, in the sidebar after Live TV and at the head of the phones'
+  Libraries sheet) goes; its old address opens Home.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the

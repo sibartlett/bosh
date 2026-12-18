@@ -427,17 +427,29 @@ new row needs no client change beyond drawing its type:
   row from the profile's accessible cards. Hidden libraries don't lead Home.
   Omit uncertain results when the sample fills or times out.
 - `GET /api/v1/home` answers rows in order
-  ([catalog.md](catalog.md#home-and-rows): Continue Watching, My List, Live
-  TV now, the collections administrators put on Home, …), each with its
-  type, title in the request's language, first items, and the address of its
-  whole list. It also returns up to six `featured` arrivals with their
-  work, library ID, and latest added season where applicable.
+  ([catalog.md](catalog.md#home-and-rows): Continue Watching, Because you
+  watched, Coming soon, My List, Live TV now, the collections
+  administrators put on Home, …), each with its type, title in the
+  request's language, first items, and the address of its whole list
+  where it has one. It also returns up to six `featured` arrivals with
+  their work, library ID, and latest added season where applicable.
+  From RQ9 (to be built), two row types more: `because_you_watched`,
+  whose `title` names the work it's from (also given as `from`, the
+  work's id) and whose items are works' cards; and `coming_soon`, whose
+  items are episodes, each with its show's card, season, number, title
+  and `airs` (the date, by the server's time zone). Neither has a whole
+  list, and neither ever holds a title that isn't here.
 - `GET /api/v1/libraries/{id}/home` returns the rows for one library.
-- `GET /api/v1/discover` answers Discover's rows in order
-  ([catalog.md](catalog.md#discover)), each with its type, title in the
-  request's language and titles, each a work's card or a title that
-  isn't here; `GET /api/v1/discover/shown` says whether it has enough to
-  be in the navigation.
+- `GET /api/v1/requests/rows` (RQ9, to be built) answers Requests' rows
+  of titles that aren't here ([catalog.md](catalog.md#requests-rows)),
+  in order, each with its type (`trending`, `popular`, `cinemas`,
+  `like_requested`), title in the request's language and titles, each a
+  reference's card (and `out`, the release date, on Coming to cinemas);
+  an empty list for a profile that may not request titles that aren't
+  here, and while there's nothing to show. It replaces Discover's
+  `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
+  RQ6), which go: Requests' place in the navigation is decided as
+  before, by whether the profile may request or has requests.
 - A row type a client doesn't know is skipped by it; row types are listed
   in the OpenAPI document as a list that grows.
 - What a work's page shows (seasons, extras, related, cast, copies to

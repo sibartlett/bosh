@@ -1,21 +1,24 @@
-// Requests through Radarr and Sonarr, and Discover (phase 7; DESIGN.md →
-// Requests and Discover; specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
-// specs/catalog.md#discover). Loaded after the feature scripts; it adds:
+// Requests through Radarr and Sonarr (phase 7; DESIGN.md → Requests;
+// specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
+// specs/catalog.md#requests-rows). Loaded after the feature scripts; it adds:
 //
 // - the one Request control and its states, on a work's page, a show's
 //   missing seasons, a box set's films that aren't here, a person's other
 //   work, More like this, Search everywhere, and My List;
 // - the page of a title that isn't here (#tmdb/<id>), which becomes the
 //   work's page, with its progress, once it's requested;
-// - Requests (#requests), Discover (#discover), and Settings → Automation.
+// - Requests (#requests), with rows of titles that aren't here to request
+//   (RQ9, in Discover's place), and Settings → Automation.
 //
 // The mockup's switches, in the address:
 //   ?rq=off       No Radarr or Sonarr connection: nothing offers Request,
-//                 Discover shows only what's here, Settings has no Automation.
+//                 and Settings has no Automation.
 //   ?rq=radarr    Only Radarr: films can be requested, shows can't.
 //   ?rq=trouble   Radarr can't be reached.
 //   ?rq=empty     Nobody has requested anything yet.
-//   ?discover=thin  Too little for Discover: it leaves the navigation.
+//   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
+//   ?lists=thin   Only one of Requests' rows has a line's worth.
+//   ?tmdb=off     No TMDB connection: no rows, nothing to search beyond.
 //
 // Titles that aren't here have TMDB's posters; the mockup stands its stock
 // pictures in for them, lettered with the title. Air and release dates of
@@ -25,7 +28,9 @@
   const esc = escapeText;
   const params = new URLSearchParams(location.search);
   const rqMode = params.get("rq") || "";
-  const thin = params.get("discover") === "thin";
+  // TMDB's lists for Requests' rows: ?lists=none not fetched yet, ?lists=thin only one row long enough.
+  const lists = params.get("lists") || "";
+  const tmdbOff = params.get("tmdb") === "off";
   const isTV = () => document.documentElement.classList.contains("tv");
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -33,7 +38,6 @@
   const P = {
     request: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 8v8 M8 12h8",
     ask: "M12 5v14 M5 12h14",
-    discover: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z",
     requests: "M5 4h14v16H5z M9 9h6 M9 13h6 M9 17h3",
     check: "M5 12.5l4.5 4.5L19 7.5",
     clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7.5V12l3 2",
@@ -293,6 +297,69 @@
       "forest.jpg",
       "A cyber-security engineer is recruited by a mysterious anarchist to join a group of hacktivists.",
     ],
+    "tm-blade-runner": [
+      "movie",
+      "Blade Runner 2049",
+      2017,
+      "city.jpg",
+      "A young blade runner's discovery of a long-buried secret leads him to track down a former blade runner who's been missing for thirty years.",
+    ],
+    "tm-sicario": [
+      "movie",
+      "Sicario",
+      2015,
+      "tide.jpg",
+      "An idealistic FBI agent is enlisted by a government task force to aid in the escalating war against drugs at the border.",
+    ],
+    // Films coming to cinemas: made up for the mockup, with made-up dates.
+    "tm-paper-moons": [
+      "movie",
+      "Paper Moons",
+      2026,
+      "night.jpg",
+      "Two rival astronomers share a telescope for one winter.",
+      "2026-12-04",
+    ],
+    "tm-glass-harbour": [
+      "movie",
+      "Glass Harbour",
+      2026,
+      "lake.jpg",
+      "A ferry captain finds the town she left has kept her secret.",
+      "2026-12-11",
+    ],
+    "tm-northbound": [
+      "movie",
+      "Northbound",
+      2027,
+      "north.jpg",
+      "A night train, a stolen painting, and nine stops to the border.",
+      "2027-01-08",
+    ],
+    "tm-low-tide": [
+      "movie",
+      "Low Tide",
+      2027,
+      "tide.jpg",
+      "A family returns to the island they swore they'd sold.",
+      "2027-01-22",
+    ],
+    "tm-quiet-hour": [
+      "movie",
+      "The Quiet Hour",
+      2027,
+      "forest.jpg",
+      "A forest ranger hears a radio call from a station closed for forty years.",
+      "2027-02-05",
+    ],
+    "tm-city-of-kites": [
+      "movie",
+      "City of Kites",
+      2027,
+      "city.jpg",
+      "A boy and his grandmother build a kite big enough to carry a letter.",
+      "2027-02-19",
+    ],
   };
   // A show's seasons, as TMDB lists them, for the season choice.
   const seasonsOf = {
@@ -451,6 +518,7 @@
 
   let seq = 10;
   function ask(ref, { library, what } = {}) {
+    if (location.hash.startsWith("#requests")) keptOnRows.add(ref);
     const kind = titleOf(ref).kind;
     const libs = targetsFor(kind);
     const lib = library || libs[0]?.id;
@@ -492,7 +560,7 @@
   // and, with more than one library to go to, which.
   let menuSeq = 0;
   // A button that opens the choice, followed by the choice: `button(id)` draws the button.
-  // A title can be met twice on one page (Discover's rows), so each menu has its own id.
+  // A title can be met twice on one page (Requests' rows), so each menu has its own id.
   const withMenu = (ref, opts, button) => {
     const id = `rq-menu-${ref}-${++menuSeq}`;
     return button(id) + choiceMenu(ref, opts, id);
@@ -656,7 +724,7 @@
     // Once it's requested the work is placed in its library, so the page goes back there.
     const back = r
       ? [`#${r.library}`, libName(r.library)]
-      : [history.length > 1 ? "javascript:history.back()" : "#discover", "Back"];
+      : [history.length > 1 ? "javascript:history.back()" : "#requests", "Back"];
     const facts = [
       `<span class="media-meta">${year}</span>`,
       `<span>${kind === "show" ? `${plural(seasonsOf[ref]?.length || 1, "season")}` : "Film"}</span>`,
@@ -923,16 +991,32 @@
       : "";
     view.className = "library rq-requests btn-set";
     const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${seg}</div>`;
-    if (!groups.length) {
+    // Below the requests, for a profile that may request titles that aren't here:
+    // rows of them to request (Yours only; Everyone's is the household's ledger).
+    const rows = reqView === "mine" && beyond() ? findRows() : [];
+    const shelves = rows
+      .map(
+        ([name, cards]) =>
+          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+      )
+      .join("");
+    if (!groups.length && !rows.length) {
       view.innerHTML =
         head +
         emptyState(
           P.requests,
           reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
-          beyond()
-            ? "Request a film or show from its page, from Search, or from Discover."
-            : "Request a missing season from its show’s page.",
-          beyond() ? `<a class="empty-link" href="#discover">Go to Discover</a>` : "",
+          // With no TMDB there's nothing beyond the libraries to search; an administrator is shown where to look.
+          beyond() && !tmdbOff
+            ? "Search for a film or show to request it."
+            : beyond() && mock.admin
+              ? "Films and shows to request come from TMDB, which this server can’t reach."
+              : "Request a missing season from its show’s page.",
+          beyond() && !tmdbOff
+            ? `<a class="empty-link" href="#search">Search</a>`
+            : beyond() && mock.admin
+              ? `<a class="empty-link" href="#settings/connections">Go to Connections</a>`
+              : "",
         );
       return;
     }
@@ -943,7 +1027,9 @@
           ([label, rows]) =>
             `<section class="rq-group" aria-labelledby="rq-g-${label.length}"><h2 id="rq-g-${label.length}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
         )
-        .join("");
+        .join("") +
+      (shelves ? `<div class="rq-find${groups.length ? " after-groups" : ""}">${shelves}</div>` : "");
+    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
   }
   function requestRow(r) {
     const t = titleOf(r.ref);
@@ -980,159 +1066,96 @@
     </li>`;
   }
 
-  /* ---------- Discover ---------- */
+  /* ---------- Requests' rows: titles that aren't here ---------- */
 
-  const filmById = (id) => films.find((f) => f[0] === id);
-  // Whether an item has a card here: a title that isn't here only for a profile that sees them.
-  const hasCard = (item) =>
-    T[item] ? beyond() : item.startsWith("show-") ? shows.some((x) => x.id === item) : !!filmById(item);
-  const card = (item) =>
-    !hasCard(item)
-      ? ""
-      : T[item]
-        ? notHereCard(item)
-        : item.startsWith("show-")
-          ? showEntry(shows.find((x) => x.id === item))
-          : entry(filmById(item));
-  // The rows, in order: what's new everywhere, then what's personal, then
-  // the libraries' own. With requests on, TMDB's lists hold what isn't here.
-  // Discover needs this many rows to be in the navigation.
-  const ENOUGH_ROWS = 3;
-  // The rows; `draw` makes each item's card (by default), or only says whether it has one.
-  function discoverRows(draw = card) {
-    const unwatched = films.filter((f) => formats[f[0]]?.[0] !== "Watched").map((f) => f[0]);
-    const onRows = [
-      [
-        "Trending this week",
-        [
-          "tm-dune-2",
-          "film-6821732138",
-          "tm-andor",
-          "film-1880810604",
-          "tm-oppenheimer",
-          "show-slow-horses",
-          "tm-past-lives",
-          "film-6793590242",
-          "tm-shogun",
-          "tm-knives-out",
-          "film-6808034868",
-        ],
-      ],
-      [
-        "Because you watched Tenet",
-        [
-          "tm-inception",
-          "film-6821732138",
-          "tm-interstellar",
-          "film-1896844187",
-          "tm-arrival",
-          "film-6830390267",
-          "tm-martian",
-          "film-6786409023",
-        ],
-      ],
-      [
-        "Coming soon",
-        [
-          "tm-dune-3",
-          "tm-sunrise",
-          "show-stick",
-          "tm-the-bear",
-          "film-6779829484",
-          "film-6791110621",
-          "show-ted-lasso",
-        ],
-      ],
-      // The libraries' own rows hold only what's here.
-      ["Highly rated, not seen yet", ["show-silo", ...unwatched.slice(0, 9)]],
-      [
-        "Popular",
-        [
-          "film-6808370288",
-          "tm-bad-sisters",
-          "film-6807575287",
-          "tm-knives-out",
-          "film-6801608783",
-          "show-dark-matter",
-          "tm-the-bear",
-          "film-6805025142",
-        ],
-      ],
-      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
-      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
-      [
-        "From Albion One",
-        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
-      ],
-    ];
-    const offRows = [
-      [
-        "Because you watched Tenet",
-        [
-          "film-6821732138",
-          "film-1896844187",
-          "film-6830390267",
-          "film-6786409023",
-          "film-1880810604",
-          "film-6788867495",
-        ],
-      ],
-      ["Highly rated, not seen yet", unwatched.slice(0, 10)],
-      ["Coming soon", ["show-stick", "show-ted-lasso"]], // new episodes of followed shows: too few, left out
-      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
-      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
-      [
-        "From Albion One",
-        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
-      ],
-      ["Trending this week", ["film-6821732138", "film-1880810604", "film-6793590242"]], // TMDB's list cut to what's here: often nearly empty
-    ];
-    const rows = (beyond() ? onRows : offRows)
-      .map(([name, items]) => [name, items.map(draw).filter(Boolean)])
-      // A row with fewer than fill one line (6) is left out.
-      .filter(([, cards]) => cards.length >= 6);
-    return thin ? rows.slice(0, 2) : rows;
-  }
-  const discoverShown = () => discoverRows(hasCard).length >= ENOUGH_ROWS;
-  function discoverPage() {
-    const rows = discoverRows();
-    view.className = "library rq-discover";
-    const head = `<div class="library-head"><div class="library-name">${ic("discover", "")}<h1>Discover</h1></div></div>`;
-    if (rows.length < ENOUGH_ROWS) {
-      view.innerHTML =
-        head +
-        emptyState(
-          "movie",
-          "Not enough to discover yet",
-          "Discover fills in as the libraries grow.",
-          '<a class="empty-link" href="#home">Go to Home</a>',
-        );
-      return;
-    }
-    view.innerHTML =
-      head +
-      rows
-        .map(
-          ([name, cards]) =>
-            `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
-        )
-        .join("");
-    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
+  // TMDB's lists, fetched once a day for the server (specs/catalog.md#requests-rows),
+  // and TMDB's recommendations for what the profile requested lately.
+  const LISTS = {
+    trending: [
+      "tm-dune-2",
+      "tm-oppenheimer",
+      "tm-shogun",
+      "tm-knives-out",
+      "tm-bad-sisters",
+      "tm-interstellar",
+      "tm-mr-robot",
+      "tm-inception",
+      "tm-silver-linings",
+    ],
+    popular: [
+      "tm-oppenheimer",
+      "tm-shogun",
+      "tm-paddington-2",
+      "tm-martian",
+      "tm-knives-out",
+      "tm-the-bear",
+      "tm-home-alone-3",
+      "tm-silver-linings",
+      "tm-bad-sisters",
+      "tm-sicario",
+    ],
+    cinemas: [
+      "tm-paper-moons",
+      "tm-glass-harbour",
+      "tm-dune-3",
+      "tm-northbound",
+      "tm-low-tide",
+      "tm-quiet-hour",
+      "tm-city-of-kites",
+      "tm-sunrise",
+    ],
+    // From Dune: Part Two and Dune: Part Three, Simon's latest.
+    like: [
+      "tm-arrival",
+      "tm-blade-runner",
+      "tm-interstellar",
+      "tm-sicario",
+      "tm-martian",
+      "tm-inception",
+      "tm-oppenheimer",
+      "tm-catching-fire",
+    ],
+  };
+  // A row needs this many cards (one line) to show.
+  const LINE = 6;
+  // Titles requested from the rows on this visit keep their card, with its
+  // state, until the page is opened again; then they're only in the list above.
+  const keptOnRows = new Set();
+  addEventListener("hashchange", () => {
+    if (!location.hash.startsWith("#requests")) keptOnRows.clear();
+  });
+  const outDate = (ref) => (T[ref]?.[5] > today ? `Out ${dateLabel(T[ref][5])}` : "");
+  function findRows() {
+    if (tmdbOff || lists === "none") return [];
+    const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
+    const named = [
+      ["Trending this week", LISTS.trending],
+      ["Popular", LISTS.popular],
+      ["Coming to cinemas", LISTS.cinemas, outDate],
+      ["More like what you requested", R.list.some(mine) ? LISTS.like : []],
+    ].map(([name, refs, part]) => [name, refs.filter((ref) => T[ref] && !requested(ref)), part]);
+    // Each row leads with its own: a title in the first line of a row above goes to the end.
+    const led = new Set();
+    const rows = named.map(([name, refs, part]) => {
+      const fresh = refs.filter((ref) => !led.has(ref));
+      const order = [...fresh, ...refs.filter((ref) => led.has(ref))];
+      order.slice(0, LINE).forEach((ref) => led.add(ref));
+      return [name, order.map((ref) => notHereCard(ref, part?.(ref) || ""))];
+    });
+    const shown = rows.filter(([, cards]) => cards.length >= LINE);
+    return lists === "thin" ? shown.slice(0, 1) : shown;
   }
 
   /* ---------- The navigation ---------- */
 
-  window.boshDiscoverNav = () =>
-    mock.state === "empty" || !discoverShown()
-      ? ""
-      : `<a href="#discover" data-destination="discover"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.discover}"/></svg><span class="rail-name">Discover</span></a>`;
   window.boshRequestsNav = () =>
     mock.state === "empty" || !requestsShown()
       ? ""
       : `<a href="#requests" data-destination="requests"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.requests}"/></svg><span class="rail-name">Requests</span></a>`;
   paintDestinations();
 
-  extraPages.discover = { title: () => "Discover", active: "discover", render: discoverPage };
+  // Discover went in RQ9: its old address opens Home.
+  extraPages.discover = { title: () => "Home", active: "home", render: () => location.replace("#home") };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
   extraPages.tmdb = {
     title: (parts) => (beyond() && T[parts[1]]?.[1]) || "Nothing here",
@@ -1684,11 +1707,16 @@
     .map(([v, l]) => `<option value="${v}"${(wantOf("tm-dune-2")?.state || "") === v ? " selected" : ""}>${l}</option>`)
     .join("")}</select></label>`;
   const group = addMock(
-    "Requests and Discover (RQ1)",
+    "Requests (RQ1, RQ9)",
     `
-    <a href="${go("", "#discover")}">Discover: here and not here, mixed</a>
-    <a href="${go("rq=off", "#discover")}">Discover with requests off: only what’s here</a>
-    <a href="${go("discover=thin", "#home")}">Too little to discover: not in the navigation</a>
+    <a href="${go("", "#requests")}">Requests: yours, then titles to request</a>
+    <a href="${go("rq=empty", "#requests")}">Requests: none yet, only the rows</a>
+    <a href="${go("lists=thin", "#requests")}">Requests: one row long enough</a>
+    <a href="${go("lists=none", "#requests")}">Requests: lists not fetched yet</a>
+    <a href="${go("rq=empty&lists=none", "#requests")}">Requests: none yet, lists not fetched yet</a>
+    <a href="${go("rq=empty&tmdb=off", "#requests")}">Requests: none yet, no TMDB</a>
+    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators</a>
+    <a href="${go("", "#home")}">Home: Because you watched, Coming soon, Top Unwatched</a>
     <a href="${go("", "#tmdb/tm-dune-2")}">A film that isn’t here, requested and on its way</a>
     <a href="${go("", "#tmdb/tm-arrival")}">A film that isn’t here: Request, choosing a library</a>
     <a href="${go("", "#tmdb/tm-shogun")}">A show that isn’t here: which seasons</a>
@@ -1705,9 +1733,6 @@
     <a href="${go("", "#search/hunger/everywhere")}">Search everywhere: titles that aren’t here</a>
     <a href="${go("", "#search/dune/everywhere")}">Search everywhere with nothing here</a>
     <a href="${go("", "#my-list")}">My List with titles that aren’t here</a>
-    <a href="${go("", "#requests")}">Requests: yours</a>
-    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators</a>
-    <a href="${go("rq=empty", "#requests")}">Requests: none yet</a>
     <a href="${go("", "#settings/automation")}">Settings → Automation</a>
     <a href="${go("rq=trouble", "#settings/automation")}">Automation: Radarr can’t be reached</a>
     <a href="${go("rq=refused", "#settings/automation")}">Automation: Radarr refused the key</a>
@@ -1715,7 +1740,7 @@
     <a href="${go("", "#settings/automation/radarr")}">Edit Radarr</a>
     <a href="${go("rq=off", "#settings/connections")}">No connection yet: Connections offers the first</a>
     <a href="${go("rq=off", "#settings/automation/new/radarr")}">Adding the first: Radarr</a>
-    <p class="mock-note">Alex may request (only their own requests); Robin and Kids have limits, so they meet nothing that isn’t here.</p>
+    <p class="mock-note">Alex may request (only their own requests); Robin and Kids have limits, so they meet nothing that isn’t here, and Requests has no rows for them.</p>
     <button type="button" data-as="alex">See it as Alex</button>
     <button type="button" data-as="kids">See it as Kids</button>
     <button type="button" data-as="simon">See it as Simon</button>
