@@ -1660,10 +1660,11 @@ version 1.
     own page changes. On Everyone's it stays until it goes, as the
     household's record, its line saying so ("Since yesterday ·
     Watched", or "Watched by Alex" when more than one asked). Yours
-    counts what Yours shows, and a member's page and its entry stay
-    while Yours has requests.
-  - Every group is newest first and shows its 6 newest; with more, an
-    **All 9** button under them opens the rest in place, focus going to
+    counts what Yours shows; a member's page and its entry stay while
+    Yours has requests, an administrator's while anyone's do.
+  - Every group is newest first (ready to watch by when each arrived,
+    the rest by when asked, a request asked again counting as new) and
+    shows its 6 newest; with more, an **All 7** button under them opens the rest in place, focus going to
     the first row it opened, until the page is left.
 - **Rows to request** (RQ9, to be built, in Discover's place): under the
   profile's requests, for a profile that may request titles that aren't

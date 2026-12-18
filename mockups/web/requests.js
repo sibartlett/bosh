@@ -618,7 +618,7 @@
 
   /* ---------- Asking: what's requested, and where to ---------- */
 
-  let seq = 10;
+  let seq = Math.max(0, ...R.list.map((r) => +r.id.slice(1)));
   function ask(ref, { library, what } = {}) {
     if (location.hash.startsWith("#requests")) keptOnRows.add(ref);
     const kind = titleOf(ref).kind;
@@ -642,7 +642,10 @@
   function again(id) {
     const r = R.list.find((x) => x.id === id);
     if (!r || !canAgain(r)) return;
-    Object.assign(r, { state: "requested", why: "", plain: "" });
+    // Asked again, it's the newest: first in On the way, among the 6 shown.
+    Object.assign(r, { state: "requested", why: "", plain: "", when: "just now" });
+    R.list.splice(R.list.indexOf(r), 1);
+    R.list.unshift(r);
     if (!r.by.includes(me())) r.by.push(me());
     const many = targetsFor(titleOf(r.ref).kind).length > 1;
     say(`Requested ${titleOf(r.ref).title} again${many ? ` for ${libName(r.library)}` : ""}.`);
@@ -1063,7 +1066,8 @@
   let reqView = "mine";
   // The Requests page and its entry: while the profile may request, or has
   // requests it made while it could.
-  const requestsShown = () => mayRequest() || R.list.some(onYours);
+  // An administrator's page stays while anyone's request does, for Everyone's.
+  const requestsShown = () => mayRequest() || R.list.some(onYours) || (mock.admin && R.list.length > 0);
   // Each group shows its 6 newest; "All N" opens the rest in place, until the page is left.
   const FEW = 6;
   const opened = new Set();
@@ -1083,7 +1087,8 @@
       return;
     }
     reqView = mock.admin && sub === "everyone" ? "everyone" : "mine";
-    // Newest first in every group, so the 6 shown are the newest.
+    // Newest first in every group, so the 6 shown are the newest: Ready to
+    // watch by when each arrived (the sample's order), the rest by when asked.
     const shown = R.list.filter((r) => reqView === "everyone" || onYours(r));
     const groups = [
       ["failed", "Couldn’t get", shown.filter((r) => r.state === "failed")],
@@ -1131,7 +1136,7 @@
       head +
       groups
         .map(([key, label, rows]) => {
-          const all = opened.has(key) || rows.length <= FEW;
+          const all = opened.has(`${reqView}:${key}`) || rows.length <= FEW;
           const more = all
             ? ""
             : `<button type="button" class="btn quiet small rq-all" data-rq-all="${key}" aria-describedby="rq-g-${key}">All ${rows.length}</button>`;
@@ -1559,7 +1564,7 @@
     if (t.dataset.rqAll) {
       // The rest of the group in place; focus to the first row it opened.
       const group = t.closest(".rq-group");
-      opened.add(t.dataset.rqAll);
+      opened.add(`${reqView}:${t.dataset.rqAll}`);
       redraw();
       const id = group?.getAttribute("aria-labelledby");
       view.querySelectorAll(`[aria-labelledby="${id}"] .rq-row-title`)[FEW]?.focus({ preventScroll: true });

@@ -581,7 +581,7 @@
   list-style: none;
   border-top: 1px solid var(--color-line);
 }
-/* "All 9" under a group's 6 newest: the rest open in place. */
+/* "All 7" under a group's 6 newest: the rest open in place. */
 .rq-all {
   margin-top: 8px;
 }

@@ -5882,4 +5882,5 @@ What the mockup uses, and the rules for the client:
     needs a decision.
   - *Newest first in every group* (recommended), On the way included,
     so the 6 shown are the newest; by how near each is, a new request
-    could sit behind older ones once trimmed.
+    could sit behind older ones once trimmed. Ready to watch goes by when
+    each arrived, so what came today is never behind All 7.
