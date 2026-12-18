@@ -10,7 +10,7 @@ sidebar:
 - **At home** — [Use Caddy](#use-caddy-at-home) with your own domain
   or a local network name.
 - **At home and away** — [Use Tailscale](#use-tailscale-away-from-home)
-  if you can install it on the server and the devices you watch on.
+  on the server or [run it alongside Bosh in Docker](#run-tailscale-in-docker).
 
 Both examples use a reverse proxy on the same computer as Bosh. It
 accepts HTTPS connections and passes them to Bosh over HTTP. First,
@@ -90,27 +90,88 @@ protection on. Caddy can still use public DNS for the challenge.
 
 ## Use Tailscale away from home
 
-1. [Install Tailscale](https://tailscale.com/download) on the server
-   and your phone. Connect both to the same private network (tailnet).
-   Limit access to the server’s HTTPS port to the people who need it.
-2. Enable MagicDNS and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates)
-   in Tailscale. Choose a machine name you’re comfortable making public.
-   Certificate records list the full name, including the tailnet domain.
-3. On the server, run `tailscale serve status`. If something already
-   uses the HTTPS address, review the [Serve configuration](https://tailscale.com/docs/reference/tailscale-cli/serve)
-   before changing it. For an unused address, run the following.
+[Install Tailscale](https://tailscale.com/download) on your phone and
+sign in to your private network (tailnet). Enable MagicDNS and
+[HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates)
+in Tailscale. Certificate records list the full machine name, including
+the tailnet domain, so choose a name you’re comfortable making public.
 
-   ```sh wrap
-   tailscale serve --bg http://127.0.0.1:2674
-   tailscale serve status
+Choose **one** of the following setups. Use **Serve** for private access.
+**Funnel** would make Bosh public.
+
+### Run Tailscale in Docker
+
+If you followed the [Docker installation guide](/docs/getting-started/install-bosh/#docker),
+you can give Bosh its own Tailscale address without installing Tailscale
+on the host. A second container (a *sidecar*) shares Bosh’s network so
+it can reach Bosh at `127.0.0.1:2674`.
+
+1. Finish setting up your owner account first. In `bosh/deploy/docker`,
+   repeat the three `export` commands from installation if you’re in a
+   new terminal.
+2. Create `compose.override.yaml` beside `compose.yaml`. If you already
+   have an override, add `tailscale` under the existing `services` and
+   `tailscale-state` under the top-level `volumes`. Keep your existing
+   Bosh settings.
+
+   ```yaml wrap
+   services:
+     tailscale:
+       image: tailscale/tailscale:latest
+       network_mode: service:bosh
+       restart: unless-stopped
+       environment:
+         TS_HOSTNAME: bosh
+         TS_USERSPACE: "true"
+         TS_AUTH_ONCE: "true"
+         TS_STATE_DIR: /var/lib/tailscale
+       volumes:
+         - tailscale-state:/var/lib/tailscale
+
+   volumes:
+     tailscale-state:
    ```
 
-4. Turn off Wi-Fi on your phone, leave Tailscale connected and open the
-   HTTPS address Serve printed. Sign in with your Bosh account and
-   play a movie. If you can’t reach Bosh, check that both devices are
-   online in Tailscale and your phone can reach the server on port `443`.
+3. Start the sidecar and look for the sign-in link in its logs.
 
-Use **Serve** for private access. **Funnel** would make Bosh public.
+   ```sh wrap
+   docker compose up -d tailscale
+   docker compose logs -f tailscale
+   ```
+
+4. Open the link and connect **bosh** to the same tailnet as your phone.
+   Keep the link private. Press **Ctrl+C** to stop following the logs.
+   The `tailscale-state` volume keeps the device’s identity across restarts.
+5. Turn on Serve and copy the HTTPS address it prints.
+
+   ```sh wrap
+   docker compose exec tailscale tailscale serve --bg http://127.0.0.1:2674
+   docker compose exec tailscale tailscale serve status
+   ```
+
+[Check the connection](#check-remote-access) on your phone. If you lose
+the address, run the status command again.
+
+### Run Tailscale on the host
+
+Install Tailscale on the server and connect it to the same tailnet as
+your phone. Run `tailscale serve status`. If something already uses the
+HTTPS address, review the [Serve configuration](https://tailscale.com/docs/reference/tailscale-cli/serve)
+before changing it. For an unused address, run the following.
+
+```sh wrap
+tailscale serve --bg http://127.0.0.1:2674
+tailscale serve status
+```
+
+### Check remote access
+
+Limit access to the server’s HTTPS port to the people who need it.
+Turn off Wi-Fi on your phone, leave Tailscale connected and open the
+HTTPS address Serve printed. Sign in with your Bosh account and play
+a movie. If you can’t reach Bosh, check that both devices are online
+in Tailscale and your phone can reach the server on port `443`.
+
 [Signing in with Tailscale](/docs/managing-your-server/single-sign-on/#sign-in-with-tailscale)
 is a separate feature that needs a direct connection.
 

@@ -72,6 +72,7 @@ try {
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
   for (const [query, guide] of [
+    ["sidecar", "managing-your-server/https"],
     ["remote access", "managing-your-server/https"],
     ["reverse proxies", "managing-your-server/https"],
     ["restore", "managing-your-server/backups"],

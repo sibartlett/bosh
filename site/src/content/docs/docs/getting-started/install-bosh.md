@@ -70,6 +70,9 @@ ssh -N -L 2674:127.0.0.1:2674 user@server
 Keep the SSH connection open. Follow the setup link in the Docker log to
 [create your owner account](/docs/getting-started/first-library/).
 
+Once you’ve finished setup, you can [run Tailscale alongside Bosh in Docker](/docs/managing-your-server/https/#run-tailscale-in-docker)
+to watch away from home.
+
 ## Synology
 
 1. In **Package Center → Settings → Package Sources**, add **SynoCommunity**
