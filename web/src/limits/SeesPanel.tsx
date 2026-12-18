@@ -13,7 +13,8 @@ import { count } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { useLiveSeesLine } from "../live/LiveLimits";
 import { useDownloadsSeesLine } from "./DownloadsPart";
-import { checkQuery, limitsQuery, seesQuery, type CheckedWork } from "./data";
+import { requestsOffered, useRequestOptions } from "../requests/data";
+import { checkQuery, limitsQuery, seesQuery, type CheckedWork, type Limits } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 import { goOnArrival, tabHref, toSection, useStacked, type LimitsTab } from "./tabs";
 
@@ -29,6 +30,7 @@ const lineIcons: Record<string, IconName> = {
   playing: "tv",
   downloads: "download",
   live: "antenna",
+  requests: "requests",
 };
 
 /** Where each line is changed: its section, and so its tab. */
@@ -41,8 +43,9 @@ const lineHome: Record<string, Part> = {
   playing: "playing",
   downloads: "downloads",
   live: "live",
+  requests: "requests",
 };
-const canDoParts: Part[] = ["playing", "downloads", "live"];
+const canDoParts: Part[] = ["playing", "downloads", "live", "requests"];
 const tabOfPart = (part: Part): LimitsTab => (canDoParts.includes(part) ? "can-do" : "sees");
 
 /**
@@ -77,7 +80,7 @@ export function forgetSeesOpened() {
   openOnPhone = false;
 }
 
-export function SeesPanel(props: { profile: string; name: string; base: string; tab: LimitsTab }) {
+export function SeesPanel(props: { profile: string; name: string; base: string; tab: LimitsTab; admin?: boolean }) {
   const { profile, name } = props;
   const { t } = useTranslation("limits");
   const sees = useQuery({ ...seesQuery(profile), placeholderData: keepPreviousData });
@@ -93,6 +96,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
   const info = own.data?.role === "member" ? own.data : undefined;
   const downloads = useDownloadsSeesLine(info);
   const live = useLiveSeesLine(info?.limits, info?.within?.limits);
+  const requests = useRequestsSeesLine(props.admin ? info?.limits : undefined);
   const lines = sees.data?.lines ?? [];
   const canDo = (line: PanelLine) => canDoParts.includes(lineHome[line.kind] ?? "libraries");
   const ours = lines.filter((line) => !canDo(line));
@@ -100,6 +104,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
     ...lines.filter(canDo),
     ...(downloads ? [{ kind: "downloads", text: downloads }] : []),
     ...(live ? [{ kind: "live", text: live }] : []),
+    ...(requests ? [{ kind: "requests", text: requests }] : []),
   ];
   const within = sees.data?.within;
   const where = (part: Part): Where => ({
@@ -172,6 +177,17 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
       </div>
     </aside>
   );
+}
+
+/**
+ * Whether the profile may request, for an administrator: shown where
+ * Requests is in the editor, once a library takes requests or while it's on.
+ */
+function useRequestsSeesLine(limits: Limits | undefined): string | null {
+  const { t } = useTranslation("limits");
+  const options = useRequestOptions();
+  if (!limits || !requestsOffered(options, limits.wanting)) return null;
+  return limits.wanting ? t("requests.line.on") : t("requests.line.off");
 }
 
 /** The main profile's lines in one of the groups, which come first; not changed here. */

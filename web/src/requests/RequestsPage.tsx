@@ -13,6 +13,7 @@ import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import {
+  requestsListed,
   requestsQuery,
   stateWords,
   useRequestOptions,
@@ -38,8 +39,10 @@ export function RequestsPage({ me }: { me: Me }) {
   const options = useRequestOptions();
   const sub = useParams()["*"];
   const everyone = admin && sub === "everyone";
-  const list = useQuery({ ...requestsQuery(admin), enabled: admin || !!options?.may });
-  if (!admin && options && !options.may) return <NothingHere />;
+  // A member's page stays while it has requests, though it may make no more.
+  const listed = requestsListed(options);
+  const list = useQuery({ ...requestsQuery(admin), enabled: admin || listed });
+  if (!admin && options && !listed) return <NothingHere />;
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   const all = list.data?.requests ?? [];
   const own = all.filter((r) => r.profile === me.profile.id || r.by.includes(me.profile.id));
@@ -163,7 +166,7 @@ function Row({
             {t("row.play")}
           </Link>
         )}
-        {r.state === "failed" && (
+        {r.state === "failed" && options?.may && (
           <AgainButton
             request={r}
             title={r.title}
@@ -171,7 +174,8 @@ function Row({
             label={t("row.again")}
           />
         )}
-        {r.state !== "available" && (
+        {/* A ready one too where no more can be made, so the page can be emptied. */}
+        {(r.state !== "available" || (options && !options.may)) && (
           <RemoveRequest
             request={r}
             title={r.title}

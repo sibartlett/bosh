@@ -17182,7 +17182,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Puts a title that isn't here in the signed-in profile's My List, or\ntakes it out. Once it's here, its work is in My List in its place,\nkeeping when it was added. `409` naming the work when it's here already.",
+        "summary": "Puts a title that isn't here in the signed-in profile's My List, or\ntakes it out. Once it's here, its work is in My List in its place,\nkeeping when it was added. `409` naming the work when it's here already.\nPut in, it's fetched from TMDB first when it isn't kept, or is due, as\nits page would be.",
         "operationId": "set_title_not_here_in_my_list",
         "parameters": [
           {
@@ -17267,6 +17267,16 @@
           },
           "422": {
             "description": "My List holds as many titles that aren't here as it may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Put in, it isn't kept, and TMDB can't be asked now",
             "content": {
               "application/json": {
                 "schema": {
@@ -42220,7 +42230,8 @@
         "required": [
           "may",
           "not_here",
-          "libraries"
+          "libraries",
+          "requests"
         ],
         "properties": {
           "libraries": {
@@ -42237,6 +42248,10 @@
           "not_here": {
             "type": "boolean",
             "description": "Whether it's shown titles that aren't here, to request\n(automation.md#titles-that-arent-here)."
+          },
+          "requests": {
+            "type": "boolean",
+            "description": "Whether it has requests, made while it could: its Requests page\nstays while it has them, whether or not it may make more."
           }
         }
       },
@@ -47081,6 +47096,13 @@
           "path"
         ],
         "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The whole address, by the server's own address on the way to the\nservice's (automation.md#the-api); none when the server can't be\nreached there by one, as when it listens only on this computer\nbehind a reverse proxy."
+          },
           "path": {
             "type": "string",
             "description": "The address's path on this server, with its key:\n`/api/v1/automation/hooks/{connection}/{key}`."

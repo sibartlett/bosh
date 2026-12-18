@@ -202,6 +202,10 @@
     "title": "Requests",
     "may": "Request films and shows",
     "on": "{{name}} can ask for what isn’t here, and it’s fetched straight away.",
-    "off": "{{name}} can’t ask for what isn’t here."
+    "off": "{{name}} can’t ask for what isn’t here.",
+    "line": {
+      "on": "Requests films and shows.",
+      "off": "No requests."
+    }
   }
 }

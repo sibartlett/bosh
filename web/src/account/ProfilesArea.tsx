@@ -261,7 +261,7 @@ function EditParts({ profile, admin, tab, base }: { profile: Profile; admin: boo
           <LimitsEditor profile={profile.id} name={profile.name} admin={admin} tab={tab} />
         )
       }
-      panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} />}
+      panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} admin={admin} />}
     />
   );
 }

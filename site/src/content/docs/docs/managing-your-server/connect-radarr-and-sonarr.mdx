@@ -36,6 +36,11 @@ arrives.
 
 </Steps>
 
+**Test** keeps the connection so you can choose its quality and root
+folder. If you leave the page without choosing **Add Radarr** or
+**Add Sonarr**, Bosh removes it again. A second Radarr or Sonarr gets a name
+of its own, such as `Radarr 2`, which you can change.
+
 Your movies or TV shows libraries that had nowhere to send requests now
 send them to it. **Settings → Automation** lists each connection with its
 health, and under **Where requests go**, each library with where its
@@ -70,10 +75,14 @@ or imported:
 
 </Steps>
 
+Bosh gives the address Radarr or Sonarr can reach it at: its own address
+on their network, for example `http://192.168.1.10:2674/…`. Where it can’t
+tell, such as behind a reverse proxy, in Docker's bridge network, or with
+Radarr on another network, the address starts with the one in your browser. Then check that Radarr or
+Sonarr can reach that address, and change its start if it can’t.
+
 The address works without signing in, so keep it private. If it gets out,
 choose **Make a new address** and paste the new one into Radarr or Sonarr.
-If Radarr or Sonarr reaches Bosh at a different address than your browser
-does, change the start of the address to match.
 
 ## Let people request
 
@@ -94,4 +103,6 @@ Bosh says what went wrong under **Test**:
   **Settings → Media Management**, then choose **Test** again.
 
 If a connection later shows a problem in **Settings → Automation**, the
-line under it says what Radarr or Sonarr reported.
+line under it says what Radarr or Sonarr reported. **Key refused** means
+the API key changed in Radarr or Sonarr: choose **Edit**, enter the new
+key and choose **Test**.

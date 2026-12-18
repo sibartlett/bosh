@@ -143,7 +143,7 @@ function Page({
             <LimitsEditor profile={profile.id} name={profile.name} admin tab={tab} />
           )
         }
-        panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} />}
+        panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} admin />}
       />
     </div>
   );

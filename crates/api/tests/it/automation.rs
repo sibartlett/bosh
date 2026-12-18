@@ -20,6 +20,10 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
+/// Where the server listens: this computer alone, so Radarr on it is
+/// given this computer's address (listening on every address, it would be
+/// given the server's on its network, which depends on the machine).
+const LISTENING: &str = "127.0.0.1:2674";
 
 struct Signed(Option<Viewer>);
 
@@ -70,7 +74,8 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let hooks = automation::Hooks::new(context.clone(), db.clone());
     let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
-        .with_hooks(hooks.clone());
+        .with_hooks(hooks.clone())
+        .with_listening(LISTENING.parse().unwrap());
     Server { _dir: dir, fake, hooks, api, jobs }
 }
 
@@ -134,7 +139,11 @@ async fn a_webhook_by_its_key_prompts_a_read_and_nothing_else_does() {
     let id = s.add().await;
     let webhook = s.send(Method::GET, &format!("/api/v1/connections/{id}/webhook"), None).await;
     assert_eq!(webhook.status(), StatusCode::OK);
-    let path = json(webhook).await["path"].as_str().unwrap().to_owned();
+    let webhook = json(webhook).await;
+    let path = webhook["path"].as_str().unwrap().to_owned();
+    // By the server's own address on the way to Radarr's, which is this
+    // computer here, and the port it listens on.
+    assert_eq!(webhook["address"], format!("http://127.0.0.1:2674{path}"));
     let prefix = format!("/api/v1/automation/hooks/{id}/");
     let key = path.strip_prefix(&prefix).unwrap().to_owned();
     assert_eq!(key.len(), 32, "128 bits, in hexadecimal");

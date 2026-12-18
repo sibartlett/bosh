@@ -50,7 +50,7 @@ pub use channels::{
 };
 pub use devices::{Found, Protocol};
 pub use menu::{TAKEN_WITHIN, target_id};
-pub use network::Listening;
+pub use network::{Listening, docker_bridge};
 pub use player::State as PlayerState;
 pub use store::{Pairing, StoreError};
 
@@ -509,6 +509,12 @@ impl Casting {
             Ok(owners) => menu::set_owners(&mut self.state(), read_at, owners),
             Err(err) => tracing::warn!("the household's accounts can't be read again: {err}"),
         }
+    }
+
+    /// Whether the server runs in Docker's bridge network, as found when it
+    /// started ([`docker_bridge`]).
+    pub fn docker_bridge(&self) -> bool {
+        self.inner.docker_bridge
     }
 
     pub async fn status(&self) -> Result<Status, CastError> {

@@ -28,6 +28,7 @@ import {
   RequestState,
   StateBar,
   useCanRequest,
+  useMayAskAgain,
   type Subject,
 } from "./Request";
 
@@ -121,20 +122,34 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
 }
 
 /**
- * The box after a season's bar: "2 episodes aren't here" with Request
- * season 2, or the request's state with Remove request; said once there,
- * not on each missing episode.
+ * What a season's box shows: the season, its request if one is open, and
+ * whether the box is drawn at all. Worked out once by its season, which
+ * passes it to `SeasonRequest`.
  */
-export function SeasonRequest({ show, number }: { show: ShowDetail; number: number }) {
+export function useSeasonBox(show: ShowDetail, number: number) {
   const me = useMe();
-  const { t } = useTranslation("requests");
   const season = show.seasons.find((s) => s.number === number);
   const requests = openRequestsOf(useShownRequests(me), show.id, me);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   const can = useCanRequest(subject);
-  if (!season || number === SPECIALS || season.missing === 0) return null;
-  const asked = requestForSeason(requests, number);
-  if (!asked && !can) return null;
+  const missing = !!season && number !== SPECIALS && season.missing > 0;
+  const asked = missing ? requestForSeason(requests, number) : undefined;
+  return { number, season, asked, subject, shown: missing && (!!asked || can) };
+}
+
+export type SeasonBox = ReturnType<typeof useSeasonBox>;
+
+/**
+ * The box after a season's bar: "2 episodes aren't here" with Request
+ * season 2, or the request's state with Remove request; said once there,
+ * not on each missing episode.
+ */
+export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox }) {
+  const me = useMe();
+  const { t } = useTranslation("requests");
+  const { number, season, asked, shown, subject } = box;
+  const mayAgain = useMayAskAgain();
+  if (!season || !shown) return null;
   const words = asked ? stateWords(asked, { admin: isAdmin(me) }) : null;
   return (
     <div className={cx("rq-season", words && `is-${words.tone}`)}>
@@ -146,7 +161,7 @@ export function SeasonRequest({ show, number }: { show: ShowDetail; number: numb
             <StateBar request={asked} label={words?.head ?? ""} />
             <span>{[words?.sub, whoAsked(asked, me)].filter(Boolean).join(" · ")}</span>
           </p>
-          {asked.state === "failed" && <AgainButton request={asked} title={show.title} />}
+          {asked.state === "failed" && mayAgain && <AgainButton request={asked} title={show.title} />}
           <RemoveRequest request={asked} title={show.title} me={me} />
         </>
       ) : (

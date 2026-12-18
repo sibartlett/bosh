@@ -18,7 +18,7 @@ import { timeLeft } from "../format";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
 import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
-import { SeasonRequest, useSeasonMarks } from "../requests/WorkRequest";
+import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkRequest";
 import {
   airDate,
   arrives,
@@ -176,6 +176,10 @@ function Season({
   const toggled = useRef(false);
   const visit = useLocation().key;
   const loaded = !!season.data;
+  // Said in the season's box below, when it's there.
+  const box = useSeasonBox(show, number);
+  // The box says how many episodes aren't here, so the bar doesn't again.
+  const boxSaysMissing = box.shown && !box.asked;
   useEffect(() => {
     if (toggled.current) {
       toggled.current = false;
@@ -205,7 +209,7 @@ function Season({
     specials ? t("season.specials", { count: episodes.length }) : t("season.episodes", { count: episodes.length }),
     seasonYears(season.data),
     toAir > 0 ? t("season.toAir", { count: toAir }) : null,
-    missing > 0 ? t("season.missing", { count: missing }) : null,
+    missing > 0 && !boxSaysMissing ? t("season.missing", { count: missing }) : null,
   ].filter(Boolean);
   const marks = markable(season.data);
   const all = marks.length > 0 && marks.every((e) => e.watched);
@@ -267,7 +271,7 @@ function Season({
         <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
       </div>
-      <SeasonRequest show={show} number={number} />
+      <SeasonRequest show={show} box={box} />
       <ol className="episode-list">
         {rows.map((row) => (
           <EpisodeRow

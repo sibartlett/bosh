@@ -79,13 +79,42 @@ pub(crate) struct WebhookView {
     /// The address's path on this server, with its key:
     /// `/api/v1/automation/hooks/{connection}/{key}`.
     path: String,
+    /// The whole address, by the server's own address on the way to the
+    /// service's (automation.md#the-api); none when the server can't be
+    /// reached there by one, as when it listens only on this computer
+    /// behind a reverse proxy.
+    address: Option<String>,
 }
 
-fn webhook(id: Uuid, made: Result<String, automation::HookError>) -> Response {
+async fn webhook(state: &AppState, id: Uuid, made: Result<String, automation::HookError>) -> Response {
     match made {
-        Ok(key) => Json(WebhookView { path: format!("/api/v1/automation/hooks/{id}/{key}") }).into_response(),
+        Ok(key) => {
+            let path = format!("/api/v1/automation/hooks/{id}/{key}");
+            let address = reached_by(state, id).await.map(|base| format!("{base}{path}"));
+            Json(WebhookView { path, address }).into_response()
+        }
         Err(err) => internal_error!("connections.unreadable", "a webhook's key can't be kept: {err}"),
     }
+}
+
+/// `http://` and the server's own address on the way to connection `id`'s
+/// service, on the port it listens on
+/// ([`cast::Listening::toward_service`]): `None` when its address can't be
+/// read or found, or the server can't be reached there by one.
+async fn reached_by(state: &AppState, id: Uuid) -> Option<String> {
+    let listening = *state.listening.get()?;
+    let info = state.connections.store().get(id).await.ok()??;
+    let address = url::Url::parse(info.config.get("address")?.as_str()?.trim()).ok()?;
+    let host = address.host_str()?.trim_start_matches('[').trim_end_matches(']').to_owned();
+    let port = address.port_or_known_default()?;
+    // A name that doesn't answer soon gives no address, not a wait.
+    let found = tokio::time::timeout(std::time::Duration::from_secs(2), tokio::net::lookup_host((host, port)));
+    let listening = cast::Listening { address: listening, loopback: true };
+    // As found when the server started, where it casts.
+    let bridge = state.casting.get().map_or_else(cast::docker_bridge, cast::Casting::docker_bridge);
+    // `localhost` may give `::1` first, where a server listening on IPv4
+    // alone isn't: each address is tried.
+    found.await.ok()?.ok()?.find_map(|service| listening.toward_service(service, bridge))
 }
 
 /// The connection's webhook address, its key made if it has none.
@@ -110,7 +139,7 @@ pub(crate) async fn get_webhook(
 ) -> Response {
     let id = take!(fulfiller_connection(&state, &headers, id).await);
     let Some(hooks) = state.hooks.get() else { return ApiError::not_found().into_response() };
-    webhook(id, hooks.key(id).await)
+    webhook(&state, id, hooks.key(id).await).await
 }
 
 /// Makes the connection's webhook key again: the old address stops
@@ -136,7 +165,7 @@ pub(crate) async fn renew_webhook(
 ) -> Response {
     let id = take!(fulfiller_connection(&state, &headers, id).await);
     let Some(hooks) = state.hooks.get() else { return ApiError::not_found().into_response() };
-    webhook(id, hooks.renew(id).await)
+    webhook(&state, id, hooks.renew(id).await).await
 }
 
 /// A folder Radarr or Sonarr can put titles in.

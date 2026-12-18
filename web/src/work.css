@@ -455,9 +455,6 @@
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
-.more-menu button:hover {
-  background: var(--color-well);
-}
 .page-flash {
   margin: 12px 0 0;
 }

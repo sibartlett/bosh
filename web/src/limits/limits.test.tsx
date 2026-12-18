@@ -595,8 +595,12 @@ test("only an administrator lets a profile request, once a library takes request
   const part = await screen.findByRole("region", { name: "Requests" });
   const may = within(part).getByRole("switch", { name: /Request films and shows/ });
   expect(may.getAttribute("aria-checked")).toBe("false");
+  // What it can do says so too, and leads to the switch.
+  const can = await screen.findByRole("group", { name: "What Kids can do" });
+  expect(within(can).getByRole("link", { name: /^No requests\./ })).toBeTruthy();
   await userEvent.click(may);
   await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ wanting: true }));
+  expect(await within(can).findByRole("link", { name: /^Requests films and shows\./ })).toBeTruthy();
 });
 
 test("with no library taking requests, there's nothing to let a profile request", async () => {
@@ -606,4 +610,5 @@ test("with no library taking requests, there's nothing to let a profile request"
   start(`${kidsPage}/can-do`);
   await screen.findByRole("region", { name: "Downloads" });
   expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
+  expect(screen.queryByText("No requests.")).toBeNull();
 });
