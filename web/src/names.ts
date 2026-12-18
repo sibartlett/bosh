@@ -57,7 +57,7 @@ export function languageCode(code: string): string {
   } catch {
     // Not a code the browser takes.
   }
-  return next && GROUPED[next] === base ? next : base;
+  return GROUPED_BY_TWO[base] ?? (next && GROUPED[next] === base ? next : base);
 }
 
 /** ISO 639-3's languages that 639-2 groups, by group: as the server's `language::GROUPED`. */
@@ -72,7 +72,12 @@ const GROUPED: Record<string, string> = {
   arz: "ar",
   ckb: "ku",
   kmr: "ku",
+  nob: "no",
+  nno: "no",
 };
+
+/** Of those, the ones ISO 639-1 names by a code of their own, which the browser gives: Bokmål and Nynorsk. */
+const GROUPED_BY_TWO: Record<string, string> = { nb: "nob", nn: "nno" };
 
 /** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
 export function languageName(code: string): string {

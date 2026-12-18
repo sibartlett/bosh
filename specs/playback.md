@@ -366,7 +366,8 @@ Without a track asked for, the server chooses, as Pley does:
   ([jellyfin.md](jellyfin.md#playing)). Undetermined languages are never swapped
   for one another, nor taken for a language. Languages are compared as
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
-  region or script looked up a subtag at a time
+  region or script looked up a subtag at a time, the language a group's
+  code means (`nob` for `no`) as close as the code alone
   ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles

@@ -397,6 +397,7 @@ impl Catalog {
             let before = chosen().fetch_optional(&mut *tx).await?;
             crate::matched::rank_pictures(&mut tx, work, &picture.kind, now).await?;
             crate::matched::choose_best(&mut tx, work, &picture.kind).await?;
+            drop_unlisted(&mut tx, work).await?;
             let after = chosen().fetch_optional(&mut *tx).await?;
             // Another chosen: its listings are read again. Pages showing the
             // work are told when what shows changed with it (a logo fetched

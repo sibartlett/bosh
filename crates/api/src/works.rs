@@ -569,7 +569,7 @@ pub(crate) struct FormatsInfo {
     /// an audio description. The original first (what the file marks, else
     /// what's in the work's original language), then what plays by
     /// default; then a work's copies newest first, each by place in the
-    /// file, and a show's by place in the file.
+    /// file, and a show's by place in the file, the newest copy's first.
     audio: Vec<AudioFormatInfo>,
     /// Whether any has an audio description.
     audio_description: bool,
