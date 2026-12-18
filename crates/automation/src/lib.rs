@@ -86,12 +86,13 @@ struct Inner {
     timings: Timings,
     changes: broadcast::Sender<WantChange>,
     pacer: Mutex<reads::Pacer>,
-    /// Wants whose file was seen there and their library's scan asked for
-    /// since: one asked for before the file moved in is asked for again.
-    filed: Mutex<std::collections::HashSet<Uuid>>,
-    /// Held while a request is made or removed: each counts the others
-    /// before it changes Radarr or Sonarr.
-    asking: tokio::sync::Mutex<()>,
+    /// By connection, wants whose file was seen there and their library's
+    /// scan asked for since: one asked for before the file moved in is
+    /// asked for again.
+    filed: Mutex<std::collections::HashMap<Uuid, std::collections::HashSet<Uuid>>>,
+    /// By work, held while a request of it is made or removed: each counts
+    /// the others before it changes Radarr or Sonarr.
+    asking: Mutex<std::collections::HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Automation {
@@ -118,8 +119,8 @@ impl Automation {
                 timings,
                 changes,
                 pacer: Mutex::new(reads::Pacer::default()),
-                filed: Mutex::new(std::collections::HashSet::new()),
-                asking: tokio::sync::Mutex::new(()),
+                filed: Mutex::new(std::collections::HashMap::new()),
+                asking: Mutex::new(std::collections::HashMap::new()),
             }),
         }
     }
@@ -131,6 +132,17 @@ impl Automation {
 
     pub fn hooks(&self) -> &Hooks {
         &self.inner.hooks
+    }
+
+    /// Holds `work` (a movie or show) for a request made or removed: one
+    /// at a time for each work, while others go on.
+    pub(crate) async fn hold(&self, work: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut asking = self.inner.asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            asking.retain(|_, held| Arc::strong_count(held) > 1);
+            asking.entry(work).or_default().clone()
+        };
+        lock.lock_owned().await
     }
 
     /// The connection's fulfiller, if it's open.

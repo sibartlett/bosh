@@ -520,6 +520,17 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // Sent elsewhere now (its connection gone), its open wants follow.
+        sqlx::query!(
+            "UPDATE wants SET rule_id = ?2, seq = ?3
+             WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = ?1)
+               AND rule_id IS NOT ?2 AND state NOT IN ('met', 'missed')",
+            request,
+            new.connection,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
         let (changed, displaced) =
             want_for(&mut tx, &self.context, request, new.library, &new.wants, new.connection, now, seq).await?;
         place(&mut tx, new.work, new.library).await?;
@@ -640,10 +651,14 @@ impl Catalog {
 
     /// Requests every want of which failed before `before`, and wasn't
     /// asked for again: to remove, as their wants have been kept 30 days.
+    /// A movie's, or some seasons'; a whole show's, or its coming
+    /// episodes', stay for the episodes still to come, and their failed
+    /// wants go alone.
     pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT r.id AS "id!: Uuid" FROM requests r
-               WHERE EXISTS (SELECT 1 FROM want_requests WHERE request_id = r.id)
+               WHERE (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie')
+                 AND EXISTS (SELECT 1 FROM want_requests WHERE request_id = r.id)
                  AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
                                  WHERE wr.request_id = r.id AND NOT (w.state = 'failed' AND w.ended < ?1))"#,
             before

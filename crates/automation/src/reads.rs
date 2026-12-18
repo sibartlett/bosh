@@ -179,6 +179,10 @@ impl Automation {
         self.inner.context.clock().elapsed()
     }
 
+    fn filed(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, HashSet<Uuid>>> {
+        self.inner.filed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn pacer(&self) -> std::sync::MutexGuard<'_, Pacer> {
         self.inner.pacer.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -257,22 +261,20 @@ impl Automation {
         let mut changed = Vec::new();
         let mut importing: HashSet<Uuid> = HashSet::new();
         let mut active = false;
+        let filed_before = self.filed().remove(&connection).unwrap_or_default();
+        let mut filed_now = HashSet::new();
         for want in &wants {
             let title = ids.get(&want.root).copied().flatten();
             let Some(progress) = progress_of(want, title, &seen) else { continue };
             active |= matches!(progress.state, "searching" | "downloading" | "importing");
             // A scan when it starts importing, and again once the file is
             // there, if the first came before the file moved in.
-            let filed = title.and_then(|t| seen.titles.get(&t)).is_some_and(|t| has_file(want, t, &seen));
-            let newly_filed = {
-                let mut seen_filed = self.inner.filed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                if progress.state == "importing" {
-                    filed && seen_filed.insert(want.id)
-                } else {
-                    seen_filed.remove(&want.id);
-                    false
-                }
-            };
+            let filed = progress.state == "importing"
+                && title.and_then(|t| seen.titles.get(&t)).is_some_and(|t| has_file(want, t, &seen));
+            if filed {
+                filed_now.insert(want.id);
+            }
+            let newly_filed = filed && !filed_before.contains(&want.id);
             if progress.state == "importing" && (want.state != "importing" || newly_filed) {
                 importing.insert(want.library);
             }
@@ -284,6 +286,8 @@ impl Automation {
                 changed.push(want.id);
             }
         }
+        // Kept for the wants still importing alone.
+        self.filed().insert(connection, filed_now);
         for library in importing {
             self.scan(library).await;
         }
@@ -372,8 +376,9 @@ impl Automation {
             }
             let made = self.inner.context.zone().date_at(request.made).to_string();
             let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
-            // Only those dated on or after the day it was made: for
-            // `coming`, each was still to come then, whenever it's listed.
+            // Only those dated on or after the day it was made, and for
+            // `coming`, after it, as the request itself counts them,
+            // whenever they're listed.
             let new: Vec<Uuid> = catalog
                 .episodes_to_request(request.work)
                 .await?
@@ -382,7 +387,7 @@ impl Automation {
                     !e.here
                         && !wanted.contains(&e.id)
                         && e.date.as_deref().is_none_or(|d| *d >= *made)
-                        && request.asked.asks_for(e.season, None, &made)
+                        && request.asked.asks_for(e.season, e.date.as_deref(), &made)
                 })
                 .map(|e| e.id)
                 .collect();
@@ -487,9 +492,6 @@ impl Automation {
     }
 }
 
-/// What `want` is now, by what was `seen` of its title (`title`, the
-/// fulfiller's id for its movie or show); `None` to leave it as it is (a
-/// fulfiller's want whose title went, which mirroring takes away).
 /// Whether the want's file is there: the movie's, or the episode's.
 fn has_file(want: &WantOn, title: &Title, seen: &Seen) -> bool {
     match want.episode {
@@ -502,6 +504,9 @@ fn has_file(want: &WantOn, title: &Title, seen: &Seen) -> bool {
     }
 }
 
+/// What `want` is now, by what was `seen` of its title (`title`, the
+/// fulfiller's id for its movie or show); `None` to leave it as it is (a
+/// fulfiller's want whose title went, which mirroring takes away).
 fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<WantProgress> {
     let failed =
         |why: &str| WantProgress { state: "failed", note: Some(why.to_owned()), progress: None, done_at: None };
@@ -510,8 +515,8 @@ fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<Wan
         return (want.reason == "request").then(|| failed("removed"));
     };
     let episode = want.episode;
-    let listed = episode
-        .and_then(|(s, n)| seen.episodes.get(&title.id)?.iter().find(|e| (e.season, e.number) == (s, n)));
+    let listed =
+        episode.and_then(|(s, n)| seen.episodes.get(&title.id)?.iter().find(|e| (e.season, e.number) == (s, n)));
     if has_file(want, title, seen) {
         return Some(plain("importing"));
     }

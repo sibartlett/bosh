@@ -93,8 +93,8 @@ impl Automation {
     /// library), sends it to Radarr or Sonarr, and wants what it asks for
     /// that isn't here. A failed want asked for again is sent again.
     pub async fn request(&self, asker: &Asker, ask: &Ask) -> Result<Requested, RequestError> {
-        let _asking = self.inner.asking.lock().await;
         let target = self.target(asker, ask).await?;
+        let _held = self.hold(target.work.id).await;
         let (library, import) = self.library_for(asker, &target, ask.library).await?;
         let today = self.today();
         let wants = match target.kind {
@@ -162,13 +162,13 @@ impl Automation {
                 match saved {
                     Ok(saved) => saved,
                     Err(err) => {
-                        self.undo(connection, fulfiller.as_ref(), target.work.id, Some(title)).await;
+                        self.undo(connection, fulfiller.as_ref(), &target, Some(title)).await;
                         return Err(err.into());
                     }
                 }
             }
             Err((err, title)) => {
-                self.undo(connection, fulfiller.as_ref(), target.work.id, title).await;
+                self.undo(connection, fulfiller.as_ref(), &target, title).await;
                 return Err(err);
             }
         };
@@ -315,7 +315,8 @@ impl Automation {
     /// Sends a request to its fulfiller: adds the title, monitoring and
     /// looking for what's asked, or, for one it has, monitors and looks for
     /// that too, keeping first what it monitored before any request. The
-    /// title; on failure, the title it touched, if any, to undo.
+    /// title, and whether it added it; on failure, the same of the title it
+    /// touched, if any, to undo.
     async fn send(
         &self,
         connection: Uuid,
@@ -323,7 +324,7 @@ impl Automation {
         ids: &TitleIds,
         asked: &Asked,
         root_folder: Option<String>,
-    ) -> Result<TitleId, (RequestError, Option<TitleId>)> {
+    ) -> Result<(TitleId, bool), (RequestError, Option<(TitleId, bool)>)> {
         let parts = parts_of(asked);
         let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
         let title = match found {
@@ -335,13 +336,13 @@ impl Automation {
                     Ok(added) => {
                         crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default())
                             .await
-                            .map_err(|e| (e.into(), Some(added.id)))?;
+                            .map_err(|e| (e.into(), Some((added.id, true))))?;
                         for part in parts.iter().skip(1) {
                             self.monitor(connection, fulfiller, added.id, part)
                                 .await
-                                .map_err(|e| (e, Some(added.id)))?;
+                                .map_err(|e| (e, Some((added.id, true))))?;
                         }
-                        return Ok(added.id);
+                        return Ok((added.id, true));
                     }
                     // Added meanwhile, by someone else: monitored as one it had.
                     Err(FulfillerError::Exists(_)) => {
@@ -352,7 +353,7 @@ impl Automation {
                 }
             }
         };
-        let touched = |e| (e, Some(title.id));
+        let touched = |e| (e, Some((title.id, false)));
         crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
             .await
             .map_err(|e| touched(e.into()))?;
@@ -362,34 +363,68 @@ impl Automation {
         for part in &parts {
             self.there(connection, fulfiller.search(title.id, part).await).await.map_err(touched)?;
         }
-        Ok(title.id)
+        Ok((title.id, false))
     }
 
-    /// After a request failed part-way: a title it added is taken out
-    /// again, and what it kept of one is forgotten, unless another request
-    /// through the connection is for the work. At best: what can't be undone
-    /// now stays, and the hourly mirror reads it as Radarr's or Sonarr's own.
-    async fn undo(&self, connection: Uuid, fulfiller: &dyn Fulfiller, work: Uuid, title: Option<TitleId>) {
-        let Some(title) = title else { return };
-        let others = match self.inner.catalog.requests(None, Some(work)).await {
-            Ok(others) => others.iter().any(|r| r.connection == connection),
+    /// After a request failed part-way: with no other request for the
+    /// title through the connection (the profile's own, before widening,
+    /// included), a title it added is taken out again and what was kept of
+    /// it forgotten; otherwise what it newly monitored that no request asks
+    /// for is unmonitored. At best: what can't be undone now stays, and
+    /// the hourly mirror reads it as Radarr's or Sonarr's own.
+    async fn undo(&self, connection: Uuid, fulfiller: &dyn Fulfiller, target: &Target, title: Option<(TitleId, bool)>) {
+        let Some((title, added)) = title else { return };
+        let others: Vec<RequestRow> = match self.inner.catalog.requests(None, Some(target.work.id)).await {
+            Ok(others) => others.into_iter().filter(|r| r.connection == connection).collect(),
             Err(err) => {
                 tracing::warn!(%connection, "a failed request can't be undone: {err}");
                 return;
             }
         };
-        if others {
-            return;
+        let undone = if others.is_empty() {
+            if added && let Err(err) = fulfiller.remove(title).await {
+                tracing::warn!(%connection, "a title a failed request added can't be taken out: {err}");
+            }
+            crate::titles::forget(&self.inner.db, connection, title).await.map_err(RequestError::from)
+        } else {
+            let still = others.iter().fold(Asked::default(), |still, other| still.with(&other.asked));
+            match fulfiller.title(&title_ids(&target.work)).await {
+                Ok(Some(found)) => {
+                    let record = crate::titles::get(&self.inner.db, connection, title).await.ok().flatten();
+                    let prior = record.map_or_else(|| Prior::of(&found), |r| r.prior);
+                    self.unmonitor_rest(connection, fulfiller, &found, &target.asked, &still, &prior).await
+                }
+                Ok(None) => Ok(()),
+                Err(err) => Err(self.refused(connection, err).await),
+            }
+        };
+        if let Err(err) = undone {
+            tracing::warn!(%connection, "a failed request can't be undone: {err}");
         }
-        if let Ok(Some(touched)) = crate::titles::get(&self.inner.db, connection, title).await
-            && touched.added
-            && let Err(err) = fulfiller.remove(title).await
-        {
-            tracing::warn!(%connection, "a title a failed request added can't be taken out: {err}");
+    }
+
+    /// Unmonitors a show's seasons, and its coming episodes, that `gone`
+    /// asked for and neither `still` nor the title before any request did.
+    async fn unmonitor_rest(
+        &self,
+        connection: Uuid,
+        fulfiller: &dyn Fulfiller,
+        title: &Title,
+        gone: &Asked,
+        still: &Asked,
+        prior: &Prior,
+    ) -> Result<(), RequestError> {
+        if title.kind != Kind::Shows {
+            return Ok(());
         }
-        if let Err(err) = crate::titles::forget(&self.inner.db, connection, title).await {
-            tracing::warn!(%connection, "a failed request's title can't be forgotten: {err}");
+        let seasons = unasked(title, gone, still, prior);
+        if !seasons.is_empty() {
+            self.there(connection, fulfiller.monitor(title.id, &Part::Seasons(seasons), false).await).await?;
         }
+        if gone.coming && !still.all && !still.coming && !prior.monitored {
+            self.there(connection, fulfiller.monitor(title.id, &Part::Coming, false).await).await?;
+        }
+        Ok(())
     }
 
     /// Monitors `part` of a title. Episodes Sonarr doesn't list yet are
@@ -422,8 +457,9 @@ impl Automation {
     /// request added, with no file yet, is taken out with the last of them.
     /// Files are never deleted. With the service down, nothing changes.
     pub async fn remove_request(&self, asker: Uuid, admin: bool, id: Uuid) -> Result<(), RequestError> {
-        let _asking = self.inner.asking.lock().await;
         let catalog = &self.inner.catalog;
+        let Some(work) = catalog.request(id).await?.map(|r| r.work) else { return Err(RequestError::NotFound) };
+        let _held = self.hold(work).await;
         let Some(request) = catalog.request(id).await? else { return Err(RequestError::NotFound) };
         if !admin && request.profile != asker {
             return Err(RequestError::NotFound);
@@ -441,7 +477,9 @@ impl Automation {
     /// what `request` alone asked of a title.
     async fn release(&self, request: &RequestRow) -> Result<(), RequestError> {
         let connection = request.connection;
-        let Some(kind) = self.kind_of(connection).await else { return Ok(()) };
+        if self.kind_of(connection).await.is_none() {
+            return Ok(());
+        }
         // A connection taken away: nothing there to undo.
         if self.inner.connections.store().get(connection).await.map_err(AutomationError::from)?.is_none() {
             return Ok(());
@@ -474,14 +512,8 @@ impl Automation {
             }
         } else if !others && !prior.monitored {
             self.there(connection, fulfiller.monitor(title.id, &Part::Whole, false).await).await?;
-        } else if kind == Kind::Shows {
-            let seasons = unasked(&title, &request.asked, &still, &prior);
-            if !seasons.is_empty() {
-                self.there(connection, fulfiller.monitor(title.id, &Part::Seasons(seasons), false).await).await?;
-            }
-            if request.asked.coming && !still.all && !still.coming && !prior.monitored {
-                self.there(connection, fulfiller.monitor(title.id, &Part::Coming, false).await).await?;
-            }
+        } else {
+            self.unmonitor_rest(connection, fulfiller.as_ref(), &title, &request.asked, &still, &prior).await?;
         }
         if !others {
             crate::titles::forget(&self.inner.db, connection, title.id).await?;

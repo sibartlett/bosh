@@ -73,7 +73,7 @@ CREATE TABLE automation_reads (
 -- belong to now (a merge moves wants before the work goes: a movie's, or a
 -- show's episodes', whose show is their root), placed in the request's
 -- library; else the request goes with it. A profile's request that meets its
--- own of that work there gives it its wants, and goes.
+-- own of that work there gives it its wants and what it asked for, and goes.
 CREATE TRIGGER requests_work_goes AFTER DELETE ON works
 BEGIN
     INSERT OR IGNORE INTO want_requests (want_id, request_id)
@@ -83,6 +83,19 @@ BEGIN
             SELECT x.root_id FROM want_requests v JOIN wants w ON w.id = v.want_id JOIN works x ON x.id = w.work_id
             WHERE v.request_id = r.id AND x.root_id != old.id LIMIT 1)
         WHERE r.work_id = old.id;
+    UPDATE requests SET
+        episodes = CASE WHEN requests.episodes = 'all' OR r.episodes = 'all' THEN 'all'
+                        WHEN requests.episodes = 'coming' OR r.episodes = 'coming' THEN 'coming'
+                        ELSE 'seasons' END,
+        seasons = CASE WHEN requests.episodes = 'all' OR r.episodes = 'all' THEN NULL
+                       ELSE (SELECT json_group_array(v) FROM (
+                                 SELECT value AS v FROM json_each(COALESCE(requests.seasons, '[]'))
+                                 UNION SELECT value FROM json_each(COALESCE(r.seasons, '[]')) ORDER BY 1)) END
+        FROM requests AS r
+        WHERE r.work_id = old.id AND requests.profile_id = r.profile_id AND requests.library_id = r.library_id
+          AND requests.work_id = (
+            SELECT x.root_id FROM want_requests v JOIN wants w ON w.id = v.want_id JOIN works x ON x.id = w.work_id
+            WHERE v.request_id = r.id AND x.root_id != old.id LIMIT 1);
     INSERT OR IGNORE INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
         SELECT r.library_id, n.id, n.parent_id, n.root_id, n.kind, 0 FROM requests r
         JOIN works n ON n.id = (
