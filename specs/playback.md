@@ -368,7 +368,8 @@ Without a track asked for, the server chooses, as Pley does:
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time, the language a group's
   code means (`nob` for `no`, `nb-NO` as `no-NO`) as close as the code,
-  and closer than another of the group's ([Subtitles](#subtitles)).
+  and, for a code wanted with no region, closer than another of the
+  group's ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles
   ([scanning.md](scanning.md#reading-a-file)), unless chosen); one not
@@ -526,13 +527,18 @@ Without a track asked for, the server chooses, as Pley does:
   language. The menu lists each language as the file names it.
 - **A group's code** (`zh`, `no`, `fa`, with none of the group's after
   it) means one of its group's: Mandarin, Bokmål, Iranian Persian. Wanting
-  one, a track in the language it means is looked up as the group's code
+  one alone or with a script and nothing else (`zh`, `zh-Hant`), a track
+  in the language it means is looked up as the group's code
   with the same region or script (`cmn-Hans` as `zh-Hans`, `nb-NO` as
   `no-NO`), and another of the group's (Cantonese, Nynorsk, Dari) comes
   after every track of the language, so the meant language beats it at
   every level of detail. Wanting `zh-Hant`: `zh-Hant` and `cmn-Hant`
   first, then `zh` and `cmn`, then `zh-Hans` and `cmn-Hans`, then
-  Cantonese. Wanting one of the group's (`yue`, `yue-HK`, `nn`, `prs`)
+  Cantonese. Wanting one with a region (`zh-HK`, `zh-Hant-HK`, `fa-AF`,
+  `no-NO`), where another of the group's may be what's spoken, is lookup
+  alone, with the meant language with nothing after it (`cmn`) as close as
+  the code alone (`zh`): `cmn-HK` and `yue-HK` tie, as do `pes-AF` and
+  `prs-AF`. Wanting one of the group's (`yue`, `yue-HK`, `nn`, `prs`)
   is lookup alone (`yue-HK`, then `yue`, then `zh`, then any other track
   of the group, Mandarin's among them): the language a group's code means
   is looked up as the code only for one who wants the code. Another of

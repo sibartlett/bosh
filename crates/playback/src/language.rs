@@ -43,18 +43,23 @@ pub fn tag(code: &str) -> Option<String> {
 /// where one is wanted (or of one where none is), not close at all
 /// (`None`). Codes are compared as [`tag`] gives them.
 ///
-/// Where the wanted tag's language is a group's own code that means one of
-/// the group's (`zh`, `no`, `fa`, with none of the group's after it), a
-/// track in the language it means is looked up as the group's code with
-/// the same region or script after it (`cmn-Hans` as `zh-Hans`, `nb-NO`
-/// as `no-NO`), and each rank above is one more, so that another of the
-/// group's (Cantonese, Nynorsk, Dari) alone is the least close: for
-/// `zh-Hant`, `zh-Hant` and `cmn-Hant` rank 3, `zh` and `cmn` 2, `zh-Hans`
-/// and `cmn-Hans` 1, `yue` and `yue-Hant` 0. The meant language thus
-/// beats another of the group's at every level of detail. Wanting one of
-/// the group's (`yue`, `nn`, `prs`, or `cmn` itself) ranks by lookup alone:
-/// `yue-HK`, then `yue`, then the group's code alone (`zh`), then any
-/// other track of the group, Mandarin (`cmn`) among them.
+/// Where the wanted tag is a group's own code that means one of the
+/// group's (`zh`, `no`, `fa`), alone or with a script and nothing else
+/// (`zh-Hant`), a track in the language it means is looked up as the
+/// group's code with the same region or script after it (`cmn-Hans` as
+/// `zh-Hans`, `nb-NO` as `no-NO`), and each rank above is one more, so
+/// that another of the group's (Cantonese, Nynorsk, Dari) alone is the
+/// least close: for `zh-Hant`, `zh-Hant` and `cmn-Hant` rank 3, `zh` and
+/// `cmn` 2, `zh-Hans` and `cmn-Hans` 1, `yue` and `yue-Hant` 0. The meant
+/// language thus beats another of the group's at every level of detail.
+///
+/// A wanted region (`zh-HK`, `zh-Hant-HK`, `fa-AF`, `no-NO`) may be where
+/// another of the group's is spoken, so there the meant language gains
+/// nothing beyond being as close as the group's code alone when it has
+/// nothing after it (`cmn` as `zh`): `cmn-HK` and `yue-HK` tie. Wanting
+/// one of the group's (`yue`, `nn`, `prs`, or `cmn` itself) ranks by
+/// lookup alone: `yue-HK`, then `yue`, then the group's code alone (`zh`),
+/// then any other track of the group, Mandarin (`cmn`) among them.
 pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
     match (wanted.and_then(tag), code.and_then(tag)) {
         (None, None) => Some(0),
@@ -74,6 +79,17 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
             else {
                 return Some(lookup(&wanted, &found).unwrap_or(0));
             };
+            // With a region, or anything but a script, after the group's
+            // code: the meant language with nothing after it is as close
+            // as the group's code alone, and no closer than another of the
+            // group's otherwise.
+            let rest: Vec<&str> = wanted.split('-').skip(1).collect();
+            let script = |s: &str| s.len() == 4 && names_no_language(s);
+            if !(rest.is_empty() || matches!(rest[..], [only] if script(only))) {
+                let bare =
+                    normalized(&found).is_some_and(|code| code == found && code == format!("{language}-{meant}"));
+                return Some(lookup(&wanted, &found).unwrap_or(usize::from(bare)));
+            }
             // The track's subtag after the group's code: the meant language
             // is looked up without it, another of the group's not at all.
             let mut subtags = found.split('-');
@@ -575,20 +591,9 @@ mod tests {
                     &["yue", "yue-Hant", "yue-HK"],
                 ],
             ),
-            (
-                "zh-Hant-TW",
-                &[
-                    &["zh-Hant-TW", "cmn-Hant-TW"],
-                    &["zh-Hant", "cmn-Hant"],
-                    &["zh", "cmn"],
-                    &["cmn-Hans", "zh-Hant-HK"],
-                    &["yue-Hant-TW"],
-                ],
-            ),
+            ("zh-Hans", &[&["zh-Hans", "cmn-Hans"], &["zh", "cmn"], &["cmn-Hant", "zh-TW"], &["yue-Hans", "yue"]]),
             ("no", &[&["no", "nob", "nb", "no-nb"], &["nb-NO", "no-NO", "no-nb-NO"], &["nn", "nno", "nn-NO", "no-nn"]]),
-            ("no-NO", &[&["no-NO", "nb-NO"], &["no", "nb"], &["nb-SE"], &["nn-NO", "nn"]]),
             ("fa", &[&["fa", "pes"], &["pes-IR", "fa-IR"], &["prs", "prs-AF"]]),
-            ("fa-IR", &[&["fa-IR", "pes-IR"], &["fa", "pes"], &["pes-AF"], &["prs-IR", "prs"]]),
         ];
         for (wanted, ranks) in cases {
             let mut above = None;
@@ -648,5 +653,49 @@ mod tests {
         }
         let cantonese = Some("yue-HK");
         assert!(closeness(cantonese, Some("cmn")) <= closeness(cantonese, Some("yue-TW")), "Mandarin is no closer");
+    }
+
+    /// Wanting a group's code with a region, where another of the group's
+    /// may be spoken, the meant language gains nothing from it: ranks are
+    /// lookup's, and the meant language with nothing after it is as close
+    /// as the group's code alone.
+    #[test]
+    fn a_groups_code_with_a_region_ranks_by_lookup() {
+        let cases = [
+            ("zh-HK", "zh-HK", 2),
+            ("zh-HK", "zh", 1),
+            ("zh-HK", "cmn", 1),
+            ("zh-HK", "cmn-HK", 0),
+            ("zh-HK", "yue-HK", 0),
+            ("zh-HK", "yue", 0),
+            ("zh-HK", "zh-Hant", 0),
+            ("zh-MO", "cmn-MO", 0),
+            ("zh-MO", "yue-MO", 0),
+            ("zh-TW", "cmn-TW", 0),
+            ("zh-Hant-HK", "zh-Hant-HK", 3),
+            ("zh-Hant-HK", "zh-Hant", 2),
+            ("zh-Hant-HK", "zh", 1),
+            ("zh-Hant-HK", "cmn", 1),
+            ("zh-Hant-HK", "cmn-Hant", 0),
+            ("zh-Hant-HK", "cmn-Hant-HK", 0),
+            ("zh-Hant-HK", "yue-Hant-HK", 0),
+            ("zh-Hant-HK", "yue", 0),
+            ("fa-AF", "fa-AF", 2),
+            ("fa-AF", "fa", 1),
+            ("fa-AF", "pes", 1),
+            ("fa-AF", "pes-AF", 0),
+            ("fa-AF", "prs-AF", 0),
+            ("fa-AF", "prs", 0),
+            ("no-NO", "no", 1),
+            ("no-NO", "nb", 1),
+            ("no-NO", "nb-NO", 0),
+            ("no-NO", "nn-NO", 0),
+        ];
+        for (wanted, track, close) in cases {
+            assert_eq!(closeness(Some(wanted), Some(track)), Some(close), "{wanted}: {track}");
+        }
+        for (wanted, meant, other) in [("zh-HK", "cmn-HK", "yue-HK"), ("fa-AF", "pes-AF", "prs-AF")] {
+            assert_eq!(closeness(Some(wanted), Some(meant)), closeness(Some(wanted), Some(other)), "{wanted}");
+        }
     }
 }
