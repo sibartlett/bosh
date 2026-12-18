@@ -1749,3 +1749,24 @@ test("Forget on a work whose files are in a folder that's offline names them unr
   ).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Forget 3 files" })).toBeTruthy();
 });
+
+test("Forget's dialog says nothing is left when the files are back while it's open", async () => {
+  let back = false;
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: missingTenet }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o1", "/media/Movies", { missing: 1, holding: true })]),
+    "GET /api/v1/works/w1/unplayable": () => ({
+      status: 200,
+      body: back ? { missing: 0, offline: 0, playable: 1 } : { missing: 1, offline: 0, playable: 0 },
+    }),
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Forget files…" }));
+  await screen.findByRole("dialog", { name: "Forget the missing file?" });
+  back = true;
+  await client.refetchQueries({ queryKey: ["work", "w1", "unplayable"] });
+  const dialog = await screen.findByRole("dialog", { name: "Nothing is left to forget." });
+  expect(within(dialog).getByText("Tenet has no files left that can't play.")).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: /^Forget/ })).toBeNull();
+});
