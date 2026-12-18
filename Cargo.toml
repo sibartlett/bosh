@@ -129,10 +129,17 @@ expect_used = "deny"
 # Time and randomness come from `context` (clippy.toml lists the calls).
 disallowed_methods = "deny"
 
+# Release builds carry no debug info: it was three quarters of the server's
+# size (hundreds of MB, and the packages several times Pley's). With `debug`
+# unset, Cargo strips it, std's too, and keeps the symbol table, so the
+# backtrace the server logs for a panic (logging.rs) names the functions that
+# weren't inlined; the panic's own file and line are in the program either
+# way. On Windows the names are in the PDB, which the archive doesn't carry,
+# and a Mac's cross-build (BOSH_ZIGBUILD) strips the symbols too: zig's
+# linker takes the strip as a full one.
 [profile.release]
 lto = "thin"
 codegen-units = 1
-debug = "line-tables-only"
 
 # Build scripts and proc macros with debug info, as everything else is. A
 # crate a proc macro uses that a binary uses too (hex: sqlx's macros and the
