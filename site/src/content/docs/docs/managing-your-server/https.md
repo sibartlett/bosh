@@ -7,8 +7,8 @@ sidebar:
 
 ## Choose how to connect
 
-- **At home** — [Use Caddy](#use-caddy-at-home) if you can set a local
-  network name and install a trusted certificate on each device.
+- **At home** — [Use Caddy](#use-caddy-at-home) with your own domain
+  or a local network name.
 - **At home and away** — [Use Tailscale](#use-tailscale-away-from-home)
   if you can install it on the server and the devices you watch on.
 
@@ -23,11 +23,53 @@ a stream directly from Bosh for [casting](/docs/using-bosh/watch-on-tv/).
 
 ## Use Caddy at home
 
-1. Reserve an address for the server on your router. In your local DNS
-   settings, point `bosh.home.arpa` to that address. Check that another
-   computer on your Wi-Fi can look up the name.
+Reserve a private IP address for the server on your router. Allow
+connections to TCP port `443` from your home network only. Choose one
+of the following ways to get a certificate.
+
+### With your own domain
+
+You can use a certificate your devices already trust. Your public DNS
+record points to a private address, so people outside your network
+can look up the name and address without gaining access to your server.
+
+Caddy uses a [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
+to prove you control the domain. It creates a temporary TXT record each
+time it requests or renews a certificate.
+
+1. In your domain’s DNS settings, add an **A** record for a name like
+   `bosh.example.com` pointing to the server’s private IP address, such
+   as `192.168.1.50`. On Cloudflare, choose **DNS only**.
+2. [Download Caddy](https://caddyserver.com/download) with your DNS
+   provider’s plugin. This example uses [Cloudflare](https://github.com/caddy-dns/cloudflare).
+3. Create a Cloudflare API token with **Zone Read** and **DNS Edit**
+   permissions for that domain only. Set `CF_API_TOKEN` in the Caddy
+   service’s environment. Keep the token private and available for renewals.
+4. Replace `bosh.example.com` with your own name in this Caddyfile
+   example, then start or reload Caddy.
+
+   ```text wrap
+   bosh.example.com {
+       tls {
+           dns cloudflare {env.CF_API_TOKEN}
+       }
+       reverse_proxy 127.0.0.1:2674
+   }
+   ```
+
+5. On another device connected to your Wi-Fi, open your HTTPS address
+   using the name you chose. Bosh should open without a certificate warning.
+
+If your router blocks public DNS records that point to private addresses,
+add a local DNS entry for the same name and address. Leave DNS rebinding
+protection on. Caddy can still use public DNS for the challenge.
+
+### Without a domain
+
+1. In your router’s local DNS settings, point `bosh.home.arpa` to the
+   server’s private IP address. Check that another computer on your
+   Wi-Fi can look up the name.
 2. [Install Caddy](https://caddyserver.com/docs/install) on the server.
-   Allow connections to TCP port `443` from your home network.
 3. Add this site to your Caddyfile, then start or reload Caddy.
 
    ```text wrap
