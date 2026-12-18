@@ -2035,6 +2035,9 @@ where it is and the target growing around it.
   the screen, scrolling past that, over a dimmed page), headed with their
   name and **Done**, since they cover their own button. Escape closes the innermost
   one, and a tap outside closes it without doing anything else.
+  With a remote or a controller, a menu opened by its trigger comes into
+  sight whole, below the top bar and never over search; a taller one
+  scrolls its own choices, and focus moving in it leaves the page still.
 - Dialogs (`<dialog>`, modal) for questions and the administrator's
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that

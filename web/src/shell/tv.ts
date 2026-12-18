@@ -14,6 +14,7 @@ import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
+import { showMenu } from "../ui/Menu";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { afterRestore, isRestoring } from "./scrollPlace";
 import { activeMenu, dismissMenu, selectKey } from "../navigation/menus";
@@ -283,6 +284,14 @@ function move(el: HTMLElement, key: string) {
   const panel = guidePanel(el);
   if (panel) {
     panel.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return;
+  }
+  // A menu by its trigger stays in sight, clear of the top bar (Menu): its
+  // own choices scroll, and the page moves only if the menu went under the bar.
+  const menu = el.closest<HTMLElement>("[data-menu]");
+  if (menu) {
+    showMenu(menu);
+    el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return;
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
