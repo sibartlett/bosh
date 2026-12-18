@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n           WHERE w.kind IN ('movie', 'show') AND w.audience_rating IS NOT NULL AND w.audience_votes >= ?2\n             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)\n           ORDER BY w.audience_rating DESC, w.sort_title, w.id LIMIT ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "acc1450156eb5bb253eca132e50acf9900d69c5186b916011ae586fd20852b18"
+}

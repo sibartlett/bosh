@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE discover_state SET worked_out = ?1, (held, added_seq) =\n                     (SELECT count(*), coalesce(max(added_seq), 0) FROM library_works WHERE kind IN ('movie', 'show'))\n                 WHERE id = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "95a9cf70bfd87e1d689b788e0fb5d10aac50bc496c014e18394e6ee365378c01"
+}

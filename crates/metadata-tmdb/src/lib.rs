@@ -23,6 +23,7 @@
 pub mod fake;
 mod tv;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -32,9 +33,9 @@ use integrations::{
     OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use metadata_api::{
-    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
-    MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture, ProviderError,
-    RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
+    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, DiscoverList, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider,
+    Movie, MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture,
+    ProviderError, RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -603,13 +604,7 @@ impl MetadataProvider for Client {
             };
             let asked = [("query", query.as_str()), ("include_adult", "false"), ("language", language)];
             let page: Option<ListPage> = self.get_json(&["search", "multi"], &asked).await?;
-            let mut found: Vec<TitleFound> = Vec::new();
-            for title in page.into_iter().flat_map(|p| p.results).filter_map(|entry| listed_title(&entry, None)) {
-                if !found.iter().any(|f| f.kind == title.kind && f.id == title.id) {
-                    found.push(title);
-                }
-            }
-            Ok(found)
+            Ok(titles_listed(page, None))
         })
     }
 
@@ -651,6 +646,30 @@ impl MetadataProvider for Client {
         })
     }
 
+    fn discover_list<'a>(
+        &'a self,
+        list: DiscoverList,
+        language: &'a str,
+        region: Option<&'a str>,
+    ) -> BoxFuture<'a, metadata_api::Result<Vec<TitleFound>>> {
+        Box::pin(async move {
+            let (path, kind): (&[&str], _) = match list {
+                DiscoverList::Trending => (&["trending", "all", "week"], None),
+                DiscoverList::PopularMovies => (&["movie", "popular"], Some("movie")),
+                DiscoverList::PopularShows => (&["tv", "popular"], Some("show")),
+                DiscoverList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
+            };
+            let mut asked = vec![("language", language)];
+            // Only a country's two letters go: anything else asks for anywhere.
+            if let Some(region) = region.filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic())) {
+                asked.push(("region", region));
+            }
+            let page: Option<ListPage> = self.get_json(path, &asked).await?;
+            // People trend too: only movies and shows are kept.
+            Ok(titles_listed(page, kind))
+        })
+    }
+
     /// The person with their `combined_credits` appended.
     fn person_with_titles<'a>(
         &'a self,
@@ -687,6 +706,18 @@ fn kind_of(path: &str) -> &'static str {
 struct ListPage {
     #[serde(default)]
     results: Vec<Value>,
+}
+
+/// A page's movies and shows (of `kind`, when a list is all one), each
+/// once, in its order; people and what [`listed_title`] leaves out are
+/// left out.
+fn titles_listed(page: Option<ListPage>, kind: Option<&'static str>) -> Vec<TitleFound> {
+    let mut seen = HashSet::new();
+    page.into_iter()
+        .flat_map(|p| p.results)
+        .filter_map(|entry| listed_title(&entry, kind))
+        .filter(|title| seen.insert((title.kind, title.id.clone())))
+        .collect()
 }
 
 /// A movie or show as one of TMDB's lists gives it (a search's result, a

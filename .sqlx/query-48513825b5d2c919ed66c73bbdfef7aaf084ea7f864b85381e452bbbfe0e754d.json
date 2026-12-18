@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO discover_lists (list, name) VALUES (?1, NULL) ON CONFLICT (list) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "48513825b5d2c919ed66c73bbdfef7aaf084ea7f864b85381e452bbbfe0e754d"
+}

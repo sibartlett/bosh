@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE discover_state SET fetched = ?1, asked = ?1 WHERE id = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "536ee02e8f345c37449981d0c97d53172fa455a83a697b06f3f591442133ed49"
+}

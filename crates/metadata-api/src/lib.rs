@@ -213,6 +213,21 @@ pub struct TitleFound {
     pub seasons: Option<Vec<u32>>,
 }
 
+/// One of the provider's lists of what's watched now, for Discover's rows
+/// (catalog.md#discover): fetched once a day for the server, the same for
+/// everyone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiscoverList {
+    /// Movies and shows trending this week.
+    Trending,
+    /// Popular movies.
+    PopularMovies,
+    /// Popular shows.
+    PopularShows,
+    /// Films coming to cinemas.
+    UpcomingMovies,
+}
+
 /// A person's part in a title, as their own credits list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonTitle {
@@ -410,6 +425,20 @@ pub trait MetadataProvider: Send + Sync {
     fn title<'a>(&'a self, kind: &'a str, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<TitleFound>>> {
         let _ = (kind, id, language);
         Box::pin(async { Ok(None) })
+    }
+
+    /// The first page of `list`, in the provider's order, in `language`;
+    /// upcoming films as released in `region` (a country's two letters,
+    /// or none for anywhere): one request. None from a provider that keeps
+    /// no such list.
+    fn discover_list<'a>(
+        &'a self,
+        list: DiscoverList,
+        language: &'a str,
+        region: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Vec<TitleFound>>> {
+        let _ = (list, language, region);
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// The person with the provider's own `id`, with the movies and shows

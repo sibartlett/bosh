@@ -2039,15 +2039,20 @@ request sees its Request.
 - **Discover** (`#discover`, `?rq=off#discover`, `?discover=thin`): the
   page icon and title, no lede and no hero, then rows as Home's shelves:
   Trending this week, Because you watched Tenet, Coming soon, Highly
-  rated, not seen yet, Popular, a genre (Thrillers) and a network (From
-  Albion One). Titles here and not here share each row, in TMDB's order;
-  the ones here are the library's own cards (progress, badges), the rest
-  are marked as above. With requests off, or for a profile that doesn't
-  see titles that aren't here, the rows hold only what's here, a row
-  needs six cards to show, and Coming soon goes. With fewer than three
-  rows Discover leaves the navigation, and its address answers "Not
-  enough to discover yet". It sits beside each library's Recommended,
-  which stays the library's own (an open question).
+  rated, not seen yet, Popular, two genres (Thrillers, Kids & Family), a
+  network (From Albion One) and a studio's films (From A24, where the
+  libraries have enough). TMDB's rows (Trending, Because you watched,
+  Coming soon's films, Popular) mix titles here and not here in TMDB's
+  order; Highly rated and the genre, network and studio rows are the
+  libraries' own, so hold only what's here. The ones here are the
+  library's own cards (progress, badges), the rest are marked as above.
+  With requests off, or for a profile that doesn't see titles that aren't
+  here, the rows hold only what's here, the libraries' rows lead and
+  Trending and Popular, cut to what's here, come last. A row needs six
+  cards to show (Coming soon's few followed shows often don't). With
+  fewer than three rows Discover leaves the navigation, and its address
+  answers "Not enough to discover yet", with Go to Home. It sits beside
+  each library's Recommended, which stays the library's own.
 - **In the navigation**: Discover and Requests after Live TV, compass and
   list icons; on phones, at the head of the Libraries sheet, which stays
   highlighted on their pages ([The shell](#the-shell)).

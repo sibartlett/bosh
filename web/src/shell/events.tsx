@@ -42,6 +42,7 @@ import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
+import { DISCOVER, discoverQuery } from "../discover/data";
 import { isRequestsQuery, optionsQuery, REQUESTS } from "../requests/data";
 
 /** How long after the stream drops it's opened again, at first. */
@@ -182,6 +183,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         case "library_changed":
           void client.invalidateQueries({ queryKey: ["libraries"] });
           void client.invalidateQueries({ queryKey: ["home"] });
+          void client.invalidateQueries({ queryKey: [DISCOVER] });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["library-home", library] });
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
@@ -224,6 +226,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           }
           void client.invalidateQueries({ queryKey: ["work"] });
           void client.invalidateQueries({ queryKey: ["related"] });
+          // The page, should it be open; whether it's in the navigation waits for the libraries or connections.
+          void client.invalidateQueries({ queryKey: discoverQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["person"] });
           void client.invalidateQueries({ queryKey: ["search"] });
           // Box sets follow their films: their parts and pictures come with a match or a refresh.
@@ -425,8 +429,9 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           }
           return;
         case "connection_health":
-          // Where requests can go, and the connections administrators see.
+          // Where requests can go, and the connections administrators see; Discover's titles that aren't here follow.
           void client.invalidateQueries({ queryKey: optionsQuery.queryKey });
+          void client.invalidateQueries({ queryKey: [DISCOVER] });
           void client.invalidateQueries({ queryKey: ["settings", "connections"] });
           return;
         case "backups_changed":

@@ -1043,10 +1043,8 @@
           "show-ted-lasso",
         ],
       ],
-      [
-        "Highly rated, not seen yet",
-        ["show-silo", "tm-paddington-2", ...unwatched.slice(0, 4), "tm-mr-robot", ...unwatched.slice(4, 7)],
-      ],
+      // The libraries' own rows hold only what's here.
+      ["Highly rated, not seen yet", ["show-silo", ...unwatched.slice(0, 9)]],
       [
         "Popular",
         [
@@ -1060,24 +1058,11 @@
           "film-6805025142",
         ],
       ],
-      [
-        "Thrillers",
-        films
-          .filter((f) => f[3] === "Thriller")
-          .map((f) => f[0])
-          .concat(["tm-knives-out"]),
-      ],
+      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
+      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
       [
         "From Albion One",
-        [
-          "show-slow-horses",
-          "tm-bad-sisters",
-          "show-shrinking",
-          "show-dark-matter",
-          "show-silo",
-          "show-last-seen",
-          "show-widows-bay",
-        ],
+        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
       ],
     ];
     const offRows = [
@@ -1097,7 +1082,7 @@
       ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
       ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
       [
-        "Shows from Albion One",
+        "From Albion One",
         ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
       ],
       ["Trending this week", ["film-6821732138", "film-1880810604", "film-6793590242"]], // TMDB's list cut to what's here: often nearly empty

@@ -135,7 +135,7 @@ impl From<Row> for TitleNotHere {
 }
 
 /// Whether `title` is one of the kinds kept, with an id.
-fn keepable(title: &NewTitle) -> bool {
+pub(crate) fn keepable(title: &NewTitle) -> bool {
     matches!(title.kind.as_str(), "movie" | "show") && !title.tmdb.is_empty()
 }
 
@@ -199,17 +199,15 @@ pub(crate) async fn keep(tx: &mut Tx, titles: &[NewTitle], now: i64, kept: Kept)
 }
 
 /// Forgets the references fetched before `before` that nothing could have
-/// a picture of (no poster fetched) and no My List, person's credits or
-/// work's recommendations name: what keeping works' lists piles up where
+/// a picture of (no poster fetched), that nothing holds (`titles_held`) and
+/// no work's recommendations name: what keeping works' lists piles up where
 /// no one is shown them.
 pub(crate) async fn forget_unshown(tx: &mut Tx, before: i64) -> Result<(), CatalogError> {
     sqlx::query!(
         "DELETE FROM titles_not_here
          WHERE fetched < ?1 AND poster IS NULL
-           AND NOT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = titles_not_here.kind
-                           AND m.tmdb = titles_not_here.tmdb)
-           AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = titles_not_here.kind
-                           AND c.tmdb = titles_not_here.tmdb)
+           AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = titles_not_here.kind
+                           AND h.tmdb = titles_not_here.tmdb)
            AND NOT EXISTS (SELECT 1 FROM work_related r JOIN works w ON w.id = r.work_id
                            WHERE r.provider = 'tmdb' AND r.list = 'recommended' AND r.value = titles_not_here.tmdb
                              AND w.kind = titles_not_here.kind)",
@@ -519,10 +517,10 @@ impl Catalog {
         Ok((kept, gone))
     }
 
-    /// Forgets the references fetched over a week ago that no My List or
-    /// person's credits (fetched within the week) hold, and people's
-    /// credits fetched as long ago (fetched again when
-    /// their page is next opened): the hashes of the posters gone, for the
+    /// Forgets the references fetched over a week ago that nothing holds
+    /// (`titles_held`: a My List, a person's credits fetched within the
+    /// week, Discover's lists), and people's credits fetched as long ago
+    /// (fetched again when their page is next opened): the hashes of the posters gone, for the
     /// blob store to drop, those nothing else keeps. Not the title of
     /// `kind` and `tmdb`, being shown. Only a read when nothing is that
     /// old.
@@ -531,8 +529,7 @@ impl Catalog {
         let stale = sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64"
                WHERE EXISTS (SELECT 1 FROM titles_not_here t WHERE t.fetched < ?1 AND NOT (t.kind = ?2 AND t.tmdb = ?3)
-                             AND NOT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = t.kind AND m.tmdb = t.tmdb)
-                             AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = t.kind AND c.tmdb = t.tmdb))
+                             AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = t.kind AND h.tmdb = t.tmdb))
                   OR EXISTS (SELECT 1 FROM people WHERE titles_fetched IS NOT NULL AND titles_fetched < ?1)"#,
             before,
             kind,
@@ -560,10 +557,8 @@ impl Catalog {
         let posters = sqlx::query_scalar!(
             r#"DELETE FROM titles_not_here
                WHERE fetched < ?1 AND NOT (kind = ?2 AND tmdb = ?3)
-                 AND NOT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = titles_not_here.kind
-                                 AND m.tmdb = titles_not_here.tmdb)
-                 AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = titles_not_here.kind
-                                 AND c.tmdb = titles_not_here.tmdb)
+                 AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = titles_not_here.kind
+                                 AND h.tmdb = titles_not_here.tmdb)
                RETURNING poster AS "poster?: String""#,
             before,
             kind,

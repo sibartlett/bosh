@@ -13,6 +13,7 @@ mod bench;
 mod cast;
 mod collections;
 mod connections;
+mod discover;
 mod downloads;
 mod household;
 mod libraries;

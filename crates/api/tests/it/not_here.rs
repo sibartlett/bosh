@@ -45,13 +45,13 @@ impl Auth for As {
     }
 }
 
-struct Server {
+pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     db: db::Db,
-    fake: FakeTmdb,
-    catalog: catalog::Catalog,
-    connections: integrations::Connections,
+    pub(crate) fake: FakeTmdb,
+    pub(crate) catalog: catalog::Catalog,
+    pub(crate) connections: integrations::Connections,
     blobs: metadata::Blobs,
     api: Api,
     heat: Uuid,
@@ -59,7 +59,7 @@ struct Server {
 
 /// A movie library with Heat, matched on TMDB, which knows Heat Wave and
 /// The Heat Show too; the owner's household and Sam's.
-async fn server() -> Server {
+pub(crate) async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -185,7 +185,7 @@ async fn server() -> Server {
 impl Server {
     /// Radarr added, as somewhere requested titles go: the movies
     /// library's import target.
-    async fn add_radarr(&self) {
+    pub(crate) async fn add_radarr(&self) {
         let radarr = self.connections.registry().get("radarr").unwrap().clone();
         let added = self
             .connections
@@ -220,7 +220,7 @@ impl Server {
         radarr
     }
 
-    async fn send(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> Response {
+    pub(crate) async fn send(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> Response {
         let request = Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-as", who);
         let (request, body) = match body {
             Some(body) => (request.header("content-type", "application/json"), Body::from(body.to_string())),
@@ -229,7 +229,7 @@ impl Server {
         self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
-    async fn ok(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> Value {
+    pub(crate) async fn ok(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> Value {
         let response = self.send(who, method, uri, body).await;
         assert_eq!(response.status(), StatusCode::OK, "{uri}");
         json(response).await
@@ -240,7 +240,7 @@ impl Server {
     }
 }
 
-async fn json(response: Response) -> Value {
+pub(crate) async fn json(response: Response) -> Value {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&body).unwrap()
 }

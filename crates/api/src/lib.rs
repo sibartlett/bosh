@@ -51,6 +51,7 @@ mod casting;
 mod collections;
 mod compress;
 mod connections;
+mod discover;
 mod downloads;
 mod error;
 pub mod events;
@@ -1078,6 +1079,8 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(not_here::get))
         .routes(routes!(not_here::poster))
         .routes(routes!(not_here::set_listed))
+        .routes(routes!(discover::page))
+        .routes(routes!(discover::shown))
 }
 
 /// Collections, rules' counts and pinned rows; the

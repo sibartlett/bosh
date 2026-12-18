@@ -160,6 +160,8 @@ const paths = {
   request: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 8v8 M8 12h8",
   arrive: "M3 12h11 M10 8l4 4-4 4 M14 4h6v16h-6",
   requests: "M5 4h14v16H5z M9 9h6 M9 13h6 M9 17h3",
+  // Discover's compass.
+  discover: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z",
 } as const;
 
 export type IconName = keyof typeof paths;

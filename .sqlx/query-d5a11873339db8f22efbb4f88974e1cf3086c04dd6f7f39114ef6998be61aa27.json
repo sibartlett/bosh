@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE w.kind WHEN 'episode' THEN w.root_id ELSE w.id END AS \"work!: Uuid\"\n               FROM work_states s JOIN works w ON w.id = s.work_id\n               WHERE s.profile_id = ?1 AND s.watched AND s.last_watched >= ?2 AND w.kind IN ('movie', 'episode')\n               GROUP BY 1 ORDER BY max(s.last_watched) DESC LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d5a11873339db8f22efbb4f88974e1cf3086c04dd6f7f39114ef6998be61aa27"
+}

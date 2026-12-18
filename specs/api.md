@@ -433,6 +433,11 @@ new row needs no client change beyond drawing its type:
   whole list. It also returns up to six `featured` arrivals with their
   work, library ID, and latest added season where applicable.
 - `GET /api/v1/libraries/{id}/home` returns the rows for one library.
+- `GET /api/v1/discover` answers Discover's rows in order
+  ([catalog.md](catalog.md#discover)), each with its type, title in the
+  request's language and titles, each a work's card or a title that
+  isn't here; `GET /api/v1/discover/shown` says whether it has enough to
+  be in the navigation.
 - A row type a client doesn't know is skipped by it; row types are listed
   in the OpenAPI document as a list that grows.
 - What a work's page shows (seasons, extras, related, cast, copies to

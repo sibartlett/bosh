@@ -7141,6 +7141,70 @@
         "x-access": "session"
       }
     },
+    "/api/v1/discover": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Discover's rows for the signed-in profile (catalog.md#discover):\nTrending this week, Because you watched, Coming soon, Highly rated,\nPopular, two genres, a network and a studio, each with at least 6\ntitles the profile sees; titles that aren't here among TMDB's rows for\na profile shown them, and the libraries' own rows first for one that\nisn't. None with fewer than 3 such rows.",
+        "operationId": "get_discover",
+        "responses": {
+          "200": {
+            "description": "Discover's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/discover/shown": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Whether Discover is in the signed-in profile's navigation: it has at\nleast 3 rows of at least 6 titles the profile sees.",
+        "operationId": "get_discover_shown",
+        "responses": {
+          "200": {
+            "description": "Whether Discover is in the navigation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverShown"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/downloads/{key}/file": {
       "get": {
         "tags": [
@@ -31099,6 +31163,110 @@
             "format": "int64",
             "description": "Titles found here that Plex listed and the rule doesn't.",
             "minimum": 0
+          }
+        }
+      },
+      "DiscoverCard": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "work"
+            ],
+            "properties": {
+              "work": {
+                "$ref": "#/components/schemas/WorkInfo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "not_here"
+            ],
+            "properties": {
+              "not_here": {
+                "$ref": "#/components/schemas/NotHereCard"
+              }
+            }
+          }
+        ],
+        "description": "A title in a row: a work here, or one that isn't here (only for a\nprofile shown them)."
+      },
+      "DiscoverPage": {
+        "type": "object",
+        "description": "Discover's rows.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverRowView"
+            },
+            "description": "In order; none when there's too little to discover (fewer than 3\nrows of at least 6 titles), and Discover isn't in the navigation."
+          }
+        }
+      },
+      "DiscoverRowKind": {
+        "type": "string",
+        "description": "The kinds of Discover's rows.",
+        "enum": [
+          "trending",
+          "because_you_watched",
+          "coming_soon",
+          "highly_rated",
+          "popular",
+          "genre",
+          "network",
+          "studio"
+        ]
+      },
+      "DiscoverRowView": {
+        "type": "object",
+        "description": "A row of Discover.",
+        "required": [
+          "kind",
+          "title",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverCard"
+            },
+            "description": "Its titles, 6 to 20, those here and those that aren't in one order."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DiscoverRowKind",
+            "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, in the request's language."
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The work Because you watched is of."
+          }
+        }
+      },
+      "DiscoverShown": {
+        "type": "object",
+        "description": "Whether Discover is in the navigation.",
+        "required": [
+          "shown"
+        ],
+        "properties": {
+          "shown": {
+            "type": "boolean",
+            "description": "It has enough to show: at least 3 rows of at least 6 titles."
           }
         }
       },
