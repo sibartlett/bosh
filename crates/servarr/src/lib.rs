@@ -223,6 +223,10 @@ pub struct Opening {
     pub summary: Summary,
 }
 
+/// The services built as Radarr and Sonarr are, which answer the same
+/// status call with their own names.
+const SIBLINGS: [&str; 6] = ["Radarr", "Sonarr", "Lidarr", "Readarr", "Prowlarr", "Whisparr"];
+
 /// Checks the settings, reads the service's status, and chooses the root
 /// folder and quality profile: those set, which it must have, or its
 /// first.
@@ -247,12 +251,17 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         }
     };
     let status = client.status().await.map_err(failed)?;
-    match status.app_name.as_deref() {
-        // Another service, which says what it is.
-        Some(name) if !name.eq_ignore_ascii_case(app.name()) => {
-            return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("found", bounded(name, 40))));
+    match status.app_name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) if name.eq_ignore_ascii_case(app.name()) => {}
+        // Another service: named only if it's one Bosh knows, as a reason
+        // never carries the service's own words.
+        Some(name) => {
+            let known = SIBLINGS.iter().find(|known| known.eq_ignore_ascii_case(name));
+            return Err(match known {
+                Some(known) => OpenError::new(Reason::new("fulfiller.not_the_service").with("found", *known)),
+                None => reason("fulfiller.not_as_the_service"),
+            });
         }
-        Some(_) => {}
         // Early builds of v3 don't say: told apart by how they name files.
         None => {
             let naming: Value = client.get(&["config", "naming"], &[], ANSWER_AT_MOST).await.map_err(failed)?;

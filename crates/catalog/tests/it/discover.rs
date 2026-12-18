@@ -538,3 +538,45 @@ async fn titles_that_arent_here_move_back_too() {
     let expected: Vec<String> = (201..=206).chain([101, 102]).map(|n| format!("tmdb:{n}")).collect();
     assert_eq!(shown(popular), expected);
 }
+
+#[tokio::test]
+async fn coming_soon_stays_soonest_first_though_trending_led_with_its_films() {
+    let f = fixture().await;
+    f.films(1..=6).await;
+    let upcoming: Vec<NewTitle> = (1..=6).map(|d| title("movie", 300 + d, &format!("2026-12-{:02}", 19 + d))).collect();
+    let lists = DiscoverLists {
+        // Two of its films lead Trending, with four here.
+        trending: titles("movie", [303, 304, 1, 2, 3, 4], "2026-01-01"),
+        popular: titles("movie", 201..=206, "2024-01-01"),
+        upcoming,
+    };
+    f.catalog.work_out_discover(Fetched::Lists(lists), true).await.unwrap();
+    let rows = f.rows(&Access::everything(), true).await;
+    assert_eq!(kinds(&rows)[..2], [DiscoverKind::Trending, DiscoverKind::ComingSoon]);
+    assert_eq!(shown(&rows[1]), (301..=306).map(|n| format!("tmdb:{n}")).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn genres_shared_are_counted_whatever_their_case() {
+    let f = fixture().await;
+    // Ten comedies, eight of them family films, spelled two ways; six
+    // horror films, sharing nothing.
+    for n in 1..=10 {
+        let genres: &[&str] = match n {
+            1..=4 => &["Comedy", "Family"],
+            5..=8 => &["comedy", "family"],
+            _ => &["Comedy"],
+        };
+        f.film_of(n, genres, None).await;
+    }
+    for n in 11..=16 {
+        f.film_of(n, &["Horror"], None).await;
+    }
+    // Seven family films more, so Family is more common than Horror.
+    for n in 17..=23 {
+        f.film_of(n, &["Family"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    let genres: Vec<String> = f.genres().await.into_iter().map(|g| g.to_lowercase()).collect();
+    assert_eq!(genres, ["family", "horror"]);
+}

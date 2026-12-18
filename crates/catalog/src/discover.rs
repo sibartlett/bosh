@@ -294,7 +294,8 @@ async fn most_tagged(
 }
 
 /// How many movies and shows here have both `genre` and each other genre,
-/// by the other genre.
+/// by the other genre in lower case: genres are told apart without case, as
+/// SQLite's NOCASE does.
 async fn genre_overlaps(tx: &mut Tx, genre: &str) -> Result<HashMap<String, i64>, CatalogError> {
     Ok(sqlx::query!(
         r#"SELECT o.value AS "value!: String", count(*) AS "works!: i64"
@@ -308,7 +309,7 @@ async fn genre_overlaps(tx: &mut Tx, genre: &str) -> Result<HashMap<String, i64>
     .fetch_all(&mut **tx)
     .await?
     .into_iter()
-    .map(|r| (r.value, r.works))
+    .map(|r| (r.value.to_ascii_lowercase(), r.works))
     .collect())
 }
 
@@ -325,7 +326,7 @@ async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
     let second = rest
         .iter()
         .filter(|(_, works)| usize::try_from(*works).is_ok_and(|works| works >= DISCOVER_ROW_AT_LEAST))
-        .min_by_key(|(genre, _)| overlaps.get(genre).copied().unwrap_or(0))
+        .min_by_key(|(genre, _)| overlaps.get(&genre.to_ascii_lowercase()).copied().unwrap_or(0))
         .or(rest.first())
         .map(|(genre, _)| genre.clone());
     Ok(std::iter::once(first).chain(second).collect())
@@ -520,8 +521,9 @@ impl Catalog {
             }
         }
         // A title in the first line of a row shown above moves to the end
-        // of this one: what each row leads with differs, and every row
-        // keeps its titles, so no row and no page goes for it.
+        // of this one, so rows lead with titles of their own where they
+        // have them; every row keeps its titles, so no row and no page
+        // goes for it. Coming soon keeps its order, soonest first.
         let mut led: HashSet<Candidate> = HashSet::new();
         let mut shown: Vec<DiscoverRow> = Vec::new();
         for Pending { kind, name, work, candidates } in rows {
@@ -542,8 +544,10 @@ impl Catalog {
             if kept.len() < DISCOVER_ROW_AT_LEAST {
                 continue;
             }
-            // Stable: those not led with above first, each in the row's order.
-            kept.sort_by_key(|(c, _)| led.contains(c));
+            if kind != DiscoverKind::ComingSoon {
+                // Stable: those not led with above first, each in the row's order.
+                kept.sort_by_key(|(c, _)| led.contains(c));
+            }
             led.extend(kept.iter().take(DISCOVER_ROW_AT_LEAST).map(|(c, _)| c.clone()));
             let entries = kept.into_iter().map(|(_, e)| e).collect();
             shown.push(DiscoverRow { kind, name, work, entries });

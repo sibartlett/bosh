@@ -1452,7 +1452,9 @@ with titles that aren't, which a profile allowed to request can request
   row below, in that row's order, rather than leading it again; a title
   here and one that isn't alike. Nothing is dropped for it, so no row and
   no page goes because of it (a row past 20 keeps the same 20 titles).
-  Because you watched keeps its own order otherwise.
+  Because you watched keeps its own order otherwise; Coming soon keeps
+  its order, soonest first, though its first line counts for the rows
+  below. A row whose titles all led rows above keeps its own order.
 - **Shown when it has something to show**: which titles each row may
   hold is worked out daily (hourly while movies and shows come and go), so the page doesn't come and go as titles
   do; the profile's [Access](#access) is applied on every visit, so a

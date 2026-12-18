@@ -59,6 +59,8 @@ struct State {
     now: i64,
     down: bool,
     nameless: bool,
+    /// The name its status gives in place of its own.
+    named: Option<String>,
     unread: bool,
     root_folders: Vec<String>,
     unreachable: Vec<String>,
@@ -105,6 +107,7 @@ impl FakeServarr {
             now,
             down: false,
             nameless: false,
+            named: None,
             unread: false,
             unreachable: Vec::new(),
             root_folders: vec!["/media/one".into(), "/media/two".into()],
@@ -147,6 +150,11 @@ impl FakeServarr {
     /// did.
     pub fn set_nameless(&self, nameless: bool) {
         self.state.lock().unwrap().nameless = nameless;
+    }
+
+    /// From now on its status gives `name` as its name.
+    pub fn set_name(&self, name: &str) {
+        self.state.lock().unwrap().named = Some(name.to_owned());
     }
 
     /// While set, it lists no episodes, as Sonarr before it has read a
@@ -270,7 +278,9 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
     let app = state.app;
     match (method.as_str(), segments.as_slice()) {
         ("GET", ["system", "status"]) if state.nameless => ok(json!({"version": state.version})),
-        ("GET", ["system", "status"]) => ok(json!({"appName": app.name(), "version": state.version})),
+        ("GET", ["system", "status"]) => {
+            ok(json!({"appName": state.named.as_deref().unwrap_or(app.name()), "version": state.version}))
+        }
         ("GET", ["config", "naming"]) => ok(match app {
             App::Radarr => json!({"renameMovies": false, "standardMovieFormat": "{Movie Title} ({Release Year})"}),
             App::Sonarr => json!({"renameEpisodes": false, "standardEpisodeFormat": "{Series Title} - {episode}"}),

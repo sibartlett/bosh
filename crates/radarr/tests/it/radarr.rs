@@ -150,6 +150,10 @@ async fn a_connection_that_isnt_radarr_doesnt_open() {
     assert_eq!(reason.key, "fulfiller.not_the_service");
     // The service that answered, not the one expected.
     assert_eq!(reason.values.into_iter().collect::<Vec<_>>(), [("found".to_owned(), "Sonarr".to_owned())]);
+    // Something else, which isn't named: its own words never are.
+    sonarr.set_name("Visit example.com");
+    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    assert_eq!((reason.key.as_str(), reason.values.len()), ("fulfiller.not_as_the_service", 0));
     sonarr.set_nameless(true);
     let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
     assert_eq!(
@@ -161,6 +165,14 @@ async fn a_connection_that_isnt_radarr_doesnt_open() {
     assert_eq!(open(signed_in).await, "fulfiller.address_not_web");
     setup.fake.set_root_folders(&[]);
     assert_eq!(open(setup.settings(json!({}))).await, "fulfiller.no_root_folders");
+}
+
+#[tokio::test]
+async fn radarr_opens_whatever_the_case_and_spacing_of_its_name() {
+    let setup = setup().await;
+    setup.fake.set_name(" radarr ");
+    let id = setup.add(setup.settings(json!({}))).await;
+    assert!(setup.connections.open(id).await.is_ok());
 }
 
 #[tokio::test]
