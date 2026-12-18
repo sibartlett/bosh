@@ -46,6 +46,9 @@ try {
     assert(sitemap.includes("<loc>https://bosh.media" + path + "</loc>"), path);
     const targets = await page.locator("a[href],img[src]").evaluateAll((nodes) => nodes.map((n) => n.href || n.src));
     for (const url of targets) links.add(url);
+    if (["/docs/using-bosh/install-the-web-app/", "/docs/using-bosh/watch-offline/"].includes(path)) {
+      assert(await page.locator('main a[href="/docs/managing-your-server/https/"]').count(), path);
+    }
     if (path === "/docs/") {
       const search = await page.locator("#search-docs").boundingBox();
       assert(
@@ -69,6 +72,9 @@ try {
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
   for (const [query, guide] of [
+    ["remote access", "managing-your-server/https"],
+    ["reverse proxies", "managing-your-server/https"],
+    ["restore", "managing-your-server/backups"],
     ["subtitles", "using-bosh/playback"],
     ["recordings", "using-bosh/live-tv"],
     ["age limit", "managing-your-household/viewing-limits"],

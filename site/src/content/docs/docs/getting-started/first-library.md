@@ -22,7 +22,7 @@ Check your country, time zone and preferred language for titles and summaries.
 
 If you have a **TMDB API key**, enter it so Bosh can look up movie titles,
 summaries and artwork. You can play movies without a key and add one later
-in **Settings → Connections**.
+in [**Settings → Connections**](/docs/managing-your-server/libraries/#connect-to-tmdb).
 
 Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
 to add your own folders. To keep your Plex watch history, follow

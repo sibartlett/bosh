@@ -1,6 +1,8 @@
 ---
 title: Choose media folders
 description: Find the folder Bosh needs to scan for movies or TV shows.
+sidebar:
+  order: 1
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
@@ -31,6 +33,29 @@ in separate folders so you can give each its own library.
   </TabItem>
 </Tabs>
 
+## Name movies and episodes
+
+Use the title and release year so Bosh can tell remakes apart. For a TV
+show, use the year the series started and include the season and episode
+numbers in each filename.
+
+```text wrap
+Movies/
+  Dune (1984)/
+    Dune (1984).mkv
+  Dune (2021)/
+    Dune (2021).mkv
+    Dune (2021).en.srt
+Shows/
+  Planet Earth (2006)/
+    Season 01/
+      Planet Earth - S01E02 - Mountains.mkv
+```
+
+Here, `S01E02` means season 1, episode 2. Use season `00` for specials.
+Keep separate subtitles beside the video. The `.en.srt` file above adds
+English subtitles to the 2021 movie.
+
 ## Check access
 
 If the folder is missing or the scan finds nothing, start with these checks.
@@ -45,3 +70,4 @@ For an existing library, go to **Settings → Libraries** and choose
 
 After the scan finishes, [play a movie](/docs/getting-started/first-library/#play-your-first-movie)
 or an episode to check that Bosh can read the files.
+If the movie has the wrong title or poster, [check the match](/docs/managing-your-server/libraries/#correct-a-match).

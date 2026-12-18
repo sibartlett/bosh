@@ -8,7 +8,8 @@ sidebar:
 ## Find a channel
 
 If you don’t see **Live TV**, ask your server administrator to check
-that Live TV is set up and your profile can watch it.
+your profile’s access. If you run the server, [set up live TV](/docs/managing-your-server/live-tv/)
+first.
 
 1. Open **Live TV → Guide**. Choose **Now** to return to the current time.
 2. Open a program that’s on now and choose **Watch**. If you already

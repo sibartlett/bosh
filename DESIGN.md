@@ -91,6 +91,15 @@ Readers can check what Maya sees and which device she can use in the demo.
 Name simulated actions beside their links. The index lists each guide once
 and leaves section links on the guide itself.
 
+**Managing your server.** Below the two starting paths, list the server
+guides in two columns, reading across each row. Use one column on phones.
+Choose media folders shows how to name movies and episodes. Manage libraries
+and metadata covers matching titles. Use hardware acceleration starts with
+what Bosh detected. Set up HTTPS and remote access
+separates home Wi-Fi from private remote access. Set up single sign-on distinguishes connecting from signing in.
+Set up live TV follows a channel from provider to recording. Back up and
+restore Bosh and Update Bosh put recovery steps before disruptive changes.
+
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the
 first match. Offer a shorter search or browsing if nothing matches.

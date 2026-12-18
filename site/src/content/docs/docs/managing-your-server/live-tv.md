@@ -1,0 +1,59 @@
+---
+title: Set up live TV
+description: Connect a tuner or TV subscription so your household can watch and record programs.
+sidebar:
+  order: 6
+---
+
+## Add a provider
+
+Sign in as an administrator and open **Settings → Live TV → Providers**.
+Choose **Add a provider** and select the kind you have.
+
+- **HDHomeRun** — Choose a tuner on your network. If Bosh can’t find
+  it, enter the tuner’s address.
+- **Xtream** — Enter the server address, user name and password from
+  your TV provider.
+- **M3U playlist** — Enter the playlist address or choose **A file on
+  the server** and enter its full path. With Docker, use the path inside
+  the container. Set **Connections at once** to your provider’s limit.
+  Keep playlist addresses private because they can include your password.
+
+Choose **Test**. When the provider answers, add it. For a large lineup,
+Bosh asks which groups to bring in first. Start with a region you watch.
+You can change the selection later under **Providers**.
+
+## Fill in the program guide
+
+Open **Live TV → Guide**. If the channels already show the right
+programs, you can skip this step.
+
+1. In **Settings → Live TV → Guides**, choose **Add a guide**.
+2. Choose **XMLTV** and enter the schedule address or the path to the
+   file on your server. Choose **Add**. If you use **Schedules Direct**
+   instead, sign in and choose your lineup.
+3. Once the schedule loads, open **Channels** and filter by **No guide**.
+   Edit a channel, choose the matching **Guide channel** and save.
+   Check the program and start time in **Live TV → Guide**.
+
+If a whole channel is missing, check which groups you brought in and
+whether the channel is hidden.
+
+## Prepare for recordings
+
+Under **Settings → Live TV → Providers**, find **Watching and recording**.
+Leave **Recordings folder** empty to use the server’s data folder or
+enter a folder Bosh can write to and choose **Save**. Check free space
+on that drive. The default Docker media folder is read-only.
+
+Check the provider’s connection limit. If it allows one stream, a
+recording may need the connection you’d use to watch a different channel.
+
+## Let someone watch
+
+In **Settings → Users**, open the account and choose a profile. Under
+**Can do → Live TV**, choose which channels the person can watch by
+group. Allow **Record programs** if they should be able to record.
+
+Switch to that profile and [watch a channel and schedule a recording](/docs/using-bosh/live-tv/).
+After the program ends, play the recording to check the picture and sound.
