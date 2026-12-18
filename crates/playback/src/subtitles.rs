@@ -175,7 +175,8 @@ fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a Med
 /// The track most like the one chosen before: of its language (an
 /// undetermined one only for an undetermined one) and as forced; then the
 /// closest to its tag by RFC 4647 lookup (`zh-Hant-TW`, else `zh-Hant`,
-/// else `zh`: [`crate::language::closeness`]); then of its title, for the
+/// else `zh`; for a group's code, the language it means looked up as it:
+/// [`crate::language::closeness`]); then of its title, for the
 /// hearing impaired or not, in its codec; then a commentary's or not, as
 /// it was; then text over pictures, which
 /// needn't be drawn into the video; then the file's default, then the

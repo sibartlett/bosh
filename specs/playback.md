@@ -367,8 +367,8 @@ Without a track asked for, the server chooses, as Pley does:
   for one another, nor taken for a language. Languages are compared as
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time, the language a group's
-  code means (`nob` for `no`) as close as the code alone
-  ([Subtitles](#subtitles)).
+  code means (`nob` for `no`, `nb-NO` as `no-NO`) as close as the code,
+  and closer than another of the group's ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles
   ([scanning.md](scanning.md#reading-a-file)), unless chosen); one not
@@ -425,9 +425,8 @@ Without a track asked for, the server chooses, as Pley does:
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
     ([Audio](#audio)). Of that language, a full track before a forced
-    one, then the closest to its tag (looked up a subtag at a time; the
-    language a group's code means, Bokmål `nob` for `no`, as close as
-    the code alone, another of the group's least), one not a commentary's, text
+    one, then the closest to its tag (looked up a subtag at a time, as
+    below), one not a commentary's, text
     before pictures (which may not show), one not for the hearing
     impaired (as the file marks it, or its title says SDH), the file's
     default, the first.
@@ -525,6 +524,21 @@ Without a track asked for, the server chooses, as Pley does:
   first, then with one subtag dropped from its end at a time
   (`zh-Hant-TW`, then `zh-Hant`, then `zh`), then any track of the
   language. The menu lists each language as the file names it.
+- **A group's code** (`zh`, `no`, `fa`, with none of the group's after
+  it) means one of its group's: Mandarin, Bokmål, Iranian Persian. Wanting
+  one, a track in the language it means is looked up as the group's code
+  with the same region or script (`cmn-Hans` as `zh-Hans`, `nb-NO` as
+  `no-NO`), and another of the group's (Cantonese, Nynorsk, Dari) comes
+  after every track of the language, so the meant language beats it at
+  every level of detail. Wanting `zh-Hant`: `zh-Hant` and `cmn-Hant`
+  first, then `zh` and `cmn`, then `zh-Hans` and `cmn-Hans`, then
+  Cantonese. Wanting one of the group's (`yue`, `yue-HK`, `nn`, `prs`)
+  is lookup alone (`yue-HK`, then `yue`, then `zh`, then any other track
+  of the group, Mandarin's among them): the language a group's code means
+  is looked up as the code only for one who wants the code. Another of
+  the group's is any language named after the group's code: by its own
+  code (`yue`, `nno`, `prs`), after it (`zh-yue`, `no-nn`), or as an
+  extended language or variant (`zh-min-nan`, `zh-hakka`).
 - Subtitles read beside the stream reuse the copy's `Locator::Url` and
   its expiry. A source whose addresses expire (none yet) must renew it,
   or the subtitles stop mid-play.
