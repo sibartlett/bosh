@@ -1,84 +1,82 @@
 ---
 title: Request a movie or show
-description: Ask for something that isn’t in your libraries, and follow it until it’s ready to watch.
+description: Ask for a new title or a missing season and see when it’s ready to watch.
 ---
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
 ## Before you start
 
-You can request only if the person who runs your Bosh server has
-[connected Radarr or Sonarr](/docs/managing-your-server/connect-radarr-and-sonarr/)
-and allowed your profile to request. If you don’t see **Request** anywhere,
-ask them.
+Ask the person who runs your server to [set up requests](/docs/managing-your-server/connect-radarr-and-sonarr/)
+for your profile and library. Movies need Radarr. Shows need Sonarr.
 
-<Aside>
-  Requests are in development builds of Bosh. They go straight to Radarr or Sonarr: nobody has to approve them.
-</Aside>
+<Aside>In development builds, Bosh sends requests straight to Radarr or Sonarr without waiting for approval.</Aside>
 
 ## Find something that isn’t here
 
-<Steps>
+1. Open **Search** and enter the title.
+2. Choose **Search everywhere** below the results. If there are no matches
+   in your libraries, look at the top of the page.
+3. Look for the movie or show under **Not here**.
 
-1. Search for the title as usual.
-2. Below the results, choose **Search everywhere**. When nothing in your
-   libraries matches, it’s at the top of the page instead.
-3. Titles that aren’t in your libraries appear under **Not here**.
+If **Search everywhere** is missing, check your [viewing limits](/docs/managing-your-household/viewing-limits/).
+To search outside your libraries, you need access to every library and
+no age or label restrictions. Limits on your account’s main profile count
+too. You may still be able to request a missing season of a show you can see.
 
-</Steps>
-
-You’ll also find titles marked **Not here** in a few other places:
-[**Discover**](/docs/using-bosh/find-something-to-watch/#discover-something-new),
-a person’s page, **More like this** on a movie or show, a box set’s missing
-movies, and **My List**, where you can keep a title until you decide.
+You can also find **Not here** titles in [Discover](/docs/using-bosh/find-something-to-watch/#discover-something-new),
+on a person’s page, in a box set or under **More like this**. Add a title
+to **My List** if you want to decide later.
 
 ## Request it
 
 <Steps>
 
-1. Choose **Request** under the title, or open it and choose **Request**
-   on its page.
-2. For a show, choose what you want: **All of it**, **Only what’s still to
-   come**, or some of its seasons.
-3. If your server has more than one library for it, choose where it goes
-   under **Add it to**, then **Request**.
+1. Choose **Request** below the title or on its page. For a movie with
+   only one available library, this sends the request immediately.
+2. For a new show, choose **All of it** to include current and future
+   seasons or **Only what’s still to come** for future episodes. If you
+   see **Some seasons**, you can pick individual seasons instead.
+3. If **Add it to** appears, choose a library. Choose **Request** to
+   confirm your choices.
 
 </Steps>
 
-The button changes to the request’s state. You can also request one
-missing season of a show you already have: open the show, choose the
-season’s tab, and choose **Request season** with its number.
+For a show already in your library, open the show and select a season
+with missing episodes. For example, on the second season’s tab, choose
+**Request season 2**.
 
 ## Follow it until it’s ready
 
-Choose **Requests** in the sidebar. On a phone, it’s at the top of the
-**Libraries** sheet. Each request shows where it is:
+Open **Requests** in the sidebar. On a phone, open **Libraries** first.
+You can also check the status on the title’s page.
 
-- **Requested** or **Looking for a copy**: Radarr or Sonarr is searching.
-  A title that isn’t out yet stays here until it is.
-- **On its way**, with a bar and the time left: it’s downloading.
-- **Adding to** a library: the file has arrived and Bosh is adding it.
-- **Ready to watch**: choose **Play**.
+- **Requested** means Bosh has your request. It may be waiting for a
+  release date or the next episode.
+- **Looking for a copy** means Radarr or Sonarr is searching.
+- **On its way** shows download progress and, when available, the time left.
+- **Adding to** names the library where the file will appear.
+- **Ready to watch** means you can choose **Play**.
 
-The same state shows on the movie’s or show’s own page, and under its
-card wherever it appears. If you can no longer make requests, your
-**Requests** page stays while you still have some, so you can follow or
-remove them.
+If you lose permission to make requests, you can still follow or remove
+existing requests for titles you’re allowed to see.
 
-## If it couldn’t get it
+<span id="if-it-couldnt-get-it" />
 
-**Couldn’t get it** says why, for example when no copy turned up. Choose
-**Request again** to try once more. If it fails again, ask the person who
-runs your server: they can see more detail on the same page.
+## If a request fails or stalls
 
-If a request stays at **Adding to** for a long time, the file may have
-gone to a folder Bosh doesn’t scan. The person who runs your server sees
-what to check.
+If you see **Couldn’t get it**, read the reason below the message.
+Choose **Request again** if it’s available. If the problem continues,
+ask your server administrator to check **Requests → Everyone’s**.
+
+If a request stays at **Adding to**, ask the administrator to
+[check the library’s folders](/docs/managing-your-server/connect-radarr-and-sonarr/#make-sure-arrivals-are-found).
 
 ## Remove a request
 
-Choose **Remove** on the **Requests** page, or **Remove request** on the
-title’s page. Bosh stops asking for anything nobody else requested. It
-never deletes a file that has already arrived.
+To cancel an open request, choose **Remove** on the **Requests** page
+or **Remove request** on the title’s page. If someone else requested
+the same movie or episodes, their request stays active. Bosh keeps
+any files that have already arrived.
 
-Deleting a profile or a library removes its requests the same way.
+Deleting a profile or library also removes its requests.

@@ -26,22 +26,22 @@ For a group of related movies, look under [Collections](/docs/using-bosh/lists-a
 
 ## Discover something new
 
-**Discover** gathers rows from every library you can open: **Because you
-watched** a title you finished lately, **Highly rated, not seen yet**,
-**Coming soon** for new episodes of shows you follow, and rows for the two
-genres, the network and the studio your libraries have most of. **Trending
-this week** and **Popular** show what of TMDB's lists your libraries have.
-On a phone, open **Libraries** first. **Discover** is at the top of the
-sheet.
+Open **Discover** in the sidebar to browse all your libraries together.
+On a phone, open **Libraries** and choose **Discover**. If you don’t see
+it, Bosh doesn’t have enough suggestions for your profile yet.
 
-If your profile can [request titles](/docs/using-bosh/request-a-title/),
-Trending this week and Popular show the rest of TMDB's lists too, and Coming
-soon adds films coming to cinemas. Popular keeps to titles made in your
-server's language. Titles your libraries don’t have are
-marked **Not here**, with **Request** under them.
+- For something similar to a movie or show you finished recently, try
+  **Because you watched**.
+- For a popular choice you haven’t tried, look under **Highly rated, not seen yet**.
+- To see when the next episode of a show you follow airs, check **Coming soon**.
 
-If **Discover** isn’t in the sidebar, your libraries don’t have enough yet to
-fill it. It appears once they do.
+You may also see rows for genres, networks and studios. **Trending this week**
+and **Popular** draw on lists from The Movie Database (TMDB). **Popular**
+only includes titles originally made in the language set on your server.
+
+If you can [request titles outside your libraries](/docs/using-bosh/request-a-title/),
+you’ll also see upcoming movies in **Coming soon** and titles marked
+**Not here** in the TMDB lists. Choose **Request** when it’s available.
 
 ## Search by title or person
 
