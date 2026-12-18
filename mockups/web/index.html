@@ -6730,7 +6730,7 @@
         collection: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
       };
       // A symbol is one of these, or a path of a feature's own icon.
-      return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol] ?? symbol}"/></svg><${level}>${escapeText(title)}</${level}><p>${escapeText(description)}</p>${action}</section>`;
+      return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol] ?? symbol}"/></svg><${level}>${escapeText(title)}</${level}>${description ? `<p>${escapeText(description)}</p>` : ""}${action}</section>`;
     }
     // A movie library's grid: Movies holds every film; another movie library its own.
     function browseMovies(pool = films, route = "library") {
@@ -9588,7 +9588,10 @@
           seasonOrder(show)
             .filter((x) => x.number !== 0)
             .at(-1);
-        return [id, last && { season: last.number, ep: [last.episodes.length + 1, title, 50, day] }];
+        return [
+          id,
+          last && { season: last.number, ep: [Math.max(0, ...last.episodes.map((e) => e[0])) + 1, title, 50, day] },
+        ];
       }),
     );
     function comingSoon() {

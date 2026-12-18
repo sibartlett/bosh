@@ -2007,7 +2007,7 @@ request sees its Request.
   "Nobody has requested anything"), "Search for a film or show to request it." and
   **Search**; with no TMDB connection (`?rq=empty&tmdb=off`), an administrator gets "Films and shows
   to request come from TMDB, which needs a key." and Go to
-  Connections, a member the line about missing seasons. RQ1 and RQ7 led to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
+  Connections, a member the line about missing seasons (none with no Sonarr). RQ1 and RQ7 led to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":

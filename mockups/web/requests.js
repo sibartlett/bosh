@@ -18,8 +18,9 @@
 //   ?rq=empty     Nobody has requested anything yet.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
 //   ?lists=thin   Only one of Requests' rows has a line's worth.
-//   ?tmdb=off     No TMDB key: no rows, no titles that aren't here anywhere,
-//                 and Connections says TMDB has no key.
+//   ?tmdb=off     No TMDB key: no rows and no titles that aren't here, apart
+//                 from the pages of those already requested; Connections says
+//                 TMDB has no key.
 //
 // Titles that aren't here have TMDB's posters; the mockup stands its stock
 // pictures in for them, lettered with the title. Air and release dates of
@@ -728,7 +729,7 @@
   };
   function tmdbPage([, ref]) {
     const t = T[ref];
-    if (!t || !mayBeyond()) {
+    if (!t || !mayBeyond() || (!beyond() && !wantOf(ref))) {
       view.className = "library";
       view.innerHTML = emptyState(
         "search",
@@ -1190,7 +1191,7 @@
   };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
   extraPages.tmdb = {
-    title: (parts) => (mayBeyond() && T[parts[1]]?.[1]) || "Nothing here",
+    title: (parts) => ((beyond() || (mayBeyond() && wantOf(parts[1]))) && T[parts[1]]?.[1]) || "Nothing here",
     active: "",
     render: tmdbPage,
   };

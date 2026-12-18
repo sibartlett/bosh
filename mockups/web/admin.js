@@ -2897,8 +2897,10 @@
   };
   group.querySelector("#mock-tmdb-key").onchange = (e) => {
     Object.assign(S.tmdb, { key: e.target.value, last: e.target.value === "yours" ? "7c1e" : "", saved: false });
-    if (location.hash.startsWith("#settings")) route();
+    // Requests' rows and titles that aren't here need a key too (requests.js), so every page is drawn again.
+    route();
   };
+  group.querySelector("#mock-tmdb-key").value = S.tmdb.key;
   const bgRedraw = () => {
     if (location.hash.startsWith("#settings/libraries") || location.hash.startsWith("#title/")) route();
   };
