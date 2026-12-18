@@ -325,14 +325,14 @@ async fn a_persons_facts_are_fetched_once_their_page_is_opened() {
     let before = s.catalog.person(de_niro).await.unwrap().unwrap();
     assert_eq!(before.biography, None);
 
-    assert!(metadata::people::fetch_person(&s.catalog, &s.connections, de_niro).await.unwrap());
+    assert!(metadata::people::fetch_person(&s.catalog, &s.connections, de_niro, false).await.unwrap());
     let after = s.catalog.person(de_niro).await.unwrap().unwrap();
     assert_eq!(after.biography.as_deref(), Some("An American actor."));
     assert_eq!(after.born.as_deref(), Some("1943-08-17"));
     assert_eq!(after.birthplace.as_deref(), Some("New York City"));
 
     let asked = s.fake.requests();
-    assert!(!metadata::people::fetch_person(&s.catalog, &s.connections, de_niro).await.unwrap());
+    assert!(!metadata::people::fetch_person(&s.catalog, &s.connections, de_niro, false).await.unwrap());
     assert_eq!(s.fake.requests(), asked, "fetched once");
 }
 
@@ -1131,7 +1131,7 @@ async fn a_persons_own_details_name_them_over_their_credits() {
     let ronin = s.add(1, "Ronin", 1998).await;
     s.run().await;
     let de_niro = s.person("Robert De Niro").await;
-    assert!(metadata::people::fetch_person(&s.catalog, &s.connections, de_niro).await.unwrap());
+    assert!(metadata::people::fetch_person(&s.catalog, &s.connections, de_niro, false).await.unwrap());
     s.sql("UPDATE people SET name = 'Robert De Niro Jr.' WHERE refreshed IS NOT NULL AND ?1 IS NOT NULL", ronin).await;
     s.refresh(ronin, "8195", |_| {}).await;
     assert_eq!(

@@ -288,6 +288,17 @@ impl Blobs {
         }
     }
 
+    /// Removes each of `gone` ([`Blobs::remove`]), what they are (`what`)
+    /// in a warning for one that can't be: only tidying, left for the next
+    /// time.
+    pub async fn remove_all(&self, gone: &[String], what: &str) {
+        for hash in gone {
+            if let Err(err) = self.remove(hash).await {
+                tracing::warn!("{what} can't be removed: {err}");
+            }
+        }
+    }
+
     /// Whether the blob with `hash` is in the store (not read: whole or not).
     pub async fn read_exists(&self, hash: &str) -> bool {
         match path_of(&self.root, hash) {

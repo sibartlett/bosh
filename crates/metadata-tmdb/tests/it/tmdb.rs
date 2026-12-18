@@ -183,3 +183,113 @@ async fn a_shows_seasons_come_twenty_a_request() {
     let paths = &fake.paths()[before..];
     assert_eq!(paths, ["/3/tv/100", "/3/tv/100/season/26", "/3/tv/100"], "two batches, and the one left out");
 }
+
+#[tokio::test]
+async fn search_everywhere_finds_movies_and_shows_in_one_request_and_no_people() {
+    let fake = FakeTmdb::start(
+        KEY,
+        vec![
+            FakeMovie { overview: "A heist.", popularity: 9.0, ..heat() },
+            FakeMovie { popularity: 2.0, ..FakeMovie::new(1, "Heat Wave", "1990-01-01") },
+        ],
+    )
+    .await;
+    fake.add_show(FakeShow { popularity: 5.0, ..FakeShow::new(7, "Heat Street", "2016-03-01") });
+    fake.add_person(metadata_tmdb::fake::FakePerson {
+        id: 3,
+        name: "Heat Miser",
+        biography: "",
+        birthday: "",
+        place_of_birth: "",
+    });
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let before = fake.paths().len();
+    let found = tmdb.search_titles("heat", "en-US").await.unwrap();
+    assert_eq!(&fake.paths()[before..], ["/3/search/multi"], "one request");
+    let found: Vec<(&str, &str, Option<i32>)> = found.iter().map(|t| (t.kind, t.id.as_str(), t.year)).collect();
+    assert_eq!(found, [("movie", "949", Some(1995)), ("show", "7", Some(2016)), ("movie", "1", Some(1990))]);
+    let heat = &tmdb.search_titles("heat", "en-US").await.unwrap()[0];
+    assert_eq!(heat.overview.as_deref(), Some("A heist."));
+    assert_eq!(heat.poster.as_deref(), Some("https://image.tmdb.org/t/p/w780/poster949.jpg"));
+    assert!(tmdb.search_titles("  ", "en-US").await.unwrap().is_empty(), "nothing asked");
+}
+
+#[tokio::test]
+async fn a_titles_own_details_give_a_shows_seasons() {
+    let fake = FakeTmdb::start(KEY, vec![FakeMovie { overview: "A heist.", ..heat() }]).await;
+    let seasons = [0, 1, 2]
+        .into_iter()
+        .map(|number| FakeSeason { number, episodes: vec![FakeEpisode::new(1, "Pilot", "2001-01-01")] })
+        .collect();
+    fake.add_show(FakeShow { seasons, ..FakeShow::new(100, "Long Runner", "2001-01-01") });
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let movie = tmdb.title("movie", "949", "en-US").await.unwrap().unwrap();
+    assert_eq!((movie.kind, movie.title.as_str(), movie.year), ("movie", "Heat", Some(1995)));
+    assert_eq!(movie.overview.as_deref(), Some("A heist."));
+    assert_eq!(movie.seasons, None);
+    let show = tmdb.title("show", "100", "en-US").await.unwrap().unwrap();
+    assert_eq!((show.kind, show.title.as_str()), ("show", "Long Runner"));
+    assert_eq!(show.seasons, Some(vec![1, 2]), "specials left out");
+    assert_eq!(tmdb.title("movie", "5", "en-US").await.unwrap(), None);
+    assert_eq!(tmdb.title("person", "949", "en-US").await.unwrap(), None);
+    assert_eq!(tmdb.title("movie", "../x", "en-US").await.unwrap(), None, "not an id: never asked");
+}
+
+#[tokio::test]
+async fn a_persons_titles_come_with_them_in_one_request() {
+    use metadata_tmdb::fake::{FakePart, FakePerson};
+    let fake = FakeTmdb::start(KEY, vec![heat()]).await;
+    fake.add_person(FakePerson {
+        id: 380,
+        name: "Robert De Niro",
+        biography: "An actor.",
+        birthday: "1943-08-17",
+        place_of_birth: "New York City",
+    });
+    fake.add_show(FakeShow::new(7, "A Show", "2016-03-01"));
+    fake.set_credits(
+        380,
+        &[
+            ("movie", 949, FakePart::Cast("Neil McCauley")),
+            ("movie", 949, FakePart::Cast("Neil McCauley")),
+            ("tv", 7, FakePart::Cast("Himself")),
+            ("movie", 500, FakePart::Crew("Director")),
+            ("movie", 501, FakePart::Crew("Gaffer")),
+        ],
+    );
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let before = fake.paths().len();
+    let (person, titles) = tmdb.person_with_titles("380", "en").await.unwrap().unwrap();
+    assert_eq!(&fake.paths()[before..], ["/3/person/380"], "one request");
+    assert_eq!(person.name, "Robert De Niro");
+    let parts: Vec<(&str, &str, &str, Option<&str>)> =
+        titles.iter().map(|t| (t.title.kind, t.title.id.as_str(), t.role, t.character.as_deref())).collect();
+    assert_eq!(
+        parts,
+        [
+            ("movie", "949", "cast", Some("Neil McCauley")),
+            ("show", "7", "cast", Some("Himself")),
+            ("movie", "500", "director", None),
+        ],
+        "each part once, and only the jobs a work's page shows"
+    );
+    assert_eq!(tmdb.person_with_titles("9", "en").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_works_recommendations_come_with_their_titles() {
+    let fake = FakeTmdb::start(KEY, vec![heat(), FakeMovie::new(8195, "Ronin", "1998-09-25")]).await;
+    fake.set_related("movie", 949, &[8195, 77], &[8195]);
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let related = tmdb.movie("949", "en-US").await.unwrap().unwrap().related.unwrap();
+    assert_eq!(related.recommended, ["8195", "77"]);
+    let titles: Vec<(&str, &str, Option<i32>)> =
+        related.recommended_titles.iter().map(|t| (t.kind, t.title.as_str(), t.year)).collect();
+    assert_eq!(titles, [("movie", "Ronin", Some(1998))], "one TMDB gave no title for is passed over");
+    let asked = tmdb.related("movie", "949", "en-US").await.unwrap().unwrap();
+    assert_eq!(asked.recommended_titles, related.recommended_titles, "asked on its own alike");
+}

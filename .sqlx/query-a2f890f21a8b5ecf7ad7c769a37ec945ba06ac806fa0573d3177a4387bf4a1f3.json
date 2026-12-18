@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO person_titles (person_id, kind, tmdb, role, character, position)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "a2f890f21a8b5ecf7ad7c769a37ec945ba06ac806fa0573d3177a4387bf4a1f3"
+}

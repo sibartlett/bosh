@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", listed AS \"listed!: i64\" FROM work_states\n               WHERE work_id = ?1 AND listed IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "listed!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "listed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "3d78ee4dde642c4dac60369b7878275f78796887ad8eaea481f6d665e265ef6d"
+}

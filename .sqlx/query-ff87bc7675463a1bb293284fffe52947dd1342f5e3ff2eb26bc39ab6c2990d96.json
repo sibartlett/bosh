@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM titles_not_here\n               WHERE fetched < ?1 AND NOT (kind = ?2 AND tmdb = ?3)\n                 AND NOT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = titles_not_here.kind\n                                 AND m.tmdb = titles_not_here.tmdb)\n                 AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = titles_not_here.kind\n                                 AND c.tmdb = titles_not_here.tmdb)\n               RETURNING poster AS \"poster?: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "poster?: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "poster"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ff87bc7675463a1bb293284fffe52947dd1342f5e3ff2eb26bc39ab6c2990d96"
+}

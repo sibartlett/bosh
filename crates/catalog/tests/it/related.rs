@@ -110,6 +110,7 @@ impl Fixture {
         let related = Related {
             recommended: recommended.iter().map(|s| (*s).to_owned()).collect(),
             similar: similar.iter().map(|s| (*s).to_owned()).collect(),
+            titles: Vec::new(),
         };
         let mut tx = self.db.write().await.unwrap();
         sqlx::query("UPDATE works SET related_fetched = NULL WHERE id = ?1")

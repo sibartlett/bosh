@@ -965,6 +965,7 @@ impl Catalog {
         };
         let (tx, _) = self.seasons_in(tx, target, provider, facts, seasons, true).await?;
         tx.commit().await?;
+        self.told_my_list_moves().await;
         Ok(written)
     }
 

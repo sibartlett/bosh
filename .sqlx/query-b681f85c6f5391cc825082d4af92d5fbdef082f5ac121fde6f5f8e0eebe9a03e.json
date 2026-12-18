@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO titles_not_here (kind, tmdb, title, date, year, overview, poster_url, seasons, fetched)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)\n                 ON CONFLICT (kind, tmdb) DO UPDATE SET overview = coalesce(overview, excluded.overview),\n                     seasons = coalesce(seasons, excluded.seasons)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "b681f85c6f5391cc825082d4af92d5fbdef082f5ac121fde6f5f8e0eebe9a03e"
+}

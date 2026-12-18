@@ -296,6 +296,20 @@ impl Store {
         Ok(infos)
     }
 
+    /// Whether any connection has `role`: one read, without the
+    /// connections' settings or secrets.
+    pub async fn any_with_role(&self, role: Role) -> Result<bool, StoreError> {
+        let role = serde_json::to_value(role).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+        let found = sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM connections c
+               WHERE EXISTS (SELECT 1 FROM json_each(c.roles) r WHERE r.value = ?1) LIMIT 1"#,
+            role
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(found.is_some())
+    }
+
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
         let mut tx = self.db.write().await?;

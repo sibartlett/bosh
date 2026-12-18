@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE people SET titles_fetched = NULL WHERE titles_fetched IS NOT NULL AND titles_fetched < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d825ac463f156e8271a332c45e3b05dc96a29ce8ed1c1d3360bbc2274cbb7c46"
+}

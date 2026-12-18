@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO my_list_titles (profile_id, kind, tmdb, added)\n                 SELECT ?1, ?2, ?3, ?4\n                 WHERE (SELECT COUNT(*) FROM my_list_titles WHERE profile_id = ?1) < ?5\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "ef3d32d1f1aabd86331583805ac651b42d5573982e1d85e3cbc42a22c1002aec"
+}

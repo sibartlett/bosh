@@ -1,0 +1,129 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.kind AS \"kind!: String\", t.tmdb AS \"tmdb!: String\", t.title AS \"title!: String\",\n                      t.date AS \"date?: String\", t.year AS \"year?: i64\", t.overview AS \"overview?: String\",\n                      t.poster_url AS \"poster_url?: String\", t.poster AS \"poster?: String\",\n                      t.seasons AS \"seasons?: String\", t.fetched AS \"fetched!: i64\"\n               FROM json_each(?1) k\n               JOIN titles_absent t ON t.kind = json_extract(k.value, '$[0]') AND t.tmdb = json_extract(k.value, '$[1]')\n               ORDER BY k.key",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "tmdb!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "tmdb"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "date?: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "year?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "overview?: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "overview"
+          }
+        }
+      },
+      {
+        "name": "poster_url?: String",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "poster_url"
+          }
+        }
+      },
+      {
+        "name": "poster?: String",
+        "ordinal": 7,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "seasons?: String",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "fetched!: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "fetched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      null,
+      true,
+      false
+    ]
+  },
+  "hash": "2214c832554bc9e8532899560b197778f3ca645cf6364c7c09822f785bb1b16a"
+}

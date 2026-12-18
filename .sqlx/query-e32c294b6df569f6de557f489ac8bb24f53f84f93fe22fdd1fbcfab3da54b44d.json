@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT seq = ?2 AS \"made!: bool\" FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "made!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e32c294b6df569f6de557f489ac8bb24f53f84f93fe22fdd1fbcfab3da54b44d"
+}

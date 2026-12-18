@@ -232,28 +232,52 @@ impl Automation {
         target: &Target,
         chosen: Option<Uuid>,
     ) -> Result<(Uuid, ImportTarget), RequestError> {
-        let kind = crate::library_kind(target.kind);
-        let mut can = Vec::new();
-        for (library, import) in self.inner.catalog.import_targets().await? {
-            if library.kind == kind
-                && asker.access.sees_library(library.id)
-                && self.kind_of(import.connection).await == Some(target.kind)
-            {
-                can.push((library.id, import));
-            }
-        }
+        let mut can = self.libraries_taking(asker, target.kind).await?;
         if target.kind == Kind::Shows {
             let holding = self.inner.catalog.libraries_of_work(target.work.id).await?;
             if can.iter().any(|(l, _)| holding.contains(l)) {
                 can.retain(|(l, _)| holding.contains(l));
             }
         }
-        match (chosen, can.len()) {
-            (Some(chosen), _) => can.into_iter().find(|(l, _)| *l == chosen).ok_or(RequestError::NoLibrary),
-            (None, 0) => Err(RequestError::NoLibrary),
-            (None, 1) => can.pop().ok_or(RequestError::NoLibrary),
-            (None, _) => Err(RequestError::Invalid { field: "library", why: "requests.invalid.pickLibrary" }),
+        pick(can, chosen)
+    }
+
+    /// The library a request for a title that isn't here goes to, as
+    /// [`Self::request`] picks it, before its work is made there
+    /// (automation.md#titles-that-arent-here).
+    pub async fn library_for_title(
+        &self,
+        asker: &Asker,
+        kind: Kind,
+        chosen: Option<Uuid>,
+    ) -> Result<Uuid, RequestError> {
+        let can = self.libraries_taking(asker, kind).await?;
+        Ok(pick(can, chosen)?.0)
+    }
+
+    /// Takes back the work made for a request of a title that isn't here
+    /// that then failed ([`catalog::Catalog::undo_work_for_title`]), held
+    /// as requests of it are, so one made meanwhile keeps it. Whether it
+    /// went.
+    pub async fn take_back_title(&self, work: Uuid, kind: &str, tmdb: &str) -> Result<bool, RequestError> {
+        let _held = self.hold(work).await;
+        Ok(self.inner.catalog.undo_work_for_title(work, kind, tmdb).await?)
+    }
+
+    /// The libraries the profile sees of `kind`'s library kind, whose
+    /// import target is a connection for it.
+    async fn libraries_taking(&self, asker: &Asker, kind: Kind) -> Result<Vec<(Uuid, ImportTarget)>, RequestError> {
+        let library_kind = crate::library_kind(kind);
+        let mut can = Vec::new();
+        for (library, import) in self.inner.catalog.import_targets().await? {
+            if library.kind == library_kind
+                && asker.access.sees_library(library.id)
+                && self.kind_of(import.connection).await == Some(kind)
+            {
+                can.push((library.id, import));
+            }
         }
+        Ok(can)
     }
 
     /// What a Radarr or Sonarr connection gets, open or not.
@@ -566,6 +590,17 @@ impl Automation {
     /// Today, in the server's time zone: `2026-12-17`.
     pub(crate) fn today(&self) -> String {
         self.inner.context.zone().date_at(self.inner.context.now_ms()).to_string()
+    }
+}
+
+/// Of the libraries that `can` take a request, the one `chosen`, or the
+/// only one.
+fn pick(mut can: Vec<(Uuid, ImportTarget)>, chosen: Option<Uuid>) -> Result<(Uuid, ImportTarget), RequestError> {
+    match (chosen, can.len()) {
+        (Some(chosen), _) => can.into_iter().find(|(l, _)| *l == chosen).ok_or(RequestError::NoLibrary),
+        (None, 0) => Err(RequestError::NoLibrary),
+        (None, 1) => can.pop().ok_or(RequestError::NoLibrary),
+        (None, _) => Err(RequestError::Invalid { field: "library", why: "requests.invalid.pickLibrary" }),
     }
 }
 

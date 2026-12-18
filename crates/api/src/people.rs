@@ -4,7 +4,9 @@
 //!
 //! A person's biography and dates are fetched from the provider the first
 //! time their page is opened, waiting a few seconds at most; without them
-//! the page shows what's known.
+//! the page shows what's known. For a profile shown titles that aren't
+//! here, their other credits come in the same call, and again when the
+//! page is opened a week after (automation.md#titles-that-arent-here).
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
@@ -83,6 +85,19 @@ pub(crate) struct PersonDetail {
     photo: Option<PhotoInfo>,
     /// Their works the profile may see, newest first, each with their part.
     works: Vec<PersonWorkInfo>,
+    /// Their other work, titles that aren't here, newest first, each with
+    /// their part, for a profile shown them
+    /// (automation.md#titles-that-arent-here).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_here: Vec<PersonTitleInfo>,
+}
+
+/// A title that isn't here a person is credited in, and their part in it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PersonTitleInfo {
+    title: crate::not_here::NotHereCard,
+    /// Their roles in it, cast first.
+    roles: Vec<RoleInfo>,
 }
 
 /// One of a person's works, and their part in it.
@@ -140,9 +155,11 @@ pub(crate) async fn get(
         Ok(_) => return ApiError::not_found().into_response(),
         Err(err) => return failed(err),
     };
-    // What the provider says of them, the first time: the page shows what's
-    // known without it.
-    match metadata::people::fetch_person(&state.catalog, &state.connections, id).await {
+    let not_here = crate::not_here::shown_beside(&state, &viewer, &effective.access).await;
+    // What the provider says of them, the first time, with their other
+    // credits for a profile shown them: the page shows what's known
+    // without it.
+    match metadata::people::fetch_person(&state.catalog, &state.connections, id, not_here).await {
         Ok(true) => match state.catalog.person(id).await {
             Ok(Some(known)) => {
                 person.name = known.name;
@@ -158,7 +175,26 @@ pub(crate) async fn get(
         Ok(false) => {}
         Err(err) => tracing::info!(person = %id, "a person's facts can't be fetched now: {err}"),
     }
+    if not_here {
+        match state.catalog.person_titles(id).await {
+            Ok(titles) => {
+                person.not_here = titles
+                    .into_iter()
+                    .map(|t| PersonTitleInfo { title: crate::not_here::card(t.title), roles: roles(t.roles) })
+                    .collect();
+            }
+            Err(err) => return failed(err),
+        }
+    }
     Json(person).into_response()
+}
+
+/// A person's parts in a title, as (role, character).
+fn roles(parts: Vec<(String, String)>) -> Vec<RoleInfo> {
+    parts
+        .into_iter()
+        .map(|(role, character)| RoleInfo { role, character: Some(character).filter(|c| !c.is_empty()) })
+        .collect()
 }
 
 async fn detail(
@@ -180,12 +216,7 @@ async fn detail(
         .into_iter()
         .filter_map(|w| {
             let work = cards.remove(&w.work)?;
-            let roles = w
-                .roles
-                .into_iter()
-                .map(|(role, character)| RoleInfo { role, character: Some(character).filter(|c| !c.is_empty()) })
-                .collect();
-            Some(PersonWorkInfo { work, roles })
+            Some(PersonWorkInfo { work, roles: roles(w.roles) })
         })
         .collect();
     Ok(Some(PersonDetail {
@@ -197,6 +228,7 @@ async fn detail(
         birthplace: person.birthplace,
         photo: person.photo.map(|p| PhotoInfo::new(person.id, p.hash)),
         works,
+        not_here: Vec::new(),
     }))
 }
 

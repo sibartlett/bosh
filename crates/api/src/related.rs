@@ -37,13 +37,21 @@ pub(crate) struct RelatedQuery {
 pub(crate) struct RelatedWorks {
     /// The best first; none for a work that isn't a movie or a show.
     items: Vec<WorkInfo>,
+    /// TMDB's recommendations that aren't here, in its order, after the
+    /// ranking and apart from it, for a profile shown them
+    /// (automation.md#titles-that-arent-here); at most `limit`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_here: Vec<crate::not_here::NotHereCard>,
 }
 
 /// Movies like a movie, or shows like a show, that the profile sees, best
 /// first: what TMDB recommends with it that's here, then its similar
 /// titles, then the rest by what they share (a collection, people,
 /// genres, years). A film's box set is left out, as its page shows it in a
-/// row of its own; a hidden one's films rank as any others.
+/// row of its own; a hidden one's films rank as any others. For a profile
+/// shown titles that aren't here, TMDB's recommendations that aren't here
+/// follow, apart: kept with the refresh's own call, and asked for again
+/// when shown a week after.
 #[utoipa::path(
     get,
     path = "/works/{id}/related",
@@ -82,8 +90,29 @@ pub(crate) async fn list(
         Err(err) => return internal(&err),
     };
     let ids: Vec<Uuid> = like.iter().map(|w| w.id).collect();
-    match in_order(&state, viewer.profile, access, &ids).await {
-        Ok(items) => Json(RelatedWorks { items }).into_response(),
-        Err(err) => internal(&err),
-    }
+    let items = match in_order(&state, viewer.profile, access, &ids).await {
+        Ok(items) => items,
+        Err(err) => return internal(&err),
+    };
+    let not_here = if crate::not_here::shown_beside(&state, &viewer, access).await {
+        match recommended_not_here(&state, work, limit).await {
+            Ok(not_here) => not_here,
+            Err(err) => return internal(&err),
+        }
+    } else {
+        Vec::new()
+    };
+    Json(RelatedWorks { items, not_here }).into_response()
+}
+
+/// Up to `limit` of `work`'s recommendations that aren't here, asked for
+/// again first when they're due.
+async fn recommended_not_here(
+    state: &AppState,
+    work: Uuid,
+    limit: u32,
+) -> Result<Vec<crate::not_here::NotHereCard>, catalog::CatalogError> {
+    let titles = metadata::not_here::recommended(&state.catalog, &state.connections, work).await?;
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    Ok(titles.into_iter().take(limit).map(crate::not_here::card).collect())
 }

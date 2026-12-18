@@ -29,6 +29,7 @@ mod matched;
 mod moved_in;
 mod my_list;
 mod next_up;
+mod not_here;
 mod people;
 mod played;
 mod playlists;
@@ -97,6 +98,10 @@ pub use my_list::{ListChanged, MyListPage, RATING_LEAST, RATING_MOST};
 pub use next_up::{
     Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
     show_place, specials_are_the_run, started,
+};
+pub use not_here::{
+    LISTED_TITLES_AT_MOST, NewTitle, PersonTitleNotHere, PersonTitlesDue, RecommendedNotHere, TITLES_KEPT_MS,
+    TitleNotHere,
 };
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,

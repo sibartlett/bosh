@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.profile_id = ?3 AND m.kind = t.kind\n                              AND m.tmdb = t.tmdb) AS \"was!: bool\"\n               FROM titles_absent t WHERE t.kind = ?1 AND t.tmdb = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "was!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a9d72b29b69d6fd2b3f2f4a93a202247ca8991962ccbae1a00da56f2b28ea7ac"
+}

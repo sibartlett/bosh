@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT poster_url AS \"poster_url!: String\", poster AS \"poster?: String\" FROM titles_absent\n               WHERE kind = ?1 AND tmdb = ?2 AND poster_url IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "poster_url!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "titles_not_here",
+            "name": "poster_url"
+          }
+        }
+      },
+      {
+        "name": "poster?: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "64263c2cd9832a7b8523a066fd2fb275a5ea3d497773b647310644b74e2f2279"
+}

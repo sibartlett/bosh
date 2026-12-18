@@ -148,6 +148,10 @@ AUTO-7. Nothing in the server depends on automation:
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
 | `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |
+| `GET` | `/api/v1/search/everywhere?q=` | From phase 7: [titles that aren't here](#titles-that-arent-here) TMDB finds for `q`, in its order, for a profile shown them; TMDB is asked only now |
+| `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
+| `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
+| `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
@@ -155,6 +159,11 @@ AUTO-7. Nothing in the server depends on automation:
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
 | `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
 
+- A person's page (`not_here`), More like this (`not_here`) and My List
+  (`not_here`) give titles that aren't here as cards marked by `kind`
+  and `tmdb`, after what's here, only for a profile shown them; the
+  `/not-here/…` routes answer 404 to any other, as if there were none,
+  and Search everywhere 403.
 - Wants change by the rules that make them (a recording rule in
   `/live/…`, from phase 7 a person's request), never directly.
 - A request answers with its `state`, as [Following a request](#phase-7-requests-through-radarr-and-sonarr)
@@ -336,13 +345,54 @@ whom:
   ([DESIGN.md](../DESIGN.md#box-sets)). A work's recommendations are kept as TMDB
   ids, from the call each refresh already makes, which also gives their
   title, year, poster and kind: those are kept with the ids, at no
-  further call. A person's other credits aren't kept at all: they come in
-  one call with the person's details when their page is first opened.
-  These, and search's and Discover's results, are kept a week and fetched
-  again only when shown after that.
-  Posters come through the server, as every picture does, never from the
-  browser to TMDB. Search everywhere asks TMDB once per query sent;
-  Discover's lists once a day for the server.
+  further call. A person's other credits come in one call with the
+  person's details when their page is first opened by a profile shown
+  titles that aren't here (talk shows and the news left out, at most 300
+  titles). Search everywhere asks TMDB once per query sent; Discover's
+  lists once a day for the server.
+- **Kept a week**: each reference (kind, TMDB id, title, first date and
+  year, overview, poster, and a show's seasons) is fetched again only
+  when it's shown after that: a title's page fetches its details when
+  it isn't kept, is over a week old, or is a show whose seasons aren't
+  known; a person's credits when their page is opened over a week after
+  they were fetched; a work's lists, with their references, when More
+  like this is shown over a week after they were asked for, or a day
+  after with a reference missing (a title TMDB no longer has, or an
+  answer that can't be read, writes empty lists, asked again in a week).
+  References are in the server's language: Search everywhere, a title's
+  page and More like this asked again write theirs; a work's lists from
+  its library's refresh and a person's credits only add references not
+  kept, so a title's text and poster don't change language with
+  whichever list named it last; one first kept so is fetched again in
+  the server's language when it's due. An answer to More like this that
+  can't be read keeps the lists, asked again in a week. A poster
+  replaced by a new one goes from the blob store once it's fetched. My List shows what it holds as kept,
+  without asking TMDB. A reference over a week old goes, and its poster
+  with it unless something else keeps the picture, when the next poster
+  is fetched, unless a My List holds it; one no one was shown (no poster
+  fetched, no person's credit, and no work's recommendations naming it)
+  goes as works' lists are next kept, so a
+  server with no one shown them doesn't pile them up.
+- **Posters** come through the server, as every picture does, never from
+  the browser to TMDB: fetched the first time one is asked for, and kept
+  in the blob store with the reference.
+- **More like this** gives the recommendations that aren't here after
+  the works here, in TMDB's order, up to the same limit. The ranking
+  itself, Jellyfin's Similar and the counts keep to works here.
+- **My List** holds a title that isn't here (at most 500 per profile),
+  apart from its works. As soon as a work gains its TMDB id, by a request,
+  a scan or a match, every My List holding the title holds the work
+  instead, keeping when it was added.
+- **A request** for a title that isn't here (`{ "tmdb", "kind" }`) is
+  refused (`forbidden`) to a profile not shown them before anything is
+  matched against works; one that's here answers `already_here` with its
+  work. Otherwise it makes the work from the reference, in the library it
+  goes to (or takes on a work there of its title and year without an
+  id), matches it to the TMDB id at once, so a show's seasons and
+  episodes are there to ask for, and its pictures follow, and requests it
+  as any work. A request that then fails takes the work it made away,
+  unless something else keeps it by then, and puts the title back in the
+  My Lists it moved from; a work kept stays in them.
 - **Kept as TMDB references** until asked for, not as works
   ([catalog.md](catalog.md#availability-and-wants)).
 - **Not in the Jellyfin-compatible API**
@@ -391,15 +441,20 @@ so the design leaves room:
 
 | Code | Status | When |
 |---|---|---|
-| `not_found` | 404 | A work, want or feed the profile can't see |
-| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season the show doesn't have, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
-| `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
+| `not_found` | 404 | A work, want or feed the profile can't see; a `tmdb` request for a title not kept, or one TMDB no longer has |
+| `invalid` | 422 | A title put in a My List holding 500 that aren't here; a range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season the show doesn't have, an `episodes` other than `all` or `coming`, or a `tmdb` that isn't an id, comes without a `kind` of `movie` or `show`, or comes with a `work`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
+| `forbidden` | 403 | Search everywhere from a profile that isn't shown titles that aren't here; `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
-| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here answers with that work's id, to request by it |
+| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here names it in `details.work`, to request by it |
+| `bad_request` | 400 | Search everywhere's `q` empty or over 200 characters |
+| `conflict` | 409 | A `/not-here/…` title the server has, that the profile sees: `details.work` is its work |
+| `unavailable` | 503 | Search everywhere, a title that isn't kept, or a `tmdb` request, while there's no TMDB connection or TMDB can't be reached |
 | `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
 
 ## Limits
 
+- Titles that aren't here: kept a week; at most 500 in a profile's My
+  List, and 300 of a person's; a search query at most 200 characters.
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.

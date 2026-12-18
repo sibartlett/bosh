@@ -14,7 +14,11 @@ use crate::{BATCH, Batches, MatchError, Matched};
 
 /// A provider's related lists, as the catalog writes them.
 pub(crate) fn of(related: Option<&metadata_api::Related>) -> Option<catalog::Related> {
-    related.map(|r| catalog::Related { recommended: r.recommended.clone(), similar: r.similar.clone() })
+    related.map(|r| catalog::Related {
+        recommended: r.recommended.clone(),
+        similar: r.similar.clone(),
+        titles: r.recommended_titles.iter().map(crate::not_here::new_title).collect(),
+    })
 }
 
 /// Asks the provider for the related lists of the movies and shows in
@@ -31,10 +35,14 @@ pub(crate) async fn relate_in(
     matched: &mut Matched,
 ) -> Result<(), MatchError> {
     let own = provider.provider();
+    // Their references are kept as they come (catalog's `Kept::Known`):
+    // asked in the server's language, as everywhere else.
+    let language = crate::not_here::language(catalog).await?;
+    let language = language.as_str();
     let mut batches = Batches::default();
     let read = |after| catalog.works_without_related(library, own, after, BATCH);
     let ask = |work: WithoutRelated| async move {
-        let answer = provider.related(&work.kind, &work.value).await;
+        let answer = provider.related(&work.kind, &work.value, language).await;
         (work, answer)
     };
     while let Some(answers) = batches.next(stop, matched, read, |work| work.id, ask).await? {

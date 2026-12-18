@@ -69,7 +69,7 @@ async fn fulfiller_connection(
     match state.connections.store().get(id).await {
         Ok(Some(info)) if info.roles.contains(&Role::Fulfiller) => Ok(id),
         Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
-        Err(err) => Err(Box::new(internal_error!("connections.unreadable", "the connections can't be read: {err}"))),
+        Err(err) => Err(Box::new(crate::connections::unreadable(&err))),
     }
 }
 

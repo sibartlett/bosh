@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM works w\n           WHERE w.id = ?1 AND (NOT ?4 OR w.related_fetched IS NULL)\n             AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = ?2\n                         AND i.kind = w.kind AND i.value = ?3)",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ced200d8119e71effd1b505580eab6f8d7df0ea57a4e48d7ac03dd3069ce84da"
+}

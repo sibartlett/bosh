@@ -547,6 +547,7 @@ impl Catalog {
         // found the other. A refresh kept apart wrote what it could.
         if !(rematch && written == Written::KeptApart) {
             tx.commit().await?;
+            self.told_my_list_moves().await;
         }
         Ok(written)
     }
@@ -1551,7 +1552,9 @@ pub(crate) async fn apply(
     // what's like it (catalog.md#more-like-this).
     if matches!(kind, "movie" | "show") {
         match &found.related {
-            Some(related) => crate::related::write(tx, work, provider, related, now).await?,
+            Some(related) => {
+                crate::related::write(tx, work, provider, related, now, crate::not_here::Kept::Known).await?
+            }
             None if replace => crate::related::forget(tx, work).await?,
             None => {}
         }

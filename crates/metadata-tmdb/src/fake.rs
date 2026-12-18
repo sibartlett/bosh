@@ -6,9 +6,11 @@
 //! `tv/{id}` (the same, its other ids, and the seasons asked for as
 //! `season/{n}`), `movie/{id}/images` and `tv/{id}/images` (their
 //! logos), `tv/{id}/season/{n}`,
-//! `person/{id}`, `find/{id}` (IMDb's and TheTVDB's), `search/movie` and
-//! `search/tv` as TMDB does, in shape, and refuses any other key than its
-//! own.
+//! `person/{id}` (with its `combined_credits` when asked for),
+//! `find/{id}` (IMDb's and TheTVDB's), `search/movie`, `search/tv` and
+//! `search/multi` as TMDB does, in shape, and refuses any other key than
+//! its own. The lists it relates a work to give each title's details,
+//! where it knows the title.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test server")]
 
@@ -228,6 +230,18 @@ struct State {
     delay: Mutex<Duration>,
     /// What `movie/{id}` and `tv/{id}` relate a work to.
     related: Mutex<Vec<RelatedLists>>,
+    /// Each person's credits: (person, `movie` or `tv`, title id, `cast`
+    /// with the character or a crew job).
+    credits: Mutex<Vec<(u64, &'static str, u64, FakePart)>>,
+}
+
+/// A person's part in a title, as the fake's credits give it.
+#[derive(Debug, Clone, Copy)]
+pub enum FakePart {
+    /// In the cast, as the character.
+    Cast(&'static str),
+    /// In the crew, in the job (`Director`).
+    Crew(&'static str),
 }
 
 /// A work's related lists: (`movie` or `tv`, id, recommendations,
@@ -260,6 +274,7 @@ impl FakeTmdb {
             unmade: Mutex::new(Vec::new()),
             delay: Mutex::new(Duration::ZERO),
             related: Mutex::new(Vec::new()),
+            credits: Mutex::new(Vec::new()),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -382,6 +397,15 @@ impl FakeTmdb {
         self.state.people.lock().unwrap().push(person);
     }
 
+    /// From now on, `person` is credited in these titles: (`movie` or
+    /// `tv`, its id, the part), in place of those they had (none at
+    /// first). A title the fake doesn't know is given a made-up one.
+    pub fn set_credits(&self, person: u64, credits: &[(&'static str, u64, FakePart)]) {
+        let mut all = self.state.credits.lock().unwrap();
+        all.retain(|(p, ..)| *p != person);
+        all.extend(credits.iter().map(|(kind, id, part)| (person, *kind, *id, *part)));
+    }
+
     /// From now on, each answer waits `delay` first.
     pub fn set_delay(&self, delay: Duration) {
         *self.state.delay.lock().unwrap() = delay;
@@ -479,9 +503,8 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         ["3", "person", id] => {
             let people = state.people.lock().unwrap();
             match people.iter().find(|p| p.id.to_string() == *id) {
-                Some(person) => (
-                    200,
-                    json!({
+                Some(person) => {
+                    let mut answer = json!({
                         "id": person.id,
                         "name": person.name,
                         "biography": person.biography,
@@ -490,8 +513,13 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                         "place_of_birth": person.place_of_birth,
                         "profile_path": format!("/person{}.jpg", person.id),
                         "imdb_id": format!("nm{:07}", person.id),
-                    }),
-                ),
+                    });
+                    let appended = query("append_to_response").unwrap_or_default();
+                    if appended.split(',').any(|a| a == "combined_credits") {
+                        answer["combined_credits"] = combined_credits(state, person.id);
+                    }
+                    (200, answer)
+                }
                 None => not_found(),
             }
         }
@@ -512,22 +540,27 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                 .collect();
             (200, json!({"movie_results": [], "tv_results": shows}))
         }
-        ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
-            Some(show) => {
-                let mut details = show_details(show, query("include_image_language").as_deref());
-                appended_related(state, "tv", show.id, query("append_to_response").as_deref(), &mut details);
-                // Seasons appended as `season/{n}`, each as its own call
-                // answers; one the show hasn't is left out, as TMDB does.
-                for asked in query("append_to_response").unwrap_or_default().split(',') {
-                    let Some(number) = asked.strip_prefix("season/") else { continue };
-                    if let Some(season) = show.seasons.iter().find(|s| s.number.to_string() == number) {
-                        details[asked] = season_details(show, season);
+        ["3", "tv", id] => {
+            // A copy, the lock let go, so listing its related shows can
+            // look the others up.
+            let show = state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id).cloned();
+            match show {
+                Some(show) => {
+                    let mut details = show_details(&show, query("include_image_language").as_deref());
+                    appended_related(state, "tv", show.id, query("append_to_response").as_deref(), &mut details);
+                    // Seasons appended as `season/{n}`, each as its own call
+                    // answers; one the show hasn't is left out, as TMDB does.
+                    for asked in query("append_to_response").unwrap_or_default().split(',') {
+                        let Some(number) = asked.strip_prefix("season/") else { continue };
+                        if let Some(season) = show.seasons.iter().find(|s| s.number.to_string() == number) {
+                            details[asked] = season_details(&show, season);
+                        }
                     }
+                    (200, details)
                 }
-                (200, details)
+                None => not_found(),
             }
-            None => not_found(),
-        },
+        }
         ["3", "tv", id, "season", number] => {
             let shows = state.shows.lock().unwrap();
             let season = shows
@@ -550,6 +583,34 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                 .collect();
             found.sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
             let results: Vec<Value> = found.into_iter().map(show_result).collect();
+            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+        }
+        ["3", "search", "multi"] => {
+            let wanted = words(&query("query").unwrap_or_default());
+            let matches = |title: &str| !wanted.is_empty() && wanted.iter().all(|w| words(title).contains(w));
+            let mut found: Vec<(f64, Value)> = state
+                .movies
+                .iter()
+                .filter(|m| matches(m.title) || matches(m.original_title))
+                .map(|m| (m.popularity, listed(state, "movie", m.id)))
+                .collect();
+            found.extend(state.shows.lock().unwrap().iter().filter(|s| matches(s.name)).map(|s| {
+                let mut entry = show_result(s);
+                entry["media_type"] = "tv".into();
+                (s.popularity, entry)
+            }));
+            // People are found too, as TMDB's search of everything finds them.
+            found.extend(
+                state
+                    .people
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|p| matches(p.name))
+                    .map(|p| (0.5, json!({"id": p.id, "media_type": "person", "name": p.name}))),
+            );
+            found.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let results: Vec<Value> = found.into_iter().map(|(_, v)| v).collect();
             (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
         }
         ["3", "search", "movie"] => {
@@ -578,7 +639,7 @@ fn appended_related(state: &State, kind: &str, id: u64, appended: Option<&str>, 
     let related = state.related.lock().unwrap();
     let lists = related.iter().find(|(k, i, ..)| *k == kind && *i == id);
     let page = |ids: &[u64]| {
-        let results: Vec<Value> = ids.iter().map(|id| json!({"id": id, "media_type": kind})).collect();
+        let results: Vec<Value> = ids.iter().map(|id| listed(state, kind, *id)).collect();
         json!({"page": 1, "results": results, "total_pages": 1, "total_results": ids.len()})
     };
     for asked in appended.unwrap_or_default().split(',') {
@@ -588,6 +649,46 @@ fn appended_related(state: &State, kind: &str, id: u64, appended: Option<&str>, 
             _ => {}
         }
     }
+}
+
+/// The movie (`kind` `movie`) or show (`tv`) `id` as TMDB's lists give
+/// it, with its `media_type`: as a search finds it, where the fake knows
+/// it, and its id alone where it doesn't.
+fn listed(state: &State, kind: &str, id: u64) -> Value {
+    let mut entry = match kind {
+        "movie" => state.movies.iter().find(|m| m.id == id).map(result),
+        _ => state.shows.lock().unwrap().iter().find(|s| s.id == id).map(show_result),
+    }
+    .unwrap_or_else(|| json!({"id": id}));
+    entry["media_type"] = kind.into();
+    entry
+}
+
+/// A person's `combined_credits`, as TMDB appends them: each title as its
+/// lists give it, and a made-up one where the fake doesn't know it.
+fn combined_credits(state: &State, person: u64) -> Value {
+    let credits = state.credits.lock().unwrap();
+    let (mut cast, mut crew) = (Vec::new(), Vec::new());
+    for (_, kind, id, part) in credits.iter().filter(|(p, ..)| *p == person) {
+        let mut entry = listed(state, kind, *id);
+        if entry.get("title").is_none() && entry.get("name").is_none() {
+            let (title, date) = if *kind == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
+            entry[title] = format!("Title {id}").into();
+            entry[date] = "2020-05-01".into();
+            entry["poster_path"] = format!("/poster{id}.jpg").into();
+        }
+        match part {
+            FakePart::Cast(character) => {
+                entry["character"] = (*character).into();
+                cast.push(entry);
+            }
+            FakePart::Crew(job) => {
+                entry["job"] = (*job).into();
+                crew.push(entry);
+            }
+        }
+    }
+    json!({"cast": cast, "crew": crew})
 }
 
 /// The `logos` in the languages asked for, `null` for those without one,
