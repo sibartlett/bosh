@@ -68,10 +68,23 @@ try {
     if (hash) assert(ids.get(pathname)?.has(decodeURIComponent(hash.slice(1))), link);
   }
 
+  // Opening a late guide must reveal the current link without losing the section in the article.
+  await page.goto(origin + "/docs/reference/keyboard-shortcuts/#live-tv");
+  await page.evaluate(() => document.fonts.ready);
+  for (const selector of ['.sidebar a[aria-current="page"]', "main #live-tv"]) {
+    const box = await page.locator(selector).boundingBox();
+    assert(box && box.y >= 0 && box.y + box.height <= page.viewportSize().height, selector);
+  }
+
   await page.goto(origin + "/docs/");
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
   for (const [query, guide] of [
+    ["buffering", "troubleshooting/playback"],
+    ["mismatched", "troubleshooting/missing-media"],
+    ["request id", "troubleshooting/logs"],
+    ["Quick Connect", "reference/devices"],
+    ["keyboard shortcuts", "reference/keyboard-shortcuts"],
     ["sidecar", "managing-your-server/https"],
     ["remote access", "managing-your-server/https"],
     ["reverse proxies", "managing-your-server/https"],
@@ -101,6 +114,10 @@ try {
   await page.getByText(/No guides found/).waitFor();
   await input.press("Escape");
   await page.locator("#search-docs:focus").waitFor();
+  await page.click(".sl-menu-button");
+  await page.click('.sidebar a[href="/docs/reference/keyboard-shortcuts/"]');
+  await page.waitForURL("**/docs/reference/keyboard-shortcuts/");
+  await page.locator("main table").first().waitFor();
   await page.click(".sl-menu-button");
   await page.click('.sidebar a[href="/docs/"]');
   await page.waitForURL(origin + "/docs/");

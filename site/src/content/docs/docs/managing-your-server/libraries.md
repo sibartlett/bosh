@@ -18,9 +18,8 @@ see the new files before you add them.
   After adding it, [check who has access](/docs/managing-your-household/viewing-limits/).
 
 If you’ve added files to a folder Bosh already watches, choose **Scan now**
-to find them right away. Check **Files with problems** if a file
-is missing. If the whole folder is **Offline**, reconnect the drive and
-choose **Check again**.
+to find them right away. If a file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
+If the whole folder is **Offline**, reconnect the drive and choose **Check again**.
 
 ## Connect to TMDB
 

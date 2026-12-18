@@ -129,3 +129,5 @@ Sign in to GitHub and open [Bosh’s Packages workflow](https://github.com/sibar
 Choose a successful run started manually on the `main` branch.
 Under **Artifacts**, download the ZIP named in the instructions for your platform.
 If the artifacts have expired, look for a newer successful run on `main`.
+
+For startup options, data folders and ports, see [Server configuration](/docs/reference/configuration/).

@@ -100,6 +100,15 @@ separates home Wi-Fi from private remote access. Set up single sign-on distingui
 Set up live TV follows a channel from provider to recording. Back up and
 restore Bosh and Update Bosh put recovery steps before disruptive changes.
 
+**Troubleshooting and Reference.** Pair the two lists below Managing
+your server. Stack troubleshooting first on phones. Fix playback problems,
+Find missing or mismatched titles and Fix connection problems start with
+what a viewer can check. Check playback details and logs separates player
+details from the administrator’s logs. Server configuration, Media formats
+and Device compatibility put examples beside lookup tables. Keyboard
+shortcuts separates browsing, movies and live TV because the same keys
+can do different things.
+
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the
 first match. Offer a shorter search or browsing if nothing matches.

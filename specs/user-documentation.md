@@ -9,7 +9,10 @@ TV mode, Live TV and recordings. Household guides cover invitations,
 profiles, library access, age limits and download permissions.
 DOC5 covers media organization, libraries and metadata, hardware acceleration,
 HTTPS and remote access, single sign-on, Live TV setup, backups, restoration
-and updates. Other topics below are planned.
+and updates.
+DOC6 covers troubleshooting playback, missing titles and connections,
+reading logs, startup configuration, media formats, device compatibility
+and keyboard shortcuts.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in

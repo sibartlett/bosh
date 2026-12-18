@@ -28,7 +28,7 @@ For a group of related movies, look under [Collections](/docs/using-bosh/lists-a
 
 Open **Search** and type part of a title, a year or someone’s name.
 Select a person to find their movies and shows in your libraries. If a
-title is missing, try a shorter search and check which profile you’re using.
+title is missing, try a shorter search and [check what your profile can see](/docs/troubleshooting/missing-media/).
 
 [Try searching for “steel” in the demo](/demo/search?q=steel). Open
 _Tears of Steel_ and choose **Play**, or add it to **My List** for later.

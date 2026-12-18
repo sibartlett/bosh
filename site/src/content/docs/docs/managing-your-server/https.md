@@ -203,3 +203,5 @@ Share the HTTPS address with your household. On the device you’ll take
 with you, open that address, [install the web app](/docs/using-bosh/install-the-web-app/)
 and [download a movie](/docs/using-bosh/watch-offline/#download-on-this-device).
 Disconnect from the network and check that the movie plays.
+
+If the address won’t open, [check the connection](/docs/troubleshooting/connections/).

@@ -24,4 +24,10 @@ const home = Astro.locals.starlightRoute.entry.id === "docs";
       // A blocked storage API still allows switching themes on this page.
     }
   };
+
+  // A direct link or search result can land below Starlight’s saved sidebar position.
+  document.fonts.ready.then(() => {
+    const current = document.querySelector('.sidebar-content a[aria-current="page"]');
+    current?.scrollIntoView({ block: "nearest" });
+  });
 </script>
