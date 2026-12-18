@@ -368,9 +368,9 @@ impl Automation {
 
     /// After a request failed part-way: with no other request for the
     /// title through the connection (the profile's own, before widening,
-    /// included), a title it added is taken out again and what was kept of
-    /// it forgotten; otherwise what it newly monitored that no request asks
-    /// for is unmonitored. At best: what can't be undone now stays, and
+    /// included), a title it added is taken out again, and one it had is
+    /// given back as it was, and what was kept of it forgotten; otherwise
+    /// what it newly monitored that no request asks for is unmonitored. At best: what can't be undone now stays, and
     /// the hourly mirror reads it as Radarr's or Sonarr's own.
     async fn undo(&self, connection: Uuid, fulfiller: &dyn Fulfiller, target: &Target, title: Option<(TitleId, bool)>) {
         let Some((title, added)) = title else { return };
@@ -381,8 +381,8 @@ impl Automation {
                 return;
             }
         };
-        let undone = if others.is_empty() {
-            if added && let Err(err) = fulfiller.remove(title).await {
+        let undone = if others.is_empty() && added {
+            if let Err(err) = fulfiller.remove(title).await {
                 tracing::warn!(%connection, "a title a failed request added can't be taken out: {err}");
             }
             crate::titles::forget(&self.inner.db, connection, title).await.map_err(RequestError::from)
@@ -392,7 +392,19 @@ impl Automation {
                 Ok(Some(found)) => {
                     let record = crate::titles::get(&self.inner.db, connection, title).await.ok().flatten();
                     let prior = record.map_or_else(|| Prior::of(&found), |r| r.prior);
-                    self.unmonitor_rest(connection, fulfiller, &found, &target.asked, &still, &prior).await
+                    // Given back as it was before any request, as removing
+                    // the last request does.
+                    let given_back = if others.is_empty() && !prior.monitored {
+                        self.there(connection, fulfiller.monitor(title, &Part::Whole, false).await).await
+                    } else {
+                        self.unmonitor_rest(connection, fulfiller, &found, &target.asked, &still, &prior).await
+                    };
+                    if others.is_empty() {
+                        given_back
+                            .and(crate::titles::forget(&self.inner.db, connection, title).await.map_err(Into::into))
+                    } else {
+                        given_back
+                    }
                 }
                 Ok(None) => Ok(()),
                 Err(err) => Err(self.refused(connection, err).await),
@@ -458,9 +470,16 @@ impl Automation {
     /// Files are never deleted. With the service down, nothing changes.
     pub async fn remove_request(&self, asker: Uuid, admin: bool, id: Uuid) -> Result<(), RequestError> {
         let catalog = &self.inner.catalog;
-        let Some(work) = catalog.request(id).await?.map(|r| r.work) else { return Err(RequestError::NotFound) };
-        let _held = self.hold(work).await;
-        let Some(request) = catalog.request(id).await? else { return Err(RequestError::NotFound) };
+        // Held by its work, as it is once held: a merge may move it between.
+        let (request, _held) = loop {
+            let Some(work) = catalog.request(id).await?.map(|r| r.work) else { return Err(RequestError::NotFound) };
+            let held = self.hold(work).await;
+            match catalog.request(id).await? {
+                Some(request) if request.work == work => break (request, held),
+                Some(_) => {}
+                None => return Err(RequestError::NotFound),
+            }
+        };
         if !admin && request.profile != asker {
             return Err(RequestError::NotFound);
         }

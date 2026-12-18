@@ -74,7 +74,8 @@ changes them.
 - **Wants and works**: a wanted work is kept while wanted, even with no
   copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
   kept 30 days for the calendar's and the work's history, then goes, and
-  a failed one until removed or requested again, and at most 30 days.
+  a failed one until removed or requested again, and at most 30 days, or,
+  for a request's, as [As built](#as-built-requests) says.
 - **Shown on the work**: its page says what wants it and when ("Records
   Tuesday at 21:00 on BBC One"), and listings can filter by state.
 
@@ -236,7 +237,8 @@ approval (decided by the owner, #642 and its follow-up):
   ([accounts.md](accounts.md#limits)). An administrator's main profile
   always may.
 - **Failed** wants stay until removed or requested again, and at most 30
-  days ([Limits](#limits)). Requesting a failed want again, by anyone
+  days ([Limits](#limits); a whole show's request keeps them while it
+  stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
 - **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
   after the request flow works.
@@ -286,14 +288,19 @@ What building phase 7's requests settled, beyond the above:
 - **Removing** with the service down answers `connection_down` and
   changes nothing. If the connection was deleted, the request is removed
   in Bosh only. A request is undone through the connection it was sent
-  to, as asking again widens it there. A request that fails part-way
-  (the service refuses a season after adding the show) takes out again
-  what it added, unless another request is for the title. Requests are
-  made and removed one at a time, so each counts the others before it
-  changes Radarr or Sonarr.
-- **Kept**: a request whose every want failed is removed 30 days after,
-  and undone there as if its profile removed it; a request with no
-  wants left (all met and gone), 30 days after it was made. A request
+  to, as asking again widens it there (its open wants follow it if that
+  connection is gone). A request that fails part-way (the service
+  refuses a season after adding the show) undoes what it did: it takes
+  out a title it added, or gives one back as it was, unless another
+  request is for the title; then it unmonitors only what it alone asked
+  for. Requests of one work are made and removed one at a time, so each
+  counts the others before it changes Radarr or Sonarr.
+- **Kept**: a failed want stays while its request does, so it isn't
+  asked for again unbidden. A movie's or some seasons' request whose
+  every want failed is removed 30 days after, and undone there as if its
+  profile removed it; a whole show's, or its coming episodes', stays for
+  what's to come, with its failed wants. A request with no wants left
+  (all met and gone) goes 30 days after it was made. A request
   that goes with its profile or library takes its wants that no one
   else asked for, but leaves Radarr and Sonarr as they are.
 - **A work merged** into another takes its requests with it, placed in
@@ -396,7 +403,7 @@ so the design leaves room:
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.
-- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days.
+- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days (a request's: [As built](#as-built-requests)).
 - Wants per answer: at most 1,000.
 
 ## Security

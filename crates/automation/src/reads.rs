@@ -141,6 +141,7 @@ impl Automation {
                 }
             };
             self.pacer().forget_others(&connections);
+            self.filed().retain(|connection, _| connections.contains(connection));
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
             for connection in &connections {
                 // The upkeep reads every connection, due or not.
@@ -261,7 +262,7 @@ impl Automation {
         let mut changed = Vec::new();
         let mut importing: HashSet<Uuid> = HashSet::new();
         let mut active = false;
-        let filed_before = self.filed().remove(&connection).unwrap_or_default();
+        let filed_before = self.filed().get(&connection).cloned().unwrap_or_default();
         let mut filed_now = HashSet::new();
         for want in &wants {
             let title = ids.get(&want.root).copied().flatten();

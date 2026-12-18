@@ -223,15 +223,14 @@ impl Catalog {
     /// they're kept 30 days for the calendar and the work's history.
     pub async fn forget_wants(&self, before: i64) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        // A failed want of a movie's or some seasons' request goes with its
-        // request, which is taken back in Radarr or Sonarr first
-        // (`requests_failed_before`).
+        // A failed want a request is for stays while the request does, so
+        // the episode isn't asked for again unbidden: a movie's or some
+        // seasons' request goes after 30 days, taken back in Radarr or
+        // Sonarr first (`requests_failed_before`); a whole show's, when
+        // removed or asked for again.
         let done = sqlx::query!(
             "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1
-               AND NOT (state = 'failed' AND EXISTS (
-                   SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id
-                   WHERE wr.want_id = wants.id
-                     AND (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie')))",
+               AND NOT (state = 'failed' AND EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id))",
             before
         )
         .execute(&mut *tx)

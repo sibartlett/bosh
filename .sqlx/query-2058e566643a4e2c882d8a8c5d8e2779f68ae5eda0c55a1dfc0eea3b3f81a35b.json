@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET rule_id = ?2, seq = ?3\n                 WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = ?1)\n                   AND rule_id = ?4 AND state NOT IN ('met', 'missed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2058e566643a4e2c882d8a8c5d8e2779f68ae5eda0c55a1dfc0eea3b3f81a35b"
+}

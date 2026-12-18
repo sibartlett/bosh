@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", episodes, seasons FROM requests\n               WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3",
+  "query": "SELECT id AS \"id!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons FROM requests\n               WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,19 @@
         }
       },
       {
-        "name": "episodes",
+        "name": "connection!: Uuid",
         "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "seasons",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -43,8 +54,9 @@
     "nullable": [
       true,
       false,
+      false,
       true
     ]
   },
-  "hash": "440894e70348c9e367f79788c13425921827fe2f3d739e402bb56b92d5a72d32"
+  "hash": "76b0cdf37d76ba4c1b639b8c3473687860023f4d932443607443896b1ee74804"
 }

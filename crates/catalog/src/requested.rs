@@ -490,7 +490,7 @@ impl Catalog {
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let kept = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", episodes, seasons FROM requests
+            r#"SELECT id AS "id!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons FROM requests
                WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3"#,
             new.profile,
             new.work,
@@ -498,9 +498,9 @@ impl Catalog {
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let (request, asked) = match kept {
-            Some(row) => (row.id, Asked::read(&row.episodes, row.seasons.as_deref()).with(&new.asked)),
-            None => (self.context.new_id(), new.asked.clone()),
+        let (request, asked, before) = match kept {
+            Some(row) => (row.id, Asked::read(&row.episodes, row.seasons.as_deref()).with(&new.asked), row.connection),
+            None => (self.context.new_id(), new.asked.clone(), new.connection),
         };
         let (episodes, seasons) = asked.stored();
         sqlx::query!(
@@ -520,17 +520,21 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // Sent elsewhere now (its connection gone), its open wants follow.
-        sqlx::query!(
-            "UPDATE wants SET rule_id = ?2, seq = ?3
-             WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = ?1)
-               AND rule_id IS NOT ?2 AND state NOT IN ('met', 'missed')",
-            request,
-            new.connection,
-            seq
-        )
-        .execute(&mut *tx)
-        .await?;
+        // Sent elsewhere now (its connection gone), its open wants that
+        // went through the old one follow.
+        if before != new.connection {
+            sqlx::query!(
+                "UPDATE wants SET rule_id = ?2, seq = ?3
+                 WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = ?1)
+                   AND rule_id = ?4 AND state NOT IN ('met', 'missed')",
+                request,
+                new.connection,
+                seq,
+                before
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         let (changed, displaced) =
             want_for(&mut tx, &self.context, request, new.library, &new.wants, new.connection, now, seq).await?;
         place(&mut tx, new.work, new.library).await?;
