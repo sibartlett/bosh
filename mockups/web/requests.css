@@ -570,20 +570,25 @@
   font-size: var(--text-subheading);
   line-height: var(--text-subheading--line-height);
 }
-/* The rows of titles to request, under the profile's requests: the last
-   group's closing line parts them, with a section's space after it. */
-.rq-find.after-groups {
-  margin-top: var(--space-section);
-}
 .rq-rows {
   margin: var(--space-stack) 0 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--color-line);
 }
-/* "All 7" under a group's 6 newest: the rest open in place. */
-.rq-all {
-  margin-top: 8px;
+/* Requests' link to All requests when no row of the profile's own heads it:
+   a button, not a line of small text. */
+.rq-all-link {
+  flex: none;
+}
+/* A card that couldn't be got: its warning leads to its line on All requests. */
+a.rq-line.rq-why {
+  text-decoration: none;
+}
+a.rq-line.rq-why span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
 }
 .rq-row {
   position: relative;

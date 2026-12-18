@@ -1993,27 +1993,52 @@ request sees its Request.
   count line reads "None here · 2 elsewhere", and with nothing elsewhere
   either, one line says so. With no match here, the empty state leads
   with **Search everywhere** (primary) and Edit search follows. Only for a profile that sees titles that aren't here.
-- **Requests** (`#requests`, `#requests/everyone`, `?rq=empty`): the page
-  icon and title, then, for administrators, a segmented **Yours ·
-  Everyone's** with counts. Groups, each a `subheading` with its
-  count: Couldn't get, On the way, Ready to watch and (RQ9) Following,
-  a whole show or its coming episodes, newest first. From RQ9 each shows
-  its 6 newest, then a quiet small **All 7** under the last row's line
-  opens the rest in place (focus to the first row it opened) until the
-  page is left. A request the profile has watched leaves Yours (in the
-  mockup, Project Hail Mary); on Everyone's it stays, its line ending
-  "· Watched" ("Watched by you" when more than one asked). A row is a 56px poster,
+- **Requests** (`#requests`, `?rq=done`, `?rq=empty`): the page icon and
+  title, then (RQ9) **Your requests**, the profile's own as one row of
+  cards in the shape of the rows to request under it, its heading's
+  **All requests** link as Home's "All of My List". Couldn't get first,
+  then on the way, then ready and not yet watched; Following and watched
+  requests stay off it. Each card's state sits at its foot: a 4px bar
+  in `spring` along the poster's foot and "On its way · 42%" while it
+  comes, "Requested" or "Looking for a copy" (`clock`, `search`), a
+  small outlined **Play** once ready, and "Couldn't get it" in `danger`
+  with `alert`, underlined, which opens All requests with focus on its
+  line. Then the rows to request (below). With
+  nothing in progress (`?rq=done`) the row goes, the page opens on
+  Trending this week, and a small secondary **All requests** button
+  (the page's icon and words) sits at the right of the head while
+  there are any requests to list. A member who may not request (in the
+  mockup, Robin) sees the row and its link only; with nothing on it,
+  "Nothing on its way" and **All requests**. Empty, with no rows under
+  it either: "Nothing requested yet", "Search for a film or show to
+  request it." and **Search**; with no TMDB connection
+  (`?rq=empty&tmdb=off`), an administrator gets "Films and shows to
+  request come from TMDB, which needs a key." and Go to Connections, a
+  member the line about missing seasons (none with no Sonarr). RQ1 and
+  RQ7 led to Discover. A profile that may not request gets Nothing here,
+  unless it has requests it made while it could: the page and its entry
+  stay while it does.
+- **All requests** (`#requests/all`, `#requests/all/everyone`; RQ9, what
+  Requests held before): "← Requests", the title "All requests" (no
+  icon: it's a page under Requests, which stays highlighted in the
+  navigation), then, for administrators, a segmented **Yours ·
+  Everyone's** with counts. Groups, each a `subheading` with its count:
+  Couldn't get, On the way, Ready to watch and Following, a whole show
+  or its coming episodes; each newest first, every request shown. A
+  request the profile has watched leaves Yours (in the mockup, Project
+  Hail Mary); on Everyone's it stays, its line ending "· Watched"
+  ("Watched by you" when more than one asked). A row is a 56px poster,
   the title and year, what and where ("Season 2 · For TV Shows"), who and
   when ("Requested by Simon and you, 2 hours ago"), the state with its
   bar, and the actions (Play once ready, Request again when it failed,
   Remove). The whole row opens the title; on touch screens its buttons
   are 44px. Remove is immediate, announced, with no confirmation: asking
   again undoes it. Under 860px the row stacks: poster and words, then the
-  state, then the actions. Empty, with no rows under it (RQ9): "Nothing requested yet" (Everyone's:
-  "Nobody has requested anything"), "Search for a film or show to request it." and
-  **Search**; with no TMDB connection (`?rq=empty&tmdb=off`), an administrator gets "Films and shows
-  to request come from TMDB, which needs a key." and Go to
-  Connections, a member the line about missing seasons (none with no Sonarr). RQ1 and RQ7 led to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
+  state, then the actions. Empty: "Nothing requested yet" (Everyone's:
+  "Nobody has requested anything") and Go to Requests. Other people's
+  requests that couldn't be got are in [the administrator's
+  indicator](#the-administrators-indicator), "Couldn't get Past Lives"
+  with who asked and when, opening Everyone's.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":
@@ -2068,8 +2093,8 @@ request sees its Request.
     that aren't here.", with Add Radarr and Add Sonarr; once one exists it
     links to Automation instead.
 - **Requests' rows** (`#requests`, `?rq=empty#requests`,
-  `?lists=thin#requests`, `?lists=none#requests`; RQ9), under the groups
-  on Yours, for a profile that may request titles that aren't here:
+  `?lists=thin#requests`, `?lists=none#requests`; RQ9), under Your
+  requests, for a profile that may request titles that aren't here:
   Trending this week, Popular, Coming to cinemas and More like what you
   requested, as Home's shelves (a `subheading`, the arrows, a row that
   scrolls), with no "All" link. Every card is a title that isn't here,
@@ -2078,21 +2103,18 @@ request sees its Request.
   the year, or, on Coming to cinemas, the year and the date it's out
   ("2026 · Out December 4"). Request keeps to the card's foot, so a
   title on two lines doesn't push its pill below its neighbors'. The
-  page's own words stay at the top: the requests first, as they need a
-  decision or a look, then a section's space after the last group's
-  closing line, then the rows. No heading over the rows and no lede:
+  page's own stay at the top: Your requests first, as they need a
+  decision or a look, then the rows. No heading over the rows and no lede:
   each row's title says what it is, and the rows are a region named "To
   request" for screen readers.
   A title requested from a row keeps its card, its Request turned to
-  the state, until the page is opened again; the request joins On the
-  way above at once, and the page scrolls by as much, so the card stays
-  under the pointer. Only titles of a kind a library takes requests
+  the state, until the page is opened again; the request joins Your requests
+  above at once (the row appearing if it wasn't there, and the page
+  scrolling by as much, so the card stays under the pointer). Only titles of a kind a library takes requests
   for: with only Radarr (`?rq=radarr#requests`) the rows hold no shows. With
-  no requests the page leads with the rows (the Yours · Everyone's
-  control reads 0); with a short day only the rows with six cards show
+  nothing in progress the page leads with the rows; with a short day only the rows with six cards show
   (`?lists=thin`); with none (lists not fetched yet, `?lists=none`) the
-  page is the requests alone, or its empty state. Not on Everyone's,
-  and never for a limited profile or one that may not request: as Alex,
+  page is Your requests alone, or its empty state. Never for a limited profile or one that may not request: as Alex,
   Requests has rows; as Kids, no Requests at all.
 - **Discover** (built in RQ6) goes: its page, its compass in the
   sidebar and its place at the head of the phones' Libraries sheet;
@@ -5472,7 +5494,8 @@ a provider, a recording rule) changes nothing until its Save
 
 A drawn alert icon with a count in the top bar, for administrators only,
 when something needs them: offline locations, copies waiting for a match,
-files with problems. It opens a list linking to each. Nothing shows when
+files with problems, and (RQ9) other people's requests that couldn't
+be got, which open All requests' Everyone's. It opens a list linking to each. Nothing shows when
 there's nothing to do. An item only the owner can act on (a proxy to
 trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
 
@@ -5833,9 +5856,6 @@ What the mockup uses, and the rules for the client:
     for administrators (recommended), a plain line for everyone else.
 - **Discover split** (RQ9; [Requests](#requests), [Shelf and grid](#shelf-and-grid)),
   each drawn as recommended:
-  - *Rows on Yours only*, not on Everyone's, which is the household's
-    ledger for an administrator (recommended); rows on both is the
-    other choice.
   - *Requested titles leave the rows*: a title with a request, anyone's,
     isn't offered again, as it's in the list above or on its way; one
     requested from a row keeps its card with its state until the page is
@@ -5870,10 +5890,21 @@ What the mockup uses, and the rules for the client:
     Home for everyone is the other choice.
   - *The job becomes `tmdb.lists`* (recommended), as it fetches only
     TMDB's lists now; keeping `discover.lists` spares a rename.
-  - *"All 7" opens in place* (recommended): the rest of the group
-    under its 6, focus to the first opened, so Remove and Play stay
-    where they were; a page of its own (`#requests/ready`) would need
-    its own back and empty states for a list that's rarely long.
+  - *The failed card opens All requests at its line* (recommended):
+    why, Request again and Remove are there, with the household's other
+    failures; the title's own page would show only its state, and a
+    film that's here has no place for why.
+  - *Your requests in card shape*, the rows' own (recommended), so the
+    page reads as one set of shelves; the full list's rows are for
+    reading states side by side, on All requests.
+  - *All requests has no icon* and a back link (recommended): it's a
+    page under Requests, as a collection is under its library.
+  - *The All requests button only when the row is gone* (recommended):
+    with the row there, its heading's link is enough; two links to one
+    page would be noise.
+  - *Other people's failures in the indicator* (recommended), since
+    Everyone's is a page further in; a red count on Requests'
+    navigation entry is the other choice.
   - *Watched requests stay on Everyone's* until they go, marked
     "Watched" (recommended): it's the household's record of what was
     asked for; leaving them out would hide who asked for what.
@@ -5881,6 +5912,5 @@ What the mockup uses, and the rules for the client:
     standing rather than news; a failed one stays in Couldn't get, which
     needs a decision.
   - *Newest first in every group* (recommended), On the way included,
-    so the 6 shown are the newest; by how near each is, a new request
-    could sit behind older ones once trimmed. Ready to watch goes by when
-    each arrived, so what came today is never behind All 7.
+    rather than by how near each is; Ready to watch by when each
+    arrived.
