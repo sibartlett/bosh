@@ -3,7 +3,11 @@
 DOC1 defines the [design](../DESIGN.md#public-documentation).
 DOC2 builds the index, search, web app installation, offline viewing and media folder guides.
 DOC3 covers development builds on Docker, Synology and Linux, first setup,
-playing a movie and moving from Plex. Other topics below are planned.
+playing a movie and moving from Plex.
+DOC4 covers finding and playing titles, lists, casting, remote control,
+TV mode, Live TV and recordings. Household guides cover invitations,
+profiles, library access, age limits and download permissions. Other
+topics below are planned.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in
