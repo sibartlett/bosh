@@ -9552,23 +9552,35 @@
     // most recent film or show the profile finished, TMDB's recommendations
     // first. Only works here, as every row of Home.
     function becauseYouWatched() {
+      // Tenet is still in Continue Watching, so the last film finished is The Hunger Games.
+      // The carousel's arrivals and titles that can't play now are left out.
       const ids = [
-        "film-6821732138",
-        "film-1896844187",
-        "film-6830390267",
+        "film-1715087295",
+        "film-6805950597",
         "film-6786409023",
-        "film-1880810604",
+        "film-6805267689",
+        "film-1896844187",
         "film-6788867495",
       ];
       const cards = ids
         .map((id) => films.find((f) => f[0] === id))
         .filter(Boolean)
         .map(entry);
-      return cards.length ? shelf("Because you watched Tenet", cards.join("")) : "";
+      return cards.length ? shelf("Because you watched The Hunger Games", cards.join("")) : "";
     }
     // Coming soon: the next episode of each show the profile follows, airing
     // today or in the next 90 days, soonest first. Its cards are episodes, as
     // Continue Watching's, and open the episode's season; nothing plays yet.
+    function airsOn(day) {
+      const days = Math.round((new Date(day) - new Date(today)) / 864e5);
+      return days <= 0
+        ? "Airs today"
+        : days === 1
+          ? "Airs tomorrow"
+          : days < 7
+            ? "Airs " + dateLabel(day, { weekday: "long" })
+            : "Airs " + dateLabel(day, { month: "long", day: "numeric" });
+    }
     // The sample's shows mostly end with what's aired: their next episodes are made up here.
     const madeUpNext = {
       "show-slow-horses": { season: 5, ep: [5, "Scars", 50, "2026-11-27"] },
@@ -9584,7 +9596,8 @@
       if (!soon.length) return "";
       const card = ({ show, next }) => {
         const code = epCode(show, next.season, next.ep);
-        const when = next.ep[3] === today ? "Airs today" : airsLabel(next.ep[3]);
+        // "Airs", not "Arrives": the episode airs then, and reaches the library after.
+        const when = airsOn(next.ep[3]);
         return `<a class="resume-card coming-card" href="#show/${show.id}/season-${next.season}" aria-label="${escapeText(show.title)}, ${code}, ${escapeText(next.ep[1])}, ${when}"><img src="${next.ep[5] || show.backdrop.src}" alt="" loading="lazy"><strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(next.ep[1])}</span><small>${when}</small></a>`;
       };
       return `<section class="movie-shelf"><div class="heading"><h2>Coming soon</h2>${soon.length > 1 ? shelfControls("Coming soon") : ""}</div><div class="poster-row resume-row">${soon.map(card).join("")}</div></section>`;

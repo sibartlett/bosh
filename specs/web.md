@@ -822,9 +822,9 @@ time left on the end's status.
   client doesn't know is skipped.
 - **Because you watched** and **Coming soon** (RQ9, to be built): the
   first as a shelf of the library's own poster cards, titled "Because
-  you watched Tenet"; the second as a row of episode cards in Continue
+  you watched The Hunger Games"; the second as a row of episode cards in Continue
   Watching's shape (the still, the show, the code and title, and "Airs
-  today", "Arrives tomorrow", "Arrives Friday" or "Arrives December 3"
+  today", "Airs tomorrow", "Airs Friday" or "Airs December 3"
   in place of the time left, with no play mark), each opening its
   season. Neither has a whole list to open
   ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
@@ -1650,7 +1650,8 @@ version 1.
   event stream.
 - **Rows to request** (RQ9, to be built, in Discover's place): under the
   profile's requests, for a profile that may request titles that aren't
-  here, rows of them only, each a card marked "Not here" with Request:
+  here, rows of them only, each a card with Request, the year under its
+  title and no "Not here", which every card on the page would repeat:
   Trending this week, Popular, Coming to cinemas (each card with its
   date, "Out December 4") and More like what you requested
   ([catalog.md](catalog.md#requests-rows)), as Home's shelves. Yours
@@ -1661,7 +1662,8 @@ version 1.
   requested from a row keeps its card, with its state, until the page
   is opened again. Discover (built in RQ6: rows of what's here and not
   here, in the sidebar after Live TV and at the head of the phones'
-  Libraries sheet) goes; its old address opens Home.
+  Libraries sheet) goes; its old address opens Requests for a profile
+  with rows to request, else Home.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the

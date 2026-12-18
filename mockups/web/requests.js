@@ -311,6 +311,20 @@
       "tide.jpg",
       "An idealistic FBI agent is enlisted by a government task force to aid in the escalating war against drugs at the border.",
     ],
+    "tm-annihilation": [
+      "movie",
+      "Annihilation",
+      2018,
+      "forest.jpg",
+      "A biologist signs up for a dangerous expedition into a mysterious zone where the laws of nature don't apply.",
+    ],
+    "tm-contact": [
+      "movie",
+      "Contact",
+      1997,
+      "night.jpg",
+      "A radio astronomer receives the first message from another world, and the plans for a machine.",
+    ],
     // Films coming to cinemas: made up for the mockup, with made-up dates.
     "tm-paper-moons": [
       "movie",
@@ -686,11 +700,12 @@
     return `<span class="cover rq-cover ${cls}"><img src="${t[3]}" alt="" loading="lazy"><span class="rq-letter" aria-hidden="true">${esc(t[1])}</span>${extra}</span>`;
   };
   // A title that isn't here, as a card: its poster, title, year and "Not here", then Request.
-  function notHereCard(ref, part = "") {
+  // `plain` leaves out "Not here" where every card is a title that isn't here (Requests' rows).
+  function notHereCard(ref, part = "", plain = false) {
     const t = T[ref];
     if (!t) return "";
     const r = wantOf(ref);
-    const mark = r ? "" : " · Not here";
+    const mark = r || plain ? "" : " · Not here";
     const progress =
       r?.state === "downloading"
         ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
@@ -1028,7 +1043,9 @@
             `<section class="rq-group" aria-labelledby="rq-g-${label.length}"><h2 id="rq-g-${label.length}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
         )
         .join("") +
-      (shelves ? `<div class="rq-find${groups.length ? " after-groups" : ""}">${shelves}</div>` : "");
+      (shelves
+        ? `<div class="rq-find${groups.length ? " after-groups" : ""}" role="region" aria-label="To request">${shelves}</div>`
+        : "");
     view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
   }
   function requestRow(r) {
@@ -1108,12 +1125,12 @@
     like: [
       "tm-arrival",
       "tm-blade-runner",
-      "tm-interstellar",
+      "tm-annihilation",
       "tm-sicario",
-      "tm-martian",
-      "tm-inception",
-      "tm-oppenheimer",
+      "tm-contact",
       "tm-catching-fire",
+      "tm-interstellar",
+      "tm-martian",
     ],
   };
   // A row needs this many cards (one line) to show.
@@ -1140,7 +1157,7 @@
       const fresh = refs.filter((ref) => !led.has(ref));
       const order = [...fresh, ...refs.filter((ref) => led.has(ref))];
       order.slice(0, LINE).forEach((ref) => led.add(ref));
-      return [name, order.map((ref) => notHereCard(ref, part?.(ref) || ""))];
+      return [name, order.map((ref) => notHereCard(ref, part?.(ref) || "", true))];
     });
     const shown = rows.filter(([, cards]) => cards.length >= LINE);
     return lists === "thin" ? shown.slice(0, 1) : shown;
@@ -1154,8 +1171,13 @@
       : `<a href="#requests" data-destination="requests"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.requests}"/></svg><span class="rail-name">Requests</span></a>`;
   paintDestinations();
 
-  // Discover went in RQ9: its old address opens Home.
-  extraPages.discover = { title: () => "Home", active: "home", render: () => location.replace("#home") };
+  // Discover went in RQ9: its old address opens Requests, where its titles to
+  // request went, for a profile that has them; Home for everyone else.
+  extraPages.discover = {
+    title: () => "Home",
+    active: "home",
+    render: () => location.replace(beyond() && !tmdbOff ? "#requests" : "#home"),
+  };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
   extraPages.tmdb = {
     title: (parts) => (beyond() && T[parts[1]]?.[1]) || "Nothing here",

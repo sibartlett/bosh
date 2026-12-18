@@ -244,6 +244,18 @@
 .movie-shelf .poster-row .rq-card .entry::after {
   display: none;
 }
+/* In a row, Request keeps to the foot of the card, so a title on two lines
+   doesn't push its pill below its neighbors'. */
+.movie-shelf .poster-row .rq-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+}
+.movie-shelf .poster-row .rq-card .entry {
+  flex: 1;
+  align-self: stretch;
+}
 .rq-small {
   display: inline-flex;
   align-items: center;

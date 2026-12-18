@@ -649,14 +649,15 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
   are left out.
-- **Because you watched Tenet** (RQ9) is a shelf of the library's own
+- **Because you watched The Hunger Games** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
   episode cards in Continue Watching's 16:9 shape: the still (the show's
   backdrop when the episode has none yet), the show's name, the code and
   title ("S5 E5 · Scars"), and when it airs in the line Continue
-  Watching gives to time left ("Airs today", "Arrives tomorrow",
-  "Arrives Friday", "Arrives December 3"), in `muted` with no play mark,
+  Watching gives to time left ("Airs today", "Airs tomorrow", "Airs
+  Friday", "Airs December 3": airs, not arrives, which on a server with
+  requests reads as a copy landing), in `muted` with no play mark,
   since nothing plays yet; a card opens its season. No × and no menu:
   following is changed from the show's More. One card shows on its own
   (no arrows). The mock's Home has both
@@ -2065,12 +2066,16 @@ request sees its Request.
   Trending this week, Popular, Coming to cinemas and More like what you
   requested, as Home's shelves (a `subheading`, the arrows, a row that
   scrolls), with no "All" link. Every card is a title that isn't here,
-  the "not here" card above with Request: the poster, the title, the year
-  and "Not here", or, on Coming to cinemas, the year and the date it's
-  out ("2026 · Out December 4"). The page's own words stay at the top:
-  the requests first, as they need a decision or a look, then a
-  section's space after the last group's closing line, then the rows. No
-  heading over the rows and no lede: each row's title says what it is.
+  the "not here" card above with Request but without its "Not here",
+  which every card on the page would repeat: the poster, the title and
+  the year, or, on Coming to cinemas, the year and the date it's out
+  ("2026 · Out December 4"). Request keeps to the card's foot, so a
+  title on two lines doesn't push its pill below its neighbors'. The
+  page's own words stay at the top: the requests first, as they need a
+  decision or a look, then a section's space after the last group's
+  closing line, then the rows. No heading over the rows and no lede:
+  each row's title says what it is, and the rows are a region named "To
+  request" for screen readers.
   A title requested from a row keeps its card, its Request turned to
   the state, until the page is opened again, so the row doesn't jump
   under the pointer; the request joins On the way above at once. With
@@ -2082,7 +2087,8 @@ request sees its Request.
   Requests has rows; as Kids, no Requests at all.
 - **Discover** (built in RQ6) goes: its page, its compass in the
   sidebar and its place at the head of the phones' Libraries sheet;
-  `#discover` opens Home. Genre, network and studio rows are an
+  `#discover` opens Requests for a profile with rows to request, else
+  Home. Genre, network and studio rows are an
   administrator's smart collections, put on Home like any other.
 - **In the navigation**: Requests after Live TV, the list icon; on
   phones, at the head of the Libraries sheet, which stays highlighted on
@@ -5830,9 +5836,10 @@ What the mockup uses, and the rules for the client:
     group's closing line, and each row's own title (recommended); a
     "To request" heading or a hairline of its own doubled the line the
     groups already end with.
-  - *Coming to cinemas shows the date* in place of "Not here"
-    ("2026 · Out December 4", recommended); the row's title already says
-    they aren't here.
+  - *No "Not here" on Requests' rows* (recommended, from the
+    critique): every card there is one, so it only repeated the page;
+    Coming to cinemas shows the date it's out instead ("2026 · Out
+    December 4"). "Not here" stays where here and not here mix.
   - *Coming soon as episode cards*, Continue Watching's 16:9 shape with
     when it airs (recommended), rather than show posters, which can't
     say which episode or when.
@@ -5849,7 +5856,8 @@ What the mockup uses, and the rules for the client:
     item crowds the labels.
   - *The empty state leads to Search* (recommended); its rows, when
     there are any, stand in for it.
-  - *`#discover` opens Home* (recommended), where its rows of what's
-    here went; Requests is the other choice.
+  - *`#discover` opens Requests* for a profile with rows to request,
+    where Discover's titles to request went, else Home (recommended);
+    Home for everyone is the other choice.
   - *The job becomes `tmdb.lists`* (recommended), as it fetches only
     TMDB's lists now; keeping `discover.lists` spares a rename.

@@ -1239,8 +1239,9 @@ profile may see or request: those are [Requests' rows](#requests-rows).
   in TMDB's order, then the rest of what [More like this](#more-like-this)
   ranks, each once, at most 20, and never the title itself or anything
   the profile has watched (a show it has started counts as watched, as
-  the Watch status filter has it). With nothing finished in 60 days
-  there's no row.
+  the Watch status filter has it), Home's carousel of arrivals already
+  shows, or the profile can't play now (no copy it may play). With
+  nothing finished in 60 days there's no row.
 - **Coming soon**: the next episode of each show the profile follows
   ([automation.md](automation.md#following)) airing today or in the
   next 90 days, today by the server's time zone (profiles have none of
