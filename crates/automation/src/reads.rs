@@ -10,7 +10,7 @@
 //! A connection is read when its webhook prompts it (at most once a
 //! second, prompts in between gathered into one read after it), every 5
 //! minutes while one of its wants is searching, downloading or importing,
-//! and hourly otherwise. Hourly too, its monitored titles that no request
+//! or was asked for within the hour, and hourly otherwise. Hourly too, its monitored titles that no request
 //! covers become `fulfiller` wants of the works here they're of.
 
 use std::collections::{HashMap, HashSet};
@@ -57,6 +57,15 @@ impl Default for Timings {
 const FIRST_HISTORY_MS: i64 = 86_400_000;
 /// How long met, missed and failed wants are kept.
 const KEPT_MS: i64 = 30 * 86_400_000;
+/// How long after its file is there an importing want whose copy the
+/// library's scans haven't found is noted [`NOT_FOUND`].
+const UNFOUND_AFTER_MS: i64 = 30 * 60_000;
+/// How long after it's asked for a want still `wanted` keeps its
+/// connection read every few minutes, not hourly.
+const FRESH_MS: i64 = 60 * 60_000;
+/// An importing want's note: Radarr or Sonarr has the file, but the
+/// library's scans haven't found it in its folders.
+pub(crate) const NOT_FOUND: &str = "not_found";
 
 /// When each connection is read next.
 #[derive(Debug, Default)]
@@ -132,6 +141,10 @@ impl Automation {
     pub async fn run(self, mut stopping: watch::Receiver<bool>) {
         let timings = self.inner.timings;
         let mut upkept: Option<Duration> = None;
+        // Connections open after this starts, as the server does, and again
+        // as they're edited: one is paced from when it opens, so its first
+        // read isn't spent before it can be read.
+        let mut opening = Some(self.inner.connections.health().changes());
         loop {
             let connections = match self.fulfillers().await {
                 Ok(connections) => connections,
@@ -140,6 +153,8 @@ impl Automation {
                     Vec::new()
                 }
             };
+            let connections: Vec<Uuid> =
+                connections.into_iter().filter(|c| self.open_fulfiller(*c).is_some()).collect();
             self.pacer().forget_others(&connections);
             self.filed().retain(|connection, _| connections.contains(connection));
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
@@ -171,6 +186,16 @@ impl Automation {
                     }
                 }
                 () = tokio::time::sleep(wait) => {}
+                changed = async {
+                    match opening.as_mut() {
+                        Some(opening) => opening.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if matches!(changed, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        opening = None;
+                    }
+                }
                 () = async { drop(stopping.wait_for(|stop| *stop).await) } => return,
             }
         }
@@ -180,7 +205,7 @@ impl Automation {
         self.inner.context.clock().elapsed()
     }
 
-    fn filed(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, HashSet<Uuid>>> {
+    fn filed(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, HashMap<Uuid, i64>>> {
         self.inner.filed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -263,20 +288,36 @@ impl Automation {
         let mut importing: HashSet<Uuid> = HashSet::new();
         let mut active = false;
         let filed_before = self.filed().get(&connection).cloned().unwrap_or_default();
-        let mut filed_now = HashSet::new();
+        let mut filed_now = HashMap::new();
+        let now = self.inner.context.now_ms();
         for want in &wants {
             let title = ids.get(&want.root).copied().flatten();
-            let Some(progress) = progress_of(want, title, &seen) else { continue };
-            active |= matches!(progress.state, "searching" | "downloading" | "importing");
+            let Some(mut progress) = progress_of(want, title, &seen) else { continue };
+            // A want just asked for is read again soon too: the read a
+            // request or a grab prompts can come before the service's queue
+            // lists the download, and its webhook may never come.
+            active |= matches!(progress.state, "searching" | "downloading" | "importing")
+                || (progress.state == "wanted" && now - want.since < FRESH_MS);
             // A scan when it starts importing, and again once the file is
             // there, if the first came before the file moved in.
             let filed = progress.state == "importing"
                 && title.and_then(|t| seen.titles.get(&t)).is_some_and(|t| has_file(want, t, &seen));
-            if filed {
-                filed_now.insert(want.id);
+            let since = filed.then(|| filed_before.get(&want.id).copied().unwrap_or(now));
+            if let Some(since) = since {
+                filed_now.insert(want.id, since);
             }
-            let newly_filed = filed && !filed_before.contains(&want.id);
-            if progress.state == "importing" && (want.state != "importing" || newly_filed) {
+            let newly_filed = filed && !filed_before.contains_key(&want.id);
+            // The scan finds an import by the library's own folders, never
+            // by Radarr's or Sonarr's path, so paths that differ (a service
+            // in Docker) don't matter. A file the scans still haven't found
+            // a while after is outside them: noted, for an administrator,
+            // and the library scanned once more as it's noted.
+            let unfound = since.is_some_and(|since| now - since >= UNFOUND_AFTER_MS);
+            if unfound {
+                progress.note = Some(NOT_FOUND.to_owned());
+            }
+            let newly_unfound = unfound && want.note.as_deref() != Some(NOT_FOUND);
+            if progress.state == "importing" && (want.state != "importing" || newly_filed || newly_unfound) {
                 importing.insert(want.library);
             }
             let unchanged = progress.state == want.state

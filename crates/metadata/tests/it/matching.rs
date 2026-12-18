@@ -824,7 +824,7 @@ async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
         set.parts,
         vec![
             catalog::BoxSetPart::Here(amelie),
-            catalog::BoxSetPart::Missing { title: "Amélie Again".into(), year: Some(2009) },
+            catalog::BoxSetPart::Missing { id: "7001".into(), title: "Amélie Again".into(), year: Some(2009) },
         ]
     );
     // Its poster with the films' posters, its backdrop next; nothing of

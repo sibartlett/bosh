@@ -82,6 +82,11 @@ pub(crate) struct HomeRow {
     /// Its first works; Continue Watching's with their backdrops (an
     /// episode's, its show's), where they have one.
     items: Vec<WorkInfo>,
+    /// My List's titles that aren't here, after its works, the latest
+    /// added first, for a profile shown them
+    /// (automation.md#titles-that-arent-here).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_here: Vec<crate::not_here::NotHereCard>,
 }
 
 /// The kinds of Home's rows.
@@ -127,6 +132,8 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
+    // Shown titles that aren't here, as its whole access says, before Home hides any library.
+    let beyond = crate::not_here::shown_beside(&state, &viewer, &access).await;
     let access = without_hidden(&libraries, access);
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
@@ -139,7 +146,7 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         None => None,
     };
     let (rows, featured) = tokio::join!(
-        rows(&state, language, viewer.profile, &access, shown),
+        rows(&state, language, viewer.profile, &access, shown, beyond),
         home_features(&state, viewer.profile, &access)
     );
     let featured = featured.unwrap_or_else(|err| {
@@ -191,6 +198,7 @@ async fn rows(
     profile: Uuid,
     access: &Access,
     libraries: Vec<catalog::Library>,
+    beyond: bool,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let mut rows = Vec::new();
     let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
@@ -206,17 +214,25 @@ async fn rows(
             library: None,
             collection: None,
             items,
+            not_here: Vec::new(),
         });
     }
     let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
     let items = cards(state, profile, access, listed.items, false).await?;
-    if !items.is_empty() {
+    let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
+    let not_here: Vec<_> = if beyond && room > 0 {
+        state.catalog.listed_titles(profile).await?.into_iter().take(room).map(crate::not_here::card).collect()
+    } else {
+        Vec::new()
+    };
+    if !items.is_empty() || !not_here.is_empty() {
         rows.push(HomeRow {
             kind: RowKind::MyList,
             title: language.t("rows.myList"),
             library: None,
             collection: None,
             items,
+            not_here,
         });
     }
     rows.extend(pinned_rows(state, language, profile, access, &libraries).await?);
@@ -298,6 +314,7 @@ async fn pinned_rows(
                 library: (group.len() == 1).then_some(collection.library),
                 collection: Some(collection.id),
                 items,
+                not_here: Vec::new(),
             });
         }
     }
@@ -327,6 +344,7 @@ async fn recently_added(
                 library: Some(library.id),
                 collection: None,
                 items,
+                not_here: Vec::new(),
             });
         }
     }
@@ -394,6 +412,7 @@ async fn library_rows(
                 library: Some(library.id),
                 collection: None,
                 items,
+                not_here: Vec::new(),
             });
         }
     }
@@ -409,6 +428,7 @@ async fn library_rows(
                 library: Some(library.id),
                 collection: Some(collection.id),
                 items,
+                not_here: Vec::new(),
             });
         }
     }

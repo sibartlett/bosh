@@ -78,6 +78,10 @@ pub(crate) struct YearSpan {
 /// A film TMDB lists in a box set that the server doesn't have.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct MissingPart {
+    /// TMDB's id for it: what a request names, and its page's address
+    /// (automation.md#titles-that-arent-here). None from another provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tmdb: Option<String>,
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     year: Option<i32>,
@@ -220,9 +224,13 @@ async fn page(
                 let card = cards.remove(at);
                 parts.push(BoxSetPartInfo { current: current == Some(card.id), work: Some(card), missing: None });
             }
-            BoxSetPart::Missing { title, year } => parts.push(BoxSetPartInfo {
+            BoxSetPart::Missing { id, title, year } => parts.push(BoxSetPartInfo {
                 work: None,
-                missing: Some(MissingPart { title: title.clone(), year: *year }),
+                missing: Some(MissingPart {
+                    tmdb: (view.set.provider == "tmdb").then(|| id.clone()),
+                    title: title.clone(),
+                    year: *year,
+                }),
                 current: false,
             }),
         }

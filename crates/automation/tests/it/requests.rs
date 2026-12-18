@@ -7,6 +7,16 @@ use catalog::ImportTarget;
 use crate::{ALEX, FILMS, HEAT, SAM, SHOW, TV, ask, asker, episode, movies, season_of, shows};
 
 #[tokio::test]
+async fn a_request_prompts_a_read_of_its_connection() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    let due = tokio::time::timeout(std::time::Duration::from_secs(1), setup.automation.hooks().take_due())
+        .await
+        .expect("prompted at once");
+    assert_eq!(due, [setup.connection]);
+}
+
+#[tokio::test]
 async fn a_movie_requested_is_added_searched_for_and_wanted() {
     let setup = movies().await;
     let made = setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();

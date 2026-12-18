@@ -80,6 +80,19 @@ pub struct Requested {
     pub library: Uuid,
 }
 
+/// A library a profile's requests can go to ([`Automation::places`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub library: Uuid,
+    pub library_name: String,
+    pub kind: Kind,
+    /// Its import target's connection, and that connection's name.
+    pub connection: Uuid,
+    pub connection_name: String,
+    /// Whether the connection is open: a request sent now reaches it.
+    pub open: bool,
+}
+
 /// What a request's work is, as asked.
 struct Target {
     /// The movie or show.
@@ -175,6 +188,9 @@ impl Automation {
         let displaced: Vec<(Uuid, Uuid)> = saved.displaced;
         self.tell_removed(&displaced, library, Vec::new());
         self.tell(&saved.changed).await;
+        // Read back at once, so its search shows and the connection is read
+        // as one with a want on its way, not at its idle pace.
+        self.inner.hooks.prompt(connection);
         Ok(Requested { request: saved.request, library })
     }
 
@@ -278,6 +294,33 @@ impl Automation {
             }
         }
         Ok(can)
+    }
+
+    /// Where the asker's requests can go: each library it sees that takes
+    /// requests (its import target a Radarr connection for a movies library
+    /// or Sonarr for shows), with its connection and whether that's open.
+    pub async fn places(&self, asker: &Asker) -> Result<Vec<Place>, RequestError> {
+        let names: std::collections::HashMap<Uuid, String> =
+            self.inner.catalog.import_targets().await?.into_iter().map(|(l, _)| (l.id, l.name)).collect();
+        let mut places = Vec::new();
+        for kind in [Kind::Movies, Kind::Shows] {
+            for (library, import) in self.libraries_taking(asker, kind).await? {
+                let connection_name = match self.inner.connections.store().get(import.connection).await {
+                    Ok(Some(info)) => info.name,
+                    _ => String::new(),
+                };
+                let open = self.open_fulfiller(import.connection).is_some();
+                places.push(Place {
+                    library,
+                    library_name: names.get(&library).cloned().unwrap_or_default(),
+                    kind,
+                    connection: import.connection,
+                    connection_name,
+                    open,
+                });
+            }
+        }
+        Ok(places)
     }
 
     /// What a Radarr or Sonarr connection gets, open or not.

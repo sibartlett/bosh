@@ -96,8 +96,9 @@ pub enum BoxSetPart {
     /// A film here the profile may see.
     Here(Uuid),
     /// One the server doesn't have, given only to a profile that sees the
-    /// whole server: the provider's title and year, no picture.
-    Missing { title: String, year: Option<i32> },
+    /// whole server: the provider's id for it, its title and year, no
+    /// picture.
+    Missing { id: String, title: String, year: Option<i32> },
 }
 
 /// A choice to make of a box set's poster or backdrop.
@@ -1034,7 +1035,7 @@ fn ordered_with_dates(set: Uuid, parts: &[PartRow], films: &[Film]) -> Vec<(BoxS
                 let year = year_of(date.as_deref());
                 keyed.push((
                     (date.is_none(), date.unwrap_or_default(), part.position),
-                    BoxSetPart::Missing { title: part.title.clone(), year },
+                    BoxSetPart::Missing { id: part.provider_id.clone(), title: part.title.clone(), year },
                     year,
                 ));
             }

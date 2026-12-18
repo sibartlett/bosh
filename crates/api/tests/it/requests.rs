@@ -260,6 +260,29 @@ async fn an_administrator_sets_where_a_librarys_requests_go() {
 }
 
 #[tokio::test]
+async fn a_profile_is_told_where_its_requests_can_go() {
+    let s = server().await;
+    let options = || async { json(s.send(Method::GET, "/api/v1/requests/options", None).await).await };
+    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [] }), "nowhere yet");
+
+    s.ready().await;
+    let ready = options().await;
+    assert_eq!(ready["may"], true);
+    assert_eq!(
+        ready["libraries"],
+        json!([{ "library": FILMS, "name": "Library", "kind": "movies", "connection": "radarr", "reachable": true }])
+    );
+
+    // A member, only once Wanting is on.
+    s.sign_in(MEMBER);
+    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [] }));
+    s.sign_in(OWNER);
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    s.sign_in(MEMBER);
+    assert_eq!(options().await["may"], true);
+}
+
+#[tokio::test]
 async fn only_profiles_the_wanting_limit_lets_request() {
     let s = server().await;
     s.ready().await;
@@ -301,6 +324,8 @@ async fn requests_are_listed_and_a_member_sees_only_itself_among_who_asked() {
     assert_eq!(made["episodes"], "all");
     assert_eq!(made["state"], "requested");
     assert_eq!(made["by"], json!([OWNER.profile]));
+    assert_eq!(made["names"], json!(["A"]), "who asked, by name");
+    assert_eq!(made["tmdb"], "949");
     assert_eq!(s.fake.movies().len(), 1, "sent to Radarr");
     assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::CONFLICT, json!("already_here")));
 

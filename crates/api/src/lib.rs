@@ -1131,6 +1131,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(automation::receive))
         .routes(routes!(requests::list, requests::request))
         .routes(routes!(requests::remove))
+        .routes(routes!(requests::options))
         .routes(routes!(requests::wanted))
         .routes(routes!(requests::get_import_target, requests::set_import_target, requests::clear_import_target))
         .routes(routes!(play::report))

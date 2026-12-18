@@ -129,7 +129,7 @@ async fn here(state: &AppState, viewer: &Viewer, kind: &str, tmdb: &str) -> Resu
 }
 
 /// What asking TMDB came to, as an answer.
-fn provider_failed(err: &metadata::not_here::NotHereError) -> Response {
+pub(crate) fn provider_failed(err: &metadata::not_here::NotHereError) -> Response {
     use metadata::not_here::NotHereError;
     match err {
         NotHereError::NoProvider => ApiError::new(ErrorCode::Unavailable, "notHere.noTmdb").into_response(),

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use automation::{Ask, Asker, Automation, Hooks, Timings};
 use catalog::{Access, Catalog, ImportTarget, WantListed, WantsFilter};
-use context::Context;
+use context::{Context, ManualClock, SeededRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
 use serde_json::json;
 use servarr::fake::{FakeMovie, FakeSeries, FakeServarr};
@@ -51,6 +51,8 @@ pub(crate) struct Setup {
     pub(crate) fake: FakeServarr,
     pub(crate) connection: Uuid,
     pub(crate) now: i64,
+    /// Automation's clock, which starts at the system's and moves only when told.
+    pub(crate) clock: Arc<ManualClock>,
 }
 
 /// A movies library holding Heat with no copy, sending requests to a
@@ -151,8 +153,11 @@ async fn setup(fake: FakeServarr, integration: &str, library: Uuid) -> Setup {
     let target = ImportTarget { connection, root_folder: None };
     assert!(catalog.set_import_target(library, Some(&target)).await.unwrap());
     let hooks = Hooks::new(context.clone(), db.clone());
+    let clock = Arc::new(ManualClock::new(
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(context.now_ms().try_into().unwrap()),
+    ));
     let automation = Automation::new(
-        context.clone(),
+        Context::new(clock.clone(), Arc::new(SeededRandom::new(5))),
         db.clone(),
         catalog.clone(),
         connections.clone(),
@@ -160,7 +165,7 @@ async fn setup(fake: FakeServarr, integration: &str, library: Uuid) -> Setup {
         hooks,
         Timings::default(),
     );
-    Setup { _dir: dir, db, catalog, automation, connections, fake, connection, now: context.now_ms() }
+    Setup { _dir: dir, db, catalog, automation, connections, fake, connection, now: context.now_ms(), clock }
 }
 
 async fn work(
