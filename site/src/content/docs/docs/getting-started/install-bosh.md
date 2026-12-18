@@ -22,7 +22,8 @@ If someone already runs Bosh for you, ask for their server address and
 
 Keep the server on while you watch. Give Bosh read access to your media
 and a separate folder for its database, settings, artwork and backups.
-Bosh listens on TCP port `2674`.
+Bosh listens on TCP port `2674`. Once you’ve created your owner account,
+[use HTTPS to connect from other devices](/docs/managing-your-server/https/).
 
 Set up Bosh on a trusted network. Keep the setup link private because
 the first person to use it can take control of the server.
@@ -68,6 +69,9 @@ ssh -N -L 2674:127.0.0.1:2674 user@server
 
 Keep the SSH connection open. Follow the setup link in the Docker log to
 [create your owner account](/docs/getting-started/first-library/).
+
+Once you’ve finished setup, you can [run Tailscale alongside Bosh in Docker](/docs/managing-your-server/https/#run-tailscale-in-docker)
+to watch away from home.
 
 ## Synology
 

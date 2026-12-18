@@ -24,8 +24,11 @@ export default defineConfig({
           items: [
             { autogenerate: { directory: "docs/getting-started" } },
             { autogenerate: { directory: "docs/managing-your-household" } },
-            { autogenerate: { directory: "docs/managing-your-server" } },
           ],
+        },
+        {
+          label: "Managing your server",
+          items: [{ autogenerate: { directory: "docs/managing-your-server" } }],
         },
       ],
     }),
