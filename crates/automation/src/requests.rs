@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use automation_api::{Add, Fulfiller, FulfillerError, Kind, Part, Title, TitleId, TitleIds};
-use catalog::{Access, Asked, ImportTarget, NewRequest, RequestRow, Requestable};
+use catalog::{Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestRow, Requestable};
 use uuid::Uuid;
 
 use crate::titles::Prior;
@@ -571,13 +571,14 @@ impl Automation {
         let Some(title) = self.there(connection, fulfiller.title(&title_ids(&work)).await).await? else {
             return Ok(());
         };
-        self.give_back(connection, fulfiller.as_ref(), &title, &request.asked, request.work, Some(request.id)).await
+        let going = Going { asked: &request.asked, work: request.work, leaving: Some(request.id), pending: &[] };
+        self.give_back(connection, fulfiller.as_ref(), &title, going).await
     }
 
-    /// Undoes in Radarr or Sonarr what `asked` of `title` alone asked for,
-    /// once its request is `leaving` or gone: with no other request for
-    /// the title through the connection (`work`'s, or another work's of
-    /// the same title), one a request added with no file yet is taken out,
+    /// Undoes in Radarr or Sonarr what `going` alone asked of `title`,
+    /// once its request is leaving or gone: with no other request for the
+    /// title through the connection (of its work, or another work of the
+    /// same title, or one gone still to be undone), one a request added with no file yet is taken out,
     /// and one it had is given back as it was before any request;
     /// otherwise only what no other request asks for is unmonitored, never
     /// what was monitored before any request. The caller holds the
@@ -587,15 +588,15 @@ impl Automation {
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         title: &Title,
-        asked: &Asked,
-        work: Uuid,
-        leaving: Option<Uuid>,
+        going: Going<'_>,
     ) -> Result<(), RequestError> {
+        let Going { asked, work, leaving, pending } = going;
         let record = crate::titles::get(&self.inner.db, connection, title.id).await?;
         let prior = record.as_ref().map(|r| r.prior.clone()).unwrap_or_else(|| Prior::of(title));
-        // The others still asking for the title through this connection.
-        let mut still = Asked::default();
-        let mut others = false;
+        // The others still asking for the title through this connection,
+        // and those gone that are still to be given back after this one.
+        let mut still = pending.iter().fold(Asked::default(), |still, p| still.with(p));
+        let mut others = !pending.is_empty();
         for other in self.inner.catalog.requests_of_title(connection, title.id, work).await? {
             if Some(other.id) != leaving {
                 still = still.with(&other.asked);
@@ -634,9 +635,10 @@ impl Automation {
     }
 
     /// Releases, through `connection`, the requests that went with their
-    /// profile or library, as removing each would have: the first first,
-    /// stopping at one that can't be now (the service down), to try again
-    /// at the next read.
+    /// profile or library, as removing each would have, the first first;
+    /// those of one title each counting the ones after it as still asking.
+    /// It stops at one that can't be now (the service down), to try again
+    /// at the next read; one the service refuses outright is let go.
     pub(crate) async fn release_gone(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), RequestError> {
         let catalog = &self.inner.catalog;
         let released = catalog.released_requests(connection).await?;
@@ -644,45 +646,72 @@ impl Automation {
             return Ok(());
         }
         let _sending = self.hold(connection).await;
-        // Many at once (a library gone) are looked for in one list of
-        // what the service has, not one call each.
-        let listed = if released.len() > 1 {
-            match fulfiller.titles().await {
-                Ok(listed) => listed,
-                Err(err) => return Err(self.refused(connection, err).await),
+        // Found in one list of what the service has, by the title each was
+        // sent to where that was kept, not one call each.
+        let listed = match fulfiller.titles().await {
+            Ok(listed) => listed,
+            Err(err @ (FulfillerError::Refused | FulfillerError::Unavailable(_))) => {
+                return Err(self.refused(connection, err).await);
             }
-        } else {
-            Vec::new()
+            // Each looked for by its ids instead.
+            Err(err) => {
+                tracing::warn!(%connection, "its titles can't be listed to undo requests gone: {err}");
+                Vec::new()
+            }
         };
-        for gone in released {
-            let ids = TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() };
-            let known = |t: &&Title| match gone.title {
-                Some(id) => t.id == id,
-                None => {
-                    (ids.tmdb.is_some() && t.ids.tmdb == ids.tmdb)
-                        || (ids.tvdb.is_some() && t.ids.tvdb == ids.tvdb)
-                        || (ids.imdb.is_some() && t.ids.imdb == ids.imdb)
+        for (n, gone) in released.iter().enumerate() {
+            match self.release_one(connection, fulfiller, &listed, gone, &released[n + 1..]).await {
+                Ok(()) => {}
+                Err(err @ (RequestError::Invalid { .. } | RequestError::Failed(AutomationError::Fulfiller(_)))) => {
+                    tracing::warn!(%connection, "a request gone with its profile or library can't be undone there: {err}");
                 }
-            };
-            let found = if let Some(title) = listed.iter().find(known) {
-                Some(title.clone())
-            } else if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() {
-                None
-            } else {
-                match fulfiller.title(&ids).await {
-                    Ok(found) => found,
-                    Err(FulfillerError::NotFound) => None,
-                    Err(err) => return Err(self.refused(connection, err).await),
-                }
-            };
-            // Taken out of the service meanwhile, or another title now:
-            // nothing there to give back.
-            if let Some(title) = found.filter(|t| gone.title.is_none_or(|id| id == t.id)) {
-                self.give_back(connection, fulfiller, &title, &gone.asked, gone.work, None).await?;
+                Err(err) => return Err(err),
             }
             catalog.forget_released(gone.id).await?;
         }
         Ok(())
+    }
+
+    /// Gives back `gone` of the title it was sent to, if that's still
+    /// there: one of `listed`, or found by its work's ids.
+    async fn release_one(
+        &self,
+        connection: Uuid,
+        fulfiller: &dyn Fulfiller,
+        listed: &[Title],
+        gone: &ReleasedRequest,
+        after: &[ReleasedRequest],
+    ) -> Result<(), RequestError> {
+        let ids = TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() };
+        let known = |t: &&Title| match gone.title {
+            Some(id) => t.id == id,
+            None => {
+                (ids.tmdb.is_some() && t.ids.tmdb == ids.tmdb)
+                    || (ids.tvdb.is_some() && t.ids.tvdb == ids.tvdb)
+                    || (ids.imdb.is_some() && t.ids.imdb == ids.imdb)
+            }
+        };
+        let found = if let Some(title) = listed.iter().find(known) {
+            Some(title.clone())
+        } else if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() {
+            None
+        } else {
+            match fulfiller.title(&ids).await {
+                Ok(found) => found,
+                Err(FulfillerError::NotFound) => None,
+                Err(err) => return Err(self.refused(connection, err).await),
+            }
+        };
+        // Taken out of the service meanwhile, or another title now:
+        // nothing there to give back.
+        let Some(title) = found.filter(|t| gone.title.is_none_or(|id| id == t.id)) else { return Ok(()) };
+        let pending: Vec<&Asked> = after
+            .iter()
+            .filter(|r| r.title.map_or(r.work == gone.work, |id| id == title.id))
+            .map(|r| &r.asked)
+            .collect();
+        let going = Going { asked: &gone.asked, work: gone.work, leaving: None, pending: &pending };
+        self.give_back(connection, fulfiller, &title, going).await
     }
 
     /// Tells the event stream of `wants`, as they are now.
@@ -712,6 +741,16 @@ impl Automation {
     pub(crate) fn today(&self) -> String {
         self.inner.context.zone().date_at(self.inner.context.now_ms()).to_string()
     }
+}
+
+/// A request given back ([`Automation::give_back`]): what it asked, of
+/// which work; its id while it's `leaving`; and the asks of those gone of
+/// the same title still to be given back after it (`pending`).
+struct Going<'a> {
+    asked: &'a Asked,
+    work: Uuid,
+    leaving: Option<Uuid>,
+    pending: &'a [&'a Asked],
 }
 
 /// Of the libraries that `can` take a request, the one `chosen`, or the

@@ -471,8 +471,9 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         Vec::new()
     };
     let may = may && !libraries.is_empty();
-    let requests = match state.catalog.has_requests(viewer.profile).await {
-        Ok(has) => has,
+    // Only those its limits now let it see count.
+    let requests = match state.catalog.requests_page(Some(viewer.profile), &access, None, 1).await {
+        Ok(some) => !some.is_empty(),
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
     // As not_here::shown tells it, from what's known.

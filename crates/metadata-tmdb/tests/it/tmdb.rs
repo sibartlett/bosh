@@ -258,6 +258,9 @@ async fn popular_is_whats_popular_in_the_language_asked_for() {
     let asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en&region=US";
     assert_eq!(fake.queries("/3/discover/movie"), [asked]);
     assert_eq!(fake.queries("/3/discover/tv"), [asked]);
+    // Norwegian written either way is TMDB's `no`.
+    tmdb.discover_list(DiscoverList::PopularMovies, "nb-NO", Some("NO")).await.unwrap();
+    assert!(fake.queries("/3/discover/movie")[1].contains("with_original_language=no&"));
 }
 
 #[tokio::test]

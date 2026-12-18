@@ -67,7 +67,8 @@ BEGIN
 END;
 
 -- As 20270603000000's, and a request merged into another keeps the
--- earlier of their `coming_since`, and a title either was sent to.
+-- earlier of their `coming_since`, and a title either was sent to through
+-- the same connection.
 DROP TRIGGER requests_work_goes;
 
 CREATE TRIGGER requests_work_goes AFTER DELETE ON works
@@ -88,7 +89,8 @@ BEGIN
                                  SELECT value AS v FROM json_each(COALESCE(requests.seasons, '[]'))
                                  UNION SELECT value FROM json_each(COALESCE(r.seasons, '[]')) ORDER BY 1)) END,
         coming_since = COALESCE(min(requests.coming_since, r.coming_since), requests.coming_since, r.coming_since),
-        title_id = COALESCE(requests.title_id, r.title_id)
+        title_id = CASE WHEN requests.connection_id = r.connection_id THEN COALESCE(requests.title_id, r.title_id)
+                        ELSE requests.title_id END
         FROM requests AS r
         WHERE r.work_id = old.id AND requests.profile_id = r.profile_id AND requests.library_id = r.library_id
           AND requests.work_id = (

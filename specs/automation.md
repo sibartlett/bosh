@@ -155,7 +155,7 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests (`requests`), whose page stays while it does, though it may make no more |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests it sees now (`requests`), whose page stays while it does, though it may make no more |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none, and the whole address (`address`) by the server's own address on the way to the connection's (its address on the network Radarr or Sonarr is on, on the port it listens on), for a service on its own computer, its local network or a shared one (Tailscale's) only, or none where it can't be reached there by one (listening only on its own computer behind a reverse proxy, a service on another network, or in a container's bridge network, where its own address changes when the container is made again, told as [places](ops.md#places-for-addresses) tells it: Docker's default pools and Podman's networks); `POST` makes the key again, and the old address stops working |
@@ -337,9 +337,10 @@ What building phase 7's requests settled, beyond the above:
   added with no file yet is taken out, and only what no other request
   asks for is unmonitored, never what was monitored before any request.
   That happens at its connection's next read, which the deletion
-  prompts; one whose service is down then is undone at a later read.
-  Several at once (a library deleted) are found in one list of the
-  service's titles, not one call each.
+  prompts; one whose service is down then is undone at a later read, and
+  one it refuses outright is let go, with a warning. Each is found by the
+  title it was sent to, in one list of the service's titles; several of
+  one title count those still to be undone as asking.
 - **A work merged** into another takes its requests with it, placed in
   their libraries; a profile's request meeting its own of the other work
   joins it.

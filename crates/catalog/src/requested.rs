@@ -529,16 +529,6 @@ impl Catalog {
         }
     }
 
-    /// Whether `profile` has made a request that's still kept.
-    pub async fn has_requests(&self, profile: Uuid) -> Result<bool, CatalogError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM requests WHERE profile_id = ?1) AS "has!: bool""#,
-            profile
-        )
-        .fetch_one(self.db.read())
-        .await?)
-    }
-
     /// Requests: a profile's, or everyone's (`None`), newest first.
     pub async fn requests(&self, profile: Option<Uuid>) -> Result<Vec<RequestRow>, CatalogError> {
         let rows = sqlx::query_as!(

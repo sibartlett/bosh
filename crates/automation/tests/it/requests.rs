@@ -399,3 +399,46 @@ async fn requests_that_go_with_their_library_spare_others_and_what_was_there_bef
         series[0]["seasons"].as_array().unwrap().iter().map(|s| s["monitored"].as_bool().unwrap()).collect();
     assert_eq!(monitored, [false, true], "only the season that went with its library is unmonitored");
 }
+
+#[tokio::test]
+async fn requests_of_one_title_that_go_together_are_each_taken_back() {
+    let setup = shows().await;
+    // Sonarr has the show already, looking for what's to come.
+    let fulfiller = automation_api::fulfiller_of(setup.connections.get(setup.connection).unwrap().as_ref()).unwrap();
+    let add = automation_api::Add {
+        ids: automation_api::TitleIds { tvdb: Some(81189), ..automation_api::TitleIds::default() },
+        part: automation_api::Part::Coming,
+        search: false,
+        root_folder: None,
+    };
+    fulfiller.add(&add).await.unwrap();
+    setup.automation.request(&asker(SAM), &ask(season_of(1))).await.unwrap();
+    setup.automation.request(&asker(ALEX), &ask(season_of(2))).await.unwrap();
+
+    setup.catalog.remove_library(TV).await.unwrap();
+    setup.automation.read(setup.connection, false).await.unwrap();
+    let series = setup.fake.series();
+    assert_eq!(series.len(), 1, "it was there before any request");
+    assert_eq!(series[0]["monitored"], true, "as it was");
+    let monitored: Vec<bool> =
+        series[0]["seasons"].as_array().unwrap().iter().map(|s| s["monitored"].as_bool().unwrap()).collect();
+    assert_eq!(monitored, [false, false], "neither season asked for is looked for now");
+}
+
+#[tokio::test]
+async fn a_request_gone_is_taken_back_from_the_title_it_was_sent_to() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    // The work's ids corrected since: it's found by the title it went to.
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET value = '950' WHERE work_id = ?1 AND provider = 'tmdb'")
+        .bind(HEAT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM accounts WHERE id = ?1").bind(SAM).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert!(setup.fake.movies().is_empty(), "added by the request, with no file: taken out");
+}
