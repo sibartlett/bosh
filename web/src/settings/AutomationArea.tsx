@@ -467,7 +467,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const tested = found !== null && id !== "";
   // A new one Test kept, until Add: taken back if the page is left without
   // it, or once a Test still asking when it was left answers. Left within
-  // Bosh while Add is asking, it stays unless Add fails.
+  // Bosh, or the browser, while Add is asking, it stays unless Add fails.
   const unfinished = useRef("");
   const left = useRef(false);
   const adding = useRef(false);
@@ -478,12 +478,18 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         .finally(() => void client.invalidateQueries({ queryKey: connectionsQuery.queryKey })),
     [client],
   );
+  // Left: a change answering later doesn't take the page back to Automation.
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (saved) return;
-    left.current = false;
     const leave = (keepalive: boolean) => {
       const made = unfinished.current;
-      if (!made || (adding.current && !keepalive)) return "";
+      if (!made || adding.current) return "";
       unfinished.current = "";
       takeBack(made, keepalive);
       return made;
@@ -508,7 +514,6 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     return () => {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
-      left.current = true;
       leave(false);
     };
   }, [saved, takeBack]);
@@ -680,7 +685,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           <Button
             kind="secondary"
             busy={test.isPending && t("automation.testing")}
-            disabled={address.trim() === "" || (!saved && id === "" && key.trim() === "")}
+            disabled={address.trim() === "" || (!saved && id === "" && key.trim() === "") || save.isPending}
             onClick={() => test.mutate()}
           >
             {t("automation.test")}
@@ -733,10 +738,15 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         )}
         {problem && <Notice tone="problem" alert title={problem} />}
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
-          <Button type="submit" kind="primary" disabled={!tested} busy={save.isPending && t("automation.saving")}>
+          <Button
+            type="submit"
+            kind="primary"
+            disabled={!tested || test.isPending}
+            busy={save.isPending && t("automation.saving")}
+          >
             {saved ? t("automation.save") : t("automation.add", { name })}
           </Button>
-          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending}>
+          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending || save.isPending}>
             {t("automation.cancel")}
           </Button>
           {saved && (

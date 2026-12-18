@@ -57,9 +57,11 @@ impl Listening {
     /// computer's address.
     pub fn toward_service(&self, service: SocketAddr, bridge: bool) -> Option<String> {
         let ip = service.ip();
-        let shared = matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64);
-        let own = || toward(service) == Some(ip);
-        if bridge || !(local(ip, true) || shared || own()) {
+        let shared =
+            |ip: IpAddr| matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64);
+        // This computer's own address, or the shared network's where it's on it.
+        let from = || toward(service);
+        if bridge || !(local(ip, true) || from().is_some_and(|from| from == ip || (shared(ip) && shared(from)))) {
             return None;
         }
         if service.ip().is_loopback() {
@@ -154,9 +156,12 @@ mod tests {
         // A seedbox's Radarr can't reach this network's address.
         let everywhere = Listening { address: "0.0.0.0:2674".parse().unwrap(), loopback: true };
         assert_eq!(everywhere.toward_service("93.184.216.34:7878".parse().unwrap(), false), None);
-        // Tailscale's addresses are a network of its own.
-        let tailscale = "100.101.102.103:7878".parse().unwrap();
-        assert_eq!(everywhere.toward_service(tailscale, false), everywhere.base_url(tailscale));
+        // Tailscale's addresses are a network of their own: given where this
+        // computer is on it.
+        let tailscale: SocketAddr = "100.101.102.103:7878".parse().unwrap();
+        let on_it = toward(tailscale).is_some_and(|from| matches!(from, IpAddr::V4(v4) if v4.octets()[0] == 100));
+        let given = everywhere.toward_service(tailscale, false);
+        assert_eq!(given.is_some(), on_it && everywhere.base_url(tailscale).is_some());
         // In a bridge network, the server's address there changes.
         assert_eq!(everywhere.toward_service("172.18.0.4:7878".parse().unwrap(), true), None);
     }

@@ -511,6 +511,12 @@ impl Casting {
         }
     }
 
+    /// Whether the server runs in Docker's bridge network, as found when it
+    /// started ([`docker_bridge`]).
+    pub fn docker_bridge(&self) -> bool {
+        self.inner.docker_bridge
+    }
+
     pub async fn status(&self) -> Result<Status, CastError> {
         Ok(Status {
             casting: self.casting().await?,

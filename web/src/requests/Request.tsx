@@ -377,12 +377,12 @@ export function RequestState(props: {
   );
 }
 
-/** Request again: the failed request sent again as it was asked. */
 /** Whether Request again is offered: only while the profile may request, as its page stays for the requests it made while it could. */
 export function useMayAskAgain(): boolean {
   return !!useRequestOptions()?.may;
 }
 
+/** Request again: the failed request sent again as it was asked. */
 export function AgainButton({
   request,
   title,

@@ -22,7 +22,7 @@
   color: inherit;
   font: 400 var(--text-base) var(--font-sans);
 }
-.more-menu button:not(.menu-done, :where(form, .menu-aside) *):hover,
+.more-menu button:not(:where(.menu-done, form *, .menu-aside *)):hover,
 .where-default button:hover {
   background: var(--color-well);
 }
