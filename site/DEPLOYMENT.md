@@ -101,5 +101,12 @@ Downloads screens. Pass `--features` to refresh only the Features page screensho
 from the demo. This skips the homepage fixture and the offline client build.
 The full run writes sixteen WebPs and `social.jpg` under `site/public/assets/`.
 
+For the household guides, build the demo with its media as above, then run
+`bun run screenshots --docs` from `site/`. This separate command only uses
+the local demo. It checks why Maya can’t watch *Tears of Steel* and which
+device she can download to. It writes both crops under `site/src/assets/docs/`.
+Add new examples to `guides` in `capture/screenshots.mjs`. Wait for the
+sample result and return the control or section to show in the guide.
+
 Review the screenshots before committing them. The normal site build uses the
 published WebPs. The original install call to action is saved under `site/reference/`.

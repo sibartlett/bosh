@@ -15,9 +15,11 @@ up the other devices on the account.
    it from the Home Screen so Bosh can list it as a download device.
 2. From the main profile, go to **Account → Profiles**, select Maya and
    choose **Can do → Downloads**.
-3. Under **Download on**, choose **Only these devices** and select the
-   tablet. New devices won’t be included. Choose **Any device** to include
-   them or **Off** to prevent downloads.
+3. Choose **Only these devices** and select the tablet. New devices
+   won’t be included. Choose **Any device** to include them or **Off**
+   to prevent downloads.
+
+![Only the iPad running the Bosh app is selected. The iPhones and Swiftfin are unchecked.](../../../../assets/docs/download-permissions.webp)
 
 If the tablet is missing, check that you opened Bosh on it with the
 same account. If downloads are off for everyone on that account, ask an

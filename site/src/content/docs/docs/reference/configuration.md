@@ -1,9 +1,24 @@
 ---
 title: Server configuration
-description: Look up the data folder, network ports and settings Bosh reads at startup.
+description: Choose server defaults and look up the options Bosh reads at startup.
 sidebar:
   order: 1
 ---
+
+## Server defaults
+
+As an administrator, open **Settings → Server**. The **Server name**
+helps people recognize your server when they sign in.
+
+- **Language and country** sets the default language for titles and
+  summaries and the country for age ratings and streaming services.
+  Individual libraries can override these defaults. Changing the language
+  leaves Bosh’s menus in English.
+- **Time zone** determines when the [daily backup](/docs/managing-your-server/backups/)
+  runs. If backups start at the wrong hour, check this setting first.
+- **History** controls how long plays appear in **Activity → History**.
+  Shortening this period can permanently remove older plays for everyone.
+  Check the number of plays before confirming.
 
 ## Data folder
 

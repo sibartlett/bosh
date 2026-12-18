@@ -527,7 +527,9 @@ and balance; numbers that change in place (times, counts) are tabular.
   Notifications (Upkeep) come with their phases. People holds Users alone until Sharing joins it; a group
   of one still reads as a heading over its area, and keeps Users where
   it will stay. Account's side list is the same: Notifications and Your
-  data join it when they're built. An area's title is `heading` size. A
+  data join it when they're built. An area's title is `heading` size. A quiet
+  **Guide** link with an external-link icon follows the title and wraps
+  below it if needed. Keep the primary action separate. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
 - **Settings → Libraries** gives the library name and folder count their

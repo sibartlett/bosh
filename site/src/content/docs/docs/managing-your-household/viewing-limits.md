@@ -43,8 +43,12 @@ In **What Maya sees**, find **Check a title**. On a small screen, choose
 whether Maya can watch it and why.
 
 [Check Maya’s limits in the demo](/demo/account/profiles/demo-jamie).
-Search for _Tears of Steel_. The demo explains why the movie is hidden.
-It’s rated 16+ and Maya’s age limit starts at eight. You can change her
-age limit in this browser. **Reset demo** restores the sample household.
+Search for _Tears of Steel_ and select it. Bosh hides the movie because
+its 16+ rating exceeds Maya’s age limit of eight.
+
+![Check a title shows “Hidden from Maya” and explains which age limit applies.](../../../../assets/docs/check-title.webp)
+
+Try changing Maya’s age limit in the demo and check the movie again.
+**Reset demo** restores the sample household.
 
 On a shared device, [set a PIN on profiles with wider access](/docs/managing-your-household/accounts-and-profiles/#protect-a-profile-with-a-pin).

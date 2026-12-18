@@ -61,6 +61,12 @@ try {
       }
     }
   }
+  const guides = JSON.parse(await readFile("../web/src/settings/guides.json", "utf8"));
+  for (const guide of Object.values(guides)) {
+    const url = new URL(guide, origin + "/docs/");
+    assert(url.origin === origin && docs.includes(url.pathname), guide);
+    links.add(url.href);
+  }
   for (const link of links) {
     const { origin: host, pathname, hash } = new URL(link);
     if (host !== origin || pathname.startsWith("/demo/")) continue;

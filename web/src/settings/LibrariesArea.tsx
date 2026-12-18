@@ -472,7 +472,7 @@ export function LibraryPage({ id }: { id: string | null }) {
   if (id === null) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead area="libraries" title={t("libraries.add")} back={back} />
+        <AreaHead area="libraries" guide="folders" title={t("libraries.add")} back={back} />
         {libraries.data ? (
           <NewLibrary choices={scanKinds(libraries.data)} />
         ) : libraries.error ? (
@@ -494,6 +494,7 @@ export function LibraryPage({ id }: { id: string | null }) {
     <div className="flex flex-col gap-section" aria-busy={detail.isPending || undefined}>
       <AreaHead
         area="libraries"
+        guide="folders"
         title={detail.data?.name ?? t("libraries.library")}
         back={back}
         line={detail.data && !canScan ? t("libraries.lineLater") : t("libraries.line")}

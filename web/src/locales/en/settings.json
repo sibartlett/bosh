@@ -88,7 +88,6 @@
     "checking": "Checking with TMDB…",
     "save": "Save",
     "getKey": "Get a key at themoviedb.org",
-    "newTab": "(opens in a new tab)",
     "remove": "Remove your key…",
     "ask": {
       "title": "Remove your TMDB key?",

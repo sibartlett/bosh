@@ -97,6 +97,10 @@ test("every built area's entry shows, in four groups", async () => {
   await userEvent.click(within(nav).getByRole("link", { name: "Logs" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Logs" })).toBeTruthy();
   expect(at.current).toBe("/settings/logs");
+  const guide = screen.getByRole("link", { name: "Guide (opens in a new tab)" });
+  expect(guide.getAttribute("href")).toBe("https://bosh.media/docs/troubleshooting/logs/");
+  expect(guide.getAttribute("target")).toBe("_blank");
+  expect(guide.getAttribute("rel")).toBe("noopener noreferrer");
 });
 
 test("the server's name saves when it changes; one never set isn't wrong for passing through", async () => {

@@ -13,6 +13,8 @@ and updates.
 DOC6 covers troubleshooting playback, missing titles and connections,
 reading logs, startup configuration, media formats, device compatibility
 and keyboard shortcuts.
+DOC7 links Settings to the relevant guides and uses the demo household
+for [repeatable screenshots](../site/DEPLOYMENT.md#screenshot-refresh).
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in

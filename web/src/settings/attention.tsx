@@ -274,7 +274,13 @@ export function NeedsMatchPage() {
   }
   return (
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
-      <AreaHead area="libraries" title={t("attention.needsMatch")} back={back()} line={t("attention.needsMatchLine")} />
+      <AreaHead
+        area="libraries"
+        guide="match"
+        title={t("attention.needsMatch")}
+        back={back()}
+        line={t("attention.needsMatchLine")}
+      />
       <LibraryTabs />
       {list.error && !list.isFetchNextPageError && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-64 w-full max-w-[52rem]" />}
@@ -829,7 +835,13 @@ export function ProblemsPage() {
   const items = pagesItems(list.data, (file) => file.id);
   return (
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
-      <AreaHead area="libraries" title={t("attention.problems")} back={back()} line={t("attention.problemsLine")} />
+      <AreaHead
+        area="libraries"
+        guide="problems"
+        title={t("attention.problems")}
+        back={back()}
+        line={t("attention.problemsLine")}
+      />
       <LibraryTabs />
       {list.error && !list.isFetchNextPageError && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}

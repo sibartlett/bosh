@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { cx, Field, Icon } from "../ui";
+import guides from "./guides.json";
 import { areaLine, areaName, type AreaId } from "./areas";
 
 /** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
@@ -90,6 +91,7 @@ export function aboutFields(error: unknown): boolean {
 /** An area's heading and its line, with the way back on phones (or to a list). */
 export function AreaHead(props: {
   area: AreaId;
+  guide?: keyof typeof guides;
   title?: string;
   back?: { to: string; label: string };
   line?: ReactNode;
@@ -111,7 +113,19 @@ export function AreaHead(props: {
         {back.label}
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-heading">{props.title ?? areaName(props.area)}</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+          <h1 className="font-display text-heading [overflow-wrap:anywhere]">{props.title ?? areaName(props.area)}</h1>
+          <a
+            href={`https://bosh.media/docs/${guides[props.guide ?? props.area]}`}
+            aria-label={`${t("settings:guide")} ${t("settings:newTab")}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-soft no-underline hover:text-ink hover:underline"
+          >
+            {t("settings:guide")}
+            <Icon name="external" className="size-4" />
+          </a>
+        </div>
         {props.action}
       </div>
       {line && <p className="max-w-[44rem] text-base text-ink-soft">{line}</p>}
