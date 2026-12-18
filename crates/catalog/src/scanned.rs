@@ -750,24 +750,7 @@ impl Catalog {
     pub async fn set_holding(&self, location: Uuid, holding: bool) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        let changed =
-            sqlx::query!("UPDATE locations SET holding = ?2 WHERE id = ?1 AND holding != ?2", location, holding)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
-        if changed > 0 {
-            let works = sqlx::query_scalar!(
-                r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
-                   JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-                   WHERE f.location_id = ?1 AND f.missing_since IS NOT NULL"#,
-                location
-            )
-            .fetch_all(&mut *tx)
-            .await?;
-            for work in works {
-                availability(&mut tx, work, now).await?;
-            }
-        }
+        hold(&mut tx, location, holding, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1072,6 +1055,35 @@ async fn insert_copy(
     Ok(id)
 }
 
+/// Sets whether `location` holds its missing files
+/// ([`Catalog::set_holding`]), counting its works with missing files again
+/// when that changes.
+pub(crate) async fn hold(
+    tx: &mut Transaction<'static, Sqlite>,
+    location: Uuid,
+    holding: bool,
+    now: i64,
+) -> Result<(), CatalogError> {
+    let changed = sqlx::query!("UPDATE locations SET holding = ?2 WHERE id = ?1 AND holding != ?2", location, holding)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    if changed > 0 {
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
+               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               WHERE f.location_id = ?1 AND f.missing_since IS NOT NULL"#,
+            location
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        for work in works {
+            availability(tx, work, now).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn works_of_file(tx: &mut Transaction<'static, Sqlite>, file: Uuid) -> Result<Vec<Uuid>, CatalogError> {
     Ok(sqlx::query_scalar!(
         r#"SELECT DISTINCT c.work_id AS "w!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE p.file_id = ?1"#,
@@ -1224,9 +1236,7 @@ async fn availability_of(
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
-                                 JOIN locations hl ON hl.id = hf.location_id
-                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)
+                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
                   MIN(added) AS "added!: i64"
@@ -1273,9 +1283,7 @@ async fn availability_of(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (
              SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
              JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1
-               AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
-                               JOIN locations hl ON hl.id = hf.location_id
-                               WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0))
+               AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
            AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work
     )

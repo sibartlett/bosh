@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT e.id AS \"id!: Uuid\", COALESCE(n.season, s.\"index\") AS \"season?: i64\",\n                      COALESCE(n.number, e.\"index\") AS \"number?: f64\", e.date,\n                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id\n                        AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id\n                                        JOIN locations hl ON hl.id = hf.location_id\n                                        WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0))\n                        AS \"here!: bool\"\n               FROM works e\n               LEFT JOIN episode_numbers n ON n.work_id = e.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'\n               WHERE e.root_id = ?1 AND e.kind = 'episode'",
+  "query": "SELECT e.id AS \"id!: Uuid\", COALESCE(n.season, s.\"index\") AS \"season?: i64\",\n                      COALESCE(n.number, e.\"index\") AS \"number?: f64\", e.date,\n                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id\n                        AND c.id NOT IN (SELECT copy_id FROM hidden_copies))\n                        AS \"here!: bool\"\n               FROM works e\n               LEFT JOIN episode_numbers n ON n.work_id = e.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'\n               WHERE e.root_id = ?1 AND e.kind = 'episode'",
   "describe": {
     "columns": [
       {
@@ -23,7 +23,7 @@
       {
         "name": "number?: f64",
         "ordinal": 2,
-        "type_info": "Integer",
+        "type_info": "Float",
         "origin": "Expression"
       },
       {
@@ -55,5 +55,5 @@
       false
     ]
   },
-  "hash": "7574208d0b496fbca548ed75055876035a56dc4bbf961e6f0f9831c648f0ecfc"
+  "hash": "5b3da39488eaa674decfaaf4506b2c0c9d751ce9b0ac1e4136f13dad980ebed7"
 }

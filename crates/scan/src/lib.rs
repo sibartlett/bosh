@@ -817,9 +817,15 @@ impl Scanner {
         // Whether so many are missing that they're held, as far as is known
         // now (a file written again in a missing one's place may still take
         // it, below): before they're marked, so held files never hide.
-        let absent = missing.iter().filter(|id| !replaced.contains(id)).count()
-            + known.iter().filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id)).count();
-        self.catalog.set_holding(location, holds(absent, known.len())).await?;
+        // Those found missing now, and those missing before and still.
+        let absent = |replaced: &HashSet<Uuid>| {
+            missing.iter().filter(|id| !replaced.contains(id)).count()
+                + known
+                    .iter()
+                    .filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id))
+                    .count()
+        };
+        self.catalog.set_holding(location, holds(absent(&replaced), known.len())).await?;
         self.catalog.files_missing(&missing).await?;
         self.catalog.files_returned(&returned).await?;
         scanned.moved = moved.len();
@@ -1092,9 +1098,7 @@ impl Scanner {
             }
             scanned.settling += settling.len();
         }
-        let still_missing =
-            known.iter().filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id)).count();
-        let absent = scanned.missing + still_missing;
+        let absent = absent(&replaced);
         let holding = holds(absent, known.len());
         self.catalog.set_holding(location, holding).await?;
         if holding {

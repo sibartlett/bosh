@@ -188,8 +188,7 @@ impl LocationInfo {
         scan_queued: Option<bool>,
     ) -> Self {
         let watched = state.scans.get().is_some_and(|(_, watcher)| watcher.is_watched(location.id));
-        let scanning =
-            state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location.id));
+        let scanning = scanning(state, location.id);
         let walk = if watched { scan::watch::WALK_WATCHED } else { scan::watch::WALK_UNWATCHED };
         Self {
             id: location.id,
@@ -320,8 +319,7 @@ pub(crate) async fn send_scans_queued(
 /// Sends `scan_queued` for `location`, as its scan is in the queue now,
 /// and returns what the queue said; `if_queued`, only once it says one is.
 async fn tell_scan_queued(state: &AppState, location: Uuid, if_queued: bool) -> Option<bool> {
-    let scanning =
-        state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location));
+    let scanning = scanning(state, location);
     let queued =
         if scanning { Some(true) } else { scans_queued(state, &[location]).await.map(|q| q.contains(&location)) };
     if if_queued && queued != Some(true) {
@@ -1296,7 +1294,7 @@ pub(crate) async fn forget_location(
     };
     // A scan running holds the files it knows: they're forgotten once it's
     // done, if the folder is still offline then.
-    if state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location)) {
+    if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
     match state.catalog.forget_location(id, location).await {
@@ -1347,7 +1345,7 @@ pub(crate) async fn forget_missing(
     let Ok(Path((id, location))) = ids else {
         return ApiError::not_found().into_response();
     };
-    if state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location)) {
+    if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
     match state.catalog.forget_missing(id, location).await {
@@ -1847,6 +1845,11 @@ pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewe
         ));
     }
     Ok(viewer)
+}
+
+/// Whether a scan is checking `location` now.
+pub(crate) fn scanning(state: &AppState, location: Uuid) -> bool {
+    state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location))
 }
 
 /// An administrator's profile, for what an administrator does outside

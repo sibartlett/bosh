@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"copy!: Uuid\", c.edition, c.edition_key, c.duration AS \"copy_duration?: i64\",\n                      c.added AS \"added!: i64\", f.id AS \"file!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.path, f.size, l.reachable AS \"location_reachable!: bool\", f.missing_since,\n                      f.container, f.width, f.height, f.probe, p.start, p.\"end\" AS \"end_at\", f.sidecars\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1\n                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id\n                                 JOIN locations hl ON hl.id = hf.location_id\n                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)\n                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id\n                                                JOIN locations m ON m.id = g.location_id\n                                                WHERE q.copy_id = c.id\n                                                  AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))\n               ORDER BY c.added DESC, c.id DESC, p.position",
+  "query": "SELECT c.id AS \"copy!: Uuid\", c.edition, c.edition_key, c.duration AS \"copy_duration?: i64\",\n                      c.added AS \"added!: i64\", f.id AS \"file!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.path, f.size, l.reachable AS \"location_reachable!: bool\", f.missing_since,\n                      f.container, f.width, f.height, f.probe, p.start, p.\"end\" AS \"end_at\", f.sidecars\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n               JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1\n                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)\n                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id\n                                                JOIN locations m ON m.id = g.location_id\n                                                WHERE q.copy_id = c.id\n                                                  AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))\n               ORDER BY c.added DESC, c.id DESC, p.position",
   "describe": {
     "columns": [
       {
@@ -238,5 +238,5 @@
       false
     ]
   },
-  "hash": "d0e55778137340c2993155f80410420384688fb33afdc19b573fda1502cc15a5"
+  "hash": "c1b3e1e6288de1c1a513a3fe4a184e81c389539e16d7418df83f3310d2dad0d6"
 }

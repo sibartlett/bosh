@@ -381,6 +381,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       refresh();
       void client.invalidateQueries({ queryKey: ["home"] });
       void client.invalidateQueries({ queryKey: ["work"] });
+      void client.invalidateQueries({ queryKey: ["show"] });
       say(
         t("libraries.held.said", { files: t("libraries.files", { count: answer.files, shown: count(answer.files) }) }),
       );

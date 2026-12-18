@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since, l.holding AS \"holding!: bool\",\n                      (SELECT COUNT(*) FROM files f WHERE f.location_id = l.id AND f.missing_since IS NULL)\n                          AS \"files!: i64\",\n                      (SELECT COUNT(*) FROM files f WHERE f.location_id = l.id AND f.missing_since IS NOT NULL)\n                          AS \"missing!: i64\"\n               FROM locations l WHERE l.library_id = ?1 ORDER BY l.position",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since, l.holding AS \"holding!: bool\",\n                      COUNT(f.id) - COUNT(f.missing_since) AS \"files!: i64\", COUNT(f.missing_since) AS \"missing!: i64\"\n               FROM locations l LEFT JOIN files f ON f.location_id = l.id\n               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position",
   "describe": {
     "columns": [
       {
@@ -72,5 +72,5 @@
       false
     ]
   },
-  "hash": "ca83f7ebf3a76f230b7c8c31d3b228c7fef3fd272a21b80c08b495ddf3737ee8"
+  "hash": "7978e562066c4729749ee406e6f846740929344238d85bd659c2f1eecb9f85c7"
 }

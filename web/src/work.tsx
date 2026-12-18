@@ -61,7 +61,7 @@ import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Announcer, useSay } from "./settings/common";
 import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
-import { FromTheStart, PlayButton } from "./play";
+import { FromTheStart, PlayButton, whyNot } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { useSetCurrentLibrary } from "./shell";
 import { languageName } from "./names";
@@ -680,6 +680,13 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
   ];
 }
 
+/** What the playback line says when no copy plays, by why not. */
+const everyCopyWords = {
+  missing: "plays.everyCopyMissing",
+  offline: "plays.everyCopyOffline",
+  mixed: "plays.noCopyPlays",
+} as const;
+
 /**
  * The playback line (DESIGN.md#hero-and-banner): "1080p · English 5.1 ·
  * Subtitles off", opening How it plays below it.
@@ -729,11 +736,7 @@ export function PlaybackLine(props: {
   const offlineWords = !admin
     ? null
     : work.copies.length > 1 && work.copies.every((c) => !c.available)
-      ? work.copies.every((c) => c.unavailable === "missing")
-        ? t("plays.everyCopyMissing")
-        : work.copies.every((c) => c.unavailable !== "missing")
-          ? t("plays.everyCopyOffline")
-          : t("plays.noCopyPlays")
+      ? t(everyCopyWords[whyNot(work.copies)])
       : !copy.available
         ? [copy.unavailable === "missing" ? t("plays.missing") : t("plays.offline"), others].filter(Boolean).join("; ")
         : others;
@@ -1349,8 +1352,8 @@ export function MoreMenu(props: {
   const target = useQueueTarget();
   const queueable = target && (work.kind === "movie" || work.kind === "episode") && work.available;
   const lists = useWorkListItems({ work, admin: props.admin, trigger, menuOpen: open });
-  // Its files that can't play, a show's episodes' too: an administrator may forget them.
-  const unplayable = useUnplayable(work.id, props.admin);
+  // Its files that can't play, a show's episodes' too, read once More opens: an administrator may forget them.
+  const unplayable = useUnplayable(work.id, props.admin && open);
   const cantPlay = unplayable.missing + unplayable.offline;
   const [forgetting, setForgetting] = useState(false);
   return (

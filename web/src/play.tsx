@@ -438,31 +438,30 @@ export function FromTheStart(props: {
   );
 }
 
-/** The folders out of reach that a work's copies are in, each once. */
-export function offlineFolders(copies: readonly CopyInfo[], folders: readonly Folder[]): Folder[] {
+/** The folders that a work's files `pick` takes are in, each once. */
+function foldersOf(
+  copies: readonly CopyInfo[],
+  folders: readonly Folder[],
+  pick: (file: NonNullable<CopyInfo["files"]>[number], folder: Folder) => boolean,
+): Folder[] {
   const found = new Map<string, Folder>();
   for (const copy of copies) {
-    if (copy.available) continue;
     for (const file of copy.files ?? []) {
-      if (file.available) continue;
       const folder = folderOf(file.path, folders);
-      if (folder && !folder.reachable) found.set(folder.id, folder);
+      if (folder && pick(file, folder)) found.set(folder.id, folder);
     }
   }
   return [...found.values()];
 }
 
+/** The folders out of reach that a work's copies are in, each once. */
+export function offlineFolders(copies: readonly CopyInfo[], folders: readonly Folder[]): Folder[] {
+  return foldersOf(copies, folders, (file, folder) => !file.available && !folder.reachable);
+}
+
 /** The folders that a work's missing files were in, each once. */
 export function missingFolders(copies: readonly CopyInfo[], folders: readonly Folder[]): Folder[] {
-  const found = new Map<string, Folder>();
-  for (const copy of copies) {
-    for (const file of copy.files ?? []) {
-      if (file.unavailable !== "missing") continue;
-      const folder = folderOf(file.path, folders);
-      if (folder) found.set(folder.id, folder);
-    }
-  }
-  return [...found.values()];
+  return foldersOf(copies, folders, (file) => file.unavailable === "missing");
 }
 
 /**

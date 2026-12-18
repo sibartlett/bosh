@@ -153,6 +153,20 @@ pub struct PartToPlay {
     pub subtitles: Vec<crate::SubtitleSidecar>,
 }
 
+impl PartToPlay {
+    /// Why it can't be read now, if it can't: it's missing, else its
+    /// location is offline.
+    pub fn unplayable(&self) -> Option<Unplayable> {
+        if self.missing {
+            Some(Unplayable::Missing)
+        } else if self.reachable {
+            None
+        } else {
+            Some(Unplayable::Offline)
+        }
+    }
+}
+
 /// Where a profile was in a work's edition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
@@ -326,9 +340,7 @@ impl Catalog {
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
-                                 JOIN locations hl ON hl.id = hf.location_id
-                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)
+                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                 JOIN locations m ON m.id = g.location_id
                                                 WHERE q.copy_id = c.id

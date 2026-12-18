@@ -983,13 +983,7 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
         path: format!("{root}/{}", part.path),
         size: part.size,
         available: part.reachable,
-        unavailable: if part.missing {
-            Some(Unavailable::Missing)
-        } else if part.reachable {
-            None
-        } else {
-            Some(Unavailable::Offline)
-        },
+        unavailable: part.unplayable().map(Into::into),
         container: part.container.clone(),
         video_codec: video.as_ref().and_then(|v| v.get("codec")?.as_str().map(str::to_owned)),
         width: part.width,

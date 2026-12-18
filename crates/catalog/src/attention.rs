@@ -138,8 +138,14 @@ pub struct UnplayableFiles {
     pub offline: i64,
     /// The title's files that play now, which stay.
     pub playable: i64,
-    /// The locations they're in, and those locations' libraries.
-    pub locations: Vec<Uuid>,
+}
+
+/// What [`Catalog::forget_unplayable`] forgot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForgotUnplayable {
+    /// How many files went.
+    pub files: u64,
+    /// The libraries they were in.
     pub libraries: Vec<Uuid>,
 }
 
@@ -376,11 +382,9 @@ impl Catalog {
     pub async fn location_facts(&self, library: Uuid) -> Result<Vec<LocationFacts>, CatalogError> {
         Ok(sqlx::query!(
             r#"SELECT l.id AS "id!: Uuid", l.scanned_at, l.offline_since, l.holding AS "holding!: bool",
-                      (SELECT COUNT(*) FROM files f WHERE f.location_id = l.id AND f.missing_since IS NULL)
-                          AS "files!: i64",
-                      (SELECT COUNT(*) FROM files f WHERE f.location_id = l.id AND f.missing_since IS NOT NULL)
-                          AS "missing!: i64"
-               FROM locations l WHERE l.library_id = ?1 ORDER BY l.position"#,
+                      COUNT(f.id) - COUNT(f.missing_since) AS "files!: i64", COUNT(f.missing_since) AS "missing!: i64"
+               FROM locations l LEFT JOIN files f ON f.location_id = l.id
+               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position"#,
             library
         )
         .fetch_all(self.db.read())
@@ -461,18 +465,7 @@ impl Catalog {
         let forgotten = forget_files(&mut tx, &self.context, &files, now).await?;
         // Nothing missing is held now: a disc kept beside its stack's
         // other parts is hidden with its copy, as a missing file is.
-        sqlx::query!("UPDATE locations SET holding = 0 WHERE id = ?1", location).execute(&mut *tx).await?;
-        let works = sqlx::query_scalar!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
-               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-               WHERE f.location_id = ?1 AND f.missing_since IS NOT NULL"#,
-            location
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        for work in works {
-            availability(&mut tx, work, now).await?;
-        }
+        crate::scanned::hold(&mut tx, location, false, now).await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -491,12 +484,6 @@ impl Catalog {
                 found.missing += 1;
             } else {
                 found.offline += 1;
-            }
-            if !found.locations.contains(&file.location) {
-                found.locations.push(file.location);
-            }
-            if !found.libraries.contains(&file.library) {
-                found.libraries.push(file.library);
             }
         }
         let libraries = access.libraries_json();
@@ -519,24 +506,33 @@ impl Catalog {
     /// files of `work` that can't play are gone for good, offline ones
     /// among them. Nothing on disk is touched, and files that play stay.
     /// Copies left with no file go, and their works as
-    /// catalog.md#when-works-go says. How many files went.
-    pub async fn forget_unplayable(&self, access: &Access, work: Uuid) -> Result<u64, CatalogError> {
+    /// catalog.md#when-works-go says. `None`, forgetting nothing, while one
+    /// of their locations is `busy` being scanned.
+    pub async fn forget_unplayable(
+        &self,
+        access: &Access,
+        work: Uuid,
+        busy: impl Fn(Uuid) -> bool,
+    ) -> Result<Option<ForgotUnplayable>, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let files = unplayable_in(&mut tx, access, work).await?;
+        if files.iter().any(|f| busy(f.location)) {
+            return Ok(None);
+        }
         let ids: Vec<Uuid> = files.iter().map(|f| f.id).collect();
         let forgotten = forget_files(&mut tx, &self.context, &ids, now).await?;
+        let mut libraries: Vec<Uuid> = files.iter().map(|f| f.library).collect();
+        libraries.sort_unstable();
+        libraries.dedup();
         if forgotten > 0 {
             let seq = next_seq(&mut tx).await?;
-            let mut libraries: Vec<Uuid> = files.iter().map(|f| f.library).collect();
-            libraries.sort_unstable();
-            libraries.dedup();
-            for library in libraries {
+            for &library in &libraries {
                 sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
             }
         }
         tx.commit().await?;
-        Ok(forgotten)
+        Ok(Some(ForgotUnplayable { files: forgotten, libraries }))
     }
 
     /// How far `library`'s files of works `access` sees have got through

@@ -1153,7 +1153,7 @@ pub(crate) async fn unplayable(
     let Ok(Path(work)) = id else {
         return ApiError::not_found().into_response();
     };
-    let access = take!(seen(&state, &viewer, work).await);
+    let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
     match state.catalog.unplayable_files(&access, work).await {
         Ok(found) => Json(UnplayableInfo { missing: found.missing, offline: found.offline, playable: found.playable })
             .into_response(),
@@ -1190,38 +1190,19 @@ pub(crate) async fn forget(
     let Ok(Path(work)) = id else {
         return ApiError::not_found().into_response();
     };
-    let access = take!(seen(&state, &viewer, work).await);
-    let found = match state.catalog.unplayable_files(&access, work).await {
-        Ok(found) => found,
-        Err(err) => return internal(&err),
-    };
+    let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
     // A scan running holds the files it knows: they're forgotten once it's
     // done, if they still can't play then.
-    if state
-        .scans
-        .get()
-        .is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| found.locations.contains(&p.location)))
+    match state.catalog.forget_unplayable(&access, work, |location| crate::libraries::scanning(&state, location)).await
     {
-        return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
-    }
-    match state.catalog.forget_unplayable(&access, work).await {
-        Ok(files) => {
-            for &library in &found.libraries {
+        Ok(Some(forgot)) => {
+            for &library in &forgot.libraries {
                 publish(&state, library);
             }
-            Json(crate::libraries::Forgotten { files }).into_response()
+            Json(crate::libraries::Forgotten { files: forgot.files }).into_response()
         }
+        Ok(None) => ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response(),
         Err(err) => internal(&err),
-    }
-}
-
-/// What `viewer` sees, if it sees `work`: else 404, as if there were none.
-async fn seen(state: &AppState, viewer: &crate::Viewer, work: Uuid) -> Result<catalog::Access, Box<Response>> {
-    let effective = crate::profile_limits::effective(state, viewer).await?;
-    match state.catalog.work_to_play(&effective.access, work).await {
-        Ok(Some(_)) => Ok(effective.access),
-        Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
-        Err(err) => Err(Box::new(internal(&err))),
     }
 }
 

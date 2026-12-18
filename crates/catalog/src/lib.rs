@@ -63,8 +63,8 @@ pub use artwork::{
     Later, Picture, SHOWN_FIRST, ToFetch, Toneless, fetch_again_after,
 };
 pub use attention::{
-    LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, ProblemPlace, RetryProbe,
-    UnplayableFiles, WAITING_AT_MOST, Waiting, WaitingList,
+    ForgotUnplayable, LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, ProblemPlace,
+    RetryProbe, UnplayableFiles, WAITING_AT_MOST, Waiting, WaitingList,
 };
 pub use box_sets::{
     BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetArt,
