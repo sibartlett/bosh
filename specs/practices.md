@@ -318,6 +318,13 @@ transcoder and the web app it embeds:
   Windows; Windows installers for x86-64 and ARM64;
   the Synology package; Docker images tagged `:1.3.2`, `:1.3`, `:1`,
   `:latest`, and `:beta` for pre-releases.
+- **Built** with the release profile, which leaves out the debug info but
+  keeps the symbol table, so the files stay a fraction of the size: a
+  panic in the server's log names its file and line, and its backtrace
+  the functions that weren't inlined. That holds for CI's Linux and
+  macOS builds; Windows keeps the names in a PDB, which the archive
+  doesn't carry, and a Mac's cross-build of Linux (`BOSH_ZIGBUILD`)
+  strips them too.
 - **Signed**: the Windows installer with a code-signing certificate, the
   archives with checksums and a signature people can check, and the
   Docker images with provenance.
