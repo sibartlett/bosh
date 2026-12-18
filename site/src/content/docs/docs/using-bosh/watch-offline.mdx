@@ -1,6 +1,6 @@
 ---
 title: Watch offline
-description: Keep a movie or a few episodes on your phone or tablet for the trip.
+description: Download a movie or a few episodes before you travel.
 ---
 
 import { Aside, Steps } from "@astrojs/starlight/components";
@@ -8,42 +8,58 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 ## Before you start
 
 <Aside title="Downloads need a secure connection">
-  Open Bosh over HTTPS, even on your home network. If you connect to your server over plain HTTP from another device,
-  you won’t see the **Download** button or the **Downloads** page.
+  Check that your Bosh address starts with `https://`, even on your home Wi-Fi. If it starts with `http://`, you won’t
+  see **Download** or the **Downloads** page.
 </Aside>
 
 On an iPhone or iPad, [install the Bosh web app](/docs/using-bosh/install-the-web-app/)
-and open it from the Home Screen. On other supported devices, installing
-the app is recommended but optional.
+and open it from the Home Screen. On other supported devices, installation is optional.
 
-Open Bosh on the device you’ll take with you and choose your profile while
-you’re connected to your server.
+While connected to the server, open Bosh on the device you’ll take with you.
+Choose a profile with permission to download to that device.
 
-You need permission to download on that device. To start a download from
-your computer, you also need permission to send downloads to other devices.
+## Download on this device
+
+<Steps>
+
+1. Choose **Download** on a movie or tap the download icon beside an episode.
+2. Pick a size. Under **For**, make sure **This device** is selected.
+3. Choose **Download** and leave Bosh open until the download finishes.
+
+</Steps>
 
 ## Send a movie to a tablet
+
+You can also start the download from your computer if your profile has
+permission to send downloads to other devices.
 
 <Steps>
 
 1. On your computer, open the movie in Bosh and choose **Download**.
-2. If the movie is already on another device, choose **Download to another device**.
-3. Choose a size. Under **For**, check that the tablet is selected, then choose **Download**.
+   If the movie is already queued or downloaded elsewhere, select its status and choose **Download to another device**.
+2. Pick a size. Under **For**, make sure your tablet is selected, then choose **Download**.
+3. On the tablet, open Bosh and stay connected to your server.
 
 </Steps>
 
 ![Tears of Steel queued on the server for an iPad at 1080p.](/assets/preview-features-download.webp)
 
-<Aside title="Queued means it’s still on the server">
-  Open Bosh on the tablet while it can reach your server. Leave the app open until the download finishes.
-</Aside>
+**Queued** means the server hasn’t sent the movie yet. Leave Bosh open
+on the tablet until the movie shows **Downloaded**.
 
-[Try it in the demo](/demo/works/tears-of-steel). The demo simulates downloads.
+[Open _Tears of Steel_ in the demo](/demo/works/tears-of-steel) and select
+**Queued for iPad** to see the download details. The demo simulates downloads.
 
 ## Find your downloads
 
-On the tablet, open **Downloads** and choose **This device**. If you see
-**Needs room**, remove an older download to free up space and try again.
+On the device you’ll use offline, open **Downloads → This device**.
+If you see **Needs room**, remove an older download to free up space and try again.
 
-Before leaving, disconnect from the network, open Bosh and play the movie
-from **Downloads**. Reconnect when you’re done checking.
+Before you leave, disconnect from the network and reopen Bosh. You’ll see
+**Downloads** for the last profile you used. Play a movie or episode to
+check that it works offline.
+
+If your profile has a time limit, **Downloads** shows how long you can
+watch offline. Open Bosh while connected to your server to reset the timer.
+
+Stay signed in. Signing out removes your account’s downloads from that browser or app.
