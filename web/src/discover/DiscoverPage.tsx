@@ -9,7 +9,7 @@ import { Link } from "react-router";
 import { PosterCard, Shelf, ShelfSkeleton } from "../browse";
 import { NotHereCardView } from "../requests/NotHere";
 import { EmptyState, Icon, Problem, Stale, usePageTitle } from "../ui";
-import { discoverQuery, type DiscoverCard, type DiscoverRow } from "./data";
+import { discoverQuery, useShownFromPage, type DiscoverCard, type DiscoverRow } from "./data";
 
 /** The row kinds this client draws. */
 const known = new Set<string>([
@@ -27,8 +27,9 @@ export function DiscoverPage() {
   const { t } = useTranslation("shell");
   usePageTitle(t("discover"));
   const page = useQuery(discoverQuery);
+  useShownFromPage(page.data?.rows);
   if (page.error && !page.data) return <Problem error={page.error} retry={() => void page.refetch()} />;
-  const rows = page.data?.rows.filter((row) => known.has(row.kind) && row.items.length > 0);
+  const rows = page.data?.rows.filter((row) => known.has(row.kind));
   return (
     <div className="library discover">
       <div className="library-head">

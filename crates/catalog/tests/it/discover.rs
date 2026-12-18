@@ -189,7 +189,7 @@ async fn server() -> (Fixture, Vec<Uuid>) {
     let mut upcoming = titles("movie", 301..=306, "2026-12-20");
     upcoming.push(title("movie", 307, "2026-11-01"));
     let lists = DiscoverLists { trending, popular: titles("movie", 201..=206, "2024-01-01"), upcoming };
-    f.catalog.work_out_discover(Fetched::Lists(lists)).await.unwrap();
+    f.catalog.work_out_discover(Fetched::Lists(lists), true).await.unwrap();
     (f, films)
 }
 
@@ -201,8 +201,8 @@ async fn tmdbs_rows_mix_whats_here_with_what_isnt_in_its_order() {
         kinds(&rows),
         [
             DiscoverKind::Trending,
-            DiscoverKind::Coming,
-            DiscoverKind::TopRated,
+            DiscoverKind::ComingSoon,
+            DiscoverKind::HighlyRated,
             DiscoverKind::Popular,
             DiscoverKind::Genre,
             DiscoverKind::Studio,
@@ -233,7 +233,7 @@ async fn with_requests_off_only_whats_here_shows_and_the_libraries_lead() {
     let (f, _) = server().await;
     let rows = f.rows(&Access::everything(), false).await;
     // Trending cut to what's here holds three: too few for a row.
-    assert_eq!(kinds(&rows), [DiscoverKind::TopRated, DiscoverKind::Genre, DiscoverKind::Studio]);
+    assert_eq!(kinds(&rows), [DiscoverKind::HighlyRated, DiscoverKind::Genre, DiscoverKind::Studio]);
     assert!(rows.iter().flat_map(|r| &r.entries).all(|e| matches!(e, DiscoverEntry::Work(_))));
 }
 
@@ -277,16 +277,16 @@ async fn because_you_watched_follows_tmdbs_recommendations_then_more_like_this()
     .await;
     f.catalog.keep_titles(&[title("movie", 401, "2020-01-01")]).await.unwrap();
     let rows = f.rows(&Access::everything(), true).await;
-    let because = rows.iter().find(|r| r.kind == DiscoverKind::Because).unwrap();
+    let because = rows.iter().find(|r| r.kind == DiscoverKind::BecauseYouWatched).unwrap();
     assert_eq!(because.name.as_deref(), Some("Film 1"));
     assert_eq!(because.work, Some(films[0]));
     let titles = shown(because);
     assert_eq!(titles[..2], ["tmdb:401".to_owned(), films[4].to_string()]);
     assert!(!titles.contains(&films[0].to_string()), "never the work itself");
-    assert_eq!(kinds(&rows)[1], DiscoverKind::Because);
+    assert_eq!(kinds(&rows)[1], DiscoverKind::BecauseYouWatched);
     // Requests off: only what's here, and still first.
     let rows = f.rows(&Access::everything(), false).await;
-    assert_eq!(kinds(&rows)[0], DiscoverKind::Because);
+    assert_eq!(kinds(&rows)[0], DiscoverKind::BecauseYouWatched);
     assert!(!shown(&rows[0]).contains(&"tmdb:401".to_owned()));
 }
 
@@ -314,7 +314,7 @@ async fn coming_soon_has_the_next_episodes_of_shows_followed() {
     )
     .await;
     let rows = f.rows(&Access::everything(), true).await;
-    let coming = rows.iter().find(|r| r.kind == DiscoverKind::Coming).unwrap();
+    let coming = rows.iter().find(|r| r.kind == DiscoverKind::ComingSoon).unwrap();
     assert!(!shown(coming).contains(&show.to_string()), "not followed");
     // In My List, it's followed.
     let listed = f.now_ms();
@@ -324,7 +324,7 @@ async fn coming_soon_has_the_next_episodes_of_shows_followed() {
     )
     .await;
     let rows = f.rows(&Access::everything(), true).await;
-    let coming = rows.iter().find(|r| r.kind == DiscoverKind::Coming).unwrap();
+    let coming = rows.iter().find(|r| r.kind == DiscoverKind::ComingSoon).unwrap();
     assert_eq!(shown(coming)[0], show.to_string(), "its episode is the soonest");
 }
 
@@ -332,11 +332,11 @@ async fn coming_soon_has_the_next_episodes_of_shows_followed() {
 async fn the_lists_are_worked_out_daily_and_kept_while_tmdb_fails() {
     let (f, films) = server().await;
     let due = f.catalog.discover_due().await.unwrap();
-    assert!(!due.never && !due.work_out && !due.fetch);
+    assert!(!due.work_out && !due.fetch);
     f.clock.advance(Duration::from_millis(u64::try_from(DISCOVER_EVERY_MS).unwrap()));
     let due = f.catalog.discover_due().await.unwrap();
     assert!(due.work_out && due.fetch);
-    f.catalog.work_out_discover(Fetched::Failed).await.unwrap();
+    f.catalog.work_out_discover(Fetched::Failed, true).await.unwrap();
     let due = f.catalog.discover_due().await.unwrap();
     assert!(!due.work_out && !due.fetch, "asked again in an hour");
     let rows = f.rows(&Access::everything(), true).await;
@@ -349,10 +349,12 @@ async fn the_lists_are_worked_out_daily_and_kept_while_tmdb_fails() {
 async fn a_fresh_server_is_due() {
     let f = fixture().await;
     let due = f.catalog.discover_due().await.unwrap();
-    assert!(due.never && due.work_out && due.fetch);
-    f.catalog.work_out_discover(Fetched::Failed).await.unwrap();
+    assert!(due.work_out && due.fetch);
+    f.catalog.work_out_discover(Fetched::Failed, true).await.unwrap();
     assert!(f.rows(&Access::everything(), true).await.is_empty());
-    assert!(!f.catalog.discover_due().await.unwrap().never);
+    let due = f.catalog.discover_due().await.unwrap();
+    assert!(due.work_out, "libraries' lists holding nothing are worked out again at the next look");
+    assert!(!due.fetch, "TMDB is asked again in an hour");
 }
 
 #[tokio::test]

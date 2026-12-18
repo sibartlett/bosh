@@ -1,13 +1,11 @@
 //! Discover (catalog.md#discover, web.md#requests-and-the-calendar): rows
 //! for finding something to watch, composed by the server for the signed-in
 //! profile, here and, for a profile shown titles that aren't here, beyond.
-//! Which titles each row may hold is worked out once a day, as the first
-//! visit after a day asks, in the background; the profile's Access is
-//! applied on every visit. None of this reaches the Jellyfin-compatible
-//! API.
+//! Which titles each row may hold is worked out once a day, by a job
+//! (`metadata::discover`); the profile's Access is applied on every visit.
+//! None of this reaches the Jellyfin-compatible API.
 
-use std::collections::HashMap;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
 
 use axum::Json;
 use axum::extract::State;
@@ -24,10 +22,6 @@ use crate::libraries::WorkInfo;
 use crate::not_here::NotHereCard;
 use crate::works::internal;
 use crate::{AppState, Viewer};
-
-/// How long a server's first visit waits for its rows to be worked out,
-/// TMDB's lists and all, before it shows what it has.
-const FIRST_WAITS_AT_MOST: Duration = Duration::from_secs(10);
 
 /// Discover's rows.
 #[derive(Serialize, ToSchema)]
@@ -118,6 +112,8 @@ pub(crate) async fn page(State(state): State<AppState>, language: Lang, headers:
         .iter()
         .flat_map(|row| &row.entries)
         .filter_map(|entry| if let DiscoverEntry::Work(id) = entry { Some(*id) } else { None })
+        .collect::<HashSet<_>>()
+        .into_iter()
         .collect();
     let works: HashMap<Uuid, WorkInfo> = match crate::collections::in_order(&state, viewer.profile, &access, &ids).await
     {
@@ -164,56 +160,22 @@ pub(crate) async fn shown(State(state): State<AppState>, headers: HeaderMap) -> 
     }
 }
 
-/// The profile's rows, once the day's lists are worked out.
+/// The profile's rows, from the day's lists.
 async fn rows(
     state: &AppState,
     viewer: &Viewer,
     access: &catalog::Access,
 ) -> Result<Vec<DiscoverRow>, catalog::CatalogError> {
-    worked_out(state).await;
     let beyond = crate::not_here::shown_beside(state, viewer, access).await;
     state.catalog.discover(access, viewer.profile, beyond).await
-}
-
-/// Works out the day's lists when they're due, in the background, one at
-/// a time; a server's first visit waits for them a while
-/// ([`FIRST_WAITS_AT_MOST`]). What can't be worked out is logged, and the
-/// lists kept are shown.
-async fn worked_out(state: &AppState) {
-    let due = match state.catalog.discover_due().await {
-        Ok(due) => due,
-        Err(err) => {
-            tracing::warn!("whether Discover's lists are due can't be read: {err}");
-            return;
-        }
-    };
-    if !due.work_out && !due.fetch {
-        return;
-    }
-    let Ok(working) = state.discover_working.clone().try_lock_owned() else {
-        if due.never {
-            let _ = tokio::time::timeout(FIRST_WAITS_AT_MOST, state.discover_working.lock()).await;
-        }
-        return;
-    };
-    let (catalog, connections) = (state.catalog.clone(), state.connections.clone());
-    let task = tokio::spawn(async move {
-        let _working = working;
-        if let Err(err) = metadata::discover::work_out(&catalog, &connections).await {
-            tracing::warn!("Discover's lists can't be worked out: {err}");
-        }
-    });
-    if due.never {
-        let _ = tokio::time::timeout(FIRST_WAITS_AT_MOST, task).await;
-    }
 }
 
 fn kind(kind: DiscoverKind) -> DiscoverRowKind {
     match kind {
         DiscoverKind::Trending => DiscoverRowKind::Trending,
-        DiscoverKind::Because => DiscoverRowKind::BecauseYouWatched,
-        DiscoverKind::Coming => DiscoverRowKind::ComingSoon,
-        DiscoverKind::TopRated => DiscoverRowKind::HighlyRated,
+        DiscoverKind::BecauseYouWatched => DiscoverRowKind::BecauseYouWatched,
+        DiscoverKind::ComingSoon => DiscoverRowKind::ComingSoon,
+        DiscoverKind::HighlyRated => DiscoverRowKind::HighlyRated,
         DiscoverKind::Popular => DiscoverRowKind::Popular,
         DiscoverKind::Genre => DiscoverRowKind::Genre,
         DiscoverKind::Network => DiscoverRowKind::Network,
@@ -226,9 +188,9 @@ fn title(language: Lang, row: &DiscoverRow) -> String {
     let name = row.name.as_deref().unwrap_or_default();
     match row.kind {
         DiscoverKind::Trending => language.t("discoverRows.trending"),
-        DiscoverKind::Because => language.t_with("discoverRows.because", &[("title", name)]),
-        DiscoverKind::Coming => language.t("discoverRows.coming"),
-        DiscoverKind::TopRated => language.t("discoverRows.highlyRated"),
+        DiscoverKind::BecauseYouWatched => language.t_with("discoverRows.because", &[("title", name)]),
+        DiscoverKind::ComingSoon => language.t("discoverRows.coming"),
+        DiscoverKind::HighlyRated => language.t("discoverRows.highlyRated"),
         DiscoverKind::Popular => language.t("discoverRows.popular"),
         DiscoverKind::Genre => name.to_owned(),
         DiscoverKind::Network | DiscoverKind::Studio => language.t_with("discoverRows.from", &[("name", name)]),

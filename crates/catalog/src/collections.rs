@@ -290,6 +290,10 @@ pub(crate) fn top_kind(library_kind: &str) -> Option<&'static str> {
     }
 }
 
+/// The fewest votes a work needs to be among the highest rated: Top Rated's,
+/// and Discover's Highly rated.
+pub(crate) const TOP_RATED_VOTES: i64 = 100;
+
 /// A built-in collection's rule, for a library listing `kind`.
 pub fn built_in_rule(builtin: &str, kind: &str) -> SmartRule {
     let rule = match builtin {
@@ -297,10 +301,10 @@ pub fn built_in_rule(builtin: &str, kind: &str) -> SmartRule {
             "match": { "all": [ { "field": "released", "op": "in_last", "values": [1], "unit": "years" } ] },
             "sort": { "by": "released", "descending": true } }),
         "top_rated" => json!({ "version": 1, "kind": kind,
-            "match": { "all": [ { "field": "audience_votes", "op": "at_least", "values": [100] } ] },
+            "match": { "all": [ { "field": "audience_votes", "op": "at_least", "values": [TOP_RATED_VOTES] } ] },
             "sort": { "by": "audience_rating", "descending": true } }),
         "top_unwatched" => json!({ "version": 1, "kind": kind,
-            "match": { "all": [ { "field": "audience_votes", "op": "at_least", "values": [100] },
+            "match": { "all": [ { "field": "audience_votes", "op": "at_least", "values": [TOP_RATED_VOTES] },
                                 { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] },
             "sort": { "by": "audience_rating", "descending": true } }),
         _ => json!({ "version": 1, "kind": kind, "match": { "all": [] },

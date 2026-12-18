@@ -472,13 +472,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             let results: Vec<Value> = titles
                 .iter()
                 .map(|(kind, id)| {
-                    let known = listed(state, kind, *id);
-                    let made_up = known.get("title").is_none() && known.get("name").is_none();
-                    let mut entry = listed_or_made_up(state, kind, *id);
-                    if let Some(date) = date.filter(|_| made_up) {
-                        let field = if *kind == "movie" { "release_date" } else { "first_air_date" };
-                        entry[field] = date.into();
-                    }
+                    let mut entry = listed_or_made_up(state, kind, *id, date);
                     if !typed && let Some(entry) = entry.as_object_mut() {
                         entry.remove("media_type");
                     }
@@ -713,14 +707,14 @@ fn listed(state: &State, kind: &str, id: u64) -> Value {
     entry
 }
 
-/// [`listed`], with a made-up title, date and poster where the fake
-/// doesn't know it.
-fn listed_or_made_up(state: &State, kind: &str, id: u64) -> Value {
+/// [`listed`], with a made-up title, date (`date`, else one in 2020) and
+/// poster where the fake doesn't know it.
+fn listed_or_made_up(state: &State, kind: &str, id: u64, date: Option<&str>) -> Value {
     let mut entry = listed(state, kind, id);
     if entry.get("title").is_none() && entry.get("name").is_none() {
-        let (title, date) = if kind == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
+        let (title, field) = if kind == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
         entry[title] = format!("Title {id}").into();
-        entry[date] = "2020-05-01".into();
+        entry[field] = date.unwrap_or("2020-05-01").into();
         entry["poster_path"] = format!("/poster{id}.jpg").into();
     }
     entry
@@ -732,7 +726,7 @@ fn combined_credits(state: &State, person: u64) -> Value {
     let credits = state.credits.lock().unwrap();
     let (mut cast, mut crew) = (Vec::new(), Vec::new());
     for (_, kind, id, part) in credits.iter().filter(|(p, ..)| *p == person) {
-        let mut entry = listed_or_made_up(state, kind, *id);
+        let mut entry = listed_or_made_up(state, kind, *id, None);
         match part {
             FakePart::Cast(character) => {
                 entry["character"] = (*character).into();

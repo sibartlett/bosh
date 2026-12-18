@@ -42,7 +42,7 @@ import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
-import { DISCOVER } from "../discover/data";
+import { DISCOVER, discoverQuery } from "../discover/data";
 import { isRequestsQuery, optionsQuery, REQUESTS } from "../requests/data";
 
 /** How long after the stream drops it's opened again, at first. */
@@ -226,7 +226,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           }
           void client.invalidateQueries({ queryKey: ["work"] });
           void client.invalidateQueries({ queryKey: ["related"] });
-          void client.invalidateQueries({ queryKey: [DISCOVER] });
+          // The page, should it be open; whether it's in the navigation waits for the libraries or connections.
+          void client.invalidateQueries({ queryKey: discoverQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["person"] });
           void client.invalidateQueries({ queryKey: ["search"] });
           // Box sets follow their films: their parts and pictures come with a match or a refresh.

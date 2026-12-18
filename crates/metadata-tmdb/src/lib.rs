@@ -23,6 +23,7 @@
 pub mod fake;
 mod tv;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -603,13 +604,7 @@ impl MetadataProvider for Client {
             };
             let asked = [("query", query.as_str()), ("include_adult", "false"), ("language", language)];
             let page: Option<ListPage> = self.get_json(&["search", "multi"], &asked).await?;
-            let mut found: Vec<TitleFound> = Vec::new();
-            for title in page.into_iter().flat_map(|p| p.results).filter_map(|entry| listed_title(&entry, None)) {
-                if !found.iter().any(|f| f.kind == title.kind && f.id == title.id) {
-                    found.push(title);
-                }
-            }
-            Ok(found)
+            Ok(titles_listed(page, None))
         })
     }
 
@@ -670,14 +665,8 @@ impl MetadataProvider for Client {
                 asked.push(("region", region));
             }
             let page: Option<ListPage> = self.get_json(path, &asked).await?;
-            let mut found: Vec<TitleFound> = Vec::new();
             // People trend too: only movies and shows are kept.
-            for title in page.into_iter().flat_map(|p| p.results).filter_map(|entry| listed_title(&entry, kind)) {
-                if !found.iter().any(|f| f.kind == title.kind && f.id == title.id) {
-                    found.push(title);
-                }
-            }
-            Ok(found)
+            Ok(titles_listed(page, kind))
         })
     }
 
@@ -717,6 +706,18 @@ fn kind_of(path: &str) -> &'static str {
 struct ListPage {
     #[serde(default)]
     results: Vec<Value>,
+}
+
+/// A page's movies and shows (of `kind`, when a list is all one), each
+/// once, in its order; people and what [`listed_title`] leaves out are
+/// left out.
+fn titles_listed(page: Option<ListPage>, kind: Option<&'static str>) -> Vec<TitleFound> {
+    let mut seen = HashSet::new();
+    page.into_iter()
+        .flat_map(|p| p.results)
+        .filter_map(|entry| listed_title(&entry, kind))
+        .filter(|title| seen.insert((title.kind, title.id.clone())))
+        .collect()
 }
 
 /// A movie or show as one of TMDB's lists gives it (a search's result, a

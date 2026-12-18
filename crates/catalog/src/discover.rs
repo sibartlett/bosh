@@ -17,16 +17,17 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::not_here::{Kept, NewTitle, TitleNotHere};
-use crate::{Access, BoxSetFilms, Catalog, CatalogError};
+use crate::collections::TOP_RATED_VOTES;
+use crate::not_here::{Kept, NewTitle, TitleNotHere, keepable};
+use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 
 /// The fewest titles a row shows: one line of posters.
-pub const DISCOVER_ROW_AT_LEAST: usize = 6;
+pub(crate) const DISCOVER_ROW_AT_LEAST: usize = 6;
 /// The fewest rows Discover shows; with fewer, it leaves the profile's
 /// navigation.
-pub const DISCOVER_ROWS_AT_LEAST: usize = 3;
+pub(crate) const DISCOVER_ROWS_AT_LEAST: usize = 3;
 /// The most titles a row shows.
-pub const DISCOVER_ROW_AT_MOST: usize = 20;
+pub(crate) const DISCOVER_ROW_AT_MOST: usize = 20;
 
 /// How often the rows are worked out, and TMDB's lists fetched: a day.
 pub const DISCOVER_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -61,9 +62,11 @@ pub struct DiscoverLists {
 pub enum Fetched {
     /// The lists, in place of those kept.
     Lists(DiscoverLists),
-    /// TMDB couldn't be asked, or failed: those kept stay, asked again in
-    /// an hour.
+    /// TMDB failed: those kept stay, asked again in an hour.
     Failed,
+    /// There's no TMDB connection to ask: as [`Fetched::Failed`], but
+    /// nothing went wrong.
+    NoTmdb,
     /// They weren't due: those kept stay.
     NotAsked,
 }
@@ -71,9 +74,7 @@ pub enum Fetched {
 /// What's due of Discover's daily work ([`Catalog::discover_due`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DiscoverDue {
-    /// The rows were never worked out: a visit waits for them.
-    pub never: bool,
-    /// The rows are due to be worked out again.
+    /// The libraries' lists are due to be worked out again.
     pub work_out: bool,
     /// TMDB's lists are due to be fetched.
     pub fetch: bool,
@@ -85,12 +86,12 @@ pub enum DiscoverKind {
     /// TMDB's trending this week.
     Trending,
     /// What's like a title the profile finished lately.
-    Because,
+    BecauseYouWatched,
     /// New episodes of the shows the profile follows, and films coming to
     /// cinemas.
-    Coming,
+    ComingSoon,
     /// The libraries' highest rated, not yet watched by the profile.
-    TopRated,
+    HighlyRated,
     /// TMDB's popular movies and shows.
     Popular,
     /// A genre's works here.
@@ -141,6 +142,12 @@ struct Pending {
     candidates: Vec<Candidate>,
 }
 
+impl Candidate {
+    fn work(&self) -> Option<Uuid> {
+        if let Self::Work(id) = self { Some(*id) } else { None }
+    }
+}
+
 impl Pending {
     fn new(kind: DiscoverKind, candidates: Vec<Candidate>) -> Self {
         Self { kind, name: None, work: None, candidates }
@@ -171,11 +178,10 @@ async fn write_tmdb_list(tx: &mut Tx, list: &str, titles: &[NewTitle]) -> Result
         .execute(&mut **tx)
         .await?;
     sqlx::query!("DELETE FROM discover_entries WHERE list = ?1", list).execute(&mut **tx).await?;
+    // Each once: a title twice would break the list's order of positions
+    // no more than its first does.
     let mut seen = HashSet::new();
-    let kept = titles
-        .iter()
-        .filter(|t| matches!(t.kind.as_str(), "movie" | "show") && !t.tmdb.is_empty())
-        .filter(|t| seen.insert((t.kind.clone(), t.tmdb.clone())));
+    let kept = titles.iter().filter(|t| keepable(t) && seen.insert((t.kind.as_str(), t.tmdb.as_str())));
     for (position, title) in kept.enumerate() {
         let position = i64::try_from(position).unwrap_or(i64::MAX);
         sqlx::query!(
@@ -247,17 +253,18 @@ async fn most_tagged(tx: &mut Tx, tag_kind: &str, kind: Option<&str>, count: i64
     .await?)
 }
 
-/// Works out the libraries' lists: the highest rated (with at least 100
-/// votes, as Top Rated), the two genres most works here have, the network
+/// Works out the libraries' lists: the highest rated (with as many votes
+/// as Top Rated needs), the two genres most works here have, the network
 /// most shows here are from and the studio most films are from, each
 /// newest first.
 async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
     let rated = sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM works w
-           WHERE w.kind IN ('movie', 'show') AND w.audience_rating IS NOT NULL AND w.audience_votes >= 100
+           WHERE w.kind IN ('movie', 'show') AND w.audience_rating IS NOT NULL AND w.audience_votes >= ?2
              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)
            ORDER BY w.audience_rating DESC, w.sort_title, w.id LIMIT ?1"#,
-        LIBRARY_LIST_AT_MOST
+        LIBRARY_LIST_AT_MOST,
+        TOP_RATED_VOTES
     )
     .fetch_all(&mut **tx)
     .await?;
@@ -284,27 +291,32 @@ async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
 }
 
 impl Catalog {
-    /// What's due of Discover's daily work: the rows worked out a day
-    /// after they last were, and TMDB's lists fetched a day after they
+    /// What's due of Discover's daily work: the libraries' lists worked
+    /// out a day after they last were, or while they hold nothing (a new
+    /// server's libraries filling); TMDB's lists fetched a day after they
     /// last were, or an hour after they last couldn't be.
     pub async fn discover_due(&self) -> Result<DiscoverDue, CatalogError> {
         let now = self.context.now_ms();
-        let state = sqlx::query!("SELECT worked_out, fetched, asked FROM discover_state WHERE id = 0")
-            .fetch_optional(self.db.read())
-            .await?;
-        let (worked_out, fetched, asked) = state.map(|s| (s.worked_out, s.fetched, s.asked)).unwrap_or_default();
+        let state = sqlx::query!(
+            r#"SELECT worked_out, fetched, asked,
+                      EXISTS (SELECT 1 FROM discover_entries WHERE work_id IS NOT NULL) AS "held!: bool"
+               FROM discover_state WHERE id = 0"#
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        let (worked_out, fetched, asked, held) =
+            state.map(|s| (s.worked_out, s.fetched, s.asked, s.held)).unwrap_or_default();
         let after = |at: Option<i64>, every: i64| at.is_none_or(|at| at > now || at <= now - every);
         Ok(DiscoverDue {
-            never: worked_out.is_none(),
-            work_out: after(worked_out, DISCOVER_EVERY_MS),
+            work_out: !held || after(worked_out, DISCOVER_EVERY_MS),
             fetch: after(fetched, DISCOVER_EVERY_MS) && after(asked, ASKED_AGAIN_MS),
         })
     }
 
     /// Works out Discover's lists for the day: TMDB's as `fetched` says
     /// (their titles kept as references, in the server's language), and
-    /// the libraries' own.
-    pub async fn work_out_discover(&self, fetched: Fetched) -> Result<(), CatalogError> {
+    /// the libraries' own when `libraries`.
+    pub async fn work_out_discover(&self, fetched: Fetched, libraries: bool) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         match &fetched {
@@ -319,13 +331,15 @@ impl Catalog {
                     .execute(&mut *tx)
                     .await?;
             }
-            Fetched::Failed => {
+            Fetched::Failed | Fetched::NoTmdb => {
                 sqlx::query!("UPDATE discover_state SET asked = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
             }
             Fetched::NotAsked => {}
         }
-        work_out_library_lists(&mut tx).await?;
-        sqlx::query!("UPDATE discover_state SET worked_out = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
+        if libraries {
+            work_out_library_lists(&mut tx).await?;
+            sqlx::query!("UPDATE discover_state SET worked_out = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -339,37 +353,29 @@ impl Catalog {
         profile: Uuid,
         beyond: bool,
     ) -> Result<Vec<DiscoverRow>, CatalogError> {
-        let mut lists = self.discover_lists().await?;
+        let (mut lists, because) = tokio::try_join!(self.discover_lists(), self.because_you_watched(access, profile))?;
         let mut list = |name: &str| lists.remove(name).unwrap_or_default();
         let (trending, popular, upcoming, rated) =
             (list("trending"), list("popular"), list("upcoming"), list("top_rated"));
         let libraries: Vec<(DiscoverKind, KeptList)> =
             LIBRARY_LISTS.iter().map(|(name, kind)| (*kind, list(name))).collect();
-        let because = self.because_you_watched(access, profile).await?;
         let coming = self.coming_soon(profile, upcoming).await?;
 
         let titles = |list: KeptList| list.entries.into_iter().map(|(c, _)| c).collect::<Vec<_>>();
         let trending = Pending::new(DiscoverKind::Trending, titles(trending));
         let popular = Pending::new(DiscoverKind::Popular, titles(popular));
         let because = because.map(|(work, name, candidates)| Pending {
-            kind: DiscoverKind::Because,
+            kind: DiscoverKind::BecauseYouWatched,
             name: Some(name),
             work: Some(work),
             candidates,
         });
-        let coming = Pending::new(DiscoverKind::Coming, coming);
-        let rated_ids: Vec<Uuid> = rated
-            .entries
-            .iter()
-            .filter_map(|(c, _)| if let Candidate::Work(id) = c { Some(*id) } else { None })
-            .collect();
-        let watched = self.seen_by(profile, &rated_ids).await?;
-        let rated = rated
-            .entries
-            .into_iter()
-            .map(|(c, _)| c)
-            .filter(|c| !matches!(c, Candidate::Work(id) if watched.contains(id)));
-        let rated = Pending::new(DiscoverKind::TopRated, rated.collect());
+        let coming = Pending::new(DiscoverKind::ComingSoon, coming);
+        let rated = titles(rated);
+        let rated_ids: Vec<Uuid> = rated.iter().filter_map(Candidate::work).collect();
+        let watched = self.seen_by(access, profile, &rated_ids).await?;
+        let rated = rated.into_iter().filter(|c| c.work().is_none_or(|id| !watched.contains(&id))).collect();
+        let rated = Pending::new(DiscoverKind::HighlyRated, rated);
         let libraries = libraries
             .into_iter()
             .map(|(kind, list)| Pending { name: list.name.clone(), ..Pending::new(kind, titles(list)) });
@@ -396,7 +402,7 @@ impl Catalog {
         let works: Vec<Uuid> = rows
             .iter()
             .flat_map(|row| &row.candidates)
-            .filter_map(|c| if let Candidate::Work(id) = c { Some(*id) } else { None })
+            .filter_map(Candidate::work)
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
@@ -464,25 +470,24 @@ impl Catalog {
     }
 
     /// Those of `works` `profile` has seen: a movie marked watched, a show
-    /// with an episode watched.
-    async fn seen_by(&self, profile: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+    /// it has started, as the Watch status filter has it (`access` counting
+    /// a show's episodes).
+    async fn seen_by(&self, access: &Access, profile: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
         let ids = crate::ids_json(works);
-        let seen = sqlx::query_scalar!(
-            r#"SELECT w.id AS "id!: Uuid" FROM works w
-               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
-                 AND (EXISTS (SELECT 1 FROM work_states s WHERE s.profile_id = ?2 AND s.work_id = w.id AND s.watched)
-                      OR (w.kind = 'show'
-                          AND EXISTS (SELECT 1 FROM works e JOIN work_states s ON s.work_id = e.id AND s.profile_id = ?2
-                                      WHERE e.root_id = w.id AND e.kind = 'episode' AND s.watched)))"#,
+        let movies = sqlx::query_scalar!(
+            r#"SELECT s.work_id AS "id!: Uuid" FROM work_states s
+               WHERE s.profile_id = ?2 AND s.watched AND s.work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
             ids,
             profile
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(seen.into_iter().collect())
+        let shows = self.show_watch(access, profile, works).await?;
+        let started = shows.into_iter().filter(|(_, w)| w.status() != WatchStatus::NotStarted).map(|(id, _)| id);
+        Ok(movies.into_iter().chain(started).collect())
     }
 
     /// Because you watched: the movie or show `profile` finished most

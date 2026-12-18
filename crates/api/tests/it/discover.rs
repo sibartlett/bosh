@@ -1,5 +1,5 @@
 //! Discover (catalog.md#discover): the server's rows, TMDB's lists fetched
-//! once a day for the server, titles that aren't here only for a profile
+//! once a day for the server by a job (run by hand here), titles that aren't here only for a profile
 //! shown them, and Discover in the navigation only with enough to show.
 //! TMDB is a local stand-in; the server is the one titles that aren't here
 //! are tested on ([`crate::not_here::server`]).
@@ -42,6 +42,10 @@ async fn discover_mixes_tmdbs_lists_with_whats_here_for_those_who_may_request() 
     let upcoming = [("movie", 630), ("movie", 631), ("movie", 632), ("movie", 633), ("movie", 634), ("movie", 635)];
     s.fake.set_list("movie/upcoming", &upcoming, Some("2026-12-20"));
 
+    let work_out = || metadata::discover::work_out(&s.catalog, &s.connections);
+    assert!(work_out().await.unwrap().is_some(), "a new server's lists are due");
+    assert!(work_out().await.unwrap().is_none(), "and worked out for the day");
+
     // With nowhere to request, only Heat shows: too little to discover.
     let page = s.ok("owner", Method::GET, "/api/v1/discover", None).await;
     assert!(rows(&page).is_empty());
@@ -61,7 +65,7 @@ async fn discover_mixes_tmdbs_lists_with_whats_here_for_those_who_may_request() 
     assert_eq!(heat["kind"], "movie");
     let title = &page["rows"][0]["items"][0]["not_here"];
     assert_eq!((&title["kind"], &title["title"]), (&serde_json::json!("movie"), &serde_json::json!("Title 600")));
-    assert_eq!(s.fake.requests(), asked, "TMDB's lists are fetched once a day, not on each visit");
+    assert_eq!(s.fake.requests(), asked, "visits don't ask TMDB");
     let shown = s.ok("owner", Method::GET, "/api/v1/discover/shown", None).await;
     assert_eq!(shown["shown"], true);
 

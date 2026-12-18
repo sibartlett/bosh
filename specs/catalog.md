@@ -1415,7 +1415,8 @@ with titles that aren't, which a profile allowed to request can request
   airing in the next 90 days and the films TMDB says are coming to cinemas
   in the server's country, the soonest first; Highly rated, not seen yet
   (the libraries' own, with at least 100 votes, as Top Rated, without the
-  movies the profile watched and the shows it has seen an episode of);
+  movies the profile watched and the shows it has started, as the Watch
+  status filter has them);
   Popular (TMDB's popular movies and shows, one of each in turn); the two
   genres most movies and shows here have; the network most shows here are
   from; and the studio most films are from, each newest first. TMDB's
@@ -1447,11 +1448,14 @@ with titles that aren't, which a profile allowed to request can request
   Discover sits beside it, the whole server's (decided in RQ1).
 - Built: `GET /api/v1/discover` (the rows, none when there are fewer than
   3) and `GET /api/v1/discover/shown` (whether it's in the navigation).
-  The day's lists are worked out by the first visit after a day, in the
-  background, while the lists kept are shown; a server's first visit
-  waits for them up to 10 seconds. TMDB's lists that can't be fetched
-  keep those kept, asked for again in an hour. Not in the
-  Jellyfin-compatible API.
+  The day's lists are worked out by the `discover.lists` job, which looks
+  each hour, the first a minute after start (Activity → Tasks shows it as
+  the other upkeep): the libraries' lists a day after they last were, or
+  while they hold nothing as a new server's libraries fill; TMDB's a day
+  after they were last fetched. TMDB's lists that can't be fetched keep
+  those kept, asked for again in an hour; with no TMDB connection, the
+  libraries' lists are all there is. Visits read what's kept and never
+  wait for TMDB. Not in the Jellyfin-compatible API.
 
 ## Live TV in the catalog
 

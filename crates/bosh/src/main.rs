@@ -474,6 +474,9 @@ fn run_once(
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
             .handler(refresher)
+            // Discover's lists for the day (catalog.md#discover).
+            .handler(metadata::discover::handler(catalog.clone(), connections.clone()))
+            .schedule(metadata::discover::schedule())
             .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())
             .handler(prober)

@@ -31,6 +31,18 @@ CREATE TABLE discover_entries (
 CREATE INDEX discover_entries_by_title ON discover_entries (kind, tmdb) WHERE tmdb IS NOT NULL;
 CREATE INDEX discover_entries_by_work ON discover_entries (work_id) WHERE work_id IS NOT NULL;
 
+-- The titles that aren't here something holds, so they aren't forgotten
+-- while it does: one place to add a holder to (not_here.rs).
+CREATE VIEW titles_held (kind, tmdb) AS
+    SELECT kind, tmdb FROM my_list_titles
+    UNION ALL SELECT kind, tmdb FROM person_titles
+    UNION ALL SELECT kind, tmdb FROM discover_entries WHERE tmdb IS NOT NULL;
+
+-- What a profile finished lately, for Because you watched and the shows
+-- it follows, read on every visit.
+CREATE INDEX work_states_by_last_watched ON work_states (profile_id, last_watched DESC)
+    WHERE last_watched IS NOT NULL;
+
 -- When the rows were last worked out, TMDB's lists last fetched, and last
 -- asked for (fetched or not), ms since 1970: one row.
 CREATE TABLE discover_state (

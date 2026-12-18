@@ -228,11 +228,6 @@ pub enum DiscoverList {
     UpcomingMovies,
 }
 
-impl DiscoverList {
-    /// Every list, in the order they're asked for.
-    pub const ALL: [Self; 4] = [Self::Trending, Self::PopularMovies, Self::PopularShows, Self::UpcomingMovies];
-}
-
 /// A person's part in a title, as their own credits list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonTitle {

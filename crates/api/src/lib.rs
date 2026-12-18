@@ -389,9 +389,6 @@ pub(crate) struct Inner {
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
-    /// Held while Discover's lists for the day are worked out: once at a
-    /// time ([`discover`]).
-    pub(crate) discover_working: Arc<tokio::sync::Mutex<()>>,
     /// The latest choice of appearance each page of a session made for a
     /// profile, by its number, for the theme, the font set and the text
     /// size: held across the check and the write, so a choice that comes
@@ -499,7 +496,6 @@ impl Api {
             moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            discover_working: Arc::new(tokio::sync::Mutex::new(())),
             appearance_order: tokio::sync::Mutex::new(ChoiceOrders::default()),
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),

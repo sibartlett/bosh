@@ -2,37 +2,92 @@
 //! this week, popular movies and shows, films coming to cinemas in the
 //! server's country), fetched once a day for the server and the same for
 //! everyone, with nothing of a profile's sent; and the libraries' own,
-//! worked out with them ([`Catalog::work_out_discover`]).
+//! worked out with them ([`Catalog::work_out_discover`]). A job looks each
+//! hour whether they're due, as Activity → Tasks shows the other periodic
+//! work.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, DiscoverLists, Fetched, NewTitle};
 use integrations::Connections;
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{DiscoverList, MetadataProvider};
 
 use crate::not_here::new_title;
 
-/// How long each of TMDB's lists may take: the day's work waits for it in
-/// the background, apart from a server's first visit.
+/// Works out Discover's lists when they're due.
+pub const DISCOVER: &str = "discover.lists";
+/// How often the job looks: TMDB's lists that couldn't be fetched are
+/// asked for again after an hour, and a new server's libraries fill.
+pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How long each of TMDB's lists may take.
 const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
+
+/// The look, every hour, the first a minute after start.
+pub fn schedule() -> Schedule {
+    Schedule {
+        name: DISCOVER.into(),
+        every: CHECK_EVERY,
+        kind: DISCOVER,
+        subject: String::new(),
+        class: Class::Upkeep,
+        check: true,
+    }
+}
+
+pub fn handler(catalog: Catalog, connections: Connections) -> Arc<dyn Handler> {
+    Arc::new(WorkOut { catalog, connections })
+}
+
+struct WorkOut {
+    catalog: Catalog,
+    connections: Connections,
+}
+
+impl Handler for WorkOut {
+    fn kind(&self) -> &'static str {
+        DISCOVER
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            match work_out(&self.catalog, &self.connections).await {
+                Ok(None) => job.nothing_to_do(),
+                Ok(Some(Fetched::Failed)) => {
+                    job.failed(1);
+                    job.summary("Worked out Discover's rows; TMDB's lists couldn't be fetched");
+                }
+                Ok(Some(_)) => {
+                    job.done(1);
+                    job.summary("Worked out Discover's rows");
+                }
+                Err(err) => return Err(JobError::retry(err.to_string())),
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
 
 /// Works out Discover's lists when they're due: TMDB's fetched first when
 /// they are (a failure keeps those kept, asked again in an hour), then the
-/// libraries' own.
-pub async fn work_out(catalog: &Catalog, connections: &Connections) -> Result<(), CatalogError> {
+/// libraries' own when they are. What TMDB's came to, or none when nothing
+/// was due.
+pub async fn work_out(catalog: &Catalog, connections: &Connections) -> Result<Option<Fetched>, CatalogError> {
     let due = catalog.discover_due().await?;
     if !due.work_out && !due.fetch {
-        return Ok(());
+        return Ok(None);
     }
     let fetched = if due.fetch { fetch(catalog, connections).await? } else { Fetched::NotAsked };
-    catalog.work_out_discover(fetched).await
+    catalog.work_out_discover(fetched.clone(), due.work_out).await?;
+    Ok(Some(fetched))
 }
 
 /// TMDB's lists for the day, in the server's language and country.
 async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, CatalogError> {
     let provider = match crate::provider(connections).await {
         Ok(Some(provider)) => provider,
-        Ok(None) => return Ok(Fetched::Failed),
+        Ok(None) => return Ok(Fetched::NoTmdb),
         Err(err) => {
             tracing::warn!("the TMDB connection can't be read for Discover's lists: {err}");
             return Ok(Fetched::Failed);
@@ -41,8 +96,13 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
     let defaults = catalog.defaults().await?;
     let language = crate::provider_language(&defaults.language, &defaults.country);
     let ask = |list| asked(provider.as_ref(), list, &language, &defaults.country);
-    let [trending, movies, shows, upcoming] = DiscoverList::ALL;
-    match tokio::try_join!(ask(trending), ask(movies), ask(shows), ask(upcoming)) {
+    let lists = tokio::try_join!(
+        ask(DiscoverList::Trending),
+        ask(DiscoverList::PopularMovies),
+        ask(DiscoverList::PopularShows),
+        ask(DiscoverList::UpcomingMovies)
+    );
+    match lists {
         Ok((trending, movies, shows, upcoming)) => {
             Ok(Fetched::Lists(DiscoverLists { trending, popular: interleaved(movies, shows), upcoming }))
         }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT worked_out, fetched, asked FROM discover_state WHERE id = 0",
+  "query": "SELECT worked_out, fetched, asked,\n                      EXISTS (SELECT 1 FROM discover_entries WHERE work_id IS NOT NULL) AS \"held!: bool\"\n               FROM discover_state WHERE id = 0",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,12 @@
             "name": "asked"
           }
         }
+      },
+      {
+        "name": "held!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -43,8 +49,9 @@
     "nullable": [
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "9288a8fc7c9e09dc2b72405110fec58c2fa987a892284696e9fcb7b71cbbbc0b"
+  "hash": "0930439895a9cf000a1722e89b78b69e9c5c8ff4ac5e62b1b553dc426a59c3a4"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM titles_not_here\n         WHERE fetched < ?1 AND poster IS NULL\n           AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = titles_not_here.kind\n                           AND h.tmdb = titles_not_here.tmdb)\n           AND NOT EXISTS (SELECT 1 FROM work_related r JOIN works w ON w.id = r.work_id\n                           WHERE r.provider = 'tmdb' AND r.list = 'recommended' AND r.value = titles_not_here.tmdb\n                             AND w.kind = titles_not_here.kind)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2306cc80ad56e663182a34c8fc1c53ca5240ff42dcc6c8b972aaf6f7627b7ef1"
+}
