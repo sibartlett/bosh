@@ -102,11 +102,14 @@ pub(crate) struct RequestView {
     here: u32,
 }
 
-/// The profile's requests, or everyone's.
+/// A page of the profile's requests, or everyone's.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RequestList {
     /// The newest first.
     requests: Vec<RequestView>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
 }
 
 /// A want, as listed.
@@ -157,6 +160,10 @@ pub(crate) struct WantList {
 pub(crate) struct RequestsQuery {
     /// Everyone's: for administrators.
     all: Option<bool>,
+    /// How many, 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// Where the page before ended: its `next`.
+    after: Option<String>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -206,6 +213,14 @@ pub(crate) async fn places(
     let Some(automation) = state.automation.get() else { return Ok(Vec::new()) };
     let asker = ::automation::Asker { profile, access: access.clone() };
     automation.places(&asker).await.map_err(|err| Box::new(refused(err)))
+}
+
+/// Has the requests that went with a profile or library just deleted
+/// released in Radarr or Sonarr soon, rather than at their next read.
+pub(crate) async fn release_soon(state: &AppState) {
+    if let Some(automation) = state.automation.get() {
+        automation.release_soon().await;
+    }
 }
 
 fn automation(state: &AppState) -> Result<&::automation::Automation, Box<Response>> {
@@ -410,8 +425,9 @@ pub(crate) struct RequestOptions {
     /// The libraries it sees that take requests, movies' first; none when
     /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
-    /// Whether it has requests, made while it could: its Requests page
-    /// stays while it has them, whether or not it may make more.
+    /// Whether it has requests it sees now (by its current Access), made
+    /// while it could: its Requests page stays while it has them, whether
+    /// or not it may make more.
     requests: bool,
 }
 
@@ -456,15 +472,17 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         Vec::new()
     };
     let may = may && !libraries.is_empty();
-    let requests = match state.catalog.has_requests(viewer.profile).await {
-        Ok(has) => has,
+    // Only those its limits now let it see count.
+    let requests = match state.catalog.requests_page(Some(viewer.profile), &access, None, 1).await {
+        Ok(some) => !some.is_empty(),
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
     // As not_here::shown tells it, from what's known.
     Json(RequestOptions { may, not_here: may && access.is_everything(), libraries, requests }).into_response()
 }
 
-/// The profile's requests, or everyone's for administrators (`all=true`).
+/// The profile's requests, or everyone's for administrators (`all=true`),
+/// a page at a time: only those of titles the profile sees now.
 #[utoipa::path(
     get,
     path = "/requests",
@@ -473,6 +491,7 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
     params(RequestsQuery),
     responses(
         (status = 200, description = "Requests, the newest first", body = RequestList),
+        (status = 400, description = "`limit` or `after` can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`all=true` from someone not an administrator", body = ApiError),
     ),
@@ -483,20 +502,26 @@ pub(crate) async fn list(
     headers: HeaderMap,
     query: Result<Query<RequestsQuery>, QueryRejection>,
 ) -> Response {
-    let Some(viewer) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
-    let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
-    };
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
+    let Ok(Query(query)) = query else { return crate::paging::bad_query() };
     let all = query.all.unwrap_or(false);
     if all && !viewer.admin {
         return ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response();
     }
-    let rows = match state.catalog.requests((!all).then_some(viewer.profile), None).await {
+    let limit = take!(crate::paging::limit(query.limit));
+    let after = take!(crate::paging::after::<i64>(query.after.as_deref()))
+        .map(|(id, made)| catalog::RequestsAfter { made, id });
+    let profile = (!all).then_some(viewer.profile);
+    let mut rows = match state.catalog.requests_page(profile, &access, after, limit + 1).await {
         Ok(rows) => rows,
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
+    let next = (rows.len() > limit as usize).then(|| {
+        rows.truncate(limit as usize);
+        rows.last().map(|last| crate::paging::write_keys(last.id, &last.made))
+    });
     match views(&state, &viewer, rows).await {
-        Ok(requests) => Json(RequestList { requests }).into_response(),
+        Ok(requests) => Json(RequestList { requests, next: next.flatten() }).into_response(),
         Err(response) => *response,
     }
 }
@@ -624,14 +649,8 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
         |err: catalog::CatalogError| Box::new(internal_error!("requests.unreadable", "requests can't be read: {err}"));
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let wants = state.catalog.requests_wants(&ids).await.map_err(failed)?;
-    let mut works: HashMap<Uuid, catalog::Requestable> = HashMap::new();
-    for row in &rows {
-        if !works.contains_key(&row.work)
-            && let Some(work) = state.catalog.requestable(row.work).await.map_err(failed)?
-        {
-            works.insert(row.work, work);
-        }
-    }
+    let asked: Vec<Uuid> = rows.iter().map(|r| r.work).collect();
+    let works = state.catalog.requestables(&asked).await.map_err(failed)?;
     let shown: Vec<Uuid> = works.keys().copied().collect();
     let posters: HashMap<Uuid, crate::artwork::PictureInfo> = state
         .catalog

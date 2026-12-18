@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.work_id AS \"work!: Uuid\", i.provider, i.value FROM work_ids i JOIN works r ON r.id = i.work_id\n               WHERE i.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND i.kind = r.kind\n               ORDER BY i.provider",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "provider",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4d5c521b648fcb71395e616ea397e1a3d55ae36591720a985b39934a57a6b679"
+}

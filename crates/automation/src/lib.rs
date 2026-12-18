@@ -135,13 +135,14 @@ impl Automation {
         &self.inner.hooks
     }
 
-    /// Holds `work` (a movie or show) for a request made or removed: one
-    /// at a time for each work, while others go on.
-    pub(crate) async fn hold(&self, work: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
+    /// Holds `key` for a request made or removed: one at a time for each
+    /// work (a movie or show), and for each connection while it's sent
+    /// to (always taken after the work's), while others go on.
+    pub(crate) async fn hold(&self, key: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
         let lock = {
             let mut asking = self.inner.asking.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             asking.retain(|_, held| Arc::strong_count(held) > 1);
-            asking.entry(work).or_default().clone()
+            asking.entry(key).or_default().clone()
         };
         lock.lock_owned().await
     }

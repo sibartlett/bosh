@@ -655,11 +655,22 @@ impl MetadataProvider for Client {
         Box::pin(async move {
             let (path, kind): (&[&str], _) = match list {
                 DiscoverList::Trending => (&["trending", "all", "week"], None),
-                DiscoverList::PopularMovies => (&["movie", "popular"], Some("movie")),
-                DiscoverList::PopularShows => (&["tv", "popular"], Some("show")),
+                DiscoverList::PopularMovies => (&["discover", "movie"], Some("movie")),
+                DiscoverList::PopularShows => (&["discover", "tv"], Some("show")),
                 DiscoverList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
             };
             let mut asked = vec![("language", language)];
+            // TMDB's popular lists are the world's, whatever the region: the
+            // most popular made in the language asked for (its first
+            // subtag, `en` of `en-US`, as TMDB names it) are found instead.
+            let original = Some(tmdb_language(primary_language(language)))
+                .filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()));
+            if matches!(list, DiscoverList::PopularMovies | DiscoverList::PopularShows) {
+                asked.extend([("sort_by", "popularity.desc"), ("include_adult", "false")]);
+                if let Some(original) = original {
+                    asked.push(("with_original_language", original));
+                }
+            }
             // Only a country's two letters go: anything else asks for anywhere.
             if let Some(region) = region.filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic())) {
                 asked.push(("region", region));
@@ -1353,6 +1364,22 @@ impl TmdbMovie {
 /// A language tag's language: `fr` of `fr-CA`.
 fn primary_language(language: &str) -> &str {
     language.split('-').next().unwrap_or_default()
+}
+
+/// A language as TMDB names it in a work's `original_language`: Norwegian's
+/// written forms (`nb`, `nn`) are its `no`, and the old codes for Hebrew,
+/// Indonesian and Yiddish (`iw`, `in`, `ji`) its `he`, `id` and `yi`,
+/// Cantonese (`yue`) its `cn`, and Filipino (`fil`) its `tl`.
+fn tmdb_language(language: &str) -> &str {
+    match language {
+        "nb" | "nn" => "no",
+        "iw" => "he",
+        "in" => "id",
+        "ji" => "yi",
+        "yue" => "cn",
+        "fil" => "tl",
+        other => other,
+    }
 }
 
 /// The languages a work's pictures are asked in (`include_image_language`):

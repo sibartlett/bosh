@@ -66,7 +66,11 @@ async fn server() -> Server {
     let fake = FakeServarr::radarr(
         KEY,
         context.now_ms(),
-        vec![FakeMovie { tmdb: 949, imdb: "tt0113277", title: "Heat", year: 1995 }],
+        vec![
+            FakeMovie { tmdb: 949, imdb: "tt0113277", title: "Heat", year: 1995 },
+            FakeMovie { tmdb: 950, imdb: "tt0000950", title: "Film", year: 2000 },
+            FakeMovie { tmdb: 951, imdb: "tt0000951", title: "Film", year: 2000 },
+        ],
     )
     .await;
     let mut registry = integrations::Registry::new();
@@ -480,4 +484,74 @@ async fn a_member_sees_no_one_elses_recordings_among_a_works_wants() {
     s.sign_in(MEMBER);
     let members = json(s.send(Method::GET, &uri, None).await).await;
     assert_eq!(members["wants"], json!([]), "the owner's recording isn't the member's to see");
+}
+
+#[tokio::test]
+async fn requests_are_listed_a_page_at_a_time_and_only_while_the_profile_sees_them() {
+    let s = server().await;
+    s.ready().await;
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    // Two more films, so the owner has three requests.
+    let mut tx = s.db.write().await.unwrap();
+    for (n, tmdb) in [(101u128, 950), (102, 951)] {
+        let work = Uuid::from_u128(n);
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'Film', 'film', 2000, 'provider', 0)",
+        )
+        .bind(work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', ?1, ?2)")
+            .bind(tmdb.to_string())
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies) VALUES (?1, ?2, ?2, 'movie', 0)",
+        )
+        .bind(FILMS)
+        .bind(work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    for work in [HEAT, Uuid::from_u128(101), Uuid::from_u128(102)] {
+        assert_eq!(s.request(json!({ "work": work })).await.status(), StatusCode::CREATED);
+    }
+    let mut seen = Vec::new();
+    let mut after = String::new();
+    loop {
+        let page = json(s.send(Method::GET, &format!("/api/v1/requests?limit=2{after}"), None).await).await;
+        let requests = page["requests"].as_array().unwrap();
+        assert!(requests.len() <= 2);
+        seen.extend(requests.iter().map(|r| r["work"].as_str().unwrap().to_owned()));
+        match page["next"].as_str() {
+            Some(next) => after = format!("&after={next}"),
+            None => break,
+        }
+    }
+    let mut works = seen.clone();
+    works.sort();
+    works.dedup();
+    assert_eq!(works.len(), 3, "each once, across pages: {seen:?}");
+    assert_eq!(s.send(Method::GET, "/api/v1/requests?limit=0", None).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.send(Method::GET, "/api/v1/requests?after=zz", None).await.status(), StatusCode::BAD_REQUEST);
+
+    s.sign_in(MEMBER);
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"].as_array().unwrap().len(), 1);
+    // Its libraries narrowed to the shows: its request for Heat isn't
+    // listed any more, though it's still there.
+    s.sign_in(OWNER);
+    let limits = format!("/api/v1/profiles/{}/limits", MEMBER.profile);
+    let limited = s.send(Method::PUT, &limits, Some(json!({ "libraries": [TV] }))).await;
+    assert_eq!(limited.status(), StatusCode::OK);
+    s.sign_in(MEMBER);
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"], json!([]), "a title it no longer sees");
 }

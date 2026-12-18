@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT connection_id AS \"c!: Uuid\" FROM requests_released",
+  "describe": {
+    "columns": [
+      {
+        "name": "c!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "connection_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "723509522ba95b836d41797b2451c913faf52246764499835485812cfef50d72"
+}

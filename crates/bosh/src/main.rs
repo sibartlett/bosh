@@ -301,7 +301,8 @@ fn run_once(
         // the size apps ask for and kept a while in `cache/pictures/`.
         let resizer =
             metadata::Resizer::new(context.clone(), folder.path().join("cache").join("pictures"), cpu.clone());
-        let blobs = metadata::Blobs::new(folder.path().join("blobs")).with_resizer(resizer);
+        let blobs =
+            metadata::Blobs::new(folder.path().join("blobs")).with_resizer(resizer).with_context(context.clone());
         // A scan that finds new or changed files has them probed and its
         // library's works matched; pictures beside them go to `blobs/` too,
         // and a provider's chosen when one goes is fetched.

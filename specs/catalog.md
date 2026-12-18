@@ -548,6 +548,11 @@ the administrator turns it off.
   next asked for. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
+- **Removed only when nothing names it**: a picture that goes (an old
+  poster replaced, a composed cover forgotten) leaves the blob store
+  only if nothing else names the same bytes. One stored again in the
+  last 10 minutes stays though nothing names it yet: what stored it is
+  about to, and removing it would leave that picture gone.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.
@@ -1413,12 +1418,18 @@ with titles that aren't, which a profile allowed to request can request
   order, those here as works, then the rest of what
   [More like this](#more-like-this) ranks; Coming soon, the next episode
   of each show the profile follows ([automation.md](automation.md#following))
-  airing today or in the next 90 days (UTC's day) and the films TMDB says are coming to cinemas
+  airing today or in the next 90 days (today by the server's time zone,
+  as profiles have none of their own) and the films TMDB says are coming to cinemas
   in the server's country, the soonest first; Highly rated, not seen yet
   (the libraries' own, with at least 100 votes, as Top Rated, without the
   movies the profile watched and the shows it has started, as the Watch
   status filter has them);
-  Popular (TMDB's popular movies and shows, one of each in turn); the two
+  Popular (the movies and shows most popular on TMDB that were made in
+  the server's language, one of each in turn: TMDB's own popular lists
+  are the world's whatever the country, so a server in English would
+  otherwise lead with Turkish and Korean hits; a language TMDB names
+  otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
+  names it); the two
   genres most movies and shows here have; the network most shows here are
   from; and the studio most films are from, each newest first. TMDB's
   lists are matched to works here by TMDB id first, so a title here is
@@ -1440,8 +1451,9 @@ with titles that aren't, which a profile allowed to request can request
 - **Titles that aren't here** show only to profiles that may see them,
   with what's fetched for them, as
   [automation.md](automation.md#titles-that-arent-here) says.
-- **What goes out**: TMDB's lists (trending this week, popular movies,
-  popular shows, upcoming films for the server's country), fetched once
+- **What goes out**: TMDB's lists (trending this week, the most popular
+  movies and shows made in the server's language, upcoming films for the
+  server's country), fetched once
   a day for the server and the same for everyone, in the server's
   language; nothing of a profile's is sent. Their titles are kept as
   references, and kept past a week while the lists name them.

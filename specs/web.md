@@ -1632,7 +1632,10 @@ version 1.
   asked and when, its state and bar, and Play, Request again or Remove;
   a member's page and its navigation entry stay while it has requests,
   though it may make no more (Wanting turned off, or no library it sees
-  taking them);
+  taking them); empty, it says "Nothing requested yet" and leads to
+  Discover while Discover is in the navigation, else to Search; its
+  requests are read 200 a page, every page, as cards elsewhere show a
+  request's state by them;
   it's read again every 15 seconds while one is moving, besides the
   event stream.
 - **Discover** (with phase 7): rows for finding something to watch, in

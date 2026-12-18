@@ -154,6 +154,91 @@ pub enum Served {
     Missing,
 }
 
+/// How long a blob just stored is kept from removal: what stored it
+/// names it in the catalog within moments, so one found named by nothing
+/// in the meantime (an old poster with the same bytes as a new one, say)
+/// is being taken up again, not let go.
+pub const STORED_KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// How many blobs are remembered as just stored before those stored longer
+/// ago than [`STORED_KEPT`] are forgotten.
+const STORED_AT_MOST: usize = 4096;
+
+/// The blobs stored lately, by hash, with when (as its context's clock's
+/// [`elapsed`](context::Clock::elapsed) counts): shared by every copy of
+/// the store, as the removals it guards are.
+#[derive(Clone)]
+struct Stored {
+    at: Arc<std::sync::Mutex<Kept>>,
+    context: Context,
+}
+
+/// The hashes stored lately, and how many there may be before those
+/// stored long enough ago are forgotten: at least [`STORED_AT_MOST`],
+/// twice what a forgetting left, so a burst of stores doesn't look
+/// through them all at each.
+#[derive(Default)]
+struct Kept {
+    at: HashMap<String, Duration>,
+    forget_at: usize,
+}
+
+impl Default for Stored {
+    fn default() -> Self {
+        Self::with_context(Context::system())
+    }
+}
+
+impl fmt::Debug for Stored {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Stored")
+    }
+}
+
+impl Stored {
+    fn with_context(context: Context) -> Self {
+        Self { at: Arc::default(), context }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `hash` is stored now.
+    fn stored(&self, hash: &str) {
+        let now = self.context.clock().elapsed();
+        let mut kept = self.lock();
+        if kept.at.len() >= kept.forget_at.max(STORED_AT_MOST) {
+            kept.at.retain(|_, at| now.saturating_sub(*at) < STORED_KEPT);
+            kept.forget_at = kept.at.len() * 2;
+        }
+        kept.at.insert(hash.to_owned(), now);
+    }
+
+    /// Whether `hash` was stored within the last [`STORED_KEPT`].
+    #[cfg(test)]
+    fn lately(&self, hash: &str) -> bool {
+        let now = self.context.clock().elapsed();
+        self.lock().at.get(hash).is_some_and(|at| now.saturating_sub(*at) < STORED_KEPT)
+    }
+
+    /// Removes the file at `path`, blob `hash`, unless it was stored within
+    /// the last [`STORED_KEPT`]: checked and removed at once, so one stored
+    /// meanwhile (which says so before it looks for the file) is either
+    /// left or written again.
+    fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<()> {
+        let now = self.context.clock().elapsed();
+        let kept = self.lock();
+        if kept.at.get(hash).is_some_and(|at| now.saturating_sub(*at) < STORED_KEPT) {
+            return Ok(());
+        }
+        match std::fs::remove_file(path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// The blob store, in a folder of its own. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Blobs {
@@ -161,13 +246,22 @@ pub struct Blobs {
     /// Makes pictures the size asked for.
     resizer: Resizer,
     repairs: Repairs,
+    /// Blobs stored lately, which a removal leaves.
+    stored: Stored,
 }
 
 impl Blobs {
     /// The store in `root`: `<data>/blobs`. It's made when the first blob
     /// is written.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), resizer: Resizer::uncached(), repairs: Repairs::default() }
+        Self { root: root.into(), resizer: Resizer::uncached(), repairs: Repairs::default(), stored: Stored::default() }
+    }
+
+    /// The store timing what it stored lately by `context`'s clock (the
+    /// system's otherwise): set as it's made, before it's copied.
+    pub fn with_context(mut self, context: Context) -> Self {
+        self.stored = Stored::with_context(context);
+        self
     }
 
     /// Sets what's done about a blob found missing as it's served, for this
@@ -269,23 +363,28 @@ impl Blobs {
     /// Stores `bytes`, if they aren't already, and answers their hash.
     pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
         let root = self.root.clone();
-        let hash = tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)??;
+        let stored = self.stored.clone();
+        let hash =
+            tokio::task::spawn_blocking(move || put(&root, &bytes, &stored)).await.map_err(io::Error::other)??;
         self.repairs.forget(&hash);
         Ok(hash)
     }
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
     /// refers to, as a composed cover no longer named (its copies at other
-    /// sizes leave the picture cache in their turn). A damaged one goes as
-    /// it's served ([`Blobs::serve`]), checked first.
+    /// sizes leave the picture cache in their turn). One stored in the last
+    /// [`STORED_KEPT`] stays: found named by nothing between being stored
+    /// again and being named, it's about to be named (and one that never
+    /// is stays, as the store has no wider cleaning yet). A damaged one
+    /// goes as it's served ([`Blobs::serve`]), checked first.
     pub async fn remove(&self, hash: &str) -> io::Result<()> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(());
         };
-        match tokio::fs::remove_file(path).await {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
-        }
+        let (stored, hash) = (self.stored.clone(), hash.to_owned());
+        tokio::task::spawn_blocking(move || stored.remove_unless_lately(&hash, &path))
+            .await
+            .map_err(io::Error::other)?
     }
 
     /// Removes each of `gone` ([`Blobs::remove`]), what they are (`what`)
@@ -370,9 +469,12 @@ fn remove_damaged(root: &Path, hash: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
+fn put(root: &Path, bytes: &[u8], stored: &Stored) -> io::Result<String> {
     let hash = hash_of(bytes);
     let path = path_of(root, &hash).ok_or_else(|| io::Error::other("a hash that isn't one"))?;
+    // Said before it's looked for: a removal of it from now on leaves it,
+    // and one before has taken it, so it's written again.
+    stored.stored(&hash);
     // One already there is kept only if it's whole: a copy cut short is
     // written again.
     if holds(&path, bytes) {
@@ -413,6 +515,38 @@ mod tests {
         assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
         assert_eq!(std::fs::read_dir(dir.path().join("blobs/ba")).unwrap().count(), 1, "no temporary file is left");
         assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[tokio::test]
+    async fn a_blob_stored_again_lately_isnt_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(0));
+        let blobs = Blobs::new(dir.path().join("blobs"))
+            .with_context(Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1))));
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        let path = dir.path().join("blobs/ba").join(&hash);
+        // Named by nothing as it's stored again for something new: it stays.
+        blobs.clone().remove(&hash).await.unwrap();
+        assert!(path.is_file(), "stored moments ago, so about to be named");
+        // Long after, nothing named it: it goes.
+        clock.advance(STORED_KEPT);
+        blobs.remove(&hash).await.unwrap();
+        assert!(!path.exists());
+        blobs.remove(&hash).await.unwrap();
+    }
+
+    #[test]
+    fn what_was_stored_lately_is_bounded() {
+        let clock = Arc::new(context::ManualClock::at_unix_secs(0));
+        let stored = Stored::with_context(Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1))));
+        for n in 0..STORED_AT_MOST {
+            stored.stored(&format!("{n}"));
+        }
+        clock.advance(STORED_KEPT);
+        stored.stored("new");
+        assert_eq!(stored.lock().at.len(), 1, "those stored long ago are forgotten");
+        assert!(stored.lately("new"));
+        assert!(!stored.lately("0"));
     }
 
     #[tokio::test]

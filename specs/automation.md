@@ -153,12 +153,12 @@ AUTO-7. Nothing in the server depends on automation:
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
-| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests (`requests`), whose page stays while it does, though it may make no more |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests it sees now (`requests`), whose page stays while it does, though it may make no more |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
-| `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none, and the whole address (`address`) by the server's own address on the way to the connection's (its address on the network Radarr or Sonarr is on, on the port it listens on), for a service on its own computer, its local network or a shared one (Tailscale's) only, or none where it can't be reached there by one (listening only on its own computer behind a reverse proxy, a service on another network, or in a container's bridge network, where its own address changes when the container is made again); `POST` makes the key again, and the old address stops working |
+| `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none, and the whole address (`address`) by the server's own address on the way to the connection's (its address on the network Radarr or Sonarr is on, on the port it listens on), for a service on its own computer, its local network or a shared one (Tailscale's) only, or none where it can't be reached there by one (listening only on its own computer behind a reverse proxy, a service on another network, or in a container's bridge network, where its own address changes when the container is made again, told as [places](ops.md#places-for-addresses) tells it: Docker's default pools and Podman's networks); `POST` makes the key again, and the old address stops working |
 | `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
 
 - A person's page (`not_here`), More like this (`not_here`), My List
@@ -274,8 +274,12 @@ What building phase 7's requests settled, beyond the above:
   it's sent again. Its wants are the movie, or the show's episodes here
   that it asks for and that have no copy; episodes listed later (new
   ones from metadata) that it asks for, dated on or after the day it was
-  made or not dated yet, are wanted within the hour. A show still running can be requested for its coming episodes
-  with none listed yet.
+  made or not dated yet, are wanted within the hour; for its coming
+  episodes, dated after the day it first asked for them (a request for
+  some seasons widened to its coming episodes counts them from the
+  widening, not from when it was made), by the server's time zone. A
+  show still running can be requested for its coming episodes with none
+  listed yet.
 - **Placing it**: the work joins the request's library with no copies,
   so the person who asked can open it, and stays while a request asks
   for it there; removed, it goes as [When works go](catalog.md#when-works-go)
@@ -315,21 +319,41 @@ What building phase 7's requests settled, beyond the above:
   refuses a season after adding the show) undoes what it did: it takes
   out a title it added, or gives one back as it was, unless another
   request is for the title; then it unmonitors only what it alone asked
-  for. Requests of one work are made and removed one at a time, so each
-  counts the others before it changes Radarr or Sonarr.
+  for. Requests of one work, and requests through one connection, are
+  made and removed one at a time, so each counts the others before it
+  changes Radarr or Sonarr. A request keeps the Radarr or Sonarr title it
+  was sent to, so two works of one title (one known by TMDB's id, the
+  other by TheTVDB's, before the catalog merges them) count as each
+  other's: removing one spares what the other asks for.
 - **Kept**: a failed want stays while its request does, so it isn't
   asked for again unbidden. A movie's or some seasons' request whose
   every want failed is removed 30 days after, and undone there as if its
   profile removed it; a whole show's, or its coming episodes', stays for
   what's to come, with its failed wants. A request with no wants left
   (all met and gone) goes 30 days after it was made. A request
-  that goes with its profile or library takes its wants that no one
-  else asked for, but leaves Radarr and Sonarr as they are.
+  that goes with its profile or library (an account deleted takes its
+  profiles) takes its wants that no one else asked for, and is undone in
+  Radarr or Sonarr as removing it would be, by the same rules: a title it
+  added with no file yet is taken out, and only what no other request
+  asks for is unmonitored, never what was monitored before any request.
+  That happens at its connection's next read, which the deletion
+  prompts; one whose service is down then is undone at a later read, as
+  is one whose answer can't be read (the others going on), and one it
+  refuses outright is let go, with a warning. Each is found by the title
+  it was sent to, in one list of the service's titles (one alone with no
+  title kept, by its work's ids); several of one title count those still
+  to be undone as asking.
 - **A work merged** into another takes its requests with it, placed in
   their libraries; a profile's request meeting its own of the other work
   joins it.
 - **Events**: removing a request tells its profile each of its wants is
   `removed`, and the others who asked of the want as it is now.
+- **At scale**: the requests list is paged and reads its works in one
+  query. Each read fetches the service's whole title list in one call
+  (cheaper than one call per title for the thousands a library holds),
+  its history 250 a page (Radarr's and Sonarr's own page size), and a
+  show's episodes only for shows with a want still open, as Sonarr lists
+  episodes by show alone.
 
 ### Titles that aren't here
 
@@ -459,7 +483,7 @@ so the design leaves room:
 | `forbidden` | 403 | Search everywhere from a profile that isn't shown titles that aren't here; `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
 | `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here names it in `details.work`, to request by it |
-| `bad_request` | 400 | Search everywhere's `q` empty or over 200 characters |
+| `bad_request` | 400 | Search everywhere's `q` empty or over 200 characters; the requests list's `limit` outside 1 to 200 or an `after` that isn't one of its places (`paging.badLimit`, `paging.badAfter`) |
 | `conflict` | 409 | A `/not-here/…` title the server has, that the profile sees: `details.work` is its work |
 | `unavailable` | 503 | Search everywhere, a title that isn't kept, or a `tmdb` request, while there's no TMDB connection or TMDB can't be reached |
 | `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
@@ -473,11 +497,14 @@ so the design leaves room:
   address per profile.
 - Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days (a request's: [As built](#as-built-requests)).
 - Wants per answer: at most 1,000.
+- Requests per page: at most 200, 50 unless asked.
 
 ## Security
 
-- Wants, following and the calendar follow the profile's access and
-  limits, in the catalog's queries.
+- Wants, requests, following and the calendar follow the profile's
+  access and limits, in the catalog's queries: a request listed is
+  checked against the profile's Access as it is now, not as it was when
+  the request was made.
 - A calendar feed's address opens only that profile's calendar, carries
   titles and times only (no addresses, no other profiles), and ends when
   the profile signs out everywhere or makes a new one.

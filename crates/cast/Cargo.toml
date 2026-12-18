@@ -20,6 +20,8 @@ num-bigint = "0.4.8"
 limits.workspace = true
 # Casting a Live TV channel: a viewer of the caster's, by Live TV's rules.
 live.workspace = true
+# Whether the server is in a container's bridge network, as places tells it.
+places.workspace = true
 playback.workspace = true
 # AirPlay's messages are binary property lists.
 plist = { version = "1.10.4", default-features = false }

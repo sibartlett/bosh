@@ -591,11 +591,12 @@ impl Catalog {
     }
 
     /// Coming soon: the next episode of each show `profile` follows
-    /// (automation.md#following) airing today or in the next 90 days, and the films
-    /// TMDB says are coming to cinemas (`upcoming`), soonest first.
+    /// (automation.md#following) airing today or in the next 90 days, by
+    /// the server's time zone, and the films TMDB says are coming to
+    /// cinemas (`upcoming`), soonest first.
     async fn coming_soon(&self, profile: Uuid, upcoming: KeptList) -> Result<Vec<Candidate>, CatalogError> {
         let now = self.context.now_ms();
-        let today_days = now.div_euclid(24 * 60 * 60 * 1000);
+        let today_days = self.context.zone().day_at(now);
         let (today, until) = (context::time::date(today_days), context::time::date(today_days + COMING_DAYS));
         let since = now - LATELY_MS;
         let shows = sqlx::query!(
