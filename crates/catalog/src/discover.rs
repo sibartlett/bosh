@@ -232,7 +232,8 @@ async fn write_library_list(tx: &mut Tx, list: &str, name: Option<&str>, works: 
 #[derive(Clone, Copy)]
 enum TagOrder {
     /// The best rated first (by audience rating, then votes, then the
-    /// newest), the unrated last: a genre's.
+    /// newest), those with fewer votes than Top Rated needs after the
+    /// rest, and the unrated last: a genre's.
     Rating,
     /// The newest first: a network's and a studio's.
     Newest,
@@ -340,9 +341,9 @@ async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
 }
 
 /// Works out the libraries' lists: the highest rated (with as many votes
-/// as Top Rated needs); two genres ([`two_genres`]), each the best rated
-/// first, those with fewer votes than Top Rated needs after the rest; the network most shows here are from and the studio most films
-/// are from, each newest first.
+/// as Top Rated needs); two genres ([`two_genres`]), each in
+/// [`TagOrder::Rating`]; the network most shows here are from and the
+/// studio most films are from, each newest first.
 async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
     let rated = sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM works w

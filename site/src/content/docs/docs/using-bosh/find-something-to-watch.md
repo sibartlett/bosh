@@ -36,8 +36,8 @@ it, Bosh doesn’t have enough suggestions for your profile yet.
 - To see when the next episode of a show you follow airs, check **Coming soon**.
 
 You may also see rows for genres, networks and studios. Genre rows start
-with the best-rated titles. Each row starts with titles the rows above
-haven’t already led with. **Trending this week**
+with the best-rated titles that many people have rated. Each row starts
+with titles the rows above haven’t already led with. **Trending this week**
 and **Popular** draw on lists from The Movie Database (TMDB). **Popular**
 only includes titles originally made in the language set on your server.
 
