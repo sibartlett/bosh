@@ -1017,6 +1017,17 @@
             })()
           : ""
       }
+    </section>
+    ${requestsBlock()}`;
+    }
+    // Requests (Wanting): for administrators, once a library takes requests.
+    function requestsBlock() {
+      const rq = window.boshRequests;
+      const on = !!rq?.may(id);
+      if (!mock.admin || !rq || (!rq.takes() && !on)) return "";
+      return `<section class="pb-section lim" aria-labelledby="lim-rq-h">
+      <div class="pb-head"><h2 id="lim-rq-h">Requests</h2>${savedNote("rq")}</div>
+      ${A.sw("lim-wanting", "Request films and shows", on, on ? `${esc(p.name)} can ask for what isn’t here, and it’s fetched straight away.` : `${esc(p.name)} can’t ask for what isn’t here.`)}
     </section>`;
     }
   }
@@ -1289,6 +1300,7 @@
     "lim-show-mode": "lbl",
     "lim-streams": "play",
     "lim-live": "live",
+    "lim-wanting": "rq",
     "lim-live-groups": "live",
     "lim-record": "live",
     "lim-away": "play",
@@ -1488,6 +1500,10 @@
     if (t.id === "lim-offline") {
       l.offlineDays = Number(t.value);
       return redraw("dl", "#lim-offline");
+    }
+    if (t.id === "lim-wanting") {
+      window.boshRequests?.setMay(current, t.checked);
+      return redraw("rq", "#lim-wanting", t.checked ? "Saved. Requests are on." : "Saved. Requests are off.");
     }
     if (t.id === "lim-live") {
       l.live = t.checked;
