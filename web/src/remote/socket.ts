@@ -483,10 +483,15 @@ export function startRemote(given: Handlers): () => void {
   };
 }
 
-/** This tab came to the front: the browser is used now, and the server told. */
+/** When this tab last told the server it came to the front, by `Date.now()`. */
+let focusSaid = 0;
+
+/** This tab came to the front: the browser is used now, and the server told (once for a focus and a show together). */
 function focused() {
   usedNow();
-  send({ type: "focus" });
+  const now = Date.now();
+  if (now - focusSaid < 500) return;
+  if (send({ type: "focus" })) focusSaid = now;
 }
 
 /**
@@ -647,6 +652,7 @@ export function forgetRemote() {
   aheads = [];
   tab = null;
   usedSaid = 0;
+  focusSaid = 0;
   dropPending(t("remote:forgotten"));
   try {
     sessionStorage.removeItem(CHOSEN_KEY);

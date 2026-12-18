@@ -15,7 +15,7 @@ import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
 import { deviceId } from "../profile";
 import { browserCodes, wordedName } from "../remote/socket";
-import { aboutFields, asError, fieldError, useEdited, useSay } from "../settings/common";
+import { aboutFields, asError, fieldError, Section, useEdited, useSaving, useSay } from "../settings/common";
 import { AskFirst, Button, Dialog, DialogCancel, Field, Icon, type IconName, Problem, Skeleton, Stale } from "../ui";
 import { appsQuery, type AppPassword, type Apps, type JellyfinApp } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
@@ -184,11 +184,10 @@ const browserNameQuery = () => ({
  */
 function BrowserName() {
   const { t } = useTranslation("account");
-  const say = useSay();
   const client = useQueryClient();
   const query = useQuery(browserNameQuery());
   const saved = query.data?.name ?? "";
-  const change = useMutation({
+  const change = useSaving({
     mutationFn: (name: string) =>
       call(
         api.PUT("/api/v1/account/browsers/{id}", {
@@ -196,29 +195,27 @@ function BrowserName() {
           body: { name: name || null },
         }),
       ),
-    onSuccess: (answer) => {
+    said: (answer) => {
       client.setQueryData(browserNameQuery().queryKey, answer);
-      say(answer.name ? t("apps.browserNamed", { name: answer.name }) : t("apps.browserUnnamed"));
+      return answer.name ? t("apps.browserNamed", { name: answer.name }) : t("apps.browserUnnamed");
     },
   });
-  const [name, setName] = useEdited(saved, change.isPending ? change.variables : undefined);
+  const sending = change.isPending ? change.variables : undefined;
+  const [name, setName] = useEdited(saved, sending);
   const save = () => {
     const next = name.trim();
-    if (!query.data || next === (change.isPending ? change.variables : saved)) return;
+    if (!query.data || next === (sending ?? saved)) return;
     if (change.isError && next === change.variables) return;
     change.mutate(next);
   };
   return (
-    <section aria-labelledby="apps-browser" className="flex max-w-[52rem] flex-col gap-2 border-t border-line pt-6">
-      <h2 id="apps-browser" tabIndex={-1} className="font-display text-subheading focus:outline-none">
-        {t("apps.browser")}
-      </h2>
-      <p className="max-w-[44rem] text-base text-ink-soft">{t("apps.browserLine")}</p>
+    <Section id="apps-browser" title={t("apps.browser")} saved={change.saved}>
+      <p className="-mt-2 text-base text-ink-soft">{t("apps.browserLine")}</p>
       {query.error && !query.data ? (
         <Problem error={query.error} retry={() => void query.refetch()} />
       ) : (
         <Field
-          className="mt-2 max-w-[26rem]"
+          className="max-w-[26rem]"
           label={t("apps.browserName")}
           value={name}
           required={false}
@@ -234,7 +231,7 @@ function BrowserName() {
           }}
         />
       )}
-    </section>
+    </Section>
   );
 }
 

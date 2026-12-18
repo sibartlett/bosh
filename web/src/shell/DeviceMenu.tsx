@@ -350,15 +350,9 @@ function ElsewhereRow({ target }: { target: Target }) {
   const [problem, setProblem] = useState("");
   const line = playingLine(target);
   if (!line) return null;
-  const paused = target.state.playing === "paused";
-  const title = target.state.title ?? t("devices.whatPlays");
   const name = t("devices.anotherTab");
-  const send = (command: Command) => {
-    setProblem("");
-    sendCommand(target.id, command).catch((failed: Error) => setProblem(failed.message));
-  };
   return (
-    <div className="flex min-h-[54px] items-center gap-3 px-2 pl-[54px]">
+    <div className="flex min-h-[54px] items-center gap-1.5 px-2 pl-[54px]">
       <p className="min-w-0 flex-1 text-base">
         <span className="block truncate">{name}</span>
         <small className="block truncate text-xs text-muted">{line}</small>
@@ -368,13 +362,31 @@ function ElsewhereRow({ target }: { target: Target }) {
           </small>
         )}
       </p>
+      <PlayControls target={target} name={name} onProblem={setProblem} />
+    </div>
+  );
+}
+
+/** Pause or Resume, and Stop, for what `target` plays, named `name` to screen readers; a refusal goes to `onProblem`. */
+function PlayControls(props: { target: Target; name: string; onProblem: (problem: string) => void }) {
+  const { t } = useTranslation("shell");
+  const { target, name, onProblem } = props;
+  const paused = target.state.playing === "paused";
+  const title = target.state.title ?? t("devices.whatPlays");
+  const send = (command: Command) => {
+    onProblem("");
+    sendCommand(target.id, command).catch((failed: Error) => onProblem(failed.message));
+  };
+  const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
+  return (
+    <>
       {target.can.includes("pause") && (
         <button
           type="button"
           aria-label={paused ? t("devices.resumeOn", { title, name }) : t("devices.pauseOn", { title, name })}
           title={paused ? t("devices.resume") : t("devices.pause")}
           onClick={() => send({ type: paused ? "resume" : "pause" })}
-          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
+          className={round}
         >
           <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
         </button>
@@ -385,12 +397,12 @@ function ElsewhereRow({ target }: { target: Target }) {
           aria-label={t("devices.stopOn", { title, name })}
           title={t("devices.stop")}
           onClick={() => send({ type: "stop" })}
-          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
+          className={round}
         >
           <Icon name="stop" className="size-4 stroke-[2.2]" />
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -401,12 +413,6 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
   const line = playingLine(target);
   if (!line) return null;
   const { state } = target;
-  const paused = state.playing === "paused";
-  const title = state.title ?? t("devices.whatPlays");
-  const send = (command: Command) => {
-    setProblem("");
-    sendCommand(target.id, command).catch((failed: Error) => setProblem(failed.message));
-  };
   const place =
     typeof state.position_ms === "number" && state.duration_ms
       ? t("devices.place", { position: clock(state.position_ms), duration: clock(state.duration_ms) })
@@ -421,32 +427,7 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
             {place ? t("devices.kindAndLine", { kind: line, line: place }) : line}
           </small>
         </p>
-        {target.can.includes("pause") && (
-          <button
-            type="button"
-            aria-label={
-              paused
-                ? t("devices.resumeOn", { title, name: target.name })
-                : t("devices.pauseOn", { title, name: target.name })
-            }
-            title={paused ? t("devices.resume") : t("devices.pause")}
-            onClick={() => send({ type: paused ? "resume" : "pause" })}
-            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
-          >
-            <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
-          </button>
-        )}
-        {target.can.includes("stop") && (
-          <button
-            type="button"
-            aria-label={t("devices.stopOn", { title, name: target.name })}
-            title={t("devices.stop")}
-            onClick={() => send({ type: "stop" })}
-            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
-          >
-            <Icon name="stop" className="size-4 stroke-[2.2]" />
-          </button>
-        )}
+        <PlayControls target={target} name={target.name} onProblem={setProblem} />
       </div>
       {target.queue && <NextLine target={target} onOpen={onQueue} />}
       {problem && (

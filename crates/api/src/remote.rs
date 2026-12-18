@@ -47,7 +47,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
 use serde::{Deserialize, Serialize};
@@ -553,7 +553,7 @@ impl SocketPlayer {
 
     /// Its browser was used now; whether that moved enough to say.
     fn use_now(&self) -> bool {
-        let now = context::unix_ms(self.context.clock().now());
+        let now = self.context.now_ms();
         let was = self.used.swap(now, Ordering::Relaxed);
         now - was >= USED_TOLD_EVERY
     }
@@ -1197,7 +1197,7 @@ impl Remote {
                 match self.still_signed_in(true).await {
                     Next::Carry => {
                         let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
-                        let now = context::unix_ms(self.state.context.clock().now());
+                        let now = self.state.context.now_ms();
                         let used = used_at
                             .filter(|at| at.len() <= CODE_AT_MOST)
                             .and_then(|at| at.parse::<context::jiff::Timestamp>().ok())
@@ -1488,7 +1488,7 @@ pub(crate) async fn name_browser(
     match state.accounts.name_browser(viewer.account, id, body.name.as_deref()).await {
         Ok(name) => {
             state.targets.name_browser(browser_id(viewer.account, id), name.clone());
-            (StatusCode::OK, Json(BrowserNameView { name })).into_response()
+            Json(BrowserNameView { name }).into_response()
         }
         Err(err) => crate::auth::error(err),
     }
@@ -1513,21 +1513,22 @@ struct Hello {
 /// the same account and device, and never a tab's, another account's or a
 /// cast device's.
 pub(crate) fn browser_id(account: Uuid, device: Uuid) -> Uuid {
-    let digest =
-        Sha256::new().chain_update(b"bosh browser\0").chain_update(account.as_bytes()).chain_update(device.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest.finalize()[..16]);
-    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+    derived_id(b"bosh browser\0", &[account, device])
 }
 
 /// A player's id: the same for the same account, device and tab, and never
 /// another account's or a cast device's.
 fn player_id(account: Uuid, device: Uuid, tab: Option<Uuid>) -> Uuid {
-    let mut digest =
-        Sha256::new().chain_update(b"bosh player\0").chain_update(account.as_bytes()).chain_update(device.as_bytes());
-    if let Some(tab) = tab {
-        digest = digest.chain_update(tab.as_bytes());
+    match tab {
+        Some(tab) => derived_id(b"bosh player\0", &[account, device, tab]),
+        None => derived_id(b"bosh player\0", &[account, device]),
     }
+}
+
+/// An id made from `tag` and `parts`: the same for the same, and another
+/// tag's never.
+fn derived_id(tag: &[u8], parts: &[Uuid]) -> Uuid {
+    let digest = parts.iter().fold(Sha256::new().chain_update(tag), |d, part| d.chain_update(part.as_bytes()));
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest.finalize()[..16]);
     uuid::Builder::from_custom_bytes(bytes).into_uuid()

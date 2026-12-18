@@ -624,6 +624,10 @@ test("a tab in front says so, and says when the browser was last used as it conn
   await screen.findByRole("heading", { name: "Heat" });
   expect(socket.sent.find((m) => m.type === "hello")).toMatchObject({ used_at: "2026-12-01T10:00:00.000Z" });
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(1);
+  // A focus and a show together are said once.
+  act(() => void globalThis.dispatchEvent(new Event("focus")));
+  expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(1);
+  await new Promise((done) => setTimeout(done, 600));
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(2);
   expect(Date.parse(localStorage.getItem("bosh.used")!)).toBeGreaterThan(Date.parse("2026-12-02"));
