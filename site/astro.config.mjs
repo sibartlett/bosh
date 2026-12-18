@@ -19,7 +19,13 @@ export default defineConfig({
       sidebar: [
         { label: "All guides", link: "/docs/" },
         { label: "Watching Bosh", items: [{ autogenerate: { directory: "docs/using-bosh" } }] },
-        { label: "Running Bosh", items: [{ autogenerate: { directory: "docs/managing-your-server" } }] },
+        {
+          label: "Running Bosh",
+          items: [
+            { autogenerate: { directory: "docs/getting-started" } },
+            { autogenerate: { directory: "docs/managing-your-server" } },
+          ],
+        },
       ],
     }),
   ],

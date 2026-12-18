@@ -72,6 +72,11 @@ Install the Bosh web app groups instructions by platform. Keep all four
 tabs visible on phones in two rows. Watch offline links to installation
 and explains the secure address requirement before the download steps.
 Choose media folders uses tabs for Docker and local paths with a Compose example.
+Running Bosh starts with Install the Bosh server, Set up your first library
+and Move from Plex. Installation uses linked platform headings so people
+can bookmark the steps for their server. The first library guide branches
+at the same choice as setup. The Plex guide separates preview from import
+and explains what Undo restores before someone uses it.
 
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the

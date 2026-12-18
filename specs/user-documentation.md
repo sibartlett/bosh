@@ -2,7 +2,8 @@
 
 DOC1 defines the [design](../DESIGN.md#public-documentation).
 DOC2 builds the index, search, web app installation, offline viewing and media folder guides.
-The other topics below are planned.
+DOC3 covers development builds on Docker, Synology and Linux, first setup,
+playing a movie and moving from Plex. Other topics below are planned.
 The [language requirement](overview.md#general-gen) (GEN-4) and
 [user docs policy](practices.md#docs) apply. The sample guide covers
 offline playback (PLAY-9). Work is tracked in
@@ -42,6 +43,16 @@ Start with the outcome. Use the labels people see, state prerequisites,
 give the steps and show how to tell they worked. Include recovery for likely
 failures. Keep procedures in the guides. Use sample accounts and media in
 pictures, provide useful alt text and identify simulated demo actions.
+
+Give every documentation batch a separate editorial review before merging.
+Read each affected guide from start to finish as someone using Bosh for
+the first time. Check that readers know where to start, which steps apply
+to them, what to expect and where to go next. Follow links between guides
+to catch missing context and abrupt transitions. Rewrite awkward or
+formulaic phrasing, cut repetition, and explain unfamiliar terms where
+readers need them. Check tone and terminology against neighboring guides
+and labels in Bosh. Reread the revised guides in full and summarize the
+findings and fixes in the pull request.
 
 Before 0.1, identify development builds and verify which packages people can
 obtain. At release, document the current public version. Keep unreleased
