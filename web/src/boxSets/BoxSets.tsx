@@ -15,6 +15,7 @@ import { GridSkeleton, MissingArt, Picture, PlayMark, POSTER_ROW } from "../brow
 import { wideWidths } from "../pictures";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
+import { MissingFilmRequest } from "../requests/NotHere";
 import { useSetCurrentLibrary } from "../shell";
 import {
   EmptyState,
@@ -243,6 +244,7 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
           <bdi>{title}</bdi>
         </strong>
         <small aria-hidden="true">{[year, t("boxSets.notHere")].filter((x) => x != null).join(" · ")}</small>
+        {part.missing.tmdb && <MissingFilmRequest tmdb={part.missing.tmdb} title={title} />}
       </li>
     );
   }

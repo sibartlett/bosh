@@ -1,0 +1,282 @@
+// Requests through Radarr and Sonarr (specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
+// DESIGN.md#requests-and-discover): what the profile may request and where
+// it goes, its requests and how each is going, a work's wants, and titles
+// that aren't here. Kept current by the event stream's `want_changed`
+// (shell/events.tsx), which asks again for everything under `requests`.
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useOutletContext } from "react-router";
+import { api, call, isAdmin, type Me } from "../api";
+import { andList, ago, longDate, percent } from "../format";
+import { t } from "../i18n";
+import type { components } from "../schema";
+
+export type RequestView = components["schemas"]["RequestView"];
+export type RequestOptions = components["schemas"]["RequestOptions"];
+export type RequestPlace = components["schemas"]["RequestPlace"];
+export type WantView = components["schemas"]["WantView"];
+export type NotHereCard = components["schemas"]["NotHereCard"];
+export type NotHerePage = components["schemas"]["NotHerePage"];
+
+/** What every query of requests starts its key with: the event stream asks again for them all. */
+export const REQUESTS = "requests";
+
+export const optionsQuery = {
+  queryKey: [REQUESTS, "options"],
+  queryFn: () => call(api.GET("/api/v1/requests/options")),
+};
+
+/** How often a list with something on its way asks again: its progress isn't an event. */
+const MOVING_EVERY_MS = 15_000;
+
+/** The profile's requests, or (`all`) everyone's, for administrators. */
+export function requestsQuery(all: boolean) {
+  return queryOptions({
+    queryKey: [REQUESTS, "list", all],
+    queryFn: () => call(api.GET("/api/v1/requests", { params: { query: all ? { all: true } : {} } })),
+    refetchInterval: (query) =>
+      query.state.data?.requests.some((r) => r.state === "downloading" || r.state === "importing")
+        ? MOVING_EVERY_MS
+        : false,
+  });
+}
+
+/** Every want of a work the profile sees, whoever asked. */
+export function wantedQuery(work: string) {
+  return {
+    queryKey: [REQUESTS, "wanted", work],
+    queryFn: () => call(api.GET("/api/v1/wanted", { params: { query: { work } } })),
+  };
+}
+
+/** A title that isn't here, for its page. */
+export function notHereQuery(kind: string, tmdb: string) {
+  return {
+    queryKey: [REQUESTS, "not-here", kind, tmdb],
+    queryFn: () => call(api.GET("/api/v1/not-here/{kind}/{tmdb}", { params: { path: { kind, tmdb } } })),
+  };
+}
+
+/** Search everywhere: what TMDB finds for `q` that isn't here. */
+export function everywhereQuery(q: string) {
+  return {
+    queryKey: [REQUESTS, "everywhere", q],
+    queryFn: () => call(api.GET("/api/v1/search/everywhere", { params: { query: { q } } })),
+  };
+}
+
+/** The profile signed in, as the shell has it. */
+export function useMe(): Me | undefined {
+  return useOutletContext<Me | undefined>();
+}
+
+/** What the profile may request: none until the server says. */
+export function useRequestOptions(): RequestOptions | undefined {
+  return useQuery(optionsQuery).data;
+}
+
+/** The libraries a title of `kind` (`movie`, `show`) can go to. */
+export function placesFor(options: RequestOptions | undefined, kind: string): RequestPlace[] {
+  const library = kind === "show" ? "shows" : "movies";
+  return options?.libraries.filter((p) => p.kind === library) ?? [];
+}
+
+/**
+ * The requests the pages show states by: the profile's own, and for an
+ * administrator everyone's, as they may remove any.
+ */
+export function useShownRequests(me: Me | undefined): RequestView[] {
+  const options = useRequestOptions();
+  const all = isAdmin(me);
+  const list = useQuery({ ...requestsQuery(all), enabled: !!me && (all || !!options?.may) });
+  return list.data?.requests ?? [];
+}
+
+/** A work's open requests (not yet ready), the profile's own first. */
+export function openRequestsOf(requests: RequestView[], work: string, me: Me | undefined): RequestView[] {
+  const open = requests.filter((r) => r.work === work && r.state !== "available");
+  const own = me?.profile.id;
+  return [...open.filter((r) => r.profile === own), ...open.filter((r) => r.profile !== own)];
+}
+
+/** The open request a work's card shows, if any. */
+export function useOpenRequest(work: string, me: Me | undefined): RequestView | undefined {
+  return openRequestsOf(useShownRequests(me), work, me)[0];
+}
+
+/** What's asked: a request to make, of a work here or of a title that isn't. */
+export type Asking =
+  | { work: string; seasons?: number[]; episodes?: "all" | "coming"; library?: string }
+  | { tmdb: string; kind: string; seasons?: number[]; episodes?: "all" | "coming"; library?: string };
+
+export function sendRequest(asking: Asking): Promise<RequestView> {
+  return call(api.POST("/api/v1/requests", { body: asking }));
+}
+
+export function removeRequest(id: string): Promise<void> {
+  return call(api.DELETE("/api/v1/requests/{id}", { params: { path: { id } } }));
+}
+
+/**
+ * After a request was made or removed: every request query asks again, and
+ * what shows the work (its page, My List, Home) with it. Lists of titles
+ * that aren't here (a person's, More like this, a box set's, Search
+ * everywhere) keep the card in place, its state now where Request was.
+ */
+export function afterRequest(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: [REQUESTS] });
+  void client.invalidateQueries({ queryKey: ["work"] });
+  void client.invalidateQueries({ queryKey: ["show"] });
+  void client.invalidateQueries({ queryKey: ["season"] });
+  void client.invalidateQueries({ queryKey: ["my-list"] });
+  void client.invalidateQueries({ queryKey: ["home"] });
+}
+
+export function useAfterRequest() {
+  const client = useQueryClient();
+  return () => afterRequest(client);
+}
+
+/** How a state reads: its tone (the color it's toned in) and its icon. */
+export type Tone = "wait" | "go" | "done" | "bad";
+
+export interface StateWords {
+  /** "On its way · 42%". */
+  head: string;
+  /** "Adding to Movies" reads "Almost ready" where there's little room. */
+  short: string;
+  /** The quiet line under it: "About 25 min left", "Waiting for a copy". */
+  sub: string;
+  tone: Tone;
+  icon: "clock" | "search" | "arrive" | "check" | "alert";
+}
+
+/** What a request's state says, in the words DESIGN.md gives it. */
+export function stateWords(
+  r: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library">,
+  opts: { admin: boolean; library?: string; date?: string | null; now?: number },
+): StateWords {
+  const now = opts.now ?? Date.now();
+  switch (r.state) {
+    case "searching":
+      return {
+        head: t("requests:state.searching"),
+        short: t("requests:state.searching"),
+        sub: "",
+        tone: "wait",
+        icon: "search",
+      };
+    case "downloading": {
+      const head = t("requests:state.downloading", { percent: percent(Math.round((r.progress ?? 0) * 100)) });
+      const left = r.done_at && r.done_at > now ? minutesLeft(r.done_at - now) : "";
+      return { head, short: head, sub: left, tone: "go", icon: "arrive" };
+    }
+    case "importing": {
+      const head = opts.library ? t("requests:state.importing", { library: opts.library }) : t("requests:state.almost");
+      const stuck = r.note === "not_found";
+      const sub = stuck
+        ? opts.admin
+          ? t("requests:state.notFoundAdmin")
+          : t("requests:state.notFound")
+        : t("requests:state.almost");
+      return { head, short: t("requests:state.almost"), sub, tone: "go", icon: "arrive" };
+    }
+    case "available":
+      return {
+        head: t("requests:state.ready"),
+        short: t("requests:state.ready"),
+        sub: "",
+        tone: "done",
+        icon: "check",
+      };
+    case "failed": {
+      const why = r.failure ?? "";
+      const key = ["download_failed", "import_blocked", "ignored", "removed"].includes(why) ? why : "other";
+      const sub = opts.admin
+        ? t(`requests:failure.admin.${key as "other"}`)
+        : t(`requests:failure.plain.${key as "other"}`);
+      return { head: t("requests:state.failed"), short: t("requests:state.failed"), sub, tone: "bad", icon: "alert" };
+    }
+    default: {
+      // Requested: not out yet, as each one airs, or waiting for a copy.
+      const out =
+        opts.date && Date.parse(opts.date) > now ? t("requests:state.out", { date: longDate(opts.date) }) : null;
+      const sub = out ?? (r.episodes === "coming" ? t("requests:state.asEach") : t("requests:state.waiting"));
+      return {
+        head: t("requests:state.requested"),
+        short: t("requests:state.requested"),
+        sub,
+        tone: "wait",
+        icon: "clock",
+      };
+    }
+  }
+}
+
+/** "About 25 min left". */
+function minutesLeft(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return t("requests:state.minutesLeft", { count: minutes });
+  return t("requests:state.hoursLeft", { count: Math.round(minutes / 60) });
+}
+
+/** What was asked: "Season 3", "Seasons 2 and 3", "Coming episodes", or nothing for a film or a whole show. */
+export function whatAsked(r: Pick<RequestView, "kind" | "episodes" | "seasons">): string | null {
+  if (r.kind !== "show") return null;
+  if (r.episodes === "coming") return t("requests:asked.coming");
+  if (r.episodes === "seasons" && r.seasons.length > 0)
+    return r.seasons.length === 1
+      ? t("requests:asked.season", { number: r.seasons[0] })
+      : t("requests:asked.seasons", { numbers: andList(r.seasons.map(String)) });
+  return t("requests:asked.all");
+}
+
+/** "Requested by Simon and you", "Requested by you". */
+export function whoAsked(r: Pick<RequestView, "by" | "names">, me: Me | undefined): string {
+  const own = me?.profile.id;
+  const names = r.by.map((id, i) => (id === own ? null : r.names[i] || null)).filter((n): n is string => !!n);
+  const mine = own !== undefined && r.by.includes(own);
+  const list = mine ? [...names, t("requests:you")] : names;
+  if (list.length === 0) return t("requests:requested");
+  return t("requests:requestedBy", { names: andList(list) });
+}
+
+/** "Requested by Simon, 2 hours ago". */
+export function whoAndWhen(r: Pick<RequestView, "by" | "names" | "made">, me: Me | undefined): string {
+  return t("requests:whoWhen", { who: whoAsked(r, me), when: ago(r.made) });
+}
+
+/**
+ * How a work's wants are going, when the profile has no request of its own
+ * for it: as the server tells a request's (requests.rs `going`).
+ */
+export function goingOfWants(
+  wants: WantView[],
+): Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note"> | null {
+  const open = wants.filter((w) => w.reason !== "recording" && !["met", "missed"].includes(w.state));
+  if (open.length === 0) return null;
+  const failed = open.find((w) => w.state === "failed");
+  if (failed) return { state: "failed", failure: failed.failure ?? null, progress: null, done_at: null, note: null };
+  const importing = open.filter((w) => w.state === "importing");
+  if (importing.length > 0)
+    return { state: "importing", note: importing.find((w) => w.note)?.note ?? null, progress: null, done_at: null };
+  const downloading = open.filter((w) => w.state === "downloading");
+  if (downloading.length > 0) {
+    const progress = downloading.reduce((n, w) => n + (w.progress ?? 0), 0) / downloading.length;
+    const done = downloading.map((w) => w.done_at ?? 0).filter(Boolean);
+    return {
+      state: "downloading",
+      progress,
+      done_at: done.length ? Math.max(...done) : null,
+      failure: null,
+      note: null,
+    };
+  }
+  if (open.some((w) => w.state === "searching"))
+    return { state: "searching", progress: null, done_at: null, failure: null, note: null };
+  return { state: "requested", progress: null, done_at: null, failure: null, note: null };
+}
+
+/** A title that isn't here's page: `/not-here/movie/329865`. */
+export function notHerePath(card: Pick<NotHereCard, "kind" | "tmdb">): string {
+  return `/not-here/${card.kind}/${card.tmdb}`;
+}

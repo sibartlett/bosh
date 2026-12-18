@@ -12,12 +12,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
-import { workQuery } from "../api";
+import { type Me, workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
-import { Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { SeasonRequest, useSeasonMarks } from "../requests/WorkRequest";
 import {
   airDate,
   arrives,
@@ -42,13 +43,16 @@ export function Episodes({
   season,
   episode,
   admin,
+  me,
 }: {
   show: ShowDetail;
   season: number;
   episode: number | null;
   admin: boolean;
+  me?: Me;
 }) {
   const { t } = useTranslation("shows");
+  const marked = useSeasonMarks(show, me);
   const navigate = useNavigate();
   const { state } = useLocation();
   const heading = useId();
@@ -100,28 +104,33 @@ export function Episodes({
           ref={tabs}
           onKeyDown={move}
         >
-          {seasons.map((s) => (
-            <button
-              key={s.number}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${s.number}`}
-              aria-selected={s.number === season}
-              aria-controls={`${ids}-panel`}
-              tabIndex={s.number === season ? 0 : -1}
-              onClick={() => choose(s.number)}
-            >
-              {tiles && s.poster && (
-                <Picture
-                  src={s.poster.address}
-                  width={s.poster.width}
-                  height={s.poster.height}
-                  sizes="(max-width: 680px) 88px, 116px"
-                />
-              )}
-              {seasonName(s.number)}
-            </button>
-          ))}
+          {seasons.map((s) => {
+            const mark = marked.get(s.number);
+            return (
+              <button
+                key={s.number}
+                type="button"
+                className={cx(mark?.absent && !mark.asked && "rq-tab-absent")}
+                role="tab"
+                id={`${ids}-tab-${s.number}`}
+                aria-selected={s.number === season}
+                aria-controls={`${ids}-panel`}
+                tabIndex={s.number === season ? 0 : -1}
+                onClick={() => choose(s.number)}
+              >
+                {tiles && s.poster && (
+                  <Picture
+                    src={s.poster.address}
+                    width={s.poster.width}
+                    height={s.poster.height}
+                    sizes="(max-width: 680px) 88px, 116px"
+                  />
+                )}
+                {seasonName(s.number)}
+                {mark && <span className={cx("rq-tab-mark", mark.asked && "is-asked")}>{mark.text}</span>}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <p className="season-single">{seasonName(season)}</p>
@@ -130,7 +139,7 @@ export function Episodes({
         id={`${ids}-panel`}
         {...(seasons.length > 1 ? { role: "tabpanel", "aria-labelledby": `${ids}-tab-${season}` } : {})}
       >
-        <Season key={season} show={show} number={season} episode={episode} admin={admin} />
+        <Season key={season} show={show} number={season} episode={episode} admin={admin} me={me} />
       </div>
     </section>
   );
@@ -148,11 +157,13 @@ function Season({
   number,
   episode,
   admin,
+  me,
 }: {
   show: ShowDetail;
   number: number;
   episode: number | null;
   admin: boolean;
+  me?: Me;
 }) {
   const { t } = useTranslation("shows");
   const client = useQueryClient();
@@ -260,6 +271,7 @@ function Season({
         <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
       </div>
+      <SeasonRequest show={show} number={number} me={me} />
       <ol className="episode-list">
         {rows.map((row) => (
           <EpisodeRow

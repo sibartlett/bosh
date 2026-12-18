@@ -1,0 +1,658 @@
+/* Requests through Radarr and Sonarr (DESIGN.md#requests-and-discover;
+   mockups/web/requests.css): Request on a page and on a card, its choice,
+   a request's state, a title that isn't here, a show's missing seasons,
+   Search everywhere, Requests and Settings → Automation. */
+
+.rq-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.rq-control {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* ---- Request, on a page's art ---- */
+.rq-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.rq-ask .rq-caret {
+  width: 16px;
+  height: 16px;
+  margin-inline: 2px -4px;
+  opacity: 0.8;
+}
+.rq-ask:focus-visible,
+.rq-small:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.rq-problem {
+  max-width: 40ch;
+  margin-top: 6px;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+.lead-copy .rq-problem {
+  color: var(--color-danger-on-night);
+}
+
+/* The choice a Request opens: a show's episodes, and the library. */
+.rq-menu {
+  width: min(340px, calc(100vw - 32px));
+  padding: 16px;
+}
+@media (max-width: 680px) {
+  .rq-menu {
+    width: auto;
+  }
+}
+.rq-form {
+  display: grid;
+  gap: 16px;
+}
+.rq-field {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rq-field legend {
+  padding: 0 0 6px;
+  color: var(--color-muted);
+  font: 500 var(--text-xs) / 1.3 var(--font-sans);
+}
+.rq-opt,
+.rq-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.rq-opt:hover,
+.rq-check:hover {
+  background: var(--color-well);
+}
+.rq-opt input,
+.rq-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--color-primary);
+}
+.rq-opt span {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-base);
+}
+.rq-opt small {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-seasons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 8px;
+  padding-left: 30px;
+}
+.rq-check {
+  min-height: 40px;
+  padding: 8px;
+  font-size: var(--text-sm);
+}
+.rq-form-actions {
+  display: flex;
+  gap: 8px;
+}
+/* The menu's rows reset its buttons; these two keep their own look. */
+.more-menu .rq-form-actions button:not(.menu-done) {
+  all: revert-layer;
+}
+.rq-form-actions > :first-child {
+  padding-inline: 20px;
+}
+
+/* A request's state, in the hero: where it is, how far, who asked. */
+.rq-status {
+  display: grid;
+  gap: 8px;
+  min-width: min(100%, 320px);
+  max-width: 440px;
+}
+.rq-status-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 var(--text-lg) / 1.3 var(--font-sans);
+}
+.rq-status-head .rq-icon {
+  width: 22px;
+  height: 22px;
+}
+.rq-status progress,
+.rq-row-state progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-status progress::-webkit-progress-bar,
+.rq-row-state progress::-webkit-progress-bar {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-status progress::-webkit-progress-value {
+  background: var(--color-spring);
+  border-radius: var(--radius-full);
+}
+.rq-status progress::-moz-progress-bar {
+  background: var(--color-spring);
+}
+.rq-row-state progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+.rq-row-state progress::-moz-progress-bar {
+  background: var(--color-primary);
+}
+/* Busy with no measure: a slow sweep along the same track. */
+.rq-busy {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.rq-busy::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: inherit;
+  background: var(--color-spring);
+  animation: rq-sweep 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes rq-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still, a held segment: it reads as under way, not empty or done. */
+  .rq-busy::after {
+    animation: none;
+    transform: translateX(60%);
+  }
+}
+.rq-status-sub {
+  color: var(--color-on-night-soft);
+  font-size: var(--text-sm);
+}
+.rq-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 6px;
+}
+.rq-status.is-go .rq-status-head .rq-icon,
+.rq-status.is-done .rq-status-head .rq-icon {
+  color: var(--color-spring);
+}
+.rq-status.is-bad .rq-status-head .rq-icon {
+  color: var(--color-danger-on-night);
+}
+/* Off the art (a phone's page, the Requests rows): the page's own colors. */
+:not(.lead-copy) > .sheet-actions .rq-status-sub,
+.film-sheet .rq-status-sub {
+  color: var(--color-muted);
+}
+@media (max-width: 680px) {
+  .rq-status-sub {
+    color: var(--color-muted);
+  }
+  .rq-status progress::-webkit-progress-value,
+  .rq-busy::after {
+    background: var(--color-primary);
+  }
+  .rq-status progress::-moz-progress-bar {
+    background: var(--color-primary);
+  }
+  .rq-status.is-go .rq-status-head .rq-icon,
+  .rq-status.is-done .rq-status-head .rq-icon {
+    color: var(--color-primary);
+  }
+  .rq-status.is-bad .rq-status-head .rq-icon {
+    color: var(--color-danger);
+  }
+  .lead-copy .rq-problem {
+    color: var(--color-danger);
+  }
+}
+/* The Request, or its state, leads the row; the quiet actions follow it.
+   The state has the row to itself, so My List keeps its place under it. */
+.sheet-actions > .rq-state-slot {
+  flex: 0 1 100%;
+  margin-bottom: 4px;
+}
+.sheet-actions > .rq-state-slot .rq-status {
+  max-width: none;
+}
+.sheet-actions > .rq-state-slot .rq-status > :is(progress, .rq-busy) {
+  max-width: 440px;
+}
+
+/* ---- Request, on a card ---- */
+.rq-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+}
+.rq-card .entry small {
+  padding-right: 0;
+}
+.rq-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 6px;
+  padding: 4px 12px 4px 9px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 500 var(--text-sm) / 1.2 var(--font-sans);
+  cursor: pointer;
+}
+.rq-small .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
+}
+.rq-small:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary-strong);
+}
+@media (pointer: coarse) {
+  .rq-small {
+    min-height: 44px;
+    padding-inline: 14px 16px;
+  }
+}
+.rq-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--color-ink-soft);
+  font: 500 var(--text-sm) / 1.3 var(--font-sans);
+}
+.rq-line .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.rq-line span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rq-line.is-go,
+.rq-line.is-done {
+  color: var(--color-primary-strong);
+}
+.rq-line.is-bad {
+  color: var(--color-danger);
+}
+.rq-card-bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.rq-card-bar::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.rq-card-bar::-webkit-progress-value {
+  background: var(--color-spring);
+}
+.rq-card-bar::-moz-progress-bar {
+  background: var(--color-spring);
+}
+/* A box set's film that isn't here keeps its empty frame; Request sits under it. */
+.bs-missing .rq-control {
+  margin-top: 0;
+}
+
+/* ---- The page of a title that isn't here ---- */
+.rq-page .lead-copy {
+  width: min(58%, 640px);
+}
+.rq-poster {
+  position: absolute;
+  inset: 0 clamp(24px, 5vw, 72px) 0 auto;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  pointer-events: none;
+}
+.rq-poster img,
+.rq-poster .missing-art {
+  width: clamp(180px, 17vw, 260px);
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 18px 40px color-mix(in srgb, var(--color-night) 55%, transparent),
+    0 2px 6px color-mix(in srgb, var(--color-night) 30%, transparent);
+}
+.rq-not-here {
+  font-weight: 500;
+}
+.lead-copy .rq-not-here {
+  color: var(--color-on-night);
+}
+@media (max-width: 680px) {
+  /* No backdrop: the poster stands in the frame, above the title. */
+  .rq-page .film-banner.lead {
+    position: relative;
+  }
+  .rq-page .lead:not(.has-art) .lead-frame {
+    height: 260px;
+  }
+  .rq-page .lead-copy {
+    width: auto;
+  }
+  .rq-poster {
+    inset: 56px 0 auto;
+    height: 160px;
+    justify-items: center;
+  }
+  .rq-poster img,
+  .rq-poster .missing-art {
+    width: 106px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* ---- A show here, with seasons that aren't ---- */
+.rq-tab-mark {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font: 500 var(--text-xs) / 1.3 var(--font-sans);
+}
+.rq-tab-mark.is-asked {
+  color: var(--color-primary-strong);
+}
+.rq-tab-absent img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.season-tabs:has(.rq-tab-mark) {
+  align-items: flex-start;
+}
+.rq-season {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+}
+.rq-season > .icon {
+  color: var(--color-ink-soft);
+}
+.rq-season > p {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+}
+.rq-season > p span {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-season.is-go > .icon,
+.rq-season.is-done > .icon {
+  color: var(--color-primary);
+}
+.rq-season.is-bad > .icon {
+  color: var(--color-danger);
+}
+.rq-season > p :is(progress, .rq-busy) {
+  max-width: 320px;
+  margin-block: 6px 2px;
+}
+.rq-season progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.rq-season progress::-webkit-progress-bar {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.rq-season progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+.rq-season progress::-moz-progress-bar {
+  background: var(--color-primary);
+}
+.rq-season .rq-ask {
+  min-height: 40px;
+  padding: 8px 16px;
+}
+
+/* ---- Search everywhere ---- */
+.rq-everywhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: var(--space-section);
+  padding-top: var(--space-stack);
+  border-top: 1px solid var(--color-line);
+}
+.rq-everywhere p {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-elsewhere {
+  margin-top: var(--space-section);
+  padding-top: var(--space-stack);
+  border-top: 1px solid var(--color-line);
+}
+/* With nothing here, what's elsewhere is the page: no rule above it. */
+.search-head + .rq-elsewhere {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.rq-elsewhere h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+/* My List's titles that aren't here, after its works. */
+.rq-after {
+  margin-top: 24px;
+}
+.rq-count {
+  color: var(--color-muted);
+  font: 400 var(--text-sm) / 1.3 var(--font-sans);
+  letter-spacing: 0;
+}
+.rq-none {
+  margin-top: var(--space-section);
+  color: var(--color-muted);
+}
+.person-works.rq-other {
+  margin-top: var(--space-section);
+}
+
+/* ---- Requests ---- */
+.rq-group {
+  margin-top: var(--space-section);
+}
+.rq-group h2 {
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+}
+.rq-group h2 small {
+  margin-left: 8px;
+  color: var(--color-muted);
+  font: 400 var(--text-sm) / 1.3 var(--font-sans);
+}
+.rq-rows {
+  margin: var(--space-stack) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-line);
+}
+.rq-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.rq-thumb {
+  display: block;
+  width: 56px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--color-well);
+}
+.rq-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rq-thumb .missing-art {
+  width: 100%;
+  height: 100%;
+}
+.rq-row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rq-row-title {
+  color: var(--color-ink);
+  font: 500 var(--text-md) / 1.3 var(--font-sans);
+  text-decoration: none;
+}
+.rq-row-title:hover {
+  color: var(--color-primary-strong);
+}
+/* The whole row opens the title; its actions sit above that. */
+.rq-row-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.rq-row-title .rq-year {
+  margin-left: 4px;
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.rq-row-what,
+.rq-by {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-row-state {
+  display: grid;
+  gap: 6px;
+  max-width: 320px;
+}
+.rq-row-state .rq-line {
+  margin: 0;
+}
+.rq-row-state .rq-sub {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.rq-row-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 860px) {
+  .rq-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+  }
+  .rq-row-art {
+    grid-row: span 3;
+  }
+  .rq-row-actions {
+    justify-content: flex-start;
+    margin-left: -12px;
+  }
+  .rq-row-actions:empty {
+    display: none;
+  }
+}
+
+/* ---- TV: Request and the rows' actions are reached by the arrows ---- */
+.tv .rq-small {
+  min-height: 44px;
+  font-size: var(--text-base);
+}
+.tv .rq-small:focus-visible,
+.tv .rq-ask:focus-visible {
+  outline-width: 4px;
+}
+/* On a TV the choice is a panel in the middle of the screen, as Download's
+   is, so it's never below the fold and the arrows stay inside it. */
+html.tv .rq-menu {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100vw - 48px));
+  height: fit-content;
+  max-height: calc(100dvh - 48px);
+}
+@media (pointer: coarse) {
+  .rq-form-actions > *,
+  .rq-row-actions > *,
+  .rq-season button {
+    min-height: 44px;
+  }
+}

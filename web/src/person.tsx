@@ -16,6 +16,7 @@ import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, useClamped, usePageTitle } from "./ui";
 import { Portrait, roleWord } from "./aboutWork";
+import { NotHereCardView } from "./requests/NotHere";
 import "./work.css";
 
 type PersonDetail = components["schemas"]["PersonDetail"];
@@ -59,7 +60,7 @@ function knownFor(works: PersonWork[]): [Department, string, number][] {
 }
 
 /** What they did in it: "as Neil", "Director, Writer", or both. */
-function partIn(work: PersonWork): string {
+function partIn(work: Pick<PersonWork, "roles">): string {
   const acted = work.roles.filter((r) => r.role === "cast");
   const jobs = work.roles.filter((r) => r.role !== "cast").map((r) => roleWord(r.role));
   const characters = acted.map((r) => r.character).filter(Boolean);
@@ -140,6 +141,9 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
   const allLabel = whole.length === 1 && whole[0] ? whole[0][1] : t("all");
   const chosen = narrowing.some(([key]) => key === role) ? role : "all";
   const works = person.works.filter((w) => chosen === "all" || w.roles.some((r) => departmentOf(r.role) === chosen));
+  const elsewhere = (person.not_here ?? []).filter(
+    (w) => chosen === "all" || w.roles.some((r) => departmentOf(r.role) === chosen),
+  );
   const born = person.born ? t("born", { date: longDate(person.born) }) : null;
   const died = person.died ? t("died", { date: longDate(person.died) }) : null;
   const base = `/people/${person.id}`;
@@ -202,6 +206,32 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
           ))}
         </ul>
       </section>
+      {elsewhere.length > 0 && (
+        <section className="person-works rq-other" aria-labelledby="not-here-title">
+          <div className="person-works-head">
+            <h2 id="not-here-title">
+              <Trans
+                t={t}
+                i18nKey="notHere"
+                components={{
+                  count: (
+                    <span className="credit-count">
+                      {t("titles", { count: elsewhere.length, shown: count(elsewhere.length) })}
+                    </span>
+                  ),
+                }}
+              />
+            </h2>
+          </div>
+          <ul className="poster-grid" role="list">
+            {elsewhere.map((w) => (
+              <li key={`${w.title.kind}:${w.title.tmdb}`}>
+                <NotHereCardView card={w.title} part={partIn(w)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

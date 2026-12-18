@@ -5,6 +5,7 @@
 // and the transcoder's logs (settings/logs).
 import type { ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
 import { cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
@@ -12,6 +13,7 @@ import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./ar
 import { Announcer } from "./common";
 import { LogsArea } from "./logs/LogsArea";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
+import { AutomationArea, fulfillers } from "./AutomationArea";
 import { BackupsArea } from "./BackupsArea";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
@@ -20,6 +22,7 @@ import { OtherAppsArea } from "./OtherAppsArea";
 import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
 import { UsersArea } from "./UsersArea";
+import { connectionsQuery } from "./tmdb";
 import { LiveSettings } from "../live/LiveSettings";
 import { MovingInArea } from "../movingIn/MovingInArea";
 
@@ -75,6 +78,14 @@ export default function SettingsPage({ me }: { me: Me }) {
           element={
             <Beside area="live-tv">
               <LiveSettings />
+            </Beside>
+          }
+        />
+        <Route
+          path="automation/*"
+          element={
+            <Beside area="automation">
+              <AutomationArea />
             </Beside>
           }
         />
@@ -181,6 +192,10 @@ function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
 
 function Nav({ current }: { current: AreaId | null }) {
   const { t } = useTranslation("settings");
+  // Automation is listed once Radarr or Sonarr is connected (Connections offers the first), or while it's open.
+  const connections = useQuery(connectionsQuery);
+  const listed = (id: AreaId) =>
+    id !== "automation" || current === "automation" || fulfillers(connections.data?.items).length > 0;
   return (
     <nav aria-label={t("title")} data-tv={current === null ? undefined : "list"} className="flex flex-col gap-5">
       {groups.map((group, n) => (
@@ -189,7 +204,7 @@ function Nav({ current }: { current: AreaId | null }) {
             {groupName(group.id)}
           </p>
           <ul aria-labelledby={`settings-group-${n}`} className="flex flex-col gap-0.5">
-            {group.areas.map((id) => (
+            {group.areas.filter(listed).map((id) => (
               <li key={id}>
                 <NavLink
                   to={`/settings/${id}`}

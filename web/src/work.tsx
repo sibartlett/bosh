@@ -25,7 +25,7 @@ import {
   type ReactNode,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
 import {
   bylines,
@@ -38,7 +38,7 @@ import {
   providerName,
   sharedFacts,
 } from "./aboutWork";
-import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
+import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
@@ -99,6 +99,9 @@ import { libraryHome } from "./libraryHome";
 import { FilmDownload } from "./downloads/Control";
 import { loadAhead } from "./ahead";
 import { drawnLogo, TitleBox } from "./titleLogo";
+import { useMe } from "./requests/data";
+export { useMe };
+import { useFilmRequest } from "./requests/WorkRequest";
 import "./work.css";
 
 type Candidate = components["schemas"]["CandidateInfo"];
@@ -162,11 +165,6 @@ function usePlayerAhead(ready: boolean) {
   }, [ready]);
 }
 
-/** The profile signed in, as the shell has it. */
-export function useMe(): Me | undefined {
-  return useOutletContext<Me | undefined>();
-}
-
 function Loaded({ work }: { work: WorkDetail }) {
   const { t } = useTranslation(["work", "common"]);
   const me = useMe();
@@ -194,13 +192,23 @@ function Loaded({ work }: { work: WorkDetail }) {
   };
   const folders = useFolders(admin);
   const wide = !useMediaQuery(PHONE);
+  // A film with no copy here: Request, or its state, in Play's place.
+  const asked = useFilmRequest(work, me);
   const actions = (
     <>
       {flash && (
         <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
       )}
       <ActionRow hero={wide}>
-        <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
+        {asked.lead ?? (
+          <PlayButton
+            work={work.id}
+            title={work.title}
+            resume={work.resume}
+            available={work.available}
+            choice={choice}
+          />
+        )}
         {work.resume && (
           <FromTheStart
             work={work.id}
@@ -212,6 +220,7 @@ function Loaded({ work }: { work: WorkDetail }) {
         )}
         <RowBreak />
         {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
+        {asked.remove}
         {work.kind !== "show" && <FilmDownload work={work} />}
         <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
         <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
@@ -374,11 +383,17 @@ export function WorkHero({
   wide,
   facts,
   actions,
+  back,
+  aside,
 }: {
   work: Lead & { summary?: string | null };
   wide: boolean;
   facts: ReactNode;
   actions: ReactNode;
+  /** In place of the way back to its library (a title that isn't here has none). */
+  back?: ReactNode;
+  /** Beside the copy: a title that isn't here's own poster. */
+  aside?: ReactNode;
 }) {
   const [failed, setFailed] = useState<string>();
   const art = work.backdrop && work.backdrop.address !== failed ? work.backdrop : null;
@@ -407,7 +422,7 @@ export function WorkHero({
           />
         ) : null}
       </div>
-      <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>
+      {back ?? <SearchBack art>{work.library && <BackLink library={work.library} />}</SearchBack>}
       <div className={wide ? "lead-copy dark-island" : "lead-copy"}>
         <div className={wide ? "sheet-info" : "sheet-info dark-island"}>
           <TitleBox as="h1" title={work.title} logo={drawnLogo(work)} sizes={leadLogoSizes} />
@@ -416,6 +431,7 @@ export function WorkHero({
         {wide && work.summary && <LeadStory summary={work.summary} />}
         {actions}
       </div>
+      {aside}
     </div>
   );
 }

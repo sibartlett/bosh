@@ -17,6 +17,7 @@
   "born": "Born {{date}}",
   "died": "Died {{date}}",
   "inYourLibraries": "In your libraries <count/>",
+  "notHere": "Not here <count/>",
   "titles_one": "{{shown}} title",
   "titles_other": "{{shown}} titles",
   "showWorkIn": "Show their work in",

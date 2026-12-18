@@ -1,0 +1,223 @@
+// Titles that aren't here (specs/automation.md#titles-that-arent-here,
+// DESIGN.md#requests-and-discover): as a card, its poster through the
+// server, title and year, "Not here" (or the person's part), and Request
+// under it; and its own page, a work's page without the library: the
+// poster blurred behind and sharp at its right, the facts, the overview,
+// then Request or its state, My List and Remove request. Once requested
+// its work is here, placed in its library: the page goes on to the work's.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, Navigate, useLocation, useParams } from "react-router";
+import { api, call, Failure } from "../api";
+import { MissingArt, Picture } from "../browse";
+import { longDate } from "../format";
+import { NothingHere } from "../nothingHere";
+import { SearchBack } from "../SearchBack";
+import { announce, Icon, kindIcon, PHONE, Problem, Skeleton, useMediaQuery, usePageTitle } from "../ui";
+import { Sheet, WorkHero } from "../work";
+import {
+  notHerePath,
+  notHereQuery,
+  REQUESTS,
+  useMe,
+  useShownRequests,
+  type NotHereCard as Card,
+  type RequestView,
+} from "./data";
+import { CardBar, RequestButton, RequestLine } from "./Request";
+import "../work.css";
+
+/** A poster through the server, at a card's width. */
+function posterAt(address: string, width: number): string {
+  return `${address}${address.includes("?") ? "&" : "?"}width=${width}`;
+}
+
+/** The poster of a title that isn't here, or the missing art of its kind. */
+export function NotHerePoster({ card, width = 480 }: { card: Pick<Card, "poster" | "kind">; width?: number }) {
+  const [failed, setFailed] = useState(false);
+  if (!card.poster || failed) return <MissingArt icon={kindIcon(card.kind === "show" ? "shows" : "movies")} />;
+  return <Picture src={posterAt(card.poster.address, width)} onError={() => setFailed(true)} />;
+}
+
+/**
+ * A title that isn't here, as a card: it opens the title's page, never a
+ * library's; Request (or, once asked, its state) under it.
+ */
+export function NotHereCardView({ card, part, searchFrom }: { card: Card; part?: string; searchFrom?: string }) {
+  const { t } = useTranslation("requests");
+  // Asked for from this card: its state, until the list it's in is asked for again.
+  const [made, setMade] = useState<RequestView | null>(null);
+  const year = card.year ?? null;
+  const label = made
+    ? t("card.labelState", { title: card.title, year: year ?? "", state: t("state.requested") })
+    : part
+      ? t("card.part", { title: card.title, year: year ?? "", part })
+      : year != null
+        ? t("card.label", { title: card.title, year })
+        : t("card.labelNoYear", { title: card.title });
+  const to = made ? `/works/${made.work}` : notHerePath(card);
+  return (
+    <div className="rq-card">
+      <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
+        <span className="cover">
+          <NotHerePoster card={card} />
+          <CardBar request={made ?? undefined} />
+        </span>
+        <strong>
+          <bdi>{card.title}</bdi>
+        </strong>
+        <small>{[year, part ?? (made ? null : t("notHere"))].filter((x) => x != null && x !== "").join(" · ")}</small>
+      </Link>
+      {made ? (
+        <RequestLine request={made} />
+      ) : (
+        <RequestButton
+          subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}
+          size="card"
+          show={card.kind === "show" ? { seasons: [] } : undefined}
+          onRequested={setMade}
+        />
+      )}
+    </div>
+  );
+}
+
+/** `/not-here/:kind/:tmdb`: a title that isn't here, for a profile shown them; else Nothing here. */
+export function NotHerePage() {
+  const { kind = "", tmdb = "" } = useParams();
+  const title = useQuery({ ...notHereQuery(kind, tmdb), retry: false });
+  usePageTitle(title.data?.title);
+  const error = title.error;
+  // Here after all: its work's page.
+  if (error instanceof Failure && error.status === 409 && typeof error.details.work === "string")
+    return <Navigate to={`/works/${error.details.work}`} replace />;
+  if ((error instanceof Failure && error.status === 404) || !["movie", "show"].includes(kind)) return <NothingHere />;
+  if (error && !title.data) return <Problem error={error} retry={() => void title.refetch()} />;
+  if (!title.data) {
+    return (
+      <div className="title" aria-busy="true">
+        <Skeleton className="film-banner" />
+      </div>
+    );
+  }
+  return <Loaded key={`${kind}/${tmdb}`} page={title.data} />;
+}
+
+function Loaded({ page }: { page: NonNullable<ReturnType<typeof useQuery<import("./data").NotHerePage>>["data"]> }) {
+  const { t } = useTranslation("requests");
+  const wide = !useMediaQuery(PHONE);
+  const client = useQueryClient();
+  const searchFrom = (useLocation().state as { searchFrom?: string } | null)?.searchFrom;
+  const [made, setMade] = useState<RequestView | null>(null);
+  const [listed, setListed] = useState(page.my_list);
+  const list = useMutation({
+    mutationFn: (to: boolean) =>
+      call(
+        api.PUT("/api/v1/not-here/{kind}/{tmdb}/my-list", {
+          params: { path: { kind: page.kind, tmdb: page.tmdb } },
+          body: { listed: to },
+        }),
+      ),
+    onSuccess: (answer) => {
+      setListed(answer.listed);
+      announce(answer.listed ? t("list.added", { title: page.title }) : t("list.removed", { title: page.title }));
+      void client.invalidateQueries({ queryKey: ["my-list"] });
+      void client.invalidateQueries({ queryKey: ["home"] });
+      void client.invalidateQueries({ queryKey: [REQUESTS, "not-here"] });
+    },
+    onError: (error: Error) => announce(error.message),
+  });
+  // Requested, its work is here: its page follows it, from its library.
+  if (made) return <Navigate to={`/works/${made.work}`} replace state={searchFrom ? { searchFrom } : null} />;
+  const comes = page.date && Date.parse(page.date) > Date.now() ? t("state.out", { date: longDate(page.date) }) : null;
+  const facts = [
+    page.year != null ? String(page.year) : null,
+    page.kind === "show"
+      ? page.seasons?.length
+        ? t("page.seasons", { count: page.seasons.length })
+        : t("page.show")
+      : t("page.film"),
+    comes,
+  ].filter((x): x is string => !!x);
+  const actions = (
+    <div className="sheet-actions rq-actions">
+      <RequestButton
+        subject={{ tmdb: page.tmdb, kind: page.kind, title: page.title }}
+        size="page"
+        show={page.kind === "show" ? { seasons: page.seasons ?? [] } : undefined}
+        onRequested={setMade}
+      />
+      <button
+        type="button"
+        className="sheet-secondary"
+        aria-pressed={listed}
+        disabled={list.isPending}
+        onClick={() => list.mutate(!listed)}
+      >
+        <Icon name={listed ? "check" : "plus"} />
+        {listed ? t("list.inMyList") : t("list.myList")}
+      </button>
+    </div>
+  );
+  const poster = page.poster
+    ? { address: page.poster.address, hash: page.poster.hash ?? "", width: null, height: null }
+    : null;
+  return (
+    <article className="title rq-page">
+      <WorkHero
+        work={{
+          title: page.title,
+          backdrop: null,
+          poster,
+          logo: null,
+          logo_tone: null,
+          library: null,
+          summary: page.overview,
+        }}
+        wide={wide}
+        back={<SearchBack art>{<BackLink />}</SearchBack>}
+        facts={
+          <p className="sheet-facts">
+            {facts.map((fact) => (
+              <span key={fact}>{fact}</span>
+            ))}
+            <span className="rq-not-here">{t("notHere")}</span>
+          </p>
+        }
+        actions={actions}
+        aside={
+          <div className="rq-poster">
+            <NotHerePoster card={page} />
+          </div>
+        }
+      />
+      <Sheet notice={null} story={wide ? null : page.overview} />
+    </article>
+  );
+}
+
+/** Back, to wherever the title was met. */
+function BackLink() {
+  const { t } = useTranslation("requests");
+  return (
+    <button type="button" className="back on-art" onClick={() => history.back()}>
+      <Icon name="left" />
+      {t("page.back")}
+    </button>
+  );
+}
+
+/**
+ * Under a box set's film that isn't here: Request, or, once asked, its
+ * state. The frame stays empty until a copy arrives; the request is
+ * known by the film's TMDB id.
+ */
+export function MissingFilmRequest({ tmdb, title }: { tmdb: string; title: string }) {
+  const me = useMe();
+  const [made, setMade] = useState<RequestView | null>(null);
+  const shown = useShownRequests(me).find((r) => r.kind === "movie" && r.state !== "available" && r.tmdb === tmdb);
+  const request = made ?? shown;
+  if (request) return <RequestLine request={request} />;
+  return <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" onRequested={setMade} />;
+}

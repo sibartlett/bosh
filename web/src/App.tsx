@@ -24,6 +24,8 @@ import { DownloadsPage } from "./downloads/DownloadsPage";
 import { PersonPage } from "./person";
 import { RemoteLink } from "./remote/RemoteLink";
 import { SearchPage } from "./search";
+import { NotHerePage } from "./requests/NotHere";
+import { RequestsPage } from "./requests/RequestsPage";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { Events } from "./shell/events";
@@ -200,6 +202,8 @@ function Pages() {
         <Route path="/people/:id" element={<PersonPage />} />
         <Route path="/people/:id/:role" element={<PersonPage />} />
         <Route path="/search" element={<WithMe>{(me) => <SearchPage me={me} />}</WithMe>} />
+        <Route path="/not-here/:kind/:tmdb" element={<NotHerePage />} />
+        <Route path="/requests/*" element={<WithMe>{(me) => <RequestsPage me={me} />}</WithMe>} />
         <Route path="/account/*" element={<WithMe>{(me) => <Account me={me} />}</WithMe>} />
         <Route path="/activity/*" element={<WithMe>{(me) => <Activity me={me} />}</WithMe>} />
         <Route path="/live" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />

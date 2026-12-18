@@ -413,6 +413,20 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // The download queue moved on: Activity's Downloads asks again; only further on, its count stays.
           void client.invalidateQueries({ queryKey: ["activity", "downloads"], exact: data.progress === true });
           return;
+        case "want_changed":
+          // A request moved on, arrived or went: the requests, and the pages that show their state.
+          void client.invalidateQueries({ queryKey: ["requests"] });
+          if (data.state === "met" || data.state === "removed") {
+            void client.invalidateQueries({ queryKey: ["work"] });
+            void client.invalidateQueries({ queryKey: ["show"] });
+            void client.invalidateQueries({ queryKey: ["season"] });
+          }
+          return;
+        case "connection_health":
+          // Where requests can go, and the connections administrators see.
+          void client.invalidateQueries({ queryKey: ["requests", "options"] });
+          void client.invalidateQueries({ queryKey: ["settings", "connections"] });
+          return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
           void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });

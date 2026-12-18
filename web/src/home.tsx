@@ -23,6 +23,7 @@ import {
   useResumeLayout,
 } from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
+import { NotHereCardView } from "./requests/NotHere";
 import { scanKinds } from "./scanKinds";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
@@ -91,7 +92,9 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const rows = home.data.rows.filter((row) => known.has(row.kind) && row.items.length > 0);
+  const rows = home.data.rows.filter(
+    (row) => known.has(row.kind) && (row.items.length > 0 || (row.not_here?.length ?? 0) > 0),
+  );
   const stale = (
     <Stale
       className="mb-4"
@@ -186,6 +189,9 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
     <Shelf title={row.title} more={more}>
       {items.map((work) => (
         <PosterCard key={work.id} work={work} arriving={arrived(work.id)} />
+      ))}
+      {row.not_here?.map((card) => (
+        <NotHereCardView key={`${card.kind}:${card.tmdb}`} card={card} />
       ))}
     </Shelf>
   );

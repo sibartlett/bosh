@@ -16,6 +16,10 @@
       "name": "Live TV",
       "line": "Providers, channels, guides and recordings."
     },
+    "automation": {
+      "name": "Automation",
+      "line": "What fetches requested films and shows, and where they go."
+    },
     "users": {
       "name": "Users",
       "line": "Accounts and profiles, invitations, and who lives here."
