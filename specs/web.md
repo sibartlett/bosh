@@ -2170,8 +2170,8 @@ confirmed web-client session:
   holding its missing files; others are hidden), that nothing was
   removed, and offers Try again; administrators also have **The files are
   gone…**, which forgets its files that can't play (a show's episodes'
-  too) once asked, and More has **Forget files that can't play** while
-  some copy still plays. The playback line says a copy is missing rather
+  too) once asked, and More has **Forget files that can't play** whenever
+  one of its files can't. The playback line says a copy is missing rather
   than offline.
 - **An empty server**: Home says there's nothing to watch yet, and offers
   administrators Add a library.

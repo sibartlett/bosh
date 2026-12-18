@@ -1612,7 +1612,7 @@ impl Downloads {
         for (whose, holder) in holders {
             let works: Vec<Uuid> = rows.iter().filter(|r| r.profile == *whose).map(|r| r.work).collect();
             let copies: Vec<Uuid> = rows.iter().filter(|r| r.profile == *whose).map(|r| r.copy).collect();
-            let sees = catalog.sees_all(&holder.access, &works).await?;
+            let sees = catalog.keeps_all(&holder.access, &works).await?;
             let out_of_reach = catalog.copies_out_of_reach(&holder.access, &copies, false).await?;
             reach.insert(*whose, (sees, out_of_reach));
         }
@@ -2128,7 +2128,7 @@ impl Downloads {
         let mut kept = 0;
         let mut watched = Vec::new();
         for played in plays {
-            let Some(work) = catalog.work_to_play(access, played.work).await? else { continue };
+            let Some(work) = catalog.work_to_play_kept(access, played.work).await? else { continue };
             let Some(copy) = work.copies.iter().find(|c| c.id == played.copy) else { continue };
             let position = played.position.max(0);
             let at = played.at.min(now);

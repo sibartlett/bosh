@@ -208,9 +208,9 @@ Each location finds changes by what its backend can do
   search and Home's rows, as one whose copies were removed does
   ([catalog.md](catalog.md#when-works-go)); an episode shows as one with
   no file, and a show with none left is hidden. The file's record stays
-  for a day, so a file replaced in two steps (deleted, then copied in), or
-  a move a later scan finds, takes it back with its probe, tracks, seek
-  previews and NFO's data, and its title is back as it was; after a day,
+  for a day, so a file replaced in two steps (deleted, then copied in at
+  the same path) takes it back with its probe, tracks, seek previews and
+  NFO's data, and its title is back as it was; after a day,
   a scan removes it and copies left with no file. A stack's missing disc
   stays, missing, while another of its parts is there, and its copy is
   hidden with it. A watched location is walked whole once a day, so a

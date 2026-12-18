@@ -1263,8 +1263,9 @@ async fn availability_of(
     }
     stamp_added(tx, work).await?;
     // A copy arrived: every want of the work for its library still
-    // open (a failed one too) is met (automation.md#wants).
-    for row in &rows {
+    // open (a failed one too) is met (automation.md#wants). One that
+    // can't play, held while its files are missing, meets none.
+    for row in rows.iter().filter(|row| row.reachable > 0) {
         sqlx::query!(
             "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2,
                     seq = (SELECT value FROM catalog_seq WHERE id = 1)

@@ -26,7 +26,7 @@ import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
-import { ForgetFiles } from "./forgetFiles";
+import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -139,7 +139,7 @@ export function usePlayWhere(props: {
         // copies (offline unless they say so).
         setSaid(null);
         void client
-          .fetchQuery(workQuery(props.work))
+          .fetchQuery({ ...workQuery(props.work), staleTime: 30_000 })
           .then(
             (detail) => whyNot(detail.copies),
             () => "offline" as const,
@@ -520,6 +520,9 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   const [still, setStill] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [forgot, setForgot] = useState("");
+  // Offered only once there's something to forget: a stack's missing disc
+  // beside one that's there isn't.
+  const unplayable = useUnplayable(forgets.work, admin);
   const retry = async () => {
     setTrying(true);
     setStill(false);
@@ -584,7 +587,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
           <Button kind="secondary" icon="refresh" busy={trying && t("unavailable.trying")} onClick={() => void retry()}>
             {t("unavailable.tryAgain")}
           </Button>
-          {admin && (
+          {unplayable.missing + unplayable.offline > 0 && (
             <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
               {t("work:forget.open")}
             </Button>

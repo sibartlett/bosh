@@ -6,8 +6,8 @@
 ALTER TABLE locations ADD COLUMN holding INTEGER NOT NULL DEFAULT 0;
 
 -- The copies that count as none (catalog.md#when-works-go): one of their
--- files is missing from a location that isn't holding. Every read of what's
--- here leaves these out.
+-- files is missing from a location that isn't holding. What's listed,
+-- offered to play, counted and taken as here for requests leaves them out.
 CREATE VIEW hidden_copies (copy_id) AS
 SELECT DISTINCT p.copy_id FROM files f
 JOIN locations l ON l.id = f.location_id

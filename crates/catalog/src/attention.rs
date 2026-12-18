@@ -136,7 +136,7 @@ pub struct UnplayableFiles {
     pub missing: i64,
     /// Those in a location that's offline.
     pub offline: i64,
-    /// The title's files that play now, which stay.
+    /// The title's copies that play now, which stay.
     pub playable: i64,
 }
 
@@ -437,9 +437,9 @@ impl Catalog {
     /// (scanning.md#finding-changes): an administrator says the files a
     /// scan held are gone for good. Nothing on disk is touched; the files
     /// there stay. A stack's missing disc stays while another of its parts
-    /// plays. Copies left with no file go, and their works as
-    /// catalog.md#when-works-go says. How many files went, or `None` if
-    /// there's no such location.
+    /// is there, as [`Catalog::remove_missing`] keeps it. Copies left with
+    /// no file go, and their works as catalog.md#when-works-go says. How
+    /// many files went, or `None` if there's no such location.
     pub async fn forget_missing(&self, library: Uuid, location: Uuid) -> Result<Option<u64>, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -456,8 +456,8 @@ impl Catalog {
         let files = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM files f WHERE f.location_id = ?1 AND f.missing_since IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
-                                 JOIN files g ON g.id = q.file_id JOIN locations m ON m.id = g.location_id
-                                 WHERE p.file_id = f.id AND g.missing_since IS NULL AND m.reachable = 1)"#,
+                                 JOIN files g ON g.id = q.file_id
+                                 WHERE p.file_id = f.id AND g.missing_since IS NULL)"#,
             location
         )
         .fetch_all(&mut *tx)
@@ -488,12 +488,14 @@ impl Catalog {
         }
         let libraries = access.libraries_json();
         found.playable = sqlx::query_scalar!(
-            r#"SELECT COUNT(DISTINCT f.id) AS "n!: i64" FROM works w JOIN copies c ON c.work_id = w.id
-               JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-               JOIN locations l ON l.id = f.location_id
+            r#"SELECT COUNT(*) AS "n!: i64" FROM works w JOIN copies c ON c.work_id = w.id
                WHERE (w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1)
-                 AND f.missing_since IS NULL AND l.reachable = 1
-                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))"#,
+                 AND EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = c.id)
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                 JOIN locations l ON l.id = f.location_id
+                                 WHERE p.copy_id = c.id AND (f.missing_since IS NOT NULL OR l.reachable = 0
+                                   OR (?2 IS NOT NULL
+                                       AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2)))))"#,
             work,
             libraries
         )

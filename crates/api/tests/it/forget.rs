@@ -377,3 +377,48 @@ async fn a_folders_held_files_show_in_settings_and_can_be_forgotten_while_its_on
     let wrong = format!("/api/v1/libraries/{}/locations/{}/forget-missing", s.shows, s.a);
     assert_eq!(s.send(Method::POST, &wrong).await.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_hidden_copys_download_stays_and_reports_its_plays_for_the_day() {
+    let s = server(OWNER).await;
+    // A profile that sees Movies only: a hidden work has no row there.
+    let limited = catalog::Access::new(Some(vec![s.movies]), Vec::new());
+    s.gone("Alien (1990)/Alien (1990).mkv").await;
+    assert!(s.catalog.sees_all(&limited, &[s.alien]).await.unwrap().is_empty());
+    assert!(s.catalog.keeps_all(&limited, &[s.alien]).await.unwrap().contains(&s.alien));
+    let shown = s.catalog.work_to_play(&limited, s.alien).await.unwrap();
+    assert!(shown.is_none_or(|w| w.copies.is_empty()), "not offered to play");
+    let kept = s.catalog.work_to_play_kept(&limited, s.alien).await.unwrap().unwrap();
+    assert_eq!(kept.copies.len(), 1, "its plays offline still have a copy to go to");
+    // One that's elsewhere isn't kept: TV Shows isn't seen.
+    s.gone("Severance/Season 1/Severance S01E01.mkv").await;
+    assert!(s.catalog.keeps_all(&limited, &[s.e1]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_held_copy_doesnt_meet_a_want_made_while_it_was_hidden() {
+    let s = server(OWNER).await;
+    s.gone("Alien (1990)/Alien (1990).mkv").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO wants (id, work_id, reason, library_id, state, since, seq)
+         VALUES (?1, ?2, 'request', ?3, 'wanted', 0, 0)",
+    )
+    .bind(Uuid::from_u128(77))
+    .bind(s.alien)
+    .bind(s.movies)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // So many go that the folder holds them: Alien's copy shows, missing,
+    // but nothing has come, and the want is still open.
+    s.catalog.set_holding(s.a, true).await.unwrap();
+    assert_eq!(s.copies(s.alien).await, ["missing"]);
+    let state: String = sqlx::query_scalar("SELECT state FROM wants WHERE work_id = ?1")
+        .bind(s.alien)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(state, "wanted");
+}

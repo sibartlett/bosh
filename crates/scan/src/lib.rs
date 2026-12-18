@@ -814,6 +814,8 @@ impl Scanner {
         scanned.settling += nfos.settling.len();
 
         self.catalog.set_reachable(location, true).await?;
+        // Those back first, so that a hold ending doesn't hide them.
+        self.catalog.files_returned(&returned).await?;
         // Whether so many are missing that they're held, as far as is known
         // now (a file written again in a missing one's place may still take
         // it, below): before they're marked, so held files never hide.
@@ -827,7 +829,6 @@ impl Scanner {
         };
         self.catalog.set_holding(location, holds(absent(&replaced), known.len())).await?;
         self.catalog.files_missing(&missing).await?;
-        self.catalog.files_returned(&returned).await?;
         scanned.moved = moved.len();
 
         // Every file there now, by the stack its name puts it in; and the

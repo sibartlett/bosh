@@ -302,6 +302,17 @@ impl Catalog {
     /// newest first, each with its parts; `None` if there's no such work,
     /// or it isn't seen (catalog.md#access): a copy elsewhere isn't read.
     pub async fn work_to_play(&self, access: &Access, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        self.to_play(access, work, false).await
+    }
+
+    /// [`Catalog::work_to_play`], with the copies hidden as gone
+    /// (catalog.md#when-works-go) too, for the day their record is kept: a
+    /// download made of one still reports what was played of it.
+    pub async fn work_to_play_kept(&self, access: &Access, work: Uuid) -> Result<Option<WorkToPlay>, CatalogError> {
+        self.to_play(access, work, true).await
+    }
+
+    async fn to_play(&self, access: &Access, work: Uuid, kept: bool) -> Result<Option<WorkToPlay>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         // One snapshot, so a copy isn't read without its parts.
         let mut read = self.db.read().begin().await?;
@@ -314,7 +325,11 @@ impl Catalog {
                FROM works w
                WHERE w.id = ?1
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                      OR (?4 AND EXISTS (SELECT 1 FROM copies hc JOIN copy_parts hp ON hp.copy_id = hc.id
+                                         JOIN files hf ON hf.id = hp.file_id JOIN locations hl ON hl.id = hf.location_id
+                                         WHERE hc.work_id = w.id AND hc.id IN (SELECT copy_id FROM hidden_copies)
+                                           AND hl.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -325,7 +340,8 @@ impl Catalog {
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
             work,
             libraries,
-            rules
+            rules,
+            kept
         )
         .fetch_optional(&mut *read)
         .await?
@@ -340,14 +356,15 @@ impl Catalog {
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
-                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                 AND (?3 OR c.id NOT IN (SELECT copy_id FROM hidden_copies))
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                 JOIN locations m ON m.id = g.location_id
                                                 WHERE q.copy_id = c.id
                                                   AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                ORDER BY c.added DESC, c.id DESC, p.position"#,
             work,
-            libraries
+            libraries,
+            kept
         )
         .fetch_all(&mut *read)
         .await?;

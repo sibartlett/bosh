@@ -1123,7 +1123,7 @@ pub(crate) struct UnplayableInfo {
     missing: i64,
     /// Those in a folder the server can't reach now.
     offline: i64,
-    /// Its files that play now, which Forget leaves.
+    /// Its copies that play now, which Forget leaves.
     playable: i64,
 }
 
