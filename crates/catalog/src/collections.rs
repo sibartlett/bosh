@@ -43,7 +43,8 @@ pub const COLLECTIONS_AT_MOST: usize = 2000;
 pub const COLLECTION_WORKS_AT_MOST: usize = 10_000;
 /// Works added or removed at once.
 pub const CHANGED_AT_MOST: usize = 1000;
-/// Rows on Home, or on a library's home.
+/// Rows on Home, or on a library's home (the migration placing Top
+/// Unwatched, 20270609000000, holds to it too: keep the two alike).
 pub const ROWS_AT_MOST: usize = 50;
 /// The built-in collections, in the order they're made.
 pub const BUILT_IN: &[&str] = &["recently_added", "recently_released", "top_rated", "top_unwatched"];

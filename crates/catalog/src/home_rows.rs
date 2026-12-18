@@ -81,8 +81,11 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let here = self.here_for(access, &finished).await?;
-        let Some(work) = finished.into_iter().find(|w| here.contains(w)) else { return Ok(None) };
+        // A title still here for it: seen, with a copy in a library it sees.
+        let here = self.work_summaries(access, &finished).await?;
+        let Some(work) = finished.into_iter().find(|w| here.get(w).is_some_and(|s| s.copies > 0)) else {
+            return Ok(None);
+        };
         let Some(title) = sqlx::query_scalar!(
             r#"SELECT title AS "title!: String" FROM works WHERE id = ?1 AND kind IN ('movie', 'show')"#,
             work
@@ -165,10 +168,13 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         let shows: Vec<Uuid> = rows.iter().map(|r| r.show).collect();
-        let here = self.here_for(access, &shows).await?;
+        let episodes: Vec<Uuid> = rows.iter().map(|r| r.episode).collect();
+        // The show in a library it sees, and the episode itself seen: a
+        // rule may hide a show's seasons and not the show.
+        let (here, seen) = tokio::try_join!(self.followed_here(access, &shows), self.sees_all(access, &episodes))?;
         Ok(rows
             .into_iter()
-            .filter(|r| here.contains(&r.show))
+            .filter(|r| here.contains(&r.show) && seen.contains(&r.episode))
             .take(HOME_ROW_AT_MOST)
             .map(|r| ComingEpisode {
                 episode: r.episode,
@@ -183,8 +189,8 @@ impl Catalog {
 
     /// Those of `works` `access` sees that are in a library it sees,
     /// copies or none: a show followed before its first episode is here
-    /// still is (catalog.md#because-you-watched-and-coming-soon).
-    async fn here_for(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+    /// is on Coming soon (catalog.md#because-you-watched-and-coming-soon).
+    async fn followed_here(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         if works.is_empty() {
             return Ok(HashSet::new());
         }

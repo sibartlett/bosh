@@ -108,6 +108,24 @@ async fn a_library_has_its_built_in_collections_from_its_making() {
 }
 
 #[tokio::test]
+async fn built_ins_go_on_home_only_while_it_has_room() {
+    let (_dir, catalog) = catalog().await;
+    let on_home = || async { catalog.row_collections(catalog::RowPlace::Home).await.unwrap().len() };
+    // Each movie library puts two on Home: Recently Added and Top Unwatched.
+    for n in 0..catalog::ROWS_AT_MOST / 2 {
+        let mut library = movies(&[&format!("/media/movies{n}")]);
+        library.name = format!("Movies {n}");
+        catalog.add_library(library).await.unwrap();
+    }
+    assert_eq!(on_home().await, catalog::ROWS_AT_MOST);
+    let mut more = movies(&["/media/more"]);
+    more.name = "More".into();
+    let more = catalog.add_library(more).await.unwrap().library.id;
+    assert_eq!(on_home().await, catalog::ROWS_AT_MOST, "Home is full");
+    assert_eq!(catalog.library_collections(more).await.unwrap().len(), 4, "made, off Home");
+}
+
+#[tokio::test]
 async fn what_cant_make_a_library_is_refused() {
     let (_dir, catalog) = catalog().await;
     type Change = Box<dyn Fn(&mut NewLibrary)>;

@@ -73,9 +73,16 @@ CREATE VIEW request_works (request_id, work_id) AS
 -- collections): each movie and show library's that isn't on Home yet goes
 -- there once, after its library's Recently Added (or last, with that off
 -- Home), and the rows are numbered again in order. Home holds at most 50
--- rows (catalog's ROWS_AT_MOST), so none goes past them.
+-- rows (catalog's ROWS_AT_MOST: keep the two alike), so none goes past
+-- them; with too little room, those whose Recently Added is higher first.
 WITH adding (id, library_id, nth) AS (
-    SELECT t.id, t.library_id, row_number() OVER (ORDER BY t.id)
+    SELECT t.id, t.library_id,
+           row_number() OVER (ORDER BY (SELECT min(r.home_position) FROM collections r
+                                        WHERE r.library_id = t.library_id AND r.builtin = 'recently_added')
+                                       IS NULL,
+                                       (SELECT min(r.home_position) FROM collections r
+                                        WHERE r.library_id = t.library_id AND r.builtin = 'recently_added'),
+                                       t.id)
     FROM collections t JOIN libraries l ON l.id = t.library_id
     WHERE t.builtin = 'top_unwatched' AND t.home_position IS NULL AND l.kind IN ('movies', 'shows')
 ),

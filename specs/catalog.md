@@ -1252,7 +1252,10 @@ profile may see or request: those are [Requests' rows](#requests-rows).
 - **Coming soon**: the next episode of each show the profile follows
   ([automation.md](automation.md#following)) airing today or in the
   next 90 days, today by the server's time zone (profiles have none of
-  their own), the soonest first, a show once, at most 20. Episodes, not
+  their own), the soonest first, a show once, at most 20; a show in a
+  library the profile sees, whether or not an episode is here yet (one
+  requested before it airs), and an episode the profile's limits let it
+  see. Episodes, not
   shows: a card is the episode, as Continue Watching's are, and opens
   its season; nothing plays until it's here. Films coming to cinemas
   aren't here, so they're on Requests, not Home.
@@ -1288,8 +1291,11 @@ Top Unwatched starts on Home after Recently Added (decided by the
 owner, RQ9; built in RQ10): a new library's is put there, and a server
 from before gets each movie and show library's put there once, after
 its Recently Added (last, where an administrator took that Recently
-Added off Home), unless an administrator has already placed it.
-Administrators move or remove it as any row. Collections with one name
+Added off Home), unless an administrator has already placed it. A
+built-in goes on Home only while Home has room (50 rows, as an
+administrator's pins); with too little, the libraries whose Recently
+Added is higher on Home get theirs. Administrators move or remove it as
+any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
 Music and audiobook libraries have Recently Added only. Built-in names
