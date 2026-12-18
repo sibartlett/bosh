@@ -29,7 +29,7 @@ export function ProviderPage({ me }: { me: Me }) {
   const title = provider.data ? t("signIn.form.changeTitle") : t("signIn.form.setUpTitle");
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="users" title={title} back={{ to: PAGE, label: t("tabs.signIn") }} />
+      <AreaHead area="users" guide="sign-in" title={title} back={{ to: PAGE, label: t("tabs.signIn") }} />
       {provider.isPending && <Skeleton className="h-96 w-full max-w-[44rem]" />}
       {provider.error && <Problem error={provider.error} retry={() => void provider.refetch()} />}
       {provider.data !== undefined && <ProviderForm saved={provider.data} />}

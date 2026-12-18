@@ -394,6 +394,30 @@ header.area-head {
   gap: 16px;
   flex-wrap: wrap;
 }
+.area-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.area-guide {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  font: 600 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+}
+.area-guide:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+.area-guide .adm-icon {
+  width: 16px;
+  height: 16px;
+}
 .area-head h1 {
   font-size: var(--text-heading);
   line-height: var(--text-heading--line-height);

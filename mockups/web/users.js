@@ -303,7 +303,8 @@
       "#settings/users/a/" + aid,
       esc(m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`),
     ];
-    const head = A.areaHead("users", { title: p.name, back });
+    const guide = p.role !== "member" || tab === "profile" ? "users" : tab === "can-do" ? "can-do" : "sees";
+    const head = A.areaHead("users", { title: p.name, back, guide });
     const sub = `<p class="acct-sub"><span class="pill role-${p.role}">${roleName[p.role]}</span> ${p.main ? "Main profile" : "A profile"} of <a href="#settings/users/a/${aid}">${esc(possessive(m.name))} account</a> (<span class="mono">${esc(a.sign)}</span>)</p>`;
     const danger = p.main
       ? ""
@@ -480,8 +481,8 @@
     if (sub === "sign-in")
       // Only the owner sets the provider up or changes it; others see the tab.
       return x === "provider" && SO().isOwner()
-        ? `${A.areaHead("users", { title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
-        : `${A.areaHead("users")}${flash()}${tabs("sign-in")}${SO().settingsPage()}`;
+        ? `${A.areaHead("users", { guide: "sign-in", title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
+        : `${A.areaHead("users", { guide: "sign-in" })}${flash()}${tabs("sign-in")}${SO().settingsPage()}`;
     if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }

@@ -58,10 +58,18 @@ export function UsersTabs() {
 }
 
 /** A tab of Settings → Users with only its own sections: the area's heading, the tabs, then them. */
-export function UsersTabPage({ children, notice }: { children: ReactNode; notice?: ReactNode }) {
+export function UsersTabPage({
+  children,
+  notice,
+  guide,
+}: {
+  children: ReactNode;
+  notice?: ReactNode;
+  guide?: "sign-in";
+}) {
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="users" />
+      <AreaHead area="users" guide={guide} />
       {notice}
       <div className="flex flex-col gap-6 [&>section:nth-child(2)]:border-t-0 [&>section:nth-child(2)]:pt-0">
         {/* The tabs' own rule stands for the first section's. */}

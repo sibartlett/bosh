@@ -1771,6 +1771,11 @@ libraries they leave out.
 
 ## Administration
 
+Each Settings area has a **Guide** link beside its heading. It opens the
+relevant [public guide](user-documentation.md#finding-a-guide) in a new
+tab so the administrator can keep working in Bosh. The link uses a fixed
+destination and sends no referrer, server address or account details.
+
 Settings, for administrators. Opening it doesn't ask anything: when an
 administration request is refused because administration hasn't been
 confirmed in the last 4 hours

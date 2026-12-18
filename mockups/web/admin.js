@@ -4,6 +4,7 @@
 // feature scripts'. What other scripts may use is on window.boshAdmin.
 (() => {
   const P = {
+    external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
     alert: "M12 3.8 2.8 19.5h18.4L12 3.8z M12 9.8v4.4 M12 16.9v.1",
     lock: "M6.5 10.5h11v9h-11z M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5",
     grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
@@ -462,11 +463,35 @@
     return items;
   }
 
-  function areaHead(id, { title, back = ["#settings", "Settings"], extra = "" } = {}) {
+  const guides = {
+    libraries: "managing-your-server/libraries/",
+    folders: "managing-your-server/media-folders/",
+    match: "managing-your-server/libraries/#correct-a-match",
+    problems: "troubleshooting/missing-media/#check-a-single-file",
+    "moving-in": "getting-started/move-from-plex/",
+    playback: "managing-your-server/hardware-acceleration/",
+    "live-tv": "managing-your-server/live-tv/",
+    automation: "managing-your-server/connect-radarr-and-sonarr/",
+    users: "managing-your-household/accounts-and-profiles/",
+    sees: "managing-your-household/viewing-limits/",
+    "can-do": "managing-your-household/download-permissions/",
+    "sign-in": "managing-your-server/single-sign-on/",
+    server: "reference/configuration/",
+    network: "managing-your-server/https/#identify-reverse-proxies-in-bosh",
+    connections: "managing-your-server/libraries/#connect-to-tmdb",
+    "other-apps": "reference/devices/#jellyfin-apps",
+    backups: "managing-your-server/backups/",
+    logs: "troubleshooting/logs/",
+  };
+
+  function areaHead(id, { guide = id, title, back = ["#settings", "Settings"], extra = "" } = {}) {
     const [, name, line] = areaOf(id) || [id, title, ""];
     return `<header class="area-head">
       <a class="area-back${back[0] === "#settings" ? " phone-only" : ""}" href="${back[0]}">${svg("left")}${back[1]}</a>
-      <div class="area-title"><h1 tabindex="-1">${esc(title || name)}</h1>${extra}</div>
+      <div class="area-title"><div class="area-heading">
+      <h1 tabindex="-1">${esc(title || name)}</h1>
+      ${guides[guide] ? `<a class="area-guide" href="https://bosh.media/docs/${guides[guide]}" target="_blank" rel="noopener noreferrer" aria-label="Guide (opens in a new tab)">Guide${svg("external")}</a>` : ""}
+      </div>${extra}</div>
       ${line && !title ? `<p class="area-line">${line}</p>` : ""}
     </header>${S.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${S.flash}</span></p>` : ""}`;
   }
@@ -816,7 +841,7 @@
     const lib = id && libs.find((l) => l.id === id);
     if (id && !lib)
       return `${areaHead("libraries", { title: "No such library", back: ["#settings/libraries", "Libraries"] })}<p>That library isn't on this server any more.</p>`;
-    return `${areaHead("libraries", { title: lib ? lib.name : "Add a library", back: ["#settings/libraries", "Libraries"] })}
+    return `${areaHead("libraries", { guide: "folders", title: lib ? lib.name : "Add a library", back: ["#settings/libraries", "Libraries"] })}
       <p class="area-line">${lib ? "Its name, kind and folders. A folder added is scanned at once; one taken away takes its copies with it." : "Choose what kind it is and the folders it reads. Bosh scans them as soon as you add it."}</p>
       <div class="form-host" id="lib-form-host"></div>
       ${lib ? libraryPlace(lib) : ""}
@@ -1013,7 +1038,7 @@
   }
   function matchPage() {
     const waiting = serverSample.needsMatch;
-    return `${areaHead("libraries", { title: "Needs a match", back: ["#settings/libraries", "Libraries"] })}
+    return `${areaHead("libraries", { guide: "match", title: "Needs a match", back: ["#settings/libraries", "Libraries"] })}
       ${libTabs("match")}
       <p class="area-line">Copies Bosh couldn't match with confidence, each with what it read from the path and its best candidates. A choice applies to other files in the folder named alike.</p>
       ${waiting.length ? `<ol class="match-list">${waiting.map(matchItem).join("")}</ol>` : `<p class="empty-line">Nothing needs a match.</p>`}`;
@@ -1055,7 +1080,7 @@
   /* Files with problems */
 
   function problemsPage() {
-    return `${areaHead("libraries", { title: "Files with problems", back: ["#settings/libraries", "Libraries"] })}
+    return `${areaHead("libraries", { guide: "problems", title: "Files with problems", back: ["#settings/libraries", "Libraries"] })}
       ${libTabs("problems")}
       <p class="area-line">Files Bosh couldn't read or probe, with the reason. They never stop the rest of a scan, and each is tried again on the next one.</p>
       <ul class="problem-list">${serverSample.problems

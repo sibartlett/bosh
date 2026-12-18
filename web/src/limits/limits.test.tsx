@@ -317,6 +317,8 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
   expect(within(panel).getByRole("heading", { name: "What Kids sees" })).toBeTruthy();
+  const guide = () => screen.getByRole("link", { name: /^Guide / }).getAttribute("href");
+  expect(guide()).toBe("https://bosh.media/docs/managing-your-household/viewing-limits/");
   expect(await within(panel).findByText("96")).toBeTruthy();
   expect(within(panel).getByText("of 1,570 works")).toBeTruthy();
   const age = await within(panel).findByRole("link", { name: /^Works rated for age 9 and under \(PG in the UK\)\./ });
@@ -330,6 +332,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Downloads"));
   expect(screen.getByRole("link", { name: "Can do" }).getAttribute("aria-current")).toBe("page");
+  expect(guide()).toBe("https://bosh.media/docs/managing-your-household/download-permissions/");
   // The panel stays beside every tab, and Check a title with it.
   const still = screen.getByRole("complementary", { name: "Kids's limits, in short" });
   await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");

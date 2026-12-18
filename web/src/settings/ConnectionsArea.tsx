@@ -218,7 +218,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
             rel="noopener noreferrer"
           >
             {t("connections.getKey")}
-            <span className="sr-only">{` ${t("connections.newTab")}`}</span>
+            <span className="sr-only">{` ${t("newTab")}`}</span>
           </a>
           {which === "yours" && (
             <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>

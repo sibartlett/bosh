@@ -1,16 +1,18 @@
-import { mkdtemp, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
+import { mediaIndex } from "../../demo/media-format";
 import { offlineMark } from "../../web/src/offline/keep";
 import { artworkFiles, channelLogo, installCaptureFixture, trainEpisodes } from "./fixture.mjs";
 
-const help = `Usage: bun run screenshots [--features] [--url http://localhost:5174/demo/]
+const help = `Usage: bun run screenshots [--features | --docs] [--url http://localhost:5174/demo/]
 
 By default, captures demo/dist through a temporary loopback server.
 Pass --features to refresh only the Features page images.
+Pass --docs to refresh only guide images from the local demo build.
 Pass --url to capture a running demo instead. Use bun run --cwd ../demo build to prepare local media.
 Use bun run --cwd ../web build to prepare the offline client. Requires Chrome and cwebp on the machine.
 Set BOSH_CHROME_PATH to use a different Chrome or Chromium executable.`;
@@ -99,6 +101,38 @@ const features = [
   },
 ];
 
+// Keep the examples in the household guides on the same sample profile.
+const maya = { path: "account/profiles/demo-jamie", title: "Maya", width: 1440, height: 960 };
+const guides = [
+  {
+    ...maya,
+    name: "check-title",
+    file: "check-title.webp",
+    async subject(page) {
+      const search = page.getByRole("searchbox", { name: "Check a title" });
+      await search.fill("Tears of Steel");
+      const movie = page.getByRole("button", { name: /^Tears of Steel/ });
+      await movie.click();
+      await page.getByText("Hidden from Maya", { exact: true }).waitFor();
+      await movie.blur();
+      await page.mouse.move(0, 0);
+      return page.getByRole("search", { name: "Check a title" });
+    },
+  },
+  {
+    ...maya,
+    path: maya.path + "/can-do",
+    width: 390,
+    name: "download-permissions",
+    file: "download-permissions.webp",
+    async subject(page) {
+      const downloads = page.getByRole("region", { name: "Downloads" });
+      await downloads.getByRole("checkbox", { name: /^iPad/, checked: true }).waitFor();
+      return downloads.locator("fieldset");
+    },
+  },
+];
+
 // Capture Home once the featured logo has replaced the text title.
 async function showFeaturedLogo(page) {
   await page
@@ -143,6 +177,9 @@ async function serveCapture(useBuiltDemo, media, offline) {
   const demoIndex = Bun.file(resolve(demoRoot, "index.html"));
   if (useBuiltDemo && !(await demoIndex.exists())) {
     throw new Error("demo/dist is missing. Run bun run --cwd ../demo build or pass --url.");
+  }
+  if (useBuiltDemo && !(await Bun.file(resolve(demoRoot, "media", mediaIndex)).exists())) {
+    throw new Error("Demo media is missing. Run bun run --cwd ../demo build before capturing screenshots.");
   }
   const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
   const webIndex = Bun.file(resolve(webRoot, "index.html"));
@@ -304,6 +341,15 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     }
     if (path === "live" && fixture.artwork) await page.getByText("Northline 6", { exact: true }).first().waitFor();
     const subject = capture.subject ? await capture.subject(page) : null;
+    // Leave room around the controls when the article rounds the image corners.
+    if (subject && guides.includes(capture)) {
+      await subject.evaluate((element) => {
+        element.style.padding = "16px";
+        element.style.marginInline = "-16px";
+        // Keep the phone’s fixed navigation clear of the crop.
+        if (innerWidth < 500) element.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+    }
     if (capture.artwork) {
       await page.waitForFunction(
         (src) =>
@@ -352,27 +398,37 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
 async function main(args) {
   const { values } = parseArgs({
     args,
-    options: { help: { type: "boolean" }, features: { type: "boolean" }, url: { type: "string" } },
+    options: {
+      help: { type: "boolean" },
+      features: { type: "boolean" },
+      docs: { type: "boolean" },
+      url: { type: "string" },
+    },
   });
   if (values.help) {
     console.log(help);
     return;
   }
+  if (values.docs && (values.features || values.url !== undefined))
+    throw new Error("Use --docs on its own to capture the local sample household.");
+  const selected = values.docs ? guides : values.features ? features : [...captures, ...features];
   const encoder = Bun.which("cwebp");
   if (!encoder) throw new Error("Install cwebp, then retry. Run bun run screenshots --help for usage.");
 
-  const artwork = values.features
-    ? undefined
-    : Object.fromEntries(
-        Object.entries(artworkFiles).map(([key, path]) => [key, fileURLToPath(new URL(path, import.meta.url))]),
-      );
+  const artwork =
+    values.features || values.docs
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(artworkFiles).map(([key, path]) => [key, fileURLToPath(new URL(path, import.meta.url))]),
+        );
   for (const file of Object.values(artwork ?? {})) {
     if (!(await Bun.file(file).exists())) throw new Error(`Missing screenshot artwork: ${file}`);
   }
   let server;
   let browser;
   // Use the output filesystem so completed files can be renamed into place.
-  const assets = fileURLToPath(new URL("../public/assets/", import.meta.url));
+  const assets = fileURLToPath(new URL(values.docs ? "../src/assets/docs/" : "../public/assets/", import.meta.url));
+  await mkdir(assets, { recursive: true });
   const directory = await mkdtemp(resolve(assets, ".capture-"));
   try {
     const media = new Map();
@@ -395,7 +451,7 @@ async function main(args) {
     browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
 
     const outputs = [];
-    for (const capture of values.features ? features : [...captures, ...features]) {
+    for (const capture of selected) {
       const output = await takeScreenshot(
         browser,
         capture,

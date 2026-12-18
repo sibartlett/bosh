@@ -1,4 +1,6 @@
 {
+  "guide": "Guide",
+  "newTab": "(opens in a new tab)",
   "areas": {
     "libraries": {
       "name": "Libraries",

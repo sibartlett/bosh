@@ -1,0 +1,20 @@
+{
+  "libraries": "managing-your-server/libraries/",
+  "folders": "managing-your-server/media-folders/",
+  "match": "managing-your-server/libraries/#correct-a-match",
+  "problems": "troubleshooting/missing-media/#check-a-single-file",
+  "moving-in": "getting-started/move-from-plex/",
+  "playback": "managing-your-server/hardware-acceleration/",
+  "live-tv": "managing-your-server/live-tv/",
+  "automation": "managing-your-server/connect-radarr-and-sonarr/",
+  "users": "managing-your-household/accounts-and-profiles/",
+  "sees": "managing-your-household/viewing-limits/",
+  "can-do": "managing-your-household/download-permissions/",
+  "sign-in": "managing-your-server/single-sign-on/",
+  "server": "reference/configuration/",
+  "network": "managing-your-server/https/#identify-reverse-proxies-in-bosh",
+  "connections": "managing-your-server/libraries/#connect-to-tmdb",
+  "other-apps": "reference/devices/#jellyfin-apps",
+  "backups": "managing-your-server/backups/",
+  "logs": "troubleshooting/logs/"
+}

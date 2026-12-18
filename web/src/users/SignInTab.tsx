@@ -19,7 +19,7 @@ export function SignInTab({ me }: { me: Me }) {
   // Back from the provider's form, what it saved.
   const flash = useFlash();
   return (
-    <UsersTabPage notice={flash && <Notice tone="good" title={flash} />}>
+    <UsersTabPage guide="sign-in" notice={flash && <Notice tone="good" title={flash} />}>
       <ProviderSections me={me} />
       <TailscaleSection owner={isOwner(me)} />
     </UsersTabPage>

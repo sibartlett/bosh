@@ -83,6 +83,7 @@ function Page({
     <div className="flex flex-col gap-3">
       <AreaHead
         area="users"
+        guide={profile.role === "member" && tab !== "profile" ? tab : "users"}
         title={profile.name}
         back={{
           to: `/settings/users/a/${account.id}`,
