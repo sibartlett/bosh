@@ -1412,7 +1412,7 @@ with titles that aren't, which a profile allowed to request can request
   order, those here as works, then the rest of what
   [More like this](#more-like-this) ranks; Coming soon, the next episode
   of each show the profile follows ([automation.md](automation.md#following))
-  airing in the next 90 days and the films TMDB says are coming to cinemas
+  airing today or in the next 90 days (UTC's day) and the films TMDB says are coming to cinemas
   in the server's country, the soonest first; Highly rated, not seen yet
   (the libraries' own, with at least 100 votes, as Top Rated, without the
   movies the profile watched and the shows it has started, as the Watch

@@ -43,8 +43,11 @@ async fn discover_mixes_tmdbs_lists_with_whats_here_for_those_who_may_request() 
     s.fake.set_list("movie/upcoming", &upcoming, Some("2026-12-20"));
 
     let work_out = || metadata::discover::work_out(&s.catalog, &s.connections);
-    assert!(work_out().await.unwrap().is_some(), "a new server's lists are due");
-    assert!(work_out().await.unwrap().is_none(), "and worked out for the day");
+    let worked = work_out().await.unwrap();
+    assert!(matches!(worked.fetched, catalog::Fetched::Lists(_)) && worked.libraries, "a new server's lists are due");
+    let worked = work_out().await.unwrap();
+    assert_eq!(worked.fetched, catalog::Fetched::NotAsked, "TMDB's are fetched for the day");
+    assert!(!worked.libraries, "and the libraries' are worked out for the hour");
 
     // With nowhere to request, only Heat shows: too little to discover.
     let page = s.ok("owner", Method::GET, "/api/v1/discover", None).await;

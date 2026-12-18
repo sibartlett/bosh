@@ -22,18 +22,19 @@ use crate::not_here::{Kept, NewTitle, TitleNotHere, keepable};
 use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 
 /// The fewest titles a row shows: one line of posters.
-pub(crate) const DISCOVER_ROW_AT_LEAST: usize = 6;
+pub const DISCOVER_ROW_AT_LEAST: usize = 6;
 /// The fewest rows Discover shows; with fewer, it leaves the profile's
 /// navigation.
-pub(crate) const DISCOVER_ROWS_AT_LEAST: usize = 3;
+pub const DISCOVER_ROWS_AT_LEAST: usize = 3;
 /// The most titles a row shows.
 pub(crate) const DISCOVER_ROW_AT_MOST: usize = 20;
 
 /// How often the rows are worked out, and TMDB's lists fetched: a day.
 pub const DISCOVER_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How long after TMDB's lists couldn't be fetched they're asked for
-/// again: an hour, so a visit doesn't ask each time TMDB is down.
-const ASKED_AGAIN_MS: i64 = 60 * 60 * 1000;
+/// again, and how often the libraries' lists are worked out again while
+/// movies and shows arrive: an hour.
+const AN_HOUR_MS: i64 = 60 * 60 * 1000;
 /// The most works each of the libraries' lists keeps, so enough are left
 /// once a profile's Access and what it watched are applied.
 const LIBRARY_LIST_AT_MOST: i64 = 200;
@@ -42,8 +43,9 @@ const LIBRARY_LIST_AT_MOST: i64 = 200;
 const LATELY_MS: i64 = 60 * 24 * 60 * 60 * 1000;
 /// How far ahead Coming soon looks, in days.
 const COMING_DAYS: i64 = 90;
-/// The most titles finished lately looked at for Because you watched,
-/// until one the profile still sees.
+/// The most titles finished lately (a show once, however many of its
+/// episodes) looked at for Because you watched, until one the profile
+/// still sees.
 const FINISHED_LOOKED_AT: i64 = 10;
 
 /// TMDB's lists, as fetched for the day.
@@ -64,8 +66,8 @@ pub enum Fetched {
     Lists(DiscoverLists),
     /// TMDB failed: those kept stay, asked again in an hour.
     Failed,
-    /// There's no TMDB connection to ask: as [`Fetched::Failed`], but
-    /// nothing went wrong.
+    /// There's no TMDB connection to ask: TMDB's lists go, asked for
+    /// again in an hour.
     NoTmdb,
     /// They weren't due: those kept stay.
     NotAsked,
@@ -292,24 +294,28 @@ async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
 
 impl Catalog {
     /// What's due of Discover's daily work: the libraries' lists worked
-    /// out a day after they last were, or while they hold nothing (a new
-    /// server's libraries filling); TMDB's lists fetched a day after they
-    /// last were, or an hour after they last couldn't be.
+    /// out a day after they last were, or again while movies and shows
+    /// arrive (added since an hour before they last were, so those matched
+    /// after the last look count too: a new server's libraries filling);
+    /// TMDB's lists fetched a day after they last were, or an hour after
+    /// they last couldn't be.
     pub async fn discover_due(&self) -> Result<DiscoverDue, CatalogError> {
         let now = self.context.now_ms();
         let state = sqlx::query!(
             r#"SELECT worked_out, fetched, asked,
-                      EXISTS (SELECT 1 FROM discover_entries WHERE work_id IS NOT NULL) AS "held!: bool"
-               FROM discover_state WHERE id = 0"#
+                      EXISTS (SELECT 1 FROM works w WHERE w.kind IN ('movie', 'show')
+                              AND w.added > coalesce(discover_state.worked_out, 0) - ?1) AS "arrived!: bool"
+               FROM discover_state WHERE id = 0"#,
+            AN_HOUR_MS
         )
         .fetch_optional(self.db.read())
         .await?;
-        let (worked_out, fetched, asked, held) =
-            state.map(|s| (s.worked_out, s.fetched, s.asked, s.held)).unwrap_or_default();
+        let (worked_out, fetched, asked, arrived) =
+            state.map(|s| (s.worked_out, s.fetched, s.asked, s.arrived)).unwrap_or_default();
         let after = |at: Option<i64>, every: i64| at.is_none_or(|at| at > now || at <= now - every);
         Ok(DiscoverDue {
-            work_out: !held || after(worked_out, DISCOVER_EVERY_MS),
-            fetch: after(fetched, DISCOVER_EVERY_MS) && after(asked, ASKED_AGAIN_MS),
+            work_out: after(worked_out, DISCOVER_EVERY_MS) || (arrived && after(worked_out, AN_HOUR_MS)),
+            fetch: after(fetched, DISCOVER_EVERY_MS) && after(asked, AN_HOUR_MS),
         })
     }
 
@@ -331,7 +337,14 @@ impl Catalog {
                     .execute(&mut *tx)
                     .await?;
             }
-            Fetched::Failed | Fetched::NoTmdb => {
+            Fetched::Failed => {
+                sqlx::query!("UPDATE discover_state SET asked = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
+            }
+            Fetched::NoTmdb => {
+                // Without TMDB there are no TMDB lists, rather than old ones.
+                for list in ["trending", "popular", "upcoming"] {
+                    write_tmdb_list(&mut tx, list, &[]).await?;
+                }
                 sqlx::query!("UPDATE discover_state SET asked = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
             }
             Fetched::NotAsked => {}
@@ -501,11 +514,13 @@ impl Catalog {
         profile: Uuid,
     ) -> Result<Option<(Uuid, String, Vec<Candidate>)>, CatalogError> {
         let since = self.context.now_ms() - LATELY_MS;
+        // Each title once (a show by its latest episode), so one show's
+        // episodes don't crowd out the rest.
         let finished = sqlx::query_scalar!(
             r#"SELECT CASE w.kind WHEN 'episode' THEN w.root_id ELSE w.id END AS "work!: Uuid"
                FROM work_states s JOIN works w ON w.id = s.work_id
                WHERE s.profile_id = ?1 AND s.watched AND s.last_watched >= ?2 AND w.kind IN ('movie', 'episode')
-               ORDER BY s.last_watched DESC LIMIT ?3"#,
+               GROUP BY 1 ORDER BY max(s.last_watched) DESC LIMIT ?3"#,
             profile,
             since,
             FINISHED_LOOKED_AT
@@ -547,7 +562,7 @@ impl Catalog {
     }
 
     /// Coming soon: the next episode of each show `profile` follows
-    /// (automation.md#following) airing in the next 90 days, and the films
+    /// (automation.md#following) airing today or in the next 90 days, and the films
     /// TMDB says are coming to cinemas (`upcoming`), soonest first.
     async fn coming_soon(&self, profile: Uuid, upcoming: KeptList) -> Result<Vec<Candidate>, CatalogError> {
         let now = self.context.now_ms();
@@ -566,7 +581,7 @@ impl Catalog {
                )
                SELECT f.show AS "show!: Uuid",
                       (SELECT min(e.date) FROM works e WHERE e.root_id = f.show AND e.kind = 'episode'
-                       AND e.date > ?3 AND e.date <= ?4) AS "next?: String"
+                       AND e.date >= ?3 AND e.date <= ?4) AS "next?: String"
                FROM followed f"#,
             profile,
             since,
@@ -578,7 +593,7 @@ impl Catalog {
         let mut dated: Vec<(String, Candidate)> =
             shows.into_iter().filter_map(|s| Some((s.next?, Candidate::Work(s.show)))).collect();
         dated.extend(upcoming.entries.into_iter().filter_map(|(c, date)| {
-            date.filter(|d| d.as_str() > today.as_str() && d.as_str() <= until.as_str()).map(|d| (d, c))
+            date.filter(|d| d.as_str() >= today.as_str() && d.as_str() <= until.as_str()).map(|d| (d, c))
         }));
         // Soonest first; on one day, as they came.
         dated.sort_by(|a, b| a.0.cmp(&b.0));

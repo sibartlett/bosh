@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{DiscoverEntry, DiscoverKind, DiscoverRow};
+use catalog::{DISCOVER_ROW_AT_LEAST, DISCOVER_ROWS_AT_LEAST, DiscoverEntry, DiscoverKind, DiscoverRow};
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -120,7 +120,7 @@ pub(crate) async fn page(State(state): State<AppState>, language: Lang, headers:
         Ok(works) => works.into_iter().map(|work| (work.id, work)).collect(),
         Err(err) => return internal(&err),
     };
-    let rows = rows
+    let rows: Vec<DiscoverRowView> = rows
         .into_iter()
         .map(|row| {
             let title = title(language, &row);
@@ -135,7 +135,11 @@ pub(crate) async fn page(State(state): State<AppState>, language: Lang, headers:
                 .collect();
             DiscoverRowView { kind: kind(row.kind), title, work: row.work, items }
         })
+        // A work gone since the rows were counted leaves its row short:
+        // counted again.
+        .filter(|row| row.items.len() >= DISCOVER_ROW_AT_LEAST)
         .collect();
+    let rows = if rows.len() >= DISCOVER_ROWS_AT_LEAST { rows } else { Vec::new() };
     Json(DiscoverPage { rows }).into_response()
 }
 

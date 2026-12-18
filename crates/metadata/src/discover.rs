@@ -52,35 +52,50 @@ impl Handler for WorkOut {
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
-            match work_out(&self.catalog, &self.connections).await {
-                Ok(None) => job.nothing_to_do(),
-                Ok(Some(Fetched::Failed)) => {
-                    job.failed(1);
-                    job.summary("Worked out Discover's rows; TMDB's lists couldn't be fetched");
-                }
-                Ok(Some(_)) => {
-                    job.done(1);
-                    job.summary("Worked out Discover's rows");
-                }
+            let Worked { fetched, libraries } = match work_out(&self.catalog, &self.connections).await {
+                Ok(worked) => worked,
                 Err(err) => return Err(JobError::retry(err.to_string())),
+            };
+            match fetched {
+                Fetched::Failed => {
+                    job.failed(1);
+                    job.summary("TMDB's lists for Discover couldn't be fetched");
+                }
+                Fetched::Lists(_) => {
+                    job.done(1);
+                    job.summary("Fetched TMDB's lists for Discover");
+                }
+                // Nothing of TMDB's: said only when the libraries' lists were.
+                Fetched::NoTmdb | Fetched::NotAsked if libraries => {
+                    job.done(1);
+                    job.summary("Worked out Discover's rows from the libraries");
+                }
+                Fetched::NoTmdb | Fetched::NotAsked => job.nothing_to_do(),
             }
             Ok(Done::Finished)
         })
     }
 }
 
+/// What [`work_out`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worked {
+    /// What asking TMDB came to: [`Fetched::NotAsked`] when it wasn't due.
+    pub fetched: Fetched,
+    /// Whether the libraries' lists were worked out.
+    pub libraries: bool,
+}
+
 /// Works out Discover's lists when they're due: TMDB's fetched first when
 /// they are (a failure keeps those kept, asked again in an hour), then the
-/// libraries' own when they are. What TMDB's came to, or none when nothing
-/// was due.
-pub async fn work_out(catalog: &Catalog, connections: &Connections) -> Result<Option<Fetched>, CatalogError> {
+/// libraries' own when they are.
+pub async fn work_out(catalog: &Catalog, connections: &Connections) -> Result<Worked, CatalogError> {
     let due = catalog.discover_due().await?;
-    if !due.work_out && !due.fetch {
-        return Ok(None);
-    }
     let fetched = if due.fetch { fetch(catalog, connections).await? } else { Fetched::NotAsked };
-    catalog.work_out_discover(fetched.clone(), due.work_out).await?;
-    Ok(Some(fetched))
+    if due.fetch || due.work_out {
+        catalog.work_out_discover(fetched.clone(), due.work_out).await?;
+    }
+    Ok(Worked { fetched, libraries: due.work_out })
 }
 
 /// TMDB's lists for the day, in the server's language and country.

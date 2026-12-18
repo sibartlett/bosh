@@ -6,6 +6,7 @@
 // `rating` among its fields).
 import type { QueryClient } from "@tanstack/react-query";
 import { api, call, workQuery, type WorkDetail } from "../api";
+import { discoverQuery } from "../discover/data";
 import { count } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -58,7 +59,7 @@ function withListed(data: unknown, work: string, listed: boolean): unknown {
 
 /**
  * What shows a work's place in My List: the list, Home, its page, and the
- * lists whose cards' menus offer to add or remove it (pages kept a while,
+ * lists whose cards' menus offer to add or remove it, Discover's too (pages kept a while,
  * specs/web.md#caching, would otherwise offer the old choice). A library's
  * grid, perhaps many pages deep, isn't asked for again: the work is put
  * right in it, by `listed` where it's known (a change made here), else by
@@ -88,6 +89,7 @@ export async function refreshList(client: QueryClient, work: string, listed?: bo
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
     client.invalidateQueries({ queryKey: ["related"] }),
+    client.invalidateQueries({ queryKey: discoverQuery.queryKey }),
   ]);
 }
 

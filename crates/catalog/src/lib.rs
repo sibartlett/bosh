@@ -83,7 +83,10 @@ pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
     FIRST_WITH_PICTURES, cover_key,
 };
-pub use discover::{DISCOVER_EVERY_MS, DiscoverDue, DiscoverEntry, DiscoverKind, DiscoverLists, DiscoverRow, Fetched};
+pub use discover::{
+    DISCOVER_EVERY_MS, DISCOVER_ROW_AT_LEAST, DISCOVER_ROWS_AT_LEAST, DiscoverDue, DiscoverEntry, DiscoverKind,
+    DiscoverLists, DiscoverRow, Fetched,
+};
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};

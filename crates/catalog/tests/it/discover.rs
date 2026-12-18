@@ -102,9 +102,9 @@ impl Fixture {
         let date = format!("20{:02}-01-01", n % 100);
         self.exec(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, date, year, origin, seq,
-                                audience_rating, audience_votes)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, 8.0, 500)",
-            &[Id(&id), Text(&name), Text(&date)],
+                                audience_rating, audience_votes, added)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, 8.0, 500, ?4)",
+            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms())],
         )
         .await;
         self.exec(
@@ -343,6 +343,9 @@ async fn the_lists_are_worked_out_daily_and_kept_while_tmdb_fails() {
     assert_eq!(shown(&rows[0])[0], films[0].to_string(), "yesterday's lists stay");
     f.clock.advance(Duration::from_secs(60 * 60));
     assert!(f.catalog.discover_due().await.unwrap().fetch);
+    f.catalog.work_out_discover(Fetched::NoTmdb, false).await.unwrap();
+    let rows = f.rows(&Access::everything(), true).await;
+    assert!(!kinds(&rows).contains(&DiscoverKind::Trending), "with no TMDB connection, TMDB's lists go");
 }
 
 #[tokio::test]
@@ -353,8 +356,11 @@ async fn a_fresh_server_is_due() {
     f.catalog.work_out_discover(Fetched::Failed, true).await.unwrap();
     assert!(f.rows(&Access::everything(), true).await.is_empty());
     let due = f.catalog.discover_due().await.unwrap();
-    assert!(due.work_out, "libraries' lists holding nothing are worked out again at the next look");
-    assert!(!due.fetch, "TMDB is asked again in an hour");
+    assert!(!due.work_out && !due.fetch, "TMDB is asked again in an hour");
+    f.films(1..=6).await;
+    f.clock.advance(Duration::from_secs(60 * 60));
+    let due = f.catalog.discover_due().await.unwrap();
+    assert!(due.work_out, "films arriving work the libraries' lists out again within the hour");
 }
 
 #[tokio::test]
