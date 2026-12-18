@@ -140,7 +140,10 @@ export function DeviceMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const on = playsOn(remote);
   const missing = away(remote);
-  const playing = remote.targets.filter((t) => t.reachable && playingLine(t)).length;
+  // This browser's other tab playing counts, though it isn't listed.
+  const playing = [...remote.targets, ...(remote.elsewhere ? [remote.elsewhere] : [])].filter(
+    (t) => t.reachable && playingLine(t),
+  ).length;
   const say = (text: string) => setSaid((was) => ({ text, n: was.n + 1 }));
   const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
   // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
