@@ -1,0 +1,79 @@
+---
+title: Request a movie or show
+description: Ask for something that isn’t in your libraries, and follow it until it’s ready to watch.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+## Before you start
+
+You can request only if the person who runs your Bosh server has
+[connected Radarr or Sonarr](/docs/managing-your-server/connect-radarr-and-sonarr/)
+and allowed your profile to request. If you don’t see **Request** anywhere,
+ask them.
+
+<Aside>
+  Requests are in development builds of Bosh. They go straight to Radarr or Sonarr: nobody has to approve them.
+</Aside>
+
+## Find something that isn’t here
+
+<Steps>
+
+1. Search for the title as usual.
+2. Below the results, choose **Search everywhere**. When nothing in your
+   libraries matches, it’s at the top of the page instead.
+3. Titles that aren’t in your libraries appear under **Not here**.
+
+</Steps>
+
+You’ll also find titles marked **Not here** in a few other places: a
+person’s page, **More like this** on a movie or show, a box set’s missing
+movies, and **My List**, where you can keep a title until you decide.
+
+## Request it
+
+<Steps>
+
+1. Choose **Request** under the title, or open it and choose **Request**
+   on its page.
+2. For a show, choose what you want: **All of it**, **Only what’s still to
+   come**, or some of its seasons.
+3. If your server has more than one library for it, choose where it goes
+   under **Add it to**, then **Request**.
+
+</Steps>
+
+The button changes to the request’s state. You can also request one
+missing season of a show you already have: open the show, choose the
+season’s tab, and choose **Request season** with its number.
+
+## Follow it until it’s ready
+
+Choose **Requests** in the sidebar. On a phone, it’s at the top of the
+**Libraries** sheet. Each request shows where it is:
+
+- **Requested** or **Looking for a copy**: Radarr or Sonarr is searching.
+  A title that isn’t out yet stays here until it is.
+- **On its way**, with a bar and the time left: it’s downloading.
+- **Adding to** a library: the file has arrived and Bosh is adding it.
+- **Ready to watch**: choose **Play**.
+
+The same state shows on the movie’s or show’s own page, and under its
+card wherever it appears.
+
+## If it couldn’t get it
+
+**Couldn’t get it** says why, for example when no copy turned up. Choose
+**Request again** to try once more. If it fails again, ask the person who
+runs your server: they can see more detail on the same page.
+
+If a request stays at **Adding to** for a long time, the file may have
+gone to a folder Bosh doesn’t scan. The person who runs your server sees
+what to check.
+
+## Remove a request
+
+Choose **Remove** on the **Requests** page, or **Remove request** on the
+title’s page. Bosh stops asking for anything nobody else requested. It
+never deletes a file that has already arrived.

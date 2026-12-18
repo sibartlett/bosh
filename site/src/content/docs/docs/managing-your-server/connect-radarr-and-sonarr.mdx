@@ -1,0 +1,97 @@
+---
+title: Connect Radarr and Sonarr
+description: Let people request movies and shows, fetched by your own Radarr and Sonarr.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Once Radarr, Sonarr or both are connected, people you allow can
+[request a movie or show](/docs/using-bosh/request-a-title/) that isn’t in
+your libraries. Bosh sends it to Radarr for movies or Sonarr for shows,
+shows its progress while it downloads, and adds it to the library when it
+arrives.
+
+## Before you start
+
+- Radarr or Sonarr is already set up with an indexer and a download
+  client, and can download on its own.
+- You’re signed in to Bosh as an administrator.
+- You have the address Bosh can reach Radarr or Sonarr at, for example
+  `http://192.168.1.20:7878`, and its API key from **Settings → General**
+  in Radarr or Sonarr.
+
+<Aside>Requests are in development builds of Bosh.</Aside>
+
+## Add Radarr or Sonarr
+
+<Steps>
+
+1. In Bosh, go to **Settings → Connections** and choose **Add Radarr** or
+   **Add Sonarr**. Once one is added, they live in **Settings → Automation**.
+2. Enter the **Address** and **API key**, then choose **Test**. Bosh says
+   which version answered.
+3. Choose the **Quality** profile requests use, and the **Root folder**
+   they go to.
+4. Choose **Add Radarr** or **Add Sonarr**.
+
+</Steps>
+
+Your movies or TV shows libraries that had nowhere to send requests now
+send them to it. **Settings → Automation** lists each connection with its
+health, and under **Where requests go**, each library with where its
+requests are sent. Choose **Change** to pick another connection or root
+folder, or to stop a library taking requests.
+
+## Make sure arrivals are found
+
+Bosh finds what Radarr or Sonarr imports by scanning the library’s own
+folders. The root folder requests go to has to be one of those folders,
+even if Radarr or Sonarr names it differently. For example, if Radarr runs
+in Docker and sees your movies folder as `/movies`, choose `/movies` as
+its root folder, and keep that same folder in your Bosh Movies library.
+
+If a request stays at **Adding to** a library, its row on the **Requests**
+page says that Bosh hasn’t found the file. Check that the root folder is
+one of the library’s folders, then choose **Scan now** for the library in
+**Settings → Libraries**.
+
+## Hear about changes at once
+
+Without a webhook, Bosh checks Radarr and Sonarr every few minutes while
+something is on its way. To have Bosh hear the moment something is grabbed
+or imported:
+
+<Steps>
+
+1. In **Settings → Automation**, choose **Edit** beside the connection.
+2. Under **Webhook**, choose **Copy**.
+3. In Radarr or Sonarr, go to **Settings → Connect**, add a **Webhook**,
+   paste the address into **URL**, and save it.
+
+</Steps>
+
+The address works without signing in, so keep it private. If it gets out,
+choose **Make a new address** and paste the new one into Radarr or Sonarr.
+If Radarr or Sonarr reaches Bosh at a different address than your browser
+does, change the start of the address to match.
+
+## Let people request
+
+An administrator’s main profile can always request. For anyone else, go
+to **Settings → Users**, open their profile, choose **Can do**, and turn
+on **Request films and shows**. It’s off for every new profile.
+
+## If the test fails
+
+Bosh says what went wrong under **Test**:
+
+- **Nothing answered at that address**: check the address and port, and
+  that Bosh can reach that computer. If Bosh runs in Docker, `localhost`
+  means the Bosh container, not the computer it runs on.
+- **Refused the key**: copy the API key again from **Settings → General**
+  in Radarr or Sonarr.
+- **No root folders yet**: add one in Radarr’s or Sonarr’s
+  **Settings → Media Management**, then choose **Test** again.
+
+If a connection later shows a problem in **Settings → Automation**, the
+line under it says what Radarr or Sonarr reported.
