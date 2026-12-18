@@ -451,7 +451,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   // The connection this form made or edits, once one is kept.
   const [id, setId] = useState(saved?.id ?? "");
   // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
-  const free = freeName(name, (connections.data?.items ?? []).filter((c) => c.id !== id));
+  const free = freeName(
+    name,
+    (connections.data?.items ?? []).filter((c) => c.id !== id),
+  );
   const label = typed ?? free;
   const named = label.trim() || free;
   // What the last Test found: what answered, or why it didn't.

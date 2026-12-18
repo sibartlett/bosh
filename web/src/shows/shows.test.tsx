@@ -974,7 +974,12 @@ test("a season whose box says what isn't here doesn't say it again in its line",
   signedIn({
     "GET /api/v1/requests/options": () => ({
       status: 200,
-      body: { may: true, not_here: true, libraries: [{ library: tv.id, name: tv.name, kind: "shows" }], requests: false },
+      body: {
+        may: true,
+        not_here: true,
+        libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
+        requests: false,
+      },
     }),
     "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
   });
