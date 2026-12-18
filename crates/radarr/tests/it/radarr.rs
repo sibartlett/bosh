@@ -115,7 +115,12 @@ async fn opening_says_what_it_found_and_what_titles_go_into() {
 
     // Those chosen are where titles go.
     let (_, fulfiller) = setup.fulfiller(json!({ "root_folder": "/media/two", "quality_profile": 4 })).await;
-    let add = Add { ids: TitleIds { tmdb: Some(949), ..TitleIds::default() }, part: Part::Whole, search: false };
+    let add = Add {
+        ids: TitleIds { tmdb: Some(949), ..TitleIds::default() },
+        part: Part::Whole,
+        search: false,
+        root_folder: None,
+    };
     let added = fulfiller.add(&add).await.unwrap();
     assert_eq!(added.name, "Heat");
     assert_eq!(added.year, Some(1995));
@@ -196,7 +201,12 @@ async fn the_first_folder_radarr_can_reach_is_where_titles_go() {
 async fn files_are_never_deleted_with_a_movie() {
     let setup = setup().await;
     let (_, fulfiller) = setup.fulfiller(json!({})).await;
-    let add = Add { ids: TitleIds { tmdb: Some(949), ..TitleIds::default() }, part: Part::Whole, search: false };
+    let add = Add {
+        ids: TitleIds { tmdb: Some(949), ..TitleIds::default() },
+        part: Part::Whole,
+        search: false,
+        root_folder: None,
+    };
     let added = fulfiller.add(&add).await.unwrap();
     fulfiller.remove(added.id).await.unwrap();
     let deletes: Vec<String> = setup.fake.requests().into_iter().filter(|r| r.starts_with("DELETE")).collect();

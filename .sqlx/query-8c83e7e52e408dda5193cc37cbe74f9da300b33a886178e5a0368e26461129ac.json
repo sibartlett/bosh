@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\",\n                      library_id AS \"library!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons, made\n               FROM requests WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "made"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "8c83e7e52e408dda5193cc37cbe74f9da300b33a886178e5a0368e26461129ac"
+}

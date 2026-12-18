@@ -574,6 +574,18 @@ fn run_once(
                 proxies::Proxies::default()
             }),
         };
+        // Requests and wants, sent through Radarr and Sonarr and read back
+        // (automation.md#wants); webhooks only hurry the reads.
+        let hooks = automation::Hooks::new(context.clone(), db.clone());
+        let automation = automation::Automation::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            connections.clone(),
+            Some(jobs.clone()),
+            hooks.clone(),
+            automation::Timings::default(),
+        );
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -603,8 +615,9 @@ fn run_once(
         .with_tailscale(tailscale::LocalApi::new(config.tailscale_socket.clone()))
         .with_downloads(downloads.clone())
         // Radarr's and Sonarr's webhooks mark their connections due a read
-        // (automation.md#security); the reads come with requests.
-        .with_hooks(automation::Hooks::new(context.clone(), db.clone()));
+        // (automation.md#security).
+        .with_hooks(hooks)
+        .with_automation(automation.clone());
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with
         // `secret.key`'s secrets, sent over the public internet to the
@@ -671,6 +684,7 @@ fn run_once(
         // server's networks each minute.
         tokio::spawn(places.clone().watch(playback_stopping.clone()));
         let mut recorded = tokio::spawn(recordings.clone().run(playback_stopping.clone()));
+        tokio::spawn(automation.run(playback_stopping.clone()));
         // Background work waits for quiet hours, and while anyone watches
         // (scanning.md#background-work).
         // Told once before the queue first runs, so what's queued doesn't

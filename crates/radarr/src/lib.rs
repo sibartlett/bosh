@@ -177,7 +177,8 @@ impl Fulfiller for Movies {
             }
             movie.remove("id");
             movie.insert("qualityProfileId".into(), json!(self.chosen.quality_profile));
-            movie.insert("rootFolderPath".into(), json!(self.chosen.root_folder));
+            let folder = add.root_folder.as_deref().unwrap_or(&self.chosen.root_folder);
+            movie.insert("rootFolderPath".into(), json!(folder));
             movie.insert("monitored".into(), json!(true));
             if !movie.get("minimumAvailability").is_some_and(Value::is_string) {
                 movie.insert("minimumAvailability".into(), json!("released"));

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"l!: Uuid\" FROM requests WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "l!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "80232fbc6dce3b1471ac8555a13f689c95e4df2ee7ac54874ad4514b3aa5a9d3"
+}

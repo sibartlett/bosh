@@ -961,5 +961,30 @@
       "routes": "This device routes others' traffic in Tailscale, so it can't sign in as anyone.",
       "unreachable": "Bosh can't reach Tailscale on the server's computer, or it isn't signed in to its tailnet."
     }
+  },
+  "requests": {
+    "notAllowed": "This profile can't request titles.",
+    "off": "Requests aren't taken right now.",
+    "unreadable": "The requests couldn't be read or written.",
+    "noLibrary": "No library takes requests for this yet. An administrator sets where requests go in a library's settings.",
+    "alreadyHere": "That's here already, or asked for.",
+    "connectionDown": "{{name}} can't be reached. Try again later.",
+    "invalid": {
+      "seasonsAndEpisodes": "Ask for seasons or episodes, not both.",
+      "movieParts": "A movie has no seasons or episodes to pick.",
+      "seasonParts": "A season is asked for whole.",
+      "notRequestable": "Only a movie, a show or a season can be requested.",
+      "seasons": "Pick seasons the show has.",
+      "pickLibrary": "More than one library could take it. Pick one.",
+      "unidentified": "It isn't matched well enough to request. Match it first.",
+      "notFoundThere": "It couldn't be found there.",
+      "refusedThere": "It was refused there.",
+      "episodes": "Episodes are all or coming.",
+      "noWork": "Pick what to request.",
+      "limit": "Ask for 1 to 1000.",
+      "libraryKind": "Only a movies or shows library takes requests.",
+      "connection": "Pick a Radarr connection for movies, or Sonarr for shows, that takes requests.",
+      "rootFolder": "Pick a root folder the connection has."
+    }
   }
 }

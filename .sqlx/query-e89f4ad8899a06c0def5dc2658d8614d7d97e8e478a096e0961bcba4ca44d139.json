@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = 'wanted', note = NULL, progress = NULL, done_at = NULL, ended = NULL,\n                                rule_id = ?2, since = ?3, seq = ?4\n                         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e89f4ad8899a06c0def5dc2658d8614d7d97e8e478a096e0961bcba4ca44d139"
+}

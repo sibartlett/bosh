@@ -4,8 +4,9 @@
 //! recordings need of works: the work a guide's program is of, found among
 //! the works here, and a finished recording added as a copy of it.
 //!
-//! A wanted work joins its library when its copy arrives: listings don't
-//! read wants yet, so a work with no copy isn't listed.
+//! A recording's wanted work joins its library when its copy arrives (a
+//! request's joins at once: requested.rs): listings don't read wants yet,
+//! so a recording's work with no copy isn't listed.
 
 use std::collections::HashSet;
 
@@ -16,7 +17,7 @@ use crate::scanned::{FileFacts, Guess, Library, availability, edition_key};
 use crate::shows::EpisodeGuess;
 use crate::{Catalog, CatalogError, NewLocation, next_seq};
 
-/// The states a want can be in, in version 1.
+/// The states a recording's want can be in.
 pub const WANT_STATES: &[&str] = &["wanted", "recording", "met", "missed"];
 
 /// A want to make (automation.md#wants).
@@ -222,10 +223,19 @@ impl Catalog {
     /// they're kept 30 days for the calendar and the work's history.
     pub async fn forget_wants(&self, before: i64) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        let done = sqlx::query!("DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1", before)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+        // A failed want a request is for stays while the request does, so
+        // the episode isn't asked for again unbidden: a movie's or some
+        // seasons' request goes after 30 days, taken back in Radarr or
+        // Sonarr first (`requests_failed_before`); a whole show's, when
+        // removed or asked for again.
+        let done = sqlx::query!(
+            "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1
+               AND NOT (state = 'failed' AND EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id))",
+            before
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         tx.commit().await?;
         Ok(done)
     }
@@ -380,8 +390,8 @@ impl Catalog {
     }
 }
 
-/// Meets every want of `work` still waiting: its copy arrived, by any
-/// means (automation.md#wants).
+/// Meets every want of `work` still open (a failed one too): its copy
+/// arrived, by any means (automation.md#wants).
 pub(crate) async fn meet(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
@@ -389,7 +399,8 @@ pub(crate) async fn meet(
     seq: i64,
 ) -> Result<(), CatalogError> {
     sqlx::query!(
-        "UPDATE wants SET state = 'met', ended = ?2, seq = ?3 WHERE work_id = ?1 AND state IN ('wanted', 'recording')",
+        "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2, seq = ?3
+         WHERE work_id = ?1 AND state NOT IN ('met', 'missed')",
         work,
         now,
         seq

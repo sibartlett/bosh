@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", work_id AS \"work!: Uuid\", library_id AS \"library!: Uuid\" FROM wants\n               WHERE rule_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "7f29783715566a89405c8d50ce0b88268efcad7ff17be0cfa1dbaf0ff799dd74"
+}

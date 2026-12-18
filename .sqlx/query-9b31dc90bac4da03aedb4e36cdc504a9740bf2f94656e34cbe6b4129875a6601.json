@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO automation_titles (connection_id, title_id, added, prior) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "9b31dc90bac4da03aedb4e36cdc504a9740bf2f94656e34cbe6b4129875a6601"
+}

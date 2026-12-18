@@ -34,6 +34,7 @@ mod push;
 mod queue;
 mod related;
 mod remote;
+mod requests;
 mod routes;
 mod schedules_direct;
 mod search;

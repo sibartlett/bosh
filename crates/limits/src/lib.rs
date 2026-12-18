@@ -108,6 +108,20 @@ pub struct Limits {
     /// [`OFFLINE_DAYS`]; null for as long as they're kept
     /// (playback.md#converted-downloads).
     pub offline_days: Option<u32>,
+    /// Whether it may request titles, sent straight to Radarr or Sonarr
+    /// (automation.md#phase-7-requests-through-radarr-and-sonarr): off for
+    /// a new profile, and set only by an administrator. An
+    /// administrator's main profile always may, its other profiles never
+    /// ([`may_request`]).
+    pub wanting: bool,
+}
+
+/// Whether a profile may request titles: an administrator's main profile
+/// always; an administrator's other profiles, whose limits can't be set,
+/// never; anyone else as its Wanting limit (`own`, its own limits) says
+/// (accounts.md#limits).
+pub fn may_request(who: &Who, own: &Limits) -> bool {
+    if who.admin { who.main.is_none_or(|m| m.id == who.profile) } else { own.wanting }
 }
 
 impl Default for Limits {
@@ -131,6 +145,7 @@ impl Default for Limits {
             send_downloads: false,
             manage_downloads: false,
             offline_days: None,
+            wanting: false,
         }
     }
 }

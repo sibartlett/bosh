@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2, seq = ?3\n         WHERE work_id = ?1 AND state NOT IN ('met', 'missed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4aa127b51f794b3d2dd8538767c4e73f5eddd2302c33922ee569d772a0c6a7ed"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT request_id AS \"request!: Uuid\", want_id AS \"want!: Uuid\" FROM want_requests\n               WHERE request_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "request!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "request_id"
+          }
+        }
+      },
+      {
+        "name": "want!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "aef3e6ec867207613f5acf1ee2e97767073fb55599d99492648f7626f1cd6910"
+}

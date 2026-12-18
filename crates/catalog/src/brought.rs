@@ -112,15 +112,7 @@ impl Catalog {
     /// The work of `kind` with `provider`'s id `value` (catalog.md#identity-and-ids),
     /// with its newest copy.
     pub async fn work_by_id(&self, kind: &str, provider: &str, value: &str) -> Result<Option<FoundWork>, CatalogError> {
-        let work = sqlx::query_scalar!(
-            r#"SELECT work_id AS "work!: Uuid" FROM work_ids WHERE provider = ?1 AND kind = ?2 AND value = ?3"#,
-            provider,
-            kind,
-            value
-        )
-        .fetch_optional(self.db.read())
-        .await?;
-        match work {
+        match self.work_by_provider_id(kind, provider, value).await? {
             Some(work) => self.with_copy(work).await.map(Some),
             None => Ok(None),
         }

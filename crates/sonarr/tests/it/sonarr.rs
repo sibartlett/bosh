@@ -72,7 +72,7 @@ async fn setup_as(prepare: impl FnOnce(&FakeServarr)) -> Setup {
 
 impl Setup {
     async fn add(&self, part: Part, search: bool) -> TitleId {
-        self.shows.add(&Add { ids: by_tvdb(), part, search }).await.unwrap().id
+        self.shows.add(&Add { ids: by_tvdb(), part, search, root_folder: None }).await.unwrap().id
     }
 
     /// Which episodes are monitored, by season and number.
@@ -201,7 +201,8 @@ async fn episodes_asked_for_are_searched_for_once_aired() {
 async fn a_show_is_found_by_its_tmdb_id_too() {
     let s = setup().await;
     let by_tmdb = TitleIds { tmdb: Some(1396), ..TitleIds::default() };
-    let added = s.shows.add(&Add { ids: by_tmdb.clone(), part: Part::Whole, search: false }).await.unwrap();
+    let added =
+        s.shows.add(&Add { ids: by_tmdb.clone(), part: Part::Whole, search: false, root_folder: None }).await.unwrap();
     assert_eq!(added.ids.tvdb, Some(81189));
     assert_eq!(s.shows.title(&by_tmdb).await.unwrap().map(|t| t.id), Some(added.id));
     assert!(s.fake.requests().iter().any(|r| r == "GET /series/lookup?term=tmdb%3A1396"));

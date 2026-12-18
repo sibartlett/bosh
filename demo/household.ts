@@ -285,6 +285,7 @@ export function createHousehold(
               streams: 3,
               subtitles: true,
               unrated: age === null,
+              wanting: found.role === "owner",
             },
             month,
           } satisfies Schema["ProfileLimitsInfo"];

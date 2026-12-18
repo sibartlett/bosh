@@ -6,9 +6,12 @@ Status: **draft**. Expect changes. Built so far: the minimal
 as connections with the `Fulfiller` role
 ([integrations.md](integrations.md#radarr-and-sonarr)), their webhooks
 and the administrators' screens for them, with webhooks only marking
-their connection due a read (`crates/automation`). Not yet: the wanted
-list, following, the calendar, and requests and the reads that follow
-their progress.
+their connection due a read; requests of works here, the wants they
+make, the reads that follow their progress, `fulfiller` wants, the
+wanted list and the Wanting limit (`crates/automation`,
+[As built](#as-built-requests)). Not yet: requests of titles that aren't
+here, the web client's screens for requests, Discover, following and
+the calendar.
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 builds
 requests through Radarr and Sonarr, with no approval and before
@@ -49,7 +52,7 @@ changes them.
 |---|---|
 | `work` | A movie or an episode (a show or season is wanted through its episodes) |
 | `reason` | `recording` (a Live TV rule) in version 1; `request` (a person's request) and `fulfiller` (a Radarr or Sonarr monitored title) from phase 7; `list` if lists are taken on |
-| `rule` | The recording rule, or later the connection, request or list, that made it |
+| `rule` | The recording rule, or the Radarr or Sonarr connection (for `request` and `fulfiller`), or later the list, that made it |
 | `library` | Where its copy goes |
 | `by` | The profile that made the rule, or the profiles that asked |
 | `state` | `wanted`, `recording`, `met`, `missed`; from phase 7 also `searching`, `downloading`, `importing`, as Radarr or Sonarr reports them, and `failed`, with why, when one refuses or loses it; `upgrade_wanted` if built-in downloads are taken on |
@@ -71,7 +74,8 @@ changes them.
 - **Wants and works**: a wanted work is kept while wanted, even with no
   copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
   kept 30 days for the calendar's and the work's history, then goes, and
-  a failed one until removed or requested again, and at most 30 days.
+  a failed one until removed or requested again, and at most 30 days, or,
+  for a request's, as [As built](#as-built-requests) says.
 - **Shown on the work**: its page says what wants it and when ("Records
   Tuesday at 21:00 on BBC One"), and listings can filter by state.
 
@@ -138,7 +142,7 @@ AUTO-7. Nothing in the server depends on automation:
 
 | Method | Path | What |
 |---|---|---|
-| `GET` | `/api/v1/wanted` | Wants: the profile's own, or everyone's for administrators; filtered by state, reason and library |
+| `GET` | `/api/v1/wanted` | Wants: the profile's own, everyone's for administrators (`all=true`), or every want of a work the profile sees (`work`, a movie, show or season; of recordings' wants, a member's own alone); filtered by `state`, `reason` and `library`; at most `limit` (1 to 1,000, 200 unless asked), with `more` when there were more |
 | `GET` | `/api/v1/calendar?from=&to=` | Calendar entries in a range (at most 92 days), the profile's or, for administrators, `all=true` |
 | `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
@@ -146,12 +150,20 @@ AUTO-7. Nothing in the server depends on automation:
 | `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
+| `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
 | `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
 
 - Wants change by the rules that make them (a recording rule in
   `/live/…`, from phase 7 a person's request), never directly.
+- A request answers with its `state`, as [Following a request](#phase-7-requests-through-radarr-and-sonarr)
+  names it, and `failure` (`download_failed`, `import_blocked`,
+  `ignored`, or `removed` when the title was taken out of Radarr or
+  Sonarr), `progress` (0 to 1) and `done_at` while downloading, and how
+  many of its works are `wanted` and how many are `here`. A want carries
+  the same `state` as the catalog's, with `failure`, `progress` and
+  `done_at`.
 - Events: `want_changed` for the profile's wants (and everyone's for
   administrators), and `calendar_changed` when the profile's coming week
   changes ([api.md](api.md#events)).
@@ -225,7 +237,8 @@ approval (decided by the owner, #642 and its follow-up):
   ([accounts.md](accounts.md#limits)). An administrator's main profile
   always may.
 - **Failed** wants stay until removed or requested again, and at most 30
-  days ([Limits](#limits)). Requesting a failed want again, by anyone
+  days ([Limits](#limits); a whole show's request keeps them while it
+  stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
 - **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
   after the request flow works.
@@ -235,6 +248,66 @@ approval (decided by the owner, #642 and its follow-up):
   download client that serve a small test file: nothing real is fetched.
 
 Movie release dates are a separate calendar follow-up.
+
+### As built (requests)
+
+What building phase 7's requests settled, beyond the above:
+
+- **A request** is one per profile, work and library: asking again for
+  more (another season, the whole show) widens it, and asking for what
+  it covers answers `already_here` unless one of its wants failed, when
+  it's sent again. Its wants are the movie, or the show's episodes here
+  that it asks for and that have no copy; episodes listed later (new
+  ones from metadata) that it asks for, dated on or after the day it was
+  made or not dated yet, are wanted within the hour. A show still running can be requested for its coming episodes
+  with none listed yet.
+- **Placing it**: the work joins the request's library with no copies,
+  so the person who asked can open it, and stays while a request asks
+  for it there; removed, it goes as [When works go](catalog.md#when-works-go)
+  says.
+- **Sending it**: a title Radarr or Sonarr doesn't have is added,
+  monitored and looked for, into the library's import target's root
+  folder; one it has is monitored for what's asked and looked for. What
+  the service monitored before any request is kept, so removing gives it
+  back as it was. Episodes Sonarr doesn't list yet (a show it has just
+  added) are monitored at a later read, once it does.
+- **Reading back**: each Radarr or Sonarr connection with the `Fulfiller`
+  role is read when its webhook prompts it and by the timings in
+  [Security](#security): its titles, queue, running searches, and its
+  history since the last read, a page of 250 at a time, newest first
+  (the first read looks back a day). A want moves to `searching`,
+  `downloading` (with its progress and expected end), `importing` once
+  the file is there, and `met` when the scan that follows adds the copy;
+  `failed` when the download failed, the import is blocked or the
+  release was ignored, or the title was taken out there. A library whose
+  wants reach `importing` is scanned.
+- **`fulfiller` wants** are made at most hourly, for monitored titles
+  without a file that are works here and that no request touched, into a
+  library holding the work (else the first library sending to that
+  connection); a request of the same work takes the want's place.
+- **Removing** with the service down answers `connection_down` and
+  changes nothing. If the connection was deleted, the request is removed
+  in Bosh only. A request is undone through the connection it was sent
+  to, as asking again widens it there (its open wants follow it if that
+  connection is gone). A request that fails part-way (the service
+  refuses a season after adding the show) undoes what it did: it takes
+  out a title it added, or gives one back as it was, unless another
+  request is for the title; then it unmonitors only what it alone asked
+  for. Requests of one work are made and removed one at a time, so each
+  counts the others before it changes Radarr or Sonarr.
+- **Kept**: a failed want stays while its request does, so it isn't
+  asked for again unbidden. A movie's or some seasons' request whose
+  every want failed is removed 30 days after, and undone there as if its
+  profile removed it; a whole show's, or its coming episodes', stays for
+  what's to come, with its failed wants. A request with no wants left
+  (all met and gone) goes 30 days after it was made. A request
+  that goes with its profile or library takes its wants that no one
+  else asked for, but leaves Radarr and Sonarr as they are.
+- **A work merged** into another takes its requests with it, placed in
+  their libraries; a profile's request meeting its own of the other work
+  joins it.
+- **Events**: removing a request tells its profile each of its wants is
+  `removed`, and the others who asked of the want as it is now.
 
 ### Titles that aren't here
 
@@ -319,7 +392,7 @@ so the design leaves room:
 | Code | Status | When |
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
-| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind` |
+| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season the show doesn't have, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
 | `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
 | `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here answers with that work's id, to request by it |
@@ -330,7 +403,8 @@ so the design leaves room:
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.
-- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days.
+- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days (a request's: [As built](#as-built-requests)).
+- Wants per answer: at most 1,000.
 
 ## Security
 

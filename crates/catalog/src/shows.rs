@@ -839,8 +839,10 @@ pub(crate) async fn tree_availability(
     }
     crate::scanned::stamp_added(tx, work).await?;
     let libraries = crate::ids_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
+    // A show a request puts in a library stays there (requested.rs).
     sqlx::query!(
-        "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))
+           AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work,
         libraries
     )
@@ -1046,7 +1048,7 @@ impl Catalog {
                  AND NOT EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = e.id)
                  AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.work_id = e.id)
                  AND NOT EXISTS (SELECT 1 FROM history h WHERE h.work_id = e.id)
-                 AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.work_id = e.id AND w.state IN ('wanted', 'recording'))"#,
+                 AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.work_id = e.id AND w.state NOT IN ('met', 'missed'))"#,
             show,
             kept
         )

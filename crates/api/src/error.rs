@@ -107,6 +107,15 @@ pub enum ErrorCode {
     /// Trusting a proxy on the internet needs confirming
     /// (remote.md#named-proxies); `details.networks` says which.
     OnTheInternet,
+    /// A request with no library to go to: none of its kind, with an
+    /// import target, that the profile sees (automation.md#errors).
+    NoLibrary,
+    /// A request for what's here already, or that the profile already
+    /// asked for (automation.md#errors).
+    AlreadyHere,
+    /// Radarr or Sonarr can't be reached, so nothing was done;
+    /// `details.connection` names it (automation.md#errors).
+    ConnectionDown,
 }
 
 impl ErrorCode {
@@ -124,7 +133,8 @@ impl ErrorCode {
             | Self::WrongPassphrase
             | Self::WrongPassword
             | Self::PlexRefused
-            | Self::PlexNotOwned => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::PlexNotOwned
+            | Self::NoLibrary => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
             Self::Forbidden
             | Self::InsufficientScope
@@ -141,15 +151,18 @@ impl ErrorCode {
             | Self::NoConnectionFree
             | Self::PlexSignedOut
             | Self::MoveRunning
-            | Self::OnTheInternet => StatusCode::CONFLICT,
+            | Self::OnTheInternet
+            | Self::AlreadyHere => StatusCode::CONFLICT,
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::TooManyRequests | Self::LimitReached => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Unavailable | Self::CastUnreachable | Self::CastFailed | Self::PlexUnreachable => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            Self::Unavailable
+            | Self::CastUnreachable
+            | Self::CastFailed
+            | Self::PlexUnreachable
+            | Self::ConnectionDown => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }

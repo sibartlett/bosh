@@ -366,7 +366,7 @@ pub(crate) async fn set_limits(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<Limits>, JsonRejection>,
+    body: Result<Json<serde_json::Value>, JsonRejection>,
 ) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
@@ -379,7 +379,13 @@ pub(crate) async fn set_limits(
     if !asking.admin && asking.target.id == viewer.profile {
         return may_not();
     }
-    let Ok(Json(limits)) = body else {
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    // Wanting left out is kept as it is: a client that doesn't know it
+    // never turns it off.
+    let sets_wanting = body.get("wanting").is_some();
+    let Ok(limits) = serde_json::from_value::<Limits>(body) else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
     if asking.target.role.is_admin() {
@@ -389,7 +395,12 @@ pub(crate) async fn set_limits(
         Ok(stored) => stored,
         Err(err) => return unreadable(err),
     };
-    let limits = take!(downloads_saved(&state, &asking, &stored, limits).await);
+    let mut limits = take!(downloads_saved(&state, &asking, &stored, limits).await);
+    // Only an administrator lets a profile request (accounts.md#limits): a
+    // main profile's change keeps what was set.
+    if !asking.admin || !sets_wanting {
+        limits.wanting = stored.wanting;
+    }
     let now = state.seer.limits().now();
     if let Err(invalid) = limits.check(now) {
         return ApiError::invalid(invalid.field, invalid.why).into_response();
@@ -415,7 +426,6 @@ pub(crate) async fn set_limits(
             return ApiError::invalid(invalid.field, invalid.why).into_response();
         }
     }
-    let mut limits = limits;
     // A main profile isn't told of libraries an administrator set past its
     // own, so what it sends keeps them.
     if !asking.admin

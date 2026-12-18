@@ -115,7 +115,9 @@ locations, its settings, and who may see it.
   scanned, since a scan may look only where things changed
   ([scanning.md](scanning.md#scanning-what-changed)).
 - **Settings**: metadata language and country, which providers, whether
-  to make seek previews and intro markers, import target for automation;
+  to make seek previews and intro markers, import target for automation
+  (a Radarr or Sonarr connection and a root folder in it, set by
+  administrators: [automation.md](automation.md#the-api));
   `.strm` files on or off, and for them whether local addresses are
   allowed, whether players may fetch them directly, and whether background
   work reads them ([scanning.md](scanning.md#strm-files)).

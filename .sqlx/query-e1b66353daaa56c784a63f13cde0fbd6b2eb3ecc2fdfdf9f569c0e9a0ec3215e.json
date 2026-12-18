@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT history_since FROM automation_reads WHERE connection_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "history_since",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "automation_reads",
+            "name": "history_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e1b66353daaa56c784a63f13cde0fbd6b2eb3ecc2fdfdf9f569c0e9a0ec3215e"
+}

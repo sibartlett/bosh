@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.work_id AS \"work!: Uuid\",\n                      (w.state NOT IN ('met', 'missed') AND NOT EXISTS (\n                          SELECT 1 FROM want_requests o WHERE o.want_id = w.id AND o.request_id != ?1)) AS \"goes!: bool\"\n               FROM want_requests wr JOIN wants w ON w.id = wr.want_id WHERE wr.request_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "goes!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6b88fcbd1702f7db550cf95419ce56d093a07d97aabdff0629b956e46d37f1f5"
+}

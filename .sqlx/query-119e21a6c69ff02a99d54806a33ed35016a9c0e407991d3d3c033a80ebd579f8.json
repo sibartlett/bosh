@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM wants WHERE work_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')\n                       RETURNING id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "119e21a6c69ff02a99d54806a33ed35016a9c0e407991d3d3c033a80ebd579f8"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM requests WHERE made < ?1\n                 AND (episodes = 'seasons' OR (episodes = 'all' AND\n                      (SELECT kind FROM works WHERE id = requests.work_id) = 'movie'))\n                 AND NOT EXISTS (SELECT 1 FROM want_requests WHERE request_id = requests.id)\n               RETURNING work_id AS \"w!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "412634b422ed99ec1210f90efaf8eaa8c4e0d92835e67a8c68c74ddb4c538bf0"
+}

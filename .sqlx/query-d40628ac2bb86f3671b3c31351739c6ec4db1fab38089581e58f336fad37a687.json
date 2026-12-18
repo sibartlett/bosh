@@ -1,0 +1,196 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", w.kind, w.root_id AS \"root!: Uuid\",\n                      w.title, r.title AS \"root_title!: String\",\n                      COALESCE(n.season, s.\"index\") AS \"season?: i64\", COALESCE(n.number, w.\"index\") AS \"number?: f64\",\n                      d.library_id AS \"library!: Uuid\", d.reason, d.state, d.note, d.progress, d.done_at,\n                      d.since, d.\"until\" AS \"until?: i64\"\n               FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id\n               LEFT JOIN episode_numbers n ON n.work_id = w.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'\n               WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "root_title!: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "number?: f64",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": "Expression"
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "reason",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "progress",
+        "ordinal": 12,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "done_at",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "done_at"
+          }
+        }
+      },
+      {
+        "name": "since",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "until?: i64",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "until"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "d40628ac2bb86f3671b3c31351739c6ec4db1fab38089581e58f336fad37a687"
+}

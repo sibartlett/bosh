@@ -201,6 +201,7 @@ export function noLimits(): Limits {
     streams: 3,
     subtitles: true,
     unrated: false,
+    wanting: false,
   };
 }
 

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT wr.want_id AS \"want!: Uuid\", r.profile_id AS \"profile!: Uuid\"\n               FROM want_requests wr JOIN requests r ON r.id = wr.request_id\n               WHERE wr.want_id IN (SELECT unhex(value) FROM json_each(?1))\n               UNION\n               SELECT id AS \"want!: Uuid\", by_profile AS \"profile!: Uuid\" FROM wants\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND by_profile IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "want!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "7a5d8d4efc01d0f1fe6656b80eb6b986fd0dcd71af762b4926073dbe54a95a2d"
+}

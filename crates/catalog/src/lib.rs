@@ -40,6 +40,7 @@ mod queued;
 mod ranks;
 pub mod ratings;
 mod related;
+mod requested;
 mod rules;
 mod scanned;
 mod search;
@@ -127,6 +128,10 @@ pub use ranks::{
     Ranking, Ranks, SeesEverything, TIER_ADDED, TIER_MY_LIST, TIER_NEXT_UP, TIER_PLAYED, TIER_REST,
 };
 pub use related::{BoxSetFilms, Related, WithoutRelated};
+pub use requested::{
+    Asked, EpisodeOf, ImportTarget, Mirrored, NewRequest, RequestRow, Requestable, SavedRequest, WantListed, WantOn,
+    WantProgress, WantsFilter,
+};
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
     RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SmartRule, UNITS, rule_fields,

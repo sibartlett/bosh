@@ -32,16 +32,18 @@ pub trait Fixture: Send + Sync {
 /// Runs the suite.
 pub async fn run(fixture: &dyn Fixture) {
     let fulfiller = fixture.fulfiller();
-    assert!(!fulfiller.root_folders().await.unwrap().is_empty(), "it lists its root folders");
+    let folders = fulfiller.root_folders().await.unwrap();
+    let folder = folders.last().expect("it lists its root folders").path.clone();
     assert!(!fulfiller.quality_profiles().await.unwrap().is_empty(), "it lists its quality profiles");
 
     let ids = fixture.unadded();
     assert_eq!(fulfiller.title(&ids).await.unwrap(), None, "not added yet");
-    let unknown = Add { ids: fixture.unknown(), part: Part::Whole, search: false };
+    let unknown = Add { ids: fixture.unknown(), part: Part::Whole, search: false, root_folder: None };
     assert_eq!(fulfiller.add(&unknown).await, Err(FulfillerError::NotFound), "it can't look that up");
 
-    let add = Add { ids: ids.clone(), part: Part::Whole, search: true };
+    let add = Add { ids: ids.clone(), part: Part::Whole, search: true, root_folder: Some(folder.clone()) };
     let added = fulfiller.add(&add).await.unwrap();
+    assert!(added.path.as_deref().is_some_and(|p| p.starts_with(&folder)), "added in the folder asked for");
     assert!(added.monitored, "added monitored");
     assert!(!added.has_file);
     assert_eq!(added.kind, fulfiller.kind());

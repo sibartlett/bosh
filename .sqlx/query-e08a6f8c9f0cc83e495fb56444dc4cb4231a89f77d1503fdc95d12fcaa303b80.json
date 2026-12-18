@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1\n               AND NOT (state = 'failed' AND EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e08a6f8c9f0cc83e495fb56444dc4cb4231a89f77d1503fdc95d12fcaa303b80"
+}

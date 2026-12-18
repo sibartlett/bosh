@@ -362,11 +362,23 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "automation"
 version = "0.0.0"
 dependencies = [
+ "automation-api",
+ "catalog",
  "context",
  "db",
+ "integrations",
+ "jiff",
+ "jobs",
+ "radarr",
+ "scan",
+ "serde_json",
+ "servarr",
+ "sonarr",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
