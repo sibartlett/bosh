@@ -51,6 +51,7 @@ mod casting;
 mod collections;
 mod compress;
 mod connections;
+mod discover;
 mod downloads;
 mod error;
 pub mod events;
@@ -388,6 +389,9 @@ pub(crate) struct Inner {
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
+    /// Held while Discover's lists for the day are worked out: once at a
+    /// time ([`discover`]).
+    pub(crate) discover_working: Arc<tokio::sync::Mutex<()>>,
     /// The latest choice of appearance each page of a session made for a
     /// profile, by its number, for the theme, the font set and the text
     /// size: held across the check and the write, so a choice that comes
@@ -495,6 +499,7 @@ impl Api {
             moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
+            discover_working: Arc::new(tokio::sync::Mutex::new(())),
             appearance_order: tokio::sync::Mutex::new(ChoiceOrders::default()),
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
@@ -1078,6 +1083,8 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(not_here::get))
         .routes(routes!(not_here::poster))
         .routes(routes!(not_here::set_listed))
+        .routes(routes!(discover::page))
+        .routes(routes!(discover::shown))
 }
 
 /// Collections, rules' counts and pinned rows; the

@@ -1639,7 +1639,12 @@ version 1.
   the libraries and, with requests, beyond them
   ([catalog.md](catalog.md#discover)); in the navigation only when it has
   enough to show. It sits beside a library's Recommended, which stays
-  the library's own.
+  the library's own. Built: the page icon and title, then the server's
+  rows as Home's shelves, the library's own cards for what's here and
+  cards marked "Not here" with Request for the rest; with too little to
+  show, "Not enough to discover yet" and Go to Home. In the sidebar after
+  Live TV, and at the head of the phones' Libraries sheet, which stays
+  highlighted on it.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the

@@ -418,6 +418,14 @@
     "recentlyAddedIn": "Recently Added in {{library}}",
     "myList": "My List"
   },
+  "discover": {
+    "trending": "Trending this week",
+    "because": "Because you watched {{title}}",
+    "coming": "Coming soon",
+    "highlyRated": "Highly rated, not seen yet",
+    "popular": "Popular",
+    "from": "From {{name}}"
+  },
   "jellyfin": {
     "unreadableQuery": "The query can't be read.",
     "tooManyParameters": "Too many or too long parameters.",

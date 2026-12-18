@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM discover_lists WHERE list = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0031b6eb528ae8bd09b943ceb02aa322ecb1e4e71e5d65c28b928bb05ccacf17"
+}

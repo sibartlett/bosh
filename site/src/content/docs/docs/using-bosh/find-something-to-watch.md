@@ -24,6 +24,22 @@ its own history, so make sure you’re using the same one as last time.
 
 For a group of related movies, look under [Collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection).
 
+## Discover something new
+
+**Discover** gathers rows from every library you can open: **Because you
+watched** a title you finished lately, **Highly rated, not seen yet**,
+**Coming soon** for new episodes of shows you follow, and rows for a genre,
+a network and a studio your libraries have plenty of. On a phone, open
+**Libraries** first. **Discover** is at the top of the sheet.
+
+If your profile can [request titles](/docs/using-bosh/request-a-title/),
+Discover also shows **Trending this week**, **Popular** and films coming to
+cinemas. Titles your libraries don’t have are marked **Not here**, with
+**Request** under them.
+
+Discover’s rows change once a day. If **Discover** isn’t in the sidebar,
+your libraries don’t have enough yet to fill it. It appears once they do.
+
 ## Search by title or person
 
 Open **Search** and type part of a title, a year or someone’s name.

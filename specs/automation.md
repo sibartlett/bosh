@@ -256,7 +256,7 @@ approval (decided by the owner, #642 and its follow-up):
   stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
 - **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
-  after the request flow works.
+  after the request flow works (built in RQ6).
 - **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
   and, for the phase's exit test, against real Radarr and Sonarr in
   Docker on a test machine, with a local fake Torznab indexer and a

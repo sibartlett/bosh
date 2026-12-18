@@ -32,9 +32,9 @@ use integrations::{
     OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use metadata_api::{
-    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
-    MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture, ProviderError,
-    RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
+    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, DiscoverList, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider,
+    Movie, MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture,
+    ProviderError, RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -648,6 +648,36 @@ impl MetadataProvider for Client {
                 title.seasons = Some(seasons);
             }
             Ok(Some(title))
+        })
+    }
+
+    fn discover_list<'a>(
+        &'a self,
+        list: DiscoverList,
+        language: &'a str,
+        region: Option<&'a str>,
+    ) -> BoxFuture<'a, metadata_api::Result<Vec<TitleFound>>> {
+        Box::pin(async move {
+            let (path, kind): (&[&str], _) = match list {
+                DiscoverList::Trending => (&["trending", "all", "week"], None),
+                DiscoverList::PopularMovies => (&["movie", "popular"], Some("movie")),
+                DiscoverList::PopularShows => (&["tv", "popular"], Some("show")),
+                DiscoverList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
+            };
+            let mut asked = vec![("language", language)];
+            // Only a country's two letters go: anything else asks for anywhere.
+            if let Some(region) = region.filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic())) {
+                asked.push(("region", region));
+            }
+            let page: Option<ListPage> = self.get_json(path, &asked).await?;
+            let mut found: Vec<TitleFound> = Vec::new();
+            // People trend too: only movies and shows are kept.
+            for title in page.into_iter().flat_map(|p| p.results).filter_map(|entry| listed_title(&entry, kind)) {
+                if !found.iter().any(|f| f.kind == title.kind && f.id == title.id) {
+                    found.push(title);
+                }
+            }
+            Ok(found)
         })
     }
 

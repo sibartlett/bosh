@@ -8,7 +8,8 @@
 //! logos), `tv/{id}/season/{n}`,
 //! `person/{id}` (with its `combined_credits` when asked for),
 //! `find/{id}` (IMDb's and TheTVDB's), `search/movie`, `search/tv` and
-//! `search/multi` as TMDB does, in shape, and refuses any other key than
+//! `search/multi`, and the lists Discover reads (`trending/all/week`,
+//! `movie/popular`, `tv/popular`, `movie/upcoming`) as TMDB does, in shape, and refuses any other key than
 //! its own. The lists it relates a work to give each title's details,
 //! where it knows the title.
 
@@ -233,6 +234,10 @@ struct State {
     /// Each person's credits: (person, `movie` or `tv`, title id, `cast`
     /// with the character or a crew job).
     credits: Mutex<Vec<(u64, &'static str, u64, FakePart)>>,
+    /// What each of Discover's lists holds, by its path
+    /// (`trending/all/week`): (`movie` or `tv`, id), and the date its
+    /// made-up titles come out.
+    lists: Mutex<Vec<(String, Vec<(&'static str, u64)>, Option<&'static str>)>>,
 }
 
 /// A person's part in a title, as the fake's credits give it.
@@ -275,6 +280,7 @@ impl FakeTmdb {
             delay: Mutex::new(Duration::ZERO),
             related: Mutex::new(Vec::new()),
             credits: Mutex::new(Vec::new()),
+            lists: Mutex::new(Vec::new()),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -406,6 +412,17 @@ impl FakeTmdb {
         all.extend(credits.iter().map(|(kind, id, part)| (person, *kind, *id, *part)));
     }
 
+    /// From now on, the list at `path` (`trending/all/week`,
+    /// `movie/popular`, `tv/popular`, `movie/upcoming`) holds these titles:
+    /// (`movie` or `tv`, its id), in order, in place of those it had (none
+    /// at first). A title the fake doesn't know is given a made-up one,
+    /// out on `date` (`YYYY-MM-DD`) where one's given.
+    pub fn set_list(&self, path: &str, titles: &[(&'static str, u64)], date: Option<&'static str>) {
+        let mut lists = self.state.lists.lock().unwrap();
+        lists.retain(|(p, ..)| p != path);
+        lists.push((path.to_owned(), titles.to_vec(), date));
+    }
+
     /// From now on, each answer waits `delay` first.
     pub fn set_delay(&self, delay: Duration) {
         *self.state.delay.lock().unwrap() = delay;
@@ -438,6 +455,34 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     let segments: Vec<&str> = url.path_segments().map(Iterator::collect).unwrap_or_default();
     match segments.as_slice() {
         ["3", "configuration"] => (200, json!({"images": {"secure_base_url": "https://image.tmdb.org/t/p/"}})),
+        ["3", list @ ..]
+            if matches!(list, ["trending", "all", "week"] | ["movie" | "tv", "popular"] | ["movie", "upcoming"]) =>
+        {
+            let path = list.join("/");
+            let lists = state.lists.lock().unwrap();
+            let (titles, date) =
+                lists.iter().find(|(p, ..)| *p == path).map(|(_, t, d)| (t.clone(), *d)).unwrap_or_default();
+            drop(lists);
+            // Trending lists say what each is; the others are of one kind.
+            let typed = path.starts_with("trending");
+            let results: Vec<Value> = titles
+                .iter()
+                .map(|(kind, id)| {
+                    let known = listed(state, kind, *id);
+                    let made_up = known.get("title").is_none() && known.get("name").is_none();
+                    let mut entry = listed_or_made_up(state, kind, *id);
+                    if let Some(date) = date.filter(|_| made_up) {
+                        let field = if *kind == "movie" { "release_date" } else { "first_air_date" };
+                        entry[field] = date.into();
+                    }
+                    if !typed && let Some(entry) = entry.as_object_mut() {
+                        entry.remove("media_type");
+                    }
+                    entry
+                })
+                .collect();
+            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+        }
         ["3", "movie", id] if state.failing.lock().unwrap().iter().any(|f| f == id) => {
             (500, json!({"status_code": 11, "status_message": "Internal error."}))
         }
@@ -664,19 +709,26 @@ fn listed(state: &State, kind: &str, id: u64) -> Value {
     entry
 }
 
+/// [`listed`], with a made-up title, date and poster where the fake
+/// doesn't know it.
+fn listed_or_made_up(state: &State, kind: &str, id: u64) -> Value {
+    let mut entry = listed(state, kind, id);
+    if entry.get("title").is_none() && entry.get("name").is_none() {
+        let (title, date) = if kind == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
+        entry[title] = format!("Title {id}").into();
+        entry[date] = "2020-05-01".into();
+        entry["poster_path"] = format!("/poster{id}.jpg").into();
+    }
+    entry
+}
+
 /// A person's `combined_credits`, as TMDB appends them: each title as its
 /// lists give it, and a made-up one where the fake doesn't know it.
 fn combined_credits(state: &State, person: u64) -> Value {
     let credits = state.credits.lock().unwrap();
     let (mut cast, mut crew) = (Vec::new(), Vec::new());
     for (_, kind, id, part) in credits.iter().filter(|(p, ..)| *p == person) {
-        let mut entry = listed(state, kind, *id);
-        if entry.get("title").is_none() && entry.get("name").is_none() {
-            let (title, date) = if *kind == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
-            entry[title] = format!("Title {id}").into();
-            entry[date] = "2020-05-01".into();
-            entry["poster_path"] = format!("/poster{id}.jpg").into();
-        }
+        let mut entry = listed_or_made_up(state, kind, *id);
         match part {
             FakePart::Cast(character) => {
                 entry["character"] = (*character).into();

@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH followed AS (\n                 SELECT s.work_id AS show FROM work_states s JOIN works w ON w.id = s.work_id AND w.kind = 'show'\n                 WHERE s.profile_id = ?1 AND (s.following = 1 OR (s.following IS NULL AND s.listed IS NOT NULL))\n                 UNION\n                 SELECT e.root_id FROM work_states s JOIN works e ON e.id = s.work_id AND e.kind = 'episode'\n                 WHERE s.profile_id = ?1 AND s.last_watched >= ?2\n                   AND NOT EXISTS (SELECT 1 FROM work_states f WHERE f.profile_id = ?1 AND f.work_id = e.root_id\n                                   AND f.following = 0)\n               )\n               SELECT f.show AS \"show!: Uuid\",\n                      (SELECT min(e.date) FROM works e WHERE e.root_id = f.show AND e.kind = 'episode'\n                       AND e.date > ?3 AND e.date <= ?4) AS \"next?: String\"\n               FROM followed f",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "next?: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "d38774ff59a0865fdfad2316018ff0239110f4cf011c1c2d87b8ee76805fb9b1"
+}

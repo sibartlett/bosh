@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.list AS \"list!: String\", l.name AS \"name?: String\", e.kind AS \"kind?: String\",\n                      e.tmdb AS \"tmdb?: String\", e.date AS \"date?: String\",\n                      coalesce(e.work_id, (SELECT i.work_id FROM work_ids i\n                                           WHERE i.provider = 'tmdb' AND i.kind = e.kind AND i.value = e.tmdb))\n                          AS \"work?: Uuid\"\n               FROM discover_entries e JOIN discover_lists l ON l.list = e.list\n               ORDER BY e.list, e.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "list!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discover_entries",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "name": "name?: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discover_lists",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "kind?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discover_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "tmdb?: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discover_entries",
+            "name": "tmdb"
+          }
+        }
+      },
+      {
+        "name": "date?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discover_entries",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "work?: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c15cd475079cea21423ae8145a370ccad69cefbc74f4f15ecb6a296c8b83b33b"
+}

@@ -38,6 +38,7 @@ pub mod artwork;
 pub mod blobs;
 pub mod box_sets;
 pub mod cover;
+pub mod discover;
 pub mod fix;
 pub mod not_here;
 pub mod people;

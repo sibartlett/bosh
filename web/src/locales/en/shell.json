@@ -27,6 +27,12 @@
   "settings": "Settings",
   "liveTv": "Live TV",
   "requests": "Requests",
+  "discover": "Discover",
+  "discoverEmpty": {
+    "title": "Not enough to discover yet",
+    "line": "Discover fills in as the libraries grow.",
+    "home": "Go to Home"
+  },
   "mainNavigationPhones": "Main navigation on phones",
   "noLibraries": "No libraries yet.",
   "searchEverything": "Search",

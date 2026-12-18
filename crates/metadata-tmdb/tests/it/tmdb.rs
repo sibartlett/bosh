@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use context::Context;
 use integrations::{Connections, OpenFailed, Registry, Role, SecretKey};
-use metadata_api::{MetadataProvider, MovieSearch, provider_of};
+use metadata_api::{DiscoverList, MetadataProvider, MovieSearch, provider_of};
 use metadata_tmdb::Tmdb;
 use metadata_tmdb::fake::{FakeEpisode, FakeMovie, FakeSeason, FakeShow, FakeTmdb};
 use uuid::Uuid;
@@ -213,6 +213,27 @@ async fn search_everywhere_finds_movies_and_shows_in_one_request_and_no_people()
     assert_eq!(heat.overview.as_deref(), Some("A heist."));
     assert_eq!(heat.poster.as_deref(), Some("https://image.tmdb.org/t/p/w780/poster949.jpg"));
     assert!(tmdb.search_titles("  ", "en-US").await.unwrap().is_empty(), "nothing asked");
+}
+
+#[tokio::test]
+async fn discovers_lists_are_one_request_each_in_tmdbs_order() {
+    let fake = FakeTmdb::start(KEY, vec![heat()]).await;
+    fake.add_show(FakeShow::new(7, "Heat Street", "2016-03-01"));
+    fake.set_list("trending/all/week", &[("tv", 7), ("movie", 949), ("movie", 949), ("person", 3)], None);
+    fake.set_list("movie/upcoming", &[("movie", 12)], Some("2027-01-08"));
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let before = fake.paths().len();
+    let trending = tmdb.discover_list(DiscoverList::Trending, "en-US", Some("US")).await.unwrap();
+    let found: Vec<(&str, &str)> = trending.iter().map(|t| (t.kind, t.id.as_str())).collect();
+    assert_eq!(found, [("show", "7"), ("movie", "949")], "each once, and no people");
+    let upcoming = tmdb.discover_list(DiscoverList::UpcomingMovies, "en-US", Some("US")).await.unwrap();
+    assert_eq!((upcoming[0].kind, upcoming[0].date.as_deref()), ("movie", Some("2027-01-08")));
+    assert_eq!(&fake.paths()[before..], ["/3/trending/all/week", "/3/movie/upcoming"]);
+    assert_eq!(fake.queries("/3/movie/upcoming"), ["language=en-US&region=US"]);
+    // Only a country's two letters go as the region.
+    tmdb.discover_list(DiscoverList::PopularShows, "en-US", Some("U&S=1")).await.unwrap();
+    assert_eq!(fake.queries("/3/tv/popular"), ["language=en-US"]);
 }
 
 #[tokio::test]

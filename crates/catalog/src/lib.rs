@@ -17,6 +17,7 @@ mod browse;
 mod close_calls;
 mod collections;
 mod covers;
+mod discover;
 mod editions;
 mod edits;
 mod filtered;
@@ -81,6 +82,10 @@ pub use collections::{
 pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
     FIRST_WITH_PICTURES, cover_key,
+};
+pub use discover::{
+    DISCOVER_EVERY_MS, DISCOVER_ROW_AT_LEAST, DISCOVER_ROW_AT_MOST, DISCOVER_ROWS_AT_LEAST, DiscoverDue, DiscoverEntry,
+    DiscoverKind, DiscoverLists, DiscoverRow, Fetched,
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};

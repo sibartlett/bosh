@@ -4,6 +4,7 @@
 mod box_sets;
 mod collections;
 mod covers;
+mod discover;
 mod libraries;
 mod not_here;
 mod probed;

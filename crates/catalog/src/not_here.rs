@@ -199,8 +199,8 @@ pub(crate) async fn keep(tx: &mut Tx, titles: &[NewTitle], now: i64, kept: Kept)
 }
 
 /// Forgets the references fetched before `before` that nothing could have
-/// a picture of (no poster fetched) and no My List, person's credits or
-/// work's recommendations name: what keeping works' lists piles up where
+/// a picture of (no poster fetched) and no My List, person's credits,
+/// Discover's lists or work's recommendations name: what keeping works' lists piles up where
 /// no one is shown them.
 pub(crate) async fn forget_unshown(tx: &mut Tx, before: i64) -> Result<(), CatalogError> {
     sqlx::query!(
@@ -210,6 +210,8 @@ pub(crate) async fn forget_unshown(tx: &mut Tx, before: i64) -> Result<(), Catal
                            AND m.tmdb = titles_not_here.tmdb)
            AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = titles_not_here.kind
                            AND c.tmdb = titles_not_here.tmdb)
+           AND NOT EXISTS (SELECT 1 FROM discover_entries d WHERE d.kind = titles_not_here.kind
+                           AND d.tmdb = titles_not_here.tmdb)
            AND NOT EXISTS (SELECT 1 FROM work_related r JOIN works w ON w.id = r.work_id
                            WHERE r.provider = 'tmdb' AND r.list = 'recommended' AND r.value = titles_not_here.tmdb
                              AND w.kind = titles_not_here.kind)",
@@ -519,8 +521,8 @@ impl Catalog {
         Ok((kept, gone))
     }
 
-    /// Forgets the references fetched over a week ago that no My List or
-    /// person's credits (fetched within the week) hold, and people's
+    /// Forgets the references fetched over a week ago that no My List,
+    /// person's credits (fetched within the week) or Discover's lists hold, and people's
     /// credits fetched as long ago (fetched again when
     /// their page is next opened): the hashes of the posters gone, for the
     /// blob store to drop, those nothing else keeps. Not the title of
@@ -532,7 +534,8 @@ impl Catalog {
             r#"SELECT 1 AS "one!: i64"
                WHERE EXISTS (SELECT 1 FROM titles_not_here t WHERE t.fetched < ?1 AND NOT (t.kind = ?2 AND t.tmdb = ?3)
                              AND NOT EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = t.kind AND m.tmdb = t.tmdb)
-                             AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = t.kind AND c.tmdb = t.tmdb))
+                             AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = t.kind AND c.tmdb = t.tmdb)
+                             AND NOT EXISTS (SELECT 1 FROM discover_entries d WHERE d.kind = t.kind AND d.tmdb = t.tmdb))
                   OR EXISTS (SELECT 1 FROM people WHERE titles_fetched IS NOT NULL AND titles_fetched < ?1)"#,
             before,
             kind,
@@ -564,6 +567,8 @@ impl Catalog {
                                  AND m.tmdb = titles_not_here.tmdb)
                  AND NOT EXISTS (SELECT 1 FROM person_titles c WHERE c.kind = titles_not_here.kind
                                  AND c.tmdb = titles_not_here.tmdb)
+                 AND NOT EXISTS (SELECT 1 FROM discover_entries d WHERE d.kind = titles_not_here.kind
+                                 AND d.tmdb = titles_not_here.tmdb)
                RETURNING poster AS "poster?: String""#,
             before,
             kind,
