@@ -1,6 +1,8 @@
 //! Shows (jellyfin.md#shows): a show's seasons (`/Shows/{id}/Seasons`)
 //! and episodes (`/Shows/{id}/Episodes`), and Next up (`/Shows/NextUp`),
-//! as Jellyfin's apps ask for them. A show, a season and an episode are
+//! as Jellyfin's apps ask for them; and Home's Coming soon
+//! (`/Shows/Upcoming`) and Because you watched (`/Movies/Recommendations`,
+//! jellyfin.md#homes-rows). A show, a season and an episode are
 //! the catalog's works, listed as Jellyfin's `Series`, `Season` and
 //! `Episode` by [`crate::items`].
 //!
@@ -34,6 +36,8 @@ const AFTER_THE_RUN: i64 = 99_999;
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/shows/nextup", get(next_up_route))
+        .route("/shows/upcoming", get(upcoming))
+        .route("/movies/recommendations", get(recommendations))
         .route("/shows/{id}/seasons", get(seasons))
         .route("/shows/{id}/episodes", get(episodes))
 }
@@ -427,6 +431,97 @@ async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -
     };
     let listed = next_up(&jellyfin, &caller, ask).await?;
     page(&jellyfin, &caller, listed, &q).await
+}
+
+/// `/Shows/Upcoming`: Home's Coming soon (jellyfin.md#homes-rows), the
+/// next episode of each show the caller follows airing today or in the
+/// next 90 days, the soonest first, each virtual until it's here; with
+/// `ParentId`, a library's shows'; paged by `StartIndex` and `Limit`.
+async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    if let Some(user) = q.get("userId") {
+        check_user(&caller, user)?;
+    }
+    let library = match q.get("ParentId") {
+        Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
+        None => None,
+    };
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    let mut listed = Vec::new();
+    for coming in catalog.coming_soon(access, caller.token.profile).await? {
+        if let Some(library) = library
+            && !catalog.libraries_of(access, coming.show).await?.iter().any(|l| l.id == library)
+        {
+            continue;
+        }
+        let Some(tree) = tree(&jellyfin, &caller, coming.show).await? else { continue };
+        listed.extend(tree.episode_listed(coming.episode));
+    }
+    page(&jellyfin, &caller, listed, &q).await
+}
+
+/// A category of `/Movies/Recommendations`, as Jellyfin's apps read it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Recommendation {
+    items: Vec<Item>,
+    recommendation_type: &'static str,
+    baseline_item_name: String,
+    category_id: String,
+}
+
+/// How many items a category holds unless `ItemLimit` says: Jellyfin's
+/// own default.
+const RECOMMENDED_AT_MOST: usize = 8;
+
+/// `/Movies/Recommendations`: Home's Because you watched
+/// (jellyfin.md#homes-rows), as one category, `SimilarToRecentlyPlayed`,
+/// named for the title it's from; its works, movies and shows as the row
+/// holds them, with `ParentId` a library's, at most `ItemLimit`. None when
+/// the row has none. Jellyfin's other categories aren't answered.
+async fn recommendations(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    q: Q,
+) -> JfResult<Json<Vec<Recommendation>>> {
+    if let Some(user) = q.get("userId") {
+        check_user(&caller, user)?;
+    }
+    let library = match q.get("ParentId") {
+        Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
+        None => None,
+    };
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    let Some(because) = catalog.because_you_watched(access, caller.token.profile).await? else {
+        return Ok(Json(Vec::new()));
+    };
+    let at_most = q.number("ItemLimit").and_then(|n| usize::try_from(n).ok()).unwrap_or(RECOMMENDED_AT_MOST);
+    let mut summaries = catalog.work_summaries(access, &because.works).await?;
+    let mut listed = Vec::new();
+    for work in &because.works {
+        if listed.len() >= at_most {
+            break;
+        }
+        if let Some(library) = library
+            && !catalog.libraries_of(access, *work).await?.iter().any(|l| l.id == library)
+        {
+            continue;
+        }
+        if let Some(summary) = summaries.remove(work) {
+            listed.push(Listed::of(summary, None));
+        }
+    }
+    if listed.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let items = build(&jellyfin, &caller, listed, Fields::of(&q)).await?;
+    Ok(Json(vec![Recommendation {
+        items,
+        recommendation_type: "SimilarToRecentlyPlayed",
+        baseline_item_name: because.title,
+        category_id: crate::ids::hex(because.work),
+    }]))
 }
 
 /// An ISO 8601 date and time (`2026-10-01T12:00:00.000Z`, or the date

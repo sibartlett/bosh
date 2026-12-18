@@ -361,6 +361,115 @@ mod tests {
         db.close().await;
     }
 
+    /// The crate's migrations before `version`, as a release before it
+    /// carried them.
+    async fn before(dir: &Path, version: i64) -> &'static Migrator {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut steps: Vec<(String, String)> = std::fs::read_dir(&source)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.split_once('_').and_then(|(v, _)| v.parse::<i64>().ok()).is_some_and(|v| v < version))
+            .map(|name| {
+                let sql = std::fs::read_to_string(source.join(&name)).unwrap();
+                (name, sql)
+            })
+            .collect();
+        steps.sort();
+        let steps: Vec<(&str, &str)> = steps.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+        migrator(dir, &steps).await
+    }
+
+    /// Top Unwatched goes on Home once for a server from before RQ10, after
+    /// its library's Recently Added (catalog.md#built-in-collections); the
+    /// job's runs follow its new name; TMDB's lists are kept.
+    #[tokio::test]
+    async fn a_server_from_before_gets_top_unwatched_on_home_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_609_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        let id = |n: u8| {
+            let mut id = vec![0u8; 16];
+            id[15] = n;
+            id
+        };
+        for (n, kind) in [(1u8, "movies"), (2, "shows"), (3, "movies"), (4, "music")] {
+            sqlx::query(
+                "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+                 VALUES (?1, 'L', ?2, ?3, 'en', 'US', 0, 0)",
+            )
+            .bind(id(n))
+            .bind(kind)
+            .bind(i64::from(n))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        // (collection, library, built-in, place on Home)
+        let collections: [(u8, u8, Option<&str>, Option<i64>); 8] = [
+            (10, 1, Some("recently_added"), Some(1)),
+            (11, 1, Some("top_unwatched"), None),
+            (20, 2, Some("recently_added"), Some(2)),
+            (21, 2, Some("top_unwatched"), None),
+            (30, 3, Some("recently_added"), None),
+            (31, 3, Some("top_unwatched"), None),
+            (40, 4, Some("top_unwatched"), None),
+            (50, 1, None, Some(3)),
+        ];
+        for (n, library, builtin, home) in collections {
+            sqlx::query(
+                "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, home_position, created, seq)
+                 VALUES (?1, ?2, ?3, 'C', 'c', 'smart', ?4, 0, 0)",
+            )
+            .bind(id(n))
+            .bind(id(library))
+            .bind(builtin)
+            .bind(home)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO schedule_runs (name, last_run) VALUES ('discover.lists', 5)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO discover_lists (list, name) VALUES ('trending', NULL), ('genre_1', 'Drama')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO discover_entries (list, position, kind, tmdb) VALUES ('trending', 0, 'movie', '7')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE discover_state SET fetched = 9, asked = 9").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        let home: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+            "SELECT id, home_position FROM collections WHERE home_position IS NOT NULL ORDER BY home_position",
+        )
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+        let order: Vec<(u8, i64)> = home.into_iter().map(|(id, at)| (id[15], at)).collect();
+        // Each after its library's Recently Added, or last with that off
+        // Home; never a music library's.
+        assert_eq!(order, [(10, 1), (11, 2), (20, 3), (21, 4), (50, 5), (31, 6)]);
+        let renamed: String = sqlx::query_scalar("SELECT name FROM schedule_runs").fetch_one(db.read()).await.unwrap();
+        assert_eq!(renamed, "tmdb.lists");
+        let kept: Vec<(String, String)> =
+            sqlx::query_as("SELECT list, tmdb FROM tmdb_list_entries").fetch_all(db.read()).await.unwrap();
+        assert_eq!(kept, [("trending".to_owned(), "7".to_owned())]);
+        let when: (Option<i64>, Option<i64>) =
+            sqlx::query_as("SELECT fetched, asked FROM tmdb_lists").fetch_one(db.read()).await.unwrap();
+        assert_eq!(when, (Some(9), Some(9)));
+        db.close().await;
+    }
+
     /// Search needs FTS5, with its trigram tokenizer for Chinese and
     /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
     #[tokio::test]

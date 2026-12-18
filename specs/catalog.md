@@ -1236,7 +1236,7 @@ collections put on that library's home, in their order.
 
 Two rows about what's here, personal to the profile, moved to Home from
 Discover when Discover went (decided by the owner, RQ9; replaced in RQ9,
-to be built). Neither holds a title that isn't here, whatever the
+built in RQ10). Neither holds a title that isn't here, whatever the
 profile may see or request: those are [Requests' rows](#requests-rows).
 
 - **Because you watched *title***: of the 10 movies or shows the profile
@@ -1285,9 +1285,10 @@ make again):
 | Top Unwatched | Top Rated, unwatched by the viewer | Home (from RQ9) |
 
 Top Unwatched starts on Home after Recently Added (decided by the
-owner, RQ9; to be built): a new library's is put there, and a server
+owner, RQ9; built in RQ10): a new library's is put there, and a server
 from before gets each movie and show library's put there once, after
-its Recently Added, unless an administrator has already placed it.
+its Recently Added (last, where an administrator took that Recently
+Added off Home), unless an administrator has already placed it.
 Administrators move or remove it as any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
@@ -1461,7 +1462,7 @@ here with what isn't; what's here went to Home
 and Discover's genre, network and studio rows went with it: an
 administrator who wants one makes a smart collection and puts it on Home
 ([Pinned rows](#pinned-rows)). Decided by the owner in RQ9; replaced in
-RQ9, to be built
+RQ9, built in RQ10
 ([DESIGN.md](../DESIGN.md#requests)).
 
 - **Rows**, in this order: Trending this week (TMDB's, movies and shows);
@@ -1471,8 +1472,8 @@ RQ9, to be built
   otherwise lead with Turkish and Korean hits; a language TMDB names
   otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
   names it); Coming to cinemas (the films TMDB says are coming to
-  cinemas in the server's country, the soonest first, each with its
-  date); More like what you requested (TMDB's recommendations for the
+  cinemas in the server's country, from today by the server's time
+  zone, the soonest first, each with its date); More like what you requested (TMDB's recommendations for the
   titles of the profile's 5 latest requests, a season's being its
   show's, taken from each in turn, a title once).
 - **Only titles that aren't here**: TMDB's lists are matched to works by
@@ -1508,7 +1509,7 @@ RQ9, to be built
   title is a work, so its recommendations are the TMDB lists its refresh
   keeps ([More like this](#more-like-this)), not asked for per visit. Nothing of a profile's is sent. Their titles are kept
   as references, and kept past a week while the lists name them.
-- **The lists' job** (replaced in RQ9, to be built): `discover.lists`
+- **The lists' job** (replaced in RQ9, built in RQ10): `discover.lists`
   becomes `tmdb.lists` and fetches only TMDB's three lists, a day after
   they were last fetched, looking each hour, the first a minute after
   start (Activity → Tasks shows it as the other upkeep); lists that
@@ -1519,9 +1520,10 @@ RQ9, to be built
   on each visit. Visits read what's kept and never wait for TMDB. Not in
   the Jellyfin-compatible API.
 - **And Recommended**: a library's Recommended stays the library's own.
-- **Built in RQ6, to be replaced**: `GET /api/v1/discover` and
-  `GET /api/v1/discover/shown`, and the job above; [api.md](api.md#screens-the-server-composes)
-  says what takes their place.
+- **Built in RQ6, replaced in RQ10**: `GET /api/v1/discover` and
+  `GET /api/v1/discover/shown` went, and the job above was renamed;
+  [api.md](api.md#screens-the-server-composes) says what took their
+  place.
 
 ## Live TV in the catalog
 

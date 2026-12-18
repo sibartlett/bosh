@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.work_id AS \"work!: Uuid\" FROM works w\n               JOIN work_related r ON r.work_id = w.id AND r.list = 'recommended' AND r.provider = 'tmdb'\n               JOIN work_ids i ON i.provider = 'tmdb' AND i.kind = w.kind AND i.value = r.value\n               WHERE w.id = ?1 ORDER BY r.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f04dad9d895709f798f6a15b656fc4a89754f4ebf315ee39117051fa05e412f"
+}

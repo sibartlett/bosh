@@ -5,7 +5,6 @@
 // in another tab or a Jellyfin app (the event stream's `work_changed`).
 import type { QueryClient } from "@tanstack/react-query";
 import { api, call } from "./api";
-import { DISCOVER } from "./discover/data";
 import { myListKey } from "./myList/myList";
 import type { components } from "./schema";
 
@@ -32,7 +31,6 @@ function refreshLists(client: QueryClient): Promise<unknown> {
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["box-sets"] }),
     client.invalidateQueries({ queryKey: ["related"] }),
-    client.invalidateQueries({ queryKey: [DISCOVER] }),
   ]);
 }
 

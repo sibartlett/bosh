@@ -38,7 +38,6 @@ pub mod artwork;
 pub mod blobs;
 pub mod box_sets;
 pub mod cover;
-pub mod discover;
 pub mod fix;
 pub mod not_here;
 pub mod people;
@@ -49,6 +48,7 @@ mod related;
 pub mod resize;
 pub mod score;
 pub mod shows;
+pub mod tmdb_lists;
 pub mod tone;
 
 use std::collections::{BTreeSet, HashMap};

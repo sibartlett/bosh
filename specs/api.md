@@ -436,14 +436,15 @@ new row needs no client change beyond drawing its type:
   request's language, first items, and the address of its whole list
   where it has one. It also returns up to six `featured` arrivals with
   their work, library ID, and latest added season where applicable.
-  From RQ9 (to be built), two row types more: `because_you_watched`,
+  From RQ9 (built in RQ10), two row types more: `because_you_watched`,
   whose `title` names the work it's from (also given as `from`, the
   work's id) and whose items are works' cards; and `coming_soon`, whose
-  items are episodes, each with its show's card, season, number, title
-  and `airs` (the date, by the server's time zone). Neither has a whole
-  list, and neither ever holds a title that isn't here.
+  `episodes` are each an `id` (the episode's), its show's card (`show`),
+  `season`, `number`, `title` and `airs` (the date, by the server's
+  time zone), its items empty. Neither has a whole list, and neither
+  ever holds a title that isn't here.
 - `GET /api/v1/libraries/{id}/home` returns the rows for one library.
-- `GET /api/v1/requests/rows` (RQ9, to be built) answers Requests' rows
+- `GET /api/v1/requests/rows` (RQ9, built in RQ10) answers Requests' rows
   of titles that aren't here ([catalog.md](catalog.md#requests-rows)),
   in order, each with its type (`trending`, `popular`, `cinemas`,
   `like_requested`), title in the request's language and titles, each a
@@ -451,7 +452,7 @@ new row needs no client change beyond drawing its type:
   an empty list for a profile that may not request titles that aren't
   here, and while there's nothing to show. It replaces Discover's
   `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
-  RQ6), which go: Requests' place in the navigation is decided as
+  RQ6), which went in RQ10: Requests' place in the navigation is decided as
   before, by whether the profile may request or has requests.
 - A row type a client doesn't know is skipped by it; row types are listed
   in the OpenAPI document as a list that grows.

@@ -387,14 +387,15 @@ Watching, Next Up, Latest in each library), not from the server's rows,
 so Home's rows ([catalog.md](catalog.md#home-and-rows)) reach them where
 Jellyfin has a place for each. Works only: a title that isn't here, a
 Requests row or a request never does ([Not offered](#not-offered)).
-Replaced in RQ9, to be built.
+Replaced in RQ9, built in RQ10.
 
 - **Because you watched**: `/Movies/Recommendations` (jellyfin-web's
   Suggestions tab) answers it as one category, `RecommendationType`
   `SimilarToRecentlyPlayed`, its `BaselineItemName` the title it's from
   and its `Items` the row's works the profile may see, movies and shows
   as the row holds them (`ParentId` narrows them to a library,
-  `ItemLimit` caps them); none when the row has none. Jellyfin's other
+  `ItemLimit` caps them, 8 unless asked, as Jellyfin's own); none when
+  the row has none. Jellyfin's other
   categories (Has director from recently played and the like) aren't
   answered.
 - **Coming soon**: `/Shows/Upcoming` answers its episodes, soonest

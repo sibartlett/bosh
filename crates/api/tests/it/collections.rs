@@ -221,8 +221,10 @@ async fn administrators_make_collections_and_everyone_sees_them() {
     let rows = s.ok("owner", Method::GET, "/api/v1/rows/home", None).await;
     let order: Vec<String> =
         rows["items"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()).collect();
-    assert_eq!(order.len(), 2);
-    let reversed = json!({ "collections": [order[1], order[0]] });
+    // Recently Added, Top Unwatched (empty, so not on Home) and the new collection.
+    assert_eq!(order.len(), 3);
+    assert_eq!(order[2], id);
+    let reversed = json!({ "collections": [order[2], order[0], order[1]] });
     let rows = s.ok("owner", Method::PUT, "/api/v1/rows/home", Some(reversed)).await;
     assert_eq!(rows["items"][0]["id"], id);
     let home = s.ok("sam", Method::GET, "/api/v1/home", None).await;

@@ -290,9 +290,8 @@ pub(crate) fn top_kind(library_kind: &str) -> Option<&'static str> {
     }
 }
 
-/// The fewest votes a work needs to be among the highest rated: Top Rated's,
-/// and Discover's Highly rated.
-pub(crate) const TOP_RATED_VOTES: i64 = 100;
+/// The fewest votes a work needs to be among the highest rated: Top Rated's.
+const TOP_RATED_VOTES: i64 = 100;
 
 /// A built-in collection's rule, for a library listing `kind`.
 pub fn built_in_rule(builtin: &str, kind: &str) -> SmartRule {
@@ -402,8 +401,8 @@ impl From<CollectionRow> for Collection {
 impl Catalog {
     /// Makes new `library`'s built-in collections in `tx`: Recently Added
     /// (on Home and the library's home), Recently Released and Top Rated
-    /// (on the library's home) and Top Unwatched, for libraries of movies
-    /// and shows.
+    /// (on the library's home) and Top Unwatched (on Home, after Recently
+    /// Added), for libraries of movies and shows.
     pub(crate) async fn make_built_ins(&self, tx: &mut Tx, library: Uuid, kind: &str) -> Result<(), CatalogError> {
         let Some(kind) = top_kind(kind) else { return Ok(()) };
         let now = self.context.now_ms();
@@ -411,7 +410,7 @@ impl Catalog {
         for builtin in BUILT_IN {
             let (home, here) = match *builtin {
                 "recently_added" => (true, true),
-                "top_unwatched" => (false, false),
+                "top_unwatched" => (true, false),
                 _ => (false, true),
             };
             let id = self.context.new_id();

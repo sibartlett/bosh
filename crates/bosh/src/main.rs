@@ -475,9 +475,9 @@ fn run_once(
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
             .handler(refresher)
-            // Discover's lists for the day (catalog.md#discover).
-            .handler(metadata::discover::handler(catalog.clone(), connections.clone()))
-            .schedule(metadata::discover::schedule())
+            // TMDB's lists for Requests' rows (catalog.md#requests-rows).
+            .handler(metadata::tmdb_lists::handler(catalog.clone(), connections.clone()))
+            .schedule(metadata::tmdb_lists::schedule())
             .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())
             .handler(prober)

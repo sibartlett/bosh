@@ -4,8 +4,8 @@
 //! copies and what each offers to choose before it plays (and, for
 //! administrators, each copy's files).
 //!
-//! Home has Continue Watching, My List, then the collections
-//! administrators pin, a built-in Recently Added left untouched being a
+//! Home has Continue Watching, Because you watched, Coming soon, My List,
+//! then the collections administrators pin, a built-in Recently Added left untouched being a
 //! row for each library; Live TV joins as it comes. A library's home has
 //! its Continue Watching, then the collections pinned there.
 
@@ -32,7 +32,8 @@ use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
 pub(crate) const CONTINUE_AT_MOST: u32 = 20;
-const FEATURED_AT_MOST: u32 = 6;
+/// How many arrivals Home's carousel shows.
+const FEATURED_AT_MOST: u32 = catalog::CAROUSEL_AT_MOST;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
 const MY_LIST_ON_HOME: u32 = 20;
 /// How many works a row of a collection holds (catalog.md#pinned-rows).
@@ -87,6 +88,31 @@ pub(crate) struct HomeRow {
     /// (automation.md#titles-that-arent-here).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     not_here: Vec<crate::not_here::NotHereCard>,
+    /// The work Because you watched is from, which its title names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<Uuid>,
+    /// Coming soon's episodes, in place of `items`, the soonest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    episodes: Vec<ComingEpisodeCard>,
+}
+
+/// An episode on Coming soon: a card in Continue Watching's shape, which
+/// opens its season; nothing plays until it's here.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ComingEpisodeCard {
+    /// The episode.
+    id: Uuid,
+    /// Its show's card.
+    show: WorkInfo,
+    /// Its season's number, as aired: 0 for specials.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
+    /// Its number in its season, as aired.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
+    title: String,
+    /// When it airs, `YYYY-MM-DD`, by the server's time zone.
+    airs: String,
 }
 
 /// The kinds of Home's rows.
@@ -97,6 +123,12 @@ pub(crate) enum RowKind {
     /// episode (its card's `episode.next`), the most recent first; an
     /// episode's card names its show.
     ContinueWatching,
+    /// What's here like the movie or show the profile finished last
+    /// (`from`), that it hasn't watched; no whole list.
+    BecauseYouWatched,
+    /// The next episode of each show the profile follows, airing today or
+    /// in the next 90 days (`episodes`); no whole list.
+    ComingSoon,
     /// The profile's My List, the latest added first: its whole list is
     /// `/my-list`.
     MyList,
@@ -108,7 +140,7 @@ pub(crate) enum RowKind {
 }
 
 /// Home's rows for the signed-in profile (catalog.md#home-and-rows):
-/// Continue Watching, My List's newest, then the collections put on Home
+/// Continue Watching, Because you watched, Coming soon, My List's newest, then the collections put on Home
 /// in their order (catalog.md#pinned-rows): a built-in Recently Added left
 /// untouched is a row for each library, in the profile's own order of the
 /// libraries (or the shared one it follows), and collections of one name
@@ -215,8 +247,12 @@ async fn rows(
             collection: None,
             items,
             not_here: Vec::new(),
+            from: None,
+            episodes: Vec::new(),
         });
     }
+    rows.extend(because_you_watched(state, language, profile, access).await?);
+    rows.extend(coming_soon(state, language, profile, access).await?);
     let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
     let items = cards(state, profile, access, listed.items, false).await?;
     let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
@@ -233,10 +269,78 @@ async fn rows(
             collection: None,
             items,
             not_here,
+            from: None,
+            episodes: Vec::new(),
         });
     }
     rows.extend(pinned_rows(state, language, profile, access, &libraries).await?);
     Ok(rows)
+}
+
+/// Because you watched (catalog.md#because-you-watched-and-coming-soon):
+/// what's like the title the profile finished last, without what Home's
+/// carousel shows or what can't play now; none when nothing's left.
+async fn because_you_watched(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+) -> Result<Option<HomeRow>, CatalogError> {
+    let Some(because) = state.catalog.because_you_watched(access, profile).await? else { return Ok(None) };
+    let items = crate::collections::in_order(state, profile, access, &because.works).await?;
+    Ok((!items.is_empty()).then(|| HomeRow {
+        kind: RowKind::BecauseYouWatched,
+        title: language.t_with("rows.becauseYouWatched", &[("title", &because.title)]),
+        library: None,
+        collection: None,
+        items,
+        not_here: Vec::new(),
+        from: Some(because.work),
+        episodes: Vec::new(),
+    }))
+}
+
+/// Coming soon (catalog.md#because-you-watched-and-coming-soon): the next
+/// episode of each show the profile follows, airing soon; none when none
+/// does.
+async fn coming_soon(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+) -> Result<Option<HomeRow>, CatalogError> {
+    let coming = state.catalog.coming_soon(access, profile).await?;
+    if coming.is_empty() {
+        return Ok(None);
+    }
+    let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect::<HashSet<_>>().into_iter().collect();
+    let shows: HashMap<Uuid, WorkInfo> =
+        crate::collections::in_order(state, profile, access, &shows).await?.into_iter().map(|w| (w.id, w)).collect();
+    let episodes: Vec<ComingEpisodeCard> = coming
+        .into_iter()
+        .filter_map(|c| {
+            #[expect(clippy::cast_possible_truncation, reason = "an episode's number, as a card shows it")]
+            let number = c.number.map(|n| n.floor() as i64);
+            Some(ComingEpisodeCard {
+                id: c.episode,
+                show: shows.get(&c.show)?.clone(),
+                season: c.season,
+                number,
+                title: c.title,
+                airs: c.airs,
+            })
+        })
+        .collect();
+    Ok((!episodes.is_empty()).then(|| HomeRow {
+        kind: RowKind::ComingSoon,
+        title: language.t("rows.comingSoon"),
+        library: None,
+        collection: None,
+        items: Vec::new(),
+        not_here: Vec::new(),
+        from: None,
+        episodes,
+    }))
 }
 
 /// The rows of the collections put on Home, as `access` sees them, in
@@ -315,6 +419,8 @@ async fn pinned_rows(
                 collection: Some(collection.id),
                 items,
                 not_here: Vec::new(),
+                from: None,
+                episodes: Vec::new(),
             });
         }
     }
@@ -345,6 +451,8 @@ async fn recently_added(
                 collection: None,
                 items,
                 not_here: Vec::new(),
+                from: None,
+                episodes: Vec::new(),
             });
         }
     }
@@ -413,6 +521,8 @@ async fn library_rows(
                 collection: None,
                 items,
                 not_here: Vec::new(),
+                from: None,
+                episodes: Vec::new(),
             });
         }
     }
@@ -429,6 +539,8 @@ async fn library_rows(
                 collection: Some(collection.id),
                 items,
                 not_here: Vec::new(),
+                from: None,
+                episodes: Vec::new(),
             });
         }
     }

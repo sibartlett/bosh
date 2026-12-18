@@ -98,7 +98,12 @@ async fn a_library_has_its_built_in_collections_from_its_making() {
     built.sort_unstable();
     assert_eq!(built, ["recently_added", "recently_released", "top_rated", "top_unwatched"]);
     let home = catalog.row_collections(catalog::RowPlace::Home).await.unwrap();
-    assert_eq!(home.iter().map(|c| c.library).collect::<Vec<_>>(), [movies], "Recently Added is on Home");
+    let on_home: Vec<_> = home.iter().map(|c| (c.library, c.builtin.as_deref())).collect();
+    assert_eq!(
+        on_home,
+        [(movies, Some("recently_added")), (movies, Some("top_unwatched"))],
+        "Recently Added, then Top Unwatched, are on Home"
+    );
     assert!(catalog.library_collections(music).await.unwrap().is_empty(), "none for music yet");
 }
 

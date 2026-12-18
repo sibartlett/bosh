@@ -395,3 +395,88 @@ async fn same_titled_collections_merge_into_the_order_they_share() {
     s.catalog.change_collection(ours.id, by_release).await.unwrap();
     assert_eq!(row().await, ["Heat", "Ronin", "Alien"], "orders of their own: one after the other");
 }
+
+impl Server {
+    async fn exec(&self, sql: &'static str, ids: &[Uuid]) {
+        let mut tx = self.db.write().await.unwrap();
+        let mut query = sqlx::query(sql);
+        for id in ids {
+            query = query.bind(*id);
+        }
+        query.execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
+    let s = server().await;
+    // Sam finished Heat; TMDB recommends Ronin, which is here and isn't on
+    // the carousel of arrivals.
+    let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
+        .bind(s.heat)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let played = PlayedTo {
+        profile: SAM.profile,
+        work: s.heat,
+        copy,
+        edition_key: String::new(),
+        position: 590_000,
+        duration: Some(600_000),
+        credits: None,
+    };
+    s.catalog.played_to(&played).await.unwrap();
+    s.exec("UPDATE library_works SET added = NULL WHERE work_id = ?1", &[s.ronin]).await;
+    s.exec("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', '501', ?1)", &[s.ronin])
+        .await;
+    s.exec(
+        "INSERT INTO work_related (work_id, list, position, provider, value) VALUES (?1, 'recommended', 0, 'tmdb', '501')",
+        &[s.heat],
+    )
+    .await;
+    // A show Sam follows, its next episode airing in two days.
+    let (show, episode) = (Uuid::from_u128(900), Uuid::from_u128(901));
+    s.exec(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'show', ?1, 'en', 'Severance', 'severance', 'provider', 0)",
+        &[show],
+    )
+    .await;
+    s.exec(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, date, \"index\", origin, seq)
+         VALUES (?1, 'episode', ?2, ?2, 'en', 'Cold Harbor', 'cold harbor', '2026-11-20', 10, 'provider', 0)",
+        &[episode, show],
+    )
+    .await;
+    s.exec(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+         VALUES (?1, ?2, ?2, 'show', 1, 1)",
+        &[s.library, show],
+    )
+    .await;
+    s.exec("INSERT INTO work_states (profile_id, work_id, listed, seq) VALUES (?1, ?2, 1, 1)", &[SAM.profile, show])
+        .await;
+
+    let home = s.json(SAM, "/api/v1/home").await;
+    let rows = home["rows"].as_array().unwrap();
+    let kinds: Vec<&str> = rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds[..3], ["because_you_watched", "coming_soon", "my_list"], "{home}");
+    assert_eq!(rows[0]["title"], "Because you watched Heat");
+    assert_eq!(rows[0]["from"], json!(s.heat));
+    assert_eq!(titles(&rows[0]), ["Ronin"]);
+    assert_eq!(rows[1]["title"], "Coming soon");
+    assert_eq!(rows[1]["items"], json!([]));
+    let coming = &rows[1]["episodes"][0];
+    assert_eq!(coming["id"], json!(episode));
+    assert_eq!(
+        (&coming["title"], &coming["airs"], &coming["number"]),
+        (&json!("Cold Harbor"), &json!("2026-11-20"), &json!(10))
+    );
+    assert_eq!(coming["show"]["title"], "Severance");
+    // Neither is another profile's.
+    let other = s.json(ALEX, "/api/v1/home").await;
+    let kinds: Vec<&str> = other["rows"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert!(!kinds.contains(&"because_you_watched") && !kinds.contains(&"coming_soon"), "{kinds:?}");
+}

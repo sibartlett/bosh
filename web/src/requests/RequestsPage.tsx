@@ -10,7 +10,6 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture } from "../browse";
-import { useDiscoverShown } from "../discover/data";
 import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
@@ -44,8 +43,6 @@ export function RequestsPage({ me }: { me: Me }) {
   // A member's page stays while it has requests, though it may make no more.
   const listed = requestsListed(options);
   const list = useQuery({ ...requestsQuery(admin), enabled: admin || listed });
-  // Where to find something to request, while Discover is in the navigation.
-  const discover = useDiscoverShown();
   if (!admin && options && !listed) return <NothingHere />;
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   const all = list.data?.requests ?? [];
@@ -90,19 +87,14 @@ export function RequestsPage({ me }: { me: Me }) {
           icon="requests"
           title={everyone ? t("empty.everyone") : t("empty.title")}
           action={
-            options?.not_here &&
-            (discover ? (
-              <Link className="empty-link" to="/discover">
-                {t("empty.discover")}
-              </Link>
-            ) : (
+            options?.not_here && (
               <Link className="empty-link" to="/search">
                 {t("empty.search")}
               </Link>
-            ))
+            )
           }
         >
-          {!options?.not_here ? t("empty.lineSeasons") : discover ? t("empty.lineDiscover") : t("empty.line")}
+          {!options?.not_here ? t("empty.lineSeasons") : t("empty.line")}
         </EmptyState>
       ) : (
         groups.map(([key, rows]) => (

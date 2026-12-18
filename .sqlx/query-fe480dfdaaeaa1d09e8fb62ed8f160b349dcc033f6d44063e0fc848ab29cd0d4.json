@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id!: Uuid\" FROM (SELECT unhex(value) AS id FROM json_each(?2)) p\n               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = ?1)\n                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = ?1 AND NOT EXISTS (\n                       SELECT 1 FROM work_states s WHERE s.profile_id = p.id AND s.work_id = r.work_id AND s.watched))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fe480dfdaaeaa1d09e8fb62ed8f160b349dcc033f6d44063e0fc848ab29cd0d4"
+}

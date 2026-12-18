@@ -282,7 +282,7 @@
       "live_refresh": "Updating a Live TV lineup",
       "live_guide": "Updating a TV guide",
       "places_update": "Updating the country list",
-      "discover_lists": "Working out Discover",
+      "tmdb_lists": "Fetching TMDB's lists",
       "unknown": "Background work"
     },
     "cardsHeading": "What the server is doing",

@@ -51,7 +51,6 @@ mod casting;
 mod collections;
 mod compress;
 mod connections;
-mod discover;
 mod downloads;
 mod error;
 pub mod events;
@@ -85,6 +84,7 @@ mod quick_connect;
 mod related;
 mod remote;
 mod requests;
+mod requests_rows;
 #[cfg(feature = "schedulesdirect")]
 mod schedules_direct;
 mod search;
@@ -1083,8 +1083,6 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(not_here::get))
         .routes(routes!(not_here::poster))
         .routes(routes!(not_here::set_listed))
-        .routes(routes!(discover::page))
-        .routes(routes!(discover::shown))
 }
 
 /// Collections, rules' counts and pinned rows; the
@@ -1151,6 +1149,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(requests::list, requests::request))
         .routes(routes!(requests::remove))
         .routes(routes!(requests::options))
+        .routes(routes!(requests_rows::rows))
         .routes(routes!(requests::wanted))
         .routes(routes!(requests::get_import_target, requests::set_import_target, requests::clear_import_target))
         .routes(routes!(play::report))

@@ -255,8 +255,8 @@ approval (decided by the owner, #642 and its follow-up):
   days ([Limits](#limits); a whole show's request keeps them while it
   stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
-- **Discover** was part of this build (built in RQ6) and is replaced in
-  RQ9 (to be built): its rows of titles that aren't here are Requests'
+- **Discover** was part of this build (built in RQ6) and was replaced
+  in RQ9 (built in RQ10): its rows of titles that aren't here are Requests'
   rows ([catalog.md](catalog.md#requests-rows)), its rows of what's here
   Home's Because you watched and Coming soon
   ([catalog.md](catalog.md#because-you-watched-and-coming-soon)).
