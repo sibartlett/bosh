@@ -75,6 +75,9 @@ mod tests {
         assert_eq!(originals(vec![audio(1, Some("ger"))], Some("de")), [1], "German's other code");
         assert_eq!(originals(vec![audio(1, Some("cmn"))], Some("zh")), [1], "Mandarin is what zh means");
         assert_eq!(originals(vec![audio(1, Some("chi"))], Some("yue")), [] as [i64; 0], "Cantonese isn't Chinese");
+        let norwegian =
+            vec![audio(1, Some("eng")), audio(2, Some("nob")), audio(3, Some("nor")), audio(4, Some("nno"))];
+        assert_eq!(originals(norwegian, Some("no")), [2, 3], "Bokmål is what no means; Nynorsk isn't");
         for (two, three) in [("rw", "kin"), ("ti", "tir"), ("dz", "dzo"), ("to", "ton")] {
             assert_eq!(originals(vec![audio(1, Some(three))], Some(two)), [1], "{two}, as TMDB has it");
         }

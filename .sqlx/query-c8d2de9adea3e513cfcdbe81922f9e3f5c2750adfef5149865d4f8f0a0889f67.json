@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", blob IS NOT NULL AS \"fetched!: bool\" FROM artwork\n                       WHERE work_id = ?1 AND kind = ?2 AND chosen = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "fetched!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "c8d2de9adea3e513cfcdbe81922f9e3f5c2750adfef5149865d4f8f0a0889f67"
+}

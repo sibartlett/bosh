@@ -37,8 +37,10 @@ pub fn tag(code: &str) -> Option<String> {
 /// How close a track's language is to the one wanted, by RFC 4647 lookup:
 /// the wanted tag whole, then with a subtag dropped from its end at a time
 /// (`zh-Hant-TW`, then `zh-Hant`, then `zh`), the more subtags it keeps
-/// when it's the track's own tag, the closer. Another track of the
-/// language (`zh-Hans`) is the least close, and one of another language,
+/// when it's the track's own tag, the closer. The language a group's code
+/// means (Bokmål, `nob`, for Norwegian, `no`) is as close as the group's
+/// code alone. Another track of the language (`zh-Hans`), or another of
+/// its group's (Nynorsk), is the least close, and one of another language,
 /// or of none where one is wanted (or of one where none is), not close at
 /// all (`None`). Codes are compared as [`tag`] gives them.
 pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
@@ -46,9 +48,18 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
         (None, None) => Some(0),
         (Some(wanted), Some(found)) => {
             let mut range: Vec<&str> = wanted.split('-').collect();
-            if found.split('-').next() != range.first().copied() {
+            let language = range.first().copied().unwrap_or_default();
+            if found.split('-').next() != Some(language) {
                 return None;
             }
+            // The language a group's code means (`nor-nob` for `no`) is as
+            // close as the group's own code, not another of the group's;
+            // one with more after it (`zho-cmn-hans`) isn't looked up, as
+            // more than wanted isn't.
+            let meant = || match (normalized(&wanted), normalized(&found)) {
+                (Some(wanted), Some(code)) => code == found && wanted != code && same_spoken(&wanted, &code),
+                _ => false,
+            };
             while !range.is_empty() {
                 if range.join("-") == found {
                     return Some(range.len());
@@ -60,7 +71,7 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
                     range.pop();
                 }
             }
-            Some(0)
+            Some(usize::from(meant()))
         }
         _ => None,
     }
@@ -83,14 +94,16 @@ fn tagged(code: &str) -> Option<(String, String)> {
         };
         return Some(("por".to_owned(), if region.is_empty() { "br".to_owned() } else { region }));
     }
-    // A language ISO 639-3 names that 639-2 groups, as its group's with it
+    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
+    let code = same.map_or(code, |(_, _, terminology)| terminology);
+    // A language ISO 639-3 names that 639-2 groups (or that 639-1 names
+    // apart from its group, as `nb` is Bokmål), as its group's with it
     // after, as BCP 47 writes it (`zh-yue`): another of the group's to one
     // who wants the group, the closest to one who wants it.
     if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
         return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
     }
-    let same = LANGUAGES.iter().find(|(two, bibliographic, _)| *two == code || *bibliographic == code);
-    Some((same.map_or(code, |(_, _, terminology)| terminology).to_owned(), rest.to_owned()))
+    Some((code.to_owned(), rest.to_owned()))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -304,11 +317,16 @@ const GROUPED: &[(&str, &str)] = &[
     ("arz", "ara"),
     ("ckb", "kur"),
     ("kmr", "kur"),
+    // Norwegian's two written standards, which files name more often than
+    // Norwegian itself, and TMDB never does (it says `no`).
+    ("nob", "nor"),
+    ("nno", "nor"),
 ];
 
 /// The language a group's code means when no other is named, of those in
-/// [`GROUPED`]: as a file or a profile says `zh` for Mandarin.
-const MEANT: &[(&str, &str)] = &[("zho", "cmn"), ("fas", "pes")];
+/// [`GROUPED`]: as a file or a profile says `zh` for Mandarin, and `no`
+/// for Bokmål, which most Norwegian is written in.
+const MEANT: &[(&str, &str)] = &[("zho", "cmn"), ("fas", "pes"), ("nor", "nob")];
 
 #[cfg(test)]
 mod tests {
@@ -406,6 +424,12 @@ mod tests {
         assert!(!heard("yue", "cmn"));
         assert!(!heard("prs", "fa"), "nor Dari");
         assert!(!heard("en", "zh"));
+        for bokmal in ["nob", "nb", "nb-NO", "no-nb"] {
+            assert!(heard(bokmal, "no"), "{bokmal} is what no means");
+            assert!(heard("nor", bokmal), "{bokmal}");
+        }
+        assert!(!heard("nno", "no"), "Nynorsk isn't");
+        assert!(!heard("nn", "nob"));
     }
 
     #[test]
@@ -433,8 +457,20 @@ mod tests {
         assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
         assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
         assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
+        assert_eq!(normalized("nb").as_deref(), Some("nor-nob"), "Bokmål, as its group's");
+        assert_eq!(normalized("nn"), normalized("nno"));
+        assert_eq!(closeness(Some("no"), Some("nob")), Some(1), "what no means");
+        assert_eq!(closeness(Some("no"), Some("nno")), Some(0), "another of the group's");
+        assert_eq!(closeness(Some("zh"), Some("cmn")), Some(1), "what zh means");
+        assert_eq!(closeness(Some("zh-Hant"), Some("cmn")), Some(1));
+        assert_eq!(closeness(Some("zh-Hant"), Some("cmn-Hans")), Some(0), "more than wanted isn't looked up");
+        assert_eq!(closeness(Some("no"), Some("nb-NO")), Some(0));
+        assert_eq!(closeness(Some("nb"), Some("nob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
-            assert_eq!(normalized(two).as_deref(), Some(*terminology), "{two}");
+            let grouped = GROUPED.iter().find(|(language, _)| language == terminology);
+            let wanted =
+                grouped.map_or_else(|| (*terminology).to_owned(), |(language, group)| format!("{group}-{language}"));
+            assert_eq!(normalized(two), Some(wanted), "{two}");
         }
     }
 

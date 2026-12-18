@@ -578,7 +578,8 @@ the administrator turns it off.
   any best takes over). When all three are dark, the provider's first is
   the best again; those past the third aren't fetched to find out, and
   one fetched for the owner to see isn't chosen for being light. Pages
-  showing a work are told when a tone read changes its logo. The owner's choice and
+  showing a work are told when a tone read changes its logo, and when a
+  logo that won't come makes way for one already here. The owner's choice and
   a logo beside the files win whatever their tone. Logos kept before
   tiers were keep their order until the work's next refresh.
 - **No logo, by choice.** An owner may choose to show no logo (Choose
@@ -591,7 +592,11 @@ the administrator turns it off.
   may not come. When the provider no longer lists any picture of a kind
   (asked in a language it has none in, say), the one shown stays, rather
   than leave the work with nothing; when it lists the kind again, its best
-  takes over as above, and another match replaces it at once.
+  takes over as above, and another match replaces it at once. A provider's
+  picture of any kind that won't come by trying again soon (not there,
+  or not a picture) makes way for the next in the provider's order,
+  fetched in its place; once its week's wait is over, a refresh makes it
+  the best again, and it's tried as any best is.
 - What's seen first is fetched first: posters of works at the top of
   their tree (a movie's, a show's, an artist's or podcast's cover) and
   of box sets, then their other pictures (backdrops and logos, a box

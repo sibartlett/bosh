@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET rank = ranked.n\n         FROM (SELECT id AS this,\n                      ROW_NUMBER() OVER (ORDER BY blob IS NULL AND fetch_retry_at IS NOT NULL AND fetch_retry_at > ?4,\n                                                  rank, id) - 1 AS n\n               FROM artwork\n               WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND rank != ?3) AS ranked\n         WHERE id = ranked.this AND rank != ranked.n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "cd77d25372abfb2ddd0114b5b716a2209e11b0d35cbd52d9264f7c7d59d97fef"
+}

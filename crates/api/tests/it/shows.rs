@@ -669,3 +669,53 @@ async fn an_episodes_page_says_where_it_is_in_its_show() {
     let whole = s.get(&format!("/api/v1/works/{show}")).await;
     assert!(whole.get("show").is_none(), "only an episode has one");
 }
+
+/// Unmarked streams at one place in their files, across episodes, come in
+/// a fixed order: the newest copy's first.
+#[tokio::test]
+async fn a_shows_streams_at_one_place_come_newest_copy_first() {
+    use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let audio = |language: &str| MediaStream {
+        index: 1,
+        kind: StreamKind::Audio,
+        codec: "aac".into(),
+        language: Some(language.into()),
+        channels: Some(2),
+        ..MediaStream::default()
+    };
+    // Neither in the show's original language, nor marked.
+    let first = MediaInfo { streams: vec![audio("ger")], ..MediaInfo::default() };
+    let second = MediaInfo { streams: vec![audio("ita")], ..MediaInfo::default() };
+    for file in s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap() {
+        let info = if file.path.contains("Severance S01E01") {
+            &first
+        } else if file.path.contains("Severance S01E02") {
+            &second
+        } else {
+            continue;
+        };
+        let probe = serde_json::to_string(info).unwrap();
+        let probed = catalog::Probed { probe, version: 1, media: playback::probe::summary(info) };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
+    }
+    let (one, two) = (s.work("episode", "Good News About Hell").await, s.work("episode", "Half Loop").await);
+    let arrived = async |first: Uuid, then: Uuid| {
+        let mut tx = s.db.write().await.unwrap();
+        for (work, added) in [(first, 1_000), (then, 2_000)] {
+            sqlx::query("UPDATE copies SET added = ?2 WHERE work_id = ?1")
+                .bind(work)
+                .bind(added)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let show = s.get(&format!("/api/v1/shows/{show}")).await;
+        let audio = show["formats"]["audio"].as_array().unwrap().clone();
+        audio.iter().map(|a| a["language"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(arrived(one, two).await, ["ita", "ger"], "the second episode's copy is the newest");
+    assert_eq!(arrived(two, one).await, ["ger", "ita"], "then the first's");
+}

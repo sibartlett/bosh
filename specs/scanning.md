@@ -627,7 +627,8 @@ A copy's work is decided by the first of these that answers:
 - **Ties**, among the candidates with the same top score, are broken in
   order by the runtime (the copy's duration within 10 % of the
   candidate's, where both are known: the provider is asked for the tied
-  candidates' runtimes), TMDB's vote count (steadier than its
+  candidates' runtimes, each its details alone, and for the one taken
+  whole after), TMDB's vote count (steadier than its
   popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or

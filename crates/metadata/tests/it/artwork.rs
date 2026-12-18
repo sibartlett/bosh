@@ -376,7 +376,7 @@ async fn a_picture_replaced_while_it_was_fetched_keeps_nothing() {
     sqlx::query("UPDATE artwork SET url = 'http://pictures.test/new.png'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert!(!s.catalog.artwork_fetched(&to_fetch[0], &"a".repeat(64), Some(1), Some(1), None).await.unwrap());
-    assert_eq!(s.catalog.fetch_later(&to_fetch[0], "why", false).await.unwrap(), 0);
+    assert_eq!(s.catalog.fetch_later(&to_fetch[0], "why", false).await.unwrap().tries, 0);
 }
 
 #[tokio::test]
@@ -698,7 +698,7 @@ async fn a_wait_that_ends_during_a_run_keeps_its_place() {
     let ids = Recorded::new();
     s.show(&ids, "a", 1).await;
     let poster = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
-    assert_eq!(s.catalog.fetch_later(&poster, "why", false).await.unwrap(), 1);
+    assert_eq!(s.catalog.fetch_later(&poster, "why", false).await.unwrap().tries, 1);
     assert_eq!(s.next_paths(&[], 1).await, ["/a/backdrop.png"], "it waits");
     s.clock.advance(FETCH_AGAIN_FIRST);
     assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "then comes first again");
@@ -1173,4 +1173,107 @@ async fn a_logo_that_fails_for_now_stays_the_best() {
     s.clock.advance(FETCH_AGAIN_FIRST);
     s.run_out().await;
     assert_eq!(s.chosen_logo(work).await, (Some("http://pictures.test/a.png".into()), Some("light".into())));
+}
+
+#[tokio::test]
+async fn pages_are_told_when_a_logo_that_stops_coming_makes_way_for_one_here() {
+    let s = setup().await;
+    let pictures = logos(&s, &[("a", 0, WHITE), ("b", 0, WHITE)]);
+    let work = s.matched_with("Heat", pictures, async |_| {}).await;
+    s.run_out().await;
+    // The next is here already, fetched as the owner looked at the logos.
+    let hash = Blobs::new(s.dir.path().join("blobs")).put(logo([240, 240, 240])).await.unwrap();
+    assert!(s.catalog.option_fetched(work, "http://pictures.test/b.png", &hash, 40, 16).await.unwrap());
+    s.run_out().await;
+    let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM library_works WHERE work_id = ?")
+        .bind(work)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    // The one shown goes, and won't come again.
+    let shown = s.catalog.chosen_picture(work, "logo").await.unwrap().unwrap().hash;
+    s.catalog.blob_missing(&shown).await.unwrap();
+    s.pictures.set("/a.png", StatusCode::NOT_FOUND, Vec::new());
+    let mut changes = s.fetcher.changes();
+    let fetched = s.run().await;
+    assert_eq!((fetched.fetched, fetched.failed), (0, 1), "nothing is fetched: {fetched:?}");
+    assert_eq!(s.chosen_logo(work).await.0.as_deref(), Some("http://pictures.test/b.png"));
+    assert_eq!(
+        changes.try_recv().unwrap(),
+        metadata::WorksChange::Pictures { libraries: vec![library], elsewhere: false },
+        "pages showing it are told"
+    );
+}
+
+#[tokio::test]
+async fn a_picture_of_any_kind_that_wont_come_makes_way_for_the_next() {
+    let s = setup().await;
+    s.pictures.set("/gone.jpg", StatusCode::NOT_FOUND, Vec::new());
+    s.pictures.set("/next.jpg", StatusCode::OK, png(100, 50));
+    s.pictures.set("/gone-poster.jpg", StatusCode::OK, png(10, 15));
+    let work = s
+        .matched(
+            "Heat",
+            &[
+                ("backdrop", "http://pictures.test/gone.jpg"),
+                ("backdrop", "http://pictures.test/next.jpg"),
+                ("poster", "http://pictures.test/gone-poster.jpg"),
+            ],
+        )
+        .await;
+    s.run_out().await;
+    let backdrop = s.catalog.chosen_picture(work, "backdrop").await.unwrap().expect("the next backdrop shows");
+    assert_eq!(backdrop.width, Some(100));
+    // A passing failure doesn't: the first stays the best.
+    s.pictures.set("/poster.jpg", StatusCode::INTERNAL_SERVER_ERROR, Vec::new());
+    s.pictures.set("/poster-next.jpg", StatusCode::OK, png(10, 15));
+    let other = s
+        .matched(
+            "Ronin",
+            &[("poster", "http://pictures.test/poster.jpg"), ("poster", "http://pictures.test/poster-next.jpg")],
+        )
+        .await;
+    s.run().await;
+    assert_eq!(s.catalog.chosen_picture(other, "poster").await.unwrap(), None, "it waits for the first");
+    let asked: Vec<String> = s.pictures.asked().into_iter().filter(|p| p.starts_with("/poster")).collect();
+    assert_eq!(asked, ["/poster.jpg"]);
+}
+
+#[tokio::test]
+async fn a_picture_shown_no_longer_listed_goes_once_one_here_takes_over() {
+    let s = setup().await;
+    let backdrop = |name: &str| NewArtwork {
+        kind: "backdrop".into(),
+        url: format!("http://pictures.test/{name}.jpg"),
+        language: None,
+        tier: None,
+    };
+    s.pictures.set("/old.jpg", StatusCode::OK, png(100, 50));
+    let work = s.matched_with("Heat", vec![backdrop("old")], async |_| {}).await;
+    s.run_out().await;
+    // A refresh lists others: the one shown stays until the best is here.
+    s.pictures.set("/gone.jpg", StatusCode::NOT_FOUND, Vec::new());
+    let revision = s.catalog.work_revision(work).await.unwrap().unwrap();
+    let found = Metadata {
+        ids: vec![("tmdb".into(), "1".into())],
+        title: "Heat".into(),
+        artwork: vec![backdrop("gone"), backdrop("next")],
+        ..Metadata::default()
+    };
+    s.catalog.write_metadata(work, revision, "tmdb", &found, false).await.unwrap();
+    // The next is here already, fetched as the owner looked at them.
+    let hash = Blobs::new(s.dir.path().join("blobs")).put(png(120, 60)).await.unwrap();
+    assert!(s.catalog.option_fetched(work, "http://pictures.test/next.jpg", &hash, 120, 60).await.unwrap());
+    // The best won't come: the next takes over, and the old one goes.
+    s.run().await;
+    let backdrops: Vec<(String, bool)> =
+        sqlx::query_as("SELECT url, chosen FROM artwork WHERE work_id = ? AND kind = 'backdrop' ORDER BY rank")
+            .bind(work)
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        backdrops,
+        [("http://pictures.test/next.jpg".to_owned(), true), ("http://pictures.test/gone.jpg".to_owned(), false)]
+    );
 }

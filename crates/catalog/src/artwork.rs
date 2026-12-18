@@ -74,6 +74,25 @@ pub struct Picture {
     pub tone: Option<String>,
 }
 
+/// What [`Catalog::fetch_later`] wrote.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Later {
+    /// How many times in a row the picture couldn't be fetched; 0 when its
+    /// row changed or went since it was read, and nothing was written.
+    pub tries: u32,
+    /// Another of the work's pictures shows in its place (one fetched
+    /// already took over from it), or nothing does where it showed: pages
+    /// showing the work are to be told.
+    pub shown_changed: bool,
+}
+
+/// A work's chosen picture of a kind, and whether it's here to show.
+#[derive(PartialEq)]
+struct ChosenNow {
+    id: Uuid,
+    fetched: bool,
+}
+
 /// A logo kept without its tone ([`Catalog::logos_without_tone`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toneless {
@@ -332,10 +351,9 @@ impl Catalog {
 
     /// `picture` couldn't be fetched, for `error`: it isn't tried again for
     /// [`fetch_again_after`] its tries in a row, or for
-    /// [`FETCH_AGAIN_FOR_GOOD`] when trying soon won't help. Returns how
-    /// many times in a row it couldn't be; 0, writing nothing, when the
-    /// row changed or went since it was read.
-    pub async fn fetch_later(&self, picture: &ToFetch, error: &str, for_good: bool) -> Result<u32, CatalogError> {
+    /// [`FETCH_AGAIN_FOR_GOOD`] when trying soon won't help. A provider's
+    /// picture that won't come soon makes way for the next of its kind.
+    pub async fn fetch_later(&self, picture: &ToFetch, error: &str, for_good: bool) -> Result<Later, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(tries) = sqlx::query_scalar!(
@@ -346,7 +364,7 @@ impl Catalog {
         .fetch_optional(&mut *tx)
         .await?
         else {
-            return Ok(0);
+            return Ok(Later::default());
         };
         let tries = u32::try_from(tries).unwrap_or(u32::MAX).saturating_add(1);
         let wait = if for_good { FETCH_AGAIN_FOR_GOOD } else { fetch_again_after(tries) };
@@ -362,50 +380,74 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // A provider's logo that didn't come makes way for the next of its
-        // tier, chosen in its place if it was chosen and not here.
-        if picture.kind == "logo"
-            && let ArtworkOwner::Work(work) = picture.owner
-        {
+        // A provider's picture that won't come soon makes way for the next
+        // of its kind (a logo's, of its tier, once it failed for good),
+        // chosen in its place if it was chosen and not here.
+        let mut shown_changed = false;
+        if let ArtworkOwner::Work(work) = picture.owner {
             let chosen = || {
-                sqlx::query_scalar!(
-                    r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = 'logo' AND chosen = 1"#,
-                    work
+                sqlx::query_as!(
+                    ChosenNow,
+                    r#"SELECT id AS "id!: Uuid", blob IS NOT NULL AS "fetched!: bool" FROM artwork
+                       WHERE work_id = ?1 AND kind = ?2 AND chosen = 1"#,
+                    work,
+                    picture.kind
                 )
             };
             let before = chosen().fetch_optional(&mut *tx).await?;
-            crate::matched::rank_logos(&mut tx, work, now).await?;
-            crate::matched::choose_best(&mut tx, work, "logo").await?;
-            // Another logo shown: its listings are read again.
-            if chosen().fetch_optional(&mut *tx).await? != before {
+            crate::matched::rank_pictures(&mut tx, work, &picture.kind, now).await?;
+            crate::matched::choose_best(&mut tx, work, &picture.kind).await?;
+            drop_unlisted(&mut tx, work).await?;
+            let after = chosen().fetch_optional(&mut *tx).await?;
+            // Another chosen: its listings are read again. Pages showing the
+            // work are told when what shows changed with it (a logo fetched
+            // before is chosen, say), as when a picture is fetched.
+            if after != before {
                 let seq = next_seq(&mut tx).await?;
                 sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+                let shown = |chosen: Option<ChosenNow>| chosen.filter(|r| r.fetched).map(|r| r.id);
+                shown_changed = shown(after) != shown(before);
             }
         }
         tx.commit().await?;
-        Ok(tries)
+        Ok(Later { tries, shown_changed })
     }
 
     /// The chosen picture of `kind` of each of `works` that's been fetched,
     /// by work.
     pub async fn chosen_pictures(&self, works: &[Uuid], kind: &str) -> Result<HashMap<Uuid, Picture>, CatalogError> {
+        let [pictures] = self.chosen_pictures_of(works, [kind]).await?;
+        Ok(pictures)
+    }
+
+    /// [`Catalog::chosen_pictures`] of each of `kinds`, in one query: by
+    /// work, for each kind in the order given.
+    pub async fn chosen_pictures_of<const N: usize>(
+        &self,
+        works: &[Uuid],
+        kinds: [&str; N],
+    ) -> Result<[HashMap<Uuid, Picture>; N], CatalogError> {
         let wanted = crate::ids_json(works);
+        let kinds_json = serde_json::Value::from(kinds.to_vec()).to_string();
         let rows = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", kind, blob AS "blob!", width, height, tone FROM artwork
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2 AND chosen = 1
-                 AND blob IS NOT NULL"#,
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))
+                 AND kind IN (SELECT value FROM json_each(?2)) AND chosen = 1 AND blob IS NOT NULL"#,
             wanted,
-            kind
+            kinds_json
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|r| {
-                let hash = hash_of(&r.blob)?.to_owned();
-                Some((r.work, Picture { kind: r.kind, hash, width: r.width, height: r.height, tone: r.tone }))
-            })
-            .collect())
+        let mut by_kind = std::array::from_fn(|_| HashMap::new());
+        for r in rows {
+            let (Some(hash), Some(at)) = (hash_of(&r.blob), kinds.iter().position(|k| *k == r.kind)) else {
+                continue;
+            };
+            let picture =
+                Picture { hash: hash.to_owned(), width: r.width, height: r.height, tone: r.tone, kind: r.kind };
+            by_kind[at].insert(r.work, picture);
+        }
+        Ok(by_kind)
     }
 
     /// The pictures people uploaded: an owner's choice with no address to

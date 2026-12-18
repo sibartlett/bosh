@@ -59,7 +59,8 @@ pub struct WorkToPlay {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShowFormats {
     pub pictures: Vec<PictureFormat>,
-    /// Each different audio stream of a file.
+    /// Each different audio stream of a file, those of the newest copy
+    /// first.
     pub audio: Vec<ShowAudio>,
 }
 
@@ -187,14 +188,16 @@ pub enum Kept {
 impl Catalog {
     /// The pictures and audio tracks of `show`'s episodes' copies in the
     /// libraries `access` sees, of the episodes it sees, each different one
-    /// once: what its page's Picture and sound sums up (web.md#a-works-page).
-    /// One query: a copy's first file has its picture in columns, its audio
-    /// streams in its probe.
+    /// once, those of the newest copy first (a different one's newest
+    /// copy): what its page's Picture and sound sums up
+    /// (web.md#a-works-page), so streams at one place in the file across
+    /// episodes come in a fixed order. One query: a copy's first file has
+    /// its picture in columns, its audio streams in its probe.
     pub async fn show_formats(&self, access: &Access, show: Uuid) -> Result<ShowFormats, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"WITH seen AS (
-                 SELECT DISTINCT p.file_id AS id
+                 SELECT p.file_id AS id, MAX(c.added) AS added
                  FROM works w JOIN copies c ON c.work_id = w.id
                  JOIN copy_parts p ON p.copy_id = c.id
                       AND p.position = (SELECT MIN(q.position) FROM copy_parts q WHERE q.copy_id = c.id)
@@ -211,24 +214,31 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               )
-               SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String", NULL AS "file_marks?: bool"
-               FROM seen JOIN files f ON f.id = seen.id
-               WHERE f.width IS NOT NULL OR f.dynamic_range IS NOT NULL
-               UNION
-               SELECT NULL, NULL, NULL,
-                      json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
+                 GROUP BY p.file_id
+               ), audio AS (
+                 SELECT json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
                                   'language', a.value ->> '$.language', 'title', a.value ->> '$.title',
                                   'channels', CAST(a.value ->> '$.channels' AS INTEGER),
                                   'default', json(CASE WHEN a.value ->> '$.default' THEN 'true' ELSE 'false' END),
                                   'original', json(CASE WHEN a.value ->> '$.original' THEN 'true' ELSE 'false' END),
                                   'audio_description',
                                   json(CASE WHEN a.value ->> '$.audio_description' THEN 'true' ELSE 'false' END),
-                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END)),
-                      MAX(CASE WHEN a.value ->> '$.original' THEN 1 ELSE 0 END) OVER (PARTITION BY f.id)
-               FROM seen JOIN files f ON f.id = seen.id,
-                    json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
-               WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'"#,
+                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END))
+                          AS stream,
+                        MAX(CASE WHEN a.value ->> '$.original' THEN 1 ELSE 0 END) OVER (PARTITION BY f.id) AS file_marks,
+                        seen.added
+                 FROM seen JOIN files f ON f.id = seen.id,
+                      json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
+                 WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'
+               )
+               SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String", NULL AS "file_marks?: bool",
+                      MAX(seen.added) AS "newest?: i64"
+               FROM seen JOIN files f ON f.id = seen.id
+               WHERE f.width IS NOT NULL OR f.dynamic_range IS NOT NULL
+               GROUP BY f.width, f.height, f.dynamic_range
+               UNION ALL
+               SELECT NULL, NULL, NULL, stream, file_marks, MAX(added) FROM audio GROUP BY stream, file_marks
+               ORDER BY 6 DESC, 4"#,
             show,
             libraries,
             rules

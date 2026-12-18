@@ -37,6 +37,7 @@ fn movies() -> Vec<FakeMovie> {
             runtime: 170,
             genres: &["Crime", "Drama"],
             popularity: 30.0,
+            audience: Some((8.3, 7421)),
             ..FakeMovie::new(949, "Heat", "1995-12-15")
         },
         FakeMovie { popularity: 2.0, ..FakeMovie::new(4000, "Heat Wave", "1990-05-01") },
@@ -45,6 +46,7 @@ fn movies() -> Vec<FakeMovie> {
         FakeMovie {
             original_title: "Le Fabuleux Destin d'Amélie Poulain",
             collection: Some((7000, "Amélie Collection")),
+            audience: None,
             ..FakeMovie::new(194, "Amélie", "2001-04-25")
         },
         // Wish (2023): Disney's, and smaller films of the same title and
@@ -211,6 +213,36 @@ async fn a_movie_is_matched_by_its_title_and_year() {
     assert_eq!(s.fake.requests(), asked, "and nothing asked");
 }
 
+/// A work's audience rating, its votes and the provider they're from.
+async fn audience_of(s: &Setup, work: Uuid) -> (Option<f64>, Option<i64>, Option<String>) {
+    sqlx::query_as(
+        "SELECT audience_rating, audience_votes, json_extract(details, '$.audience_provider') FROM works WHERE id = ?",
+    )
+    .bind(work)
+    .fetch_one(s.db.read())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_match_keeps_the_providers_audience_rating_and_says_whose_it_is() {
+    let s = setup().await;
+    let heat = s.add("heat", Some(1995), &[]).await;
+    // TMDB's 0 from no one is no rating.
+    let amelie = s.add("Amélie", Some(2001), &[]).await;
+    assert_eq!(s.run().await.matched, 2);
+    assert_eq!(audience_of(&s, heat).await, (Some(8.3), Some(7421), Some("tmdb".into())));
+    assert_eq!(audience_of(&s, amelie).await, (None, None, None));
+    // As a work's page reads them.
+    let page = s.catalog.page_facts(heat).await.unwrap().unwrap();
+    assert_eq!(
+        (page.audience_rating, page.audience_votes, page.audience_provider.as_deref()),
+        (Some(8.3), Some(7421), Some("tmdb"))
+    );
+    let page = s.catalog.page_facts(amelie).await.unwrap().unwrap();
+    assert_eq!((page.audience_rating, page.audience_votes, page.audience_provider), (None, None, None));
+}
+
 /// The probe has tried `work`'s files, and couldn't read how long they are.
 async fn probe_tried(s: &Setup, work: Uuid) {
     let mut tx = s.db.write().await.unwrap();
@@ -282,9 +314,16 @@ async fn the_runtime_breaks_a_tie_when_the_copy_is_probed() {
     let calls = s.catalog.close_calls(None).await.unwrap();
     assert_eq!(calls.items[0].call.settled, "runtime");
     assert_eq!(calls.items[0].call.chosen.runtime, Some(12));
-    // The movie asked for its runtime wasn't asked for again.
-    let asked = s.fake.paths().iter().filter(|p| p.ends_with("/movie/1136496")).count();
-    assert_eq!(asked, 1, "{:?}", s.fake.paths());
+    // Each tied one was asked for its own details alone, for its runtime;
+    // the one taken was asked for whole after, once.
+    for tied in ["1136496", "1022796", "1257708"] {
+        let asked = s.fake.queries(&format!("/3/movie/{tied}"));
+        assert_eq!(asked.first().map(String::as_str), Some("language=en-US"), "{tied}: {asked:?}");
+        assert!(!s.fake.paths().contains(&format!("/3/movie/{tied}/images")), "{tied}: no logos asked for");
+    }
+    let taken = s.fake.queries("/3/movie/1136496");
+    assert_eq!(taken.len(), 2, "{taken:?}");
+    assert!(taken[1].contains("append_to_response=credits"), "{taken:?}");
 
     // Fixing the match settles the close call.
     let revision = s.catalog.work_revision(wish).await.unwrap().unwrap();

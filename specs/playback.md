@@ -366,7 +366,8 @@ Without a track asked for, the server chooses, as Pley does:
   ([jellyfin.md](jellyfin.md#playing)). Undetermined languages are never swapped
   for one another, nor taken for a language. Languages are compared as
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
-  region or script looked up a subtag at a time
+  region or script looked up a subtag at a time, the language a group's
+  code means (`nob` for `no`) as close as the code alone
   ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles
@@ -384,7 +385,8 @@ Without a track asked for, the server chooses, as Pley does:
   an episode its show's, as for **Original** above) is, every such track,
   so an English dub that plays by default doesn't pass for a French
   film's original. TMDB's two-letter code matches a track's either
-  three-letter one (`fr` is `fre` and `fra`). An undetermined track never
+  three-letter one (`fr` is `fre` and `fra`), and a group's means one of
+  it as above (`no` is Bokmål, `nob`; `zh` is Mandarin). An undetermined track never
   is, commentary and audio description aren't unless marked, and a file
   that marks any track has only the marks; a work whose original language
   isn't known has only the marks too. One rule for the track that plays,
@@ -414,14 +416,18 @@ Without a track asked for, the server chooses, as Pley does:
     language. Audio whose language isn't known, or a profile with no
     language of its own nor the server's, counts as the profile's own. So
     does audio in the language a group's code means when no other is
-    named: Mandarin (`cmn`) is `zh`'s, Iranian Persian (`pes`) `fa`'s;
-    another of the group's (Cantonese, `yue`) isn't. The same holds for a
+    named: Mandarin (`cmn`) is `zh`'s, Iranian Persian (`pes`) `fa`'s,
+    Bokmål (`nob`, `nb`) Norwegian's (`no`, as TMDB and most profiles
+    say it); another of the group's (Cantonese, `yue`; Nynorsk, `nno`)
+    isn't. The same holds for a
     forced track in the audio's language, and a flagged one in another.
   - **Always**: a track in the Subtitle language, whatever the audio's.
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
     ([Audio](#audio)). Of that language, a full track before a forced
-    one, then the closest to its tag, one not a commentary's, text
+    one, then the closest to its tag (looked up a subtag at a time; the
+    language a group's code means, Bokmål `nob` for `no`, as close as
+    the code alone, another of the group's least), one not a commentary's, text
     before pictures (which may not show), one not for the hearing
     impaired (as the file marks it, or its title says SDH), the file's
     default, the first.

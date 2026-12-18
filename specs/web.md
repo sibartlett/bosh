@@ -1015,7 +1015,7 @@ What it shows and in what order comes with the work from the server:
     audio (the original first, as [playback.md](playback.md#audio)
     finds it: the one its file marks, else the one in the work's original
     language; then the default,
-    then by place in the file, a film's newest copy first) and audio
+    then by place in the file, the newest copy first) and audio
     description ("4K HDR, 1080p · French and English 5.1 · Audio
     description"), as the server sums them up: a film's from its copies (`formats` on `GET /works/{id}`), a show's from
     every copy of its episodes the profile may see (`formats` on

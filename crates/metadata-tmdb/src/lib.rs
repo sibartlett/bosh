@@ -318,8 +318,9 @@ impl Client {
     /// those at `path` (`movie/{id}/images`), asked for only when its own
     /// answer has no logo in the library's language (`primary`) and didn't
     /// ask for the original's (`asked`). None are added when their answer
-    /// can't be read; a failure that may pass fails the work, as any of its
-    /// requests does, so a refresh keeps what it has and tries again.
+    /// can't be read, which is logged; a failure that may pass fails the
+    /// work, as any of its requests does, so a refresh keeps what it has
+    /// and tries again.
     async fn with_original_logos(
         &self,
         path: &[&str],
@@ -335,7 +336,9 @@ impl Client {
         if !has_own && let Some(language) = original.as_deref().filter(|o| !asked.split(',').any(|a| a == *o)) {
             match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
                 Ok(found) => images.get_or_insert_default().logos.extend(found.map(|f| f.logos).unwrap_or_default()),
-                Err(ProviderError::Malformed(_)) => {}
+                Err(ProviderError::Malformed(why)) => {
+                    tracing::warn!(%language, "the logos in the work's original language can't be read: {why}");
+                }
                 Err(err) => return Err(err),
             }
         }
@@ -367,6 +370,18 @@ impl MetadataProvider for Client {
                 .with_original_logos(&path, found.original_language.as_deref(), primary, &pictures, &mut found.images)
                 .await?;
             Ok(Some(found.into_movie(primary, original.as_deref())))
+        })
+    }
+
+    /// The movie's own details, without what's appended to them for
+    /// [`Self::movie`], nor the logos asked for besides: a few KiB.
+    fn movie_runtime<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<u32>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let found: Option<TmdbRuntime> = self.get_json(&["movie", id], &[("language", language)]).await?;
+            Ok(found.and_then(|found| found.runtime).and_then(runtime))
         })
     }
 
@@ -1050,7 +1065,7 @@ impl TmdbMovie {
             tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: date.as_deref().and_then(year_of),
             date,
-            runtime: self.runtime.filter(|&m| m > 0 && m < 100 * 60),
+            runtime: self.runtime.and_then(runtime),
             genres: names(self.genres),
             studios: names(self.production_companies),
             countries: {
@@ -1180,6 +1195,18 @@ fn year_of(date: &str) -> Option<i32> {
         return None;
     }
     year.parse().ok().filter(|y| (1870..=2200).contains(y))
+}
+
+/// A runtime in minutes, as TMDB gives it: 0 for one it doesn't know,
+/// and none longer than 100 hours.
+fn runtime(minutes: u32) -> Option<u32> {
+    (minutes > 0 && minutes < 100 * 60).then_some(minutes)
+}
+
+/// A movie's details, for its runtime alone.
+#[derive(Deserialize)]
+struct TmdbRuntime {
+    runtime: Option<u32>,
 }
 
 /// TMDB's original language, ISO 639-1 (`en`, `ja`), as playback compares

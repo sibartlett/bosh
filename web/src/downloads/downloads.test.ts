@@ -103,6 +103,8 @@ describe("sizes", () => {
     // Mandarin isn't Chinese to the server, which burns nothing in for it; Serbo-Croatian is Croatian.
     expect(originalOffered({ ...copy, subtitle_tracks: [track("cmn", true)] }, "zh")).toBe(true);
     expect(originalOffered({ ...copy, subtitle_tracks: [track("zh-yue", true)] }, "zh")).toBe(true);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("nb", true)] }, "no")).toBe(true);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("nob", true)] }, "nb")).toBe(false);
     expect(originalOffered({ ...copy, subtitle_tracks: [track("sh", true)] }, "hr")).toBe(false);
     expect(originalOffered({ ...copy, subtitle_tracks: [...copy.subtitle_tracks, track("fr", false)] }, "fr")).toBe(
       true,
