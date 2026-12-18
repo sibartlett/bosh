@@ -79,7 +79,6 @@ const GROUPED: Record<string, string> = {
   nno: "no",
 };
 
-
 /** Of those, the ones ISO 639-1 names by a code of their own, which the browser gives: Bokmål and Nynorsk. */
 const GROUPED_BY_TWO: Record<string, string> = { nb: "nob", nn: "nno" };
 
