@@ -455,7 +455,8 @@
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
-.more-menu button:hover {
+/* Rows only, as browse.css resets them. */
+.more-menu button:not(.menu-done, :where(form, .menu-aside) *):hover {
   background: var(--color-well);
 }
 .page-flash {

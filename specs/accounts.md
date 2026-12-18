@@ -224,8 +224,11 @@ on:
   ("Works rated up to R in the US, about age 17."); set by an age or a
   birthday, the age, and the server's country's rating for it where its
   name doesn't carry the age ("Works rated for age 9 and under (PG in the
-  UK)."), a birthday adding when it goes up; and Check a title: a search among the works the one
-  asking sees, each with whether the profile sees it and why, in order.
+  UK)."), a birthday adding when it goes up; what it can do, Requests
+  among it for an administrator once a library takes requests or while
+  Wanting is on ("Requests films and shows.", "No requests."); and Check
+  a title: a search among the works the one asking sees, each with
+  whether the profile sees it and why, in order.
 - **The API**: `GET`/`PUT /profiles/{id}/limits`, `GET /profiles/{id}/sees`
   and `/profiles/{id}/sees/check?q=`, `GET /labels`,
   `PUT /works/{id}/labels`, and `GET /limits/ratings` (each country's

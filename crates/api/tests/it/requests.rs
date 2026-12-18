@@ -263,7 +263,11 @@ async fn an_administrator_sets_where_a_librarys_requests_go() {
 async fn a_profile_is_told_where_its_requests_can_go() {
     let s = server().await;
     let options = || async { json(s.send(Method::GET, "/api/v1/requests/options", None).await).await };
-    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [] }), "nowhere yet");
+    assert_eq!(
+        options().await,
+        json!({ "may": false, "not_here": false, "libraries": [], "requests": false }),
+        "nowhere yet"
+    );
 
     s.ready().await;
     let ready = options().await;
@@ -279,11 +283,23 @@ async fn a_profile_is_told_where_its_requests_can_go() {
 
     // A member, only once Wanting is on.
     s.sign_in(MEMBER);
-    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [] }));
+    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [], "requests": false }));
     s.sign_in(OWNER);
-    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    let limits = format!("/api/v1/profiles/{}/limits", MEMBER.profile);
+    s.send(Method::PUT, &limits, Some(json!({ "wanting": true }))).await;
     s.sign_in(MEMBER);
     assert_eq!(options().await["may"], true);
+    assert_eq!(options().await["requests"], false);
+
+    // Its requests keep their page once it may make no more.
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    s.sign_in(OWNER);
+    s.send(Method::PUT, &limits, Some(json!({ "wanting": false }))).await;
+    s.sign_in(MEMBER);
+    let after = options().await;
+    assert_eq!((&after["may"], &after["requests"]), (&json!(false), &json!(true)), "{after}");
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

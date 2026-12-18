@@ -361,8 +361,17 @@ async fn my_list_holds_a_title_that_isnt_here() {
     let here = "/api/v1/not-here/movie/949/my-list";
     assert_eq!(s.status("owner", Method::PUT, here, Some(json!({ "listed": true }))).await, StatusCode::CONFLICT);
     assert_eq!(s.status("sam", Method::PUT, uri, Some(json!({ "listed": true }))).await, StatusCode::NOT_FOUND);
+    // One no list has named yet is fetched and kept first; one TMDB
+    // doesn't know isn't there to hold.
     let unkept = "/api/v1/not-here/movie/502/my-list";
-    assert_eq!(s.status("owner", Method::PUT, unkept, Some(json!({ "listed": true }))).await, StatusCode::NOT_FOUND);
+    assert_eq!(s.ok("owner", Method::PUT, unkept, Some(json!({ "listed": true }))).await["listed"], true);
+    let unknown = "/api/v1/not-here/movie/9999/my-list";
+    assert_eq!(s.status("owner", Method::PUT, unknown, Some(json!({ "listed": true }))).await, StatusCode::NOT_FOUND);
+    let list = s.ok("owner", Method::GET, "/api/v1/my-list", None).await;
+    let mut held = titles(&list["not_here"]);
+    held.sort_unstable();
+    assert_eq!(held, ["Heat Wave", "Tron"]);
+    s.ok("owner", Method::PUT, unkept, Some(json!({ "listed": false }))).await;
 
     // Once it's here, My List holds the work.
     let library = sqlx::query_scalar::<_, Uuid>("SELECT id FROM libraries").fetch_one(s.db.read()).await.unwrap();

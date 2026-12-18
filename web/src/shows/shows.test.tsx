@@ -969,3 +969,17 @@ test("two episodes in one file are marked with one mark, and both are asked for 
   ]);
   expect(await screen.findByText("S2 E1–2, Last Stop / From Upshott with Love: watched.")).toBeTruthy();
 });
+
+test("a season whose box says what isn't here doesn't say it again in its line", async () => {
+  signedIn({
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { may: true, not_here: true, libraries: [{ library: tv.id, name: tv.name, kind: "shows" }], requests: false },
+    }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+  });
+  start("/works/s1/season-1");
+  expect(await screen.findByText("1 episode isn’t here")).toBeTruthy();
+  expect(await screen.findByText("3 episodes · 2022")).toBeTruthy();
+  expect(screen.queryByText(/not in the library$/)).toBeNull();
+});

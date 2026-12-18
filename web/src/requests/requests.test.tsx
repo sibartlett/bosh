@@ -42,6 +42,7 @@ const options = {
   may: true,
   not_here: true,
   libraries: [{ library: "l1", name: "Movies", kind: "movies" }],
+  requests: false,
 };
 
 /** A request of Heat, as the server lists it. */
@@ -151,7 +152,10 @@ test("a film that isn't here is requested from its page, and the request removed
 test("a profile that may not request sees no Request, and no Requests page", async () => {
   signedIn(
     {
-      "GET /api/v1/requests/options": () => ({ status: 200, body: { may: false, not_here: false, libraries: [] } }),
+      "GET /api/v1/requests/options": () => ({
+        status: 200,
+        body: { may: false, not_here: false, libraries: [], requests: false },
+      }),
       "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
     },
     member,
@@ -163,6 +167,28 @@ test("a profile that may not request sees no Request, and no Requests page", asy
   cleanup();
   start("/requests");
   expect(await screen.findByText("Nothing here")).toBeTruthy();
+});
+
+test("a member who may make no more requests keeps the Requests page while it has some", async () => {
+  signedIn(
+    {
+      "GET /api/v1/requests/options": () => ({
+        status: 200,
+        body: { may: false, not_here: false, libraries: [], requests: true },
+      }),
+      "GET /api/v1/requests": () => ({
+        status: 200,
+        body: { requests: [asked("downloading", { profile: "m", by: ["m"], names: ["Alex"] })] },
+      }),
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    },
+    member,
+  );
+  start("/requests");
+  expect(await screen.findByRole("heading", { level: 1, name: "Requests" })).toBeTruthy();
+  expect(await screen.findByText("Heat")).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: "Requests" }).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Nothing here")).toBeNull();
 });
 
 test("Requests groups what couldn't be got, what's on its way and what's ready, and an administrator sees everyone's", async () => {
@@ -291,6 +317,48 @@ test("adding Radarr tests it first, says why a test failed, and Cancel takes bac
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
 });
 
+test("a connection Test kept goes when its page is left without Add, and a new one is named apart", async () => {
+  const radarr = {
+    id: "c0",
+    integration: "radarr",
+    name: "Radarr",
+    config: { address: "http://radarr:7878" },
+    roles: ["fulfiller"],
+    secret_endings: {},
+    secrets_set: ["api_key"],
+    health: { state: "offline", reason: "fulfiller.key_refused" },
+  };
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [radarr] } }),
+    "POST /api/v1/connections": () => ({
+      status: 201,
+      body: {
+        connection: { ...radarr, id: "c1", name: "Radarr 2", health: undefined },
+        facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
+      },
+    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({
+      status: 200,
+      body: { root_folders: [{ path: "/movies", accessible: true }], quality_profiles: [{ id: 4, name: "HD-1080p" }] },
+    }),
+    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
+  });
+  start("/settings/automation/new/radarr");
+  await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Radarr 2"));
+  await userEvent.type(screen.getByLabelText("Address"), "http://radarr2:7878");
+  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText("Radarr 5.14 answered.")).toBeTruthy();
+  const posted = sent.find((s) => s.route === "POST /api/v1/connections");
+  expect((posted?.body as { name: string }).name).toBe("Radarr 2");
+  // Left by the way back, not Cancel.
+  await userEvent.click(screen.getAllByRole("link", { name: "Automation" })[0]!);
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
+  // A refused key in its own words.
+  expect(await screen.findByText("Key refused")).toBeTruthy();
+  expect(screen.queryByText("Can’t reach it")).toBeNull();
+});
+
 test("a connection's page gives its webhook's address to copy, and makes a new one", async () => {
   const radarr = {
     id: "c1",
@@ -315,7 +383,10 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
     }),
     "POST /api/v1/connections/c1/webhook": () => ({
       status: 200,
-      body: { path: "/api/v1/automation/hooks/c1/new" },
+      body: {
+        path: "/api/v1/automation/hooks/c1/new",
+        address: "http://192.168.1.5:2674/api/v1/automation/hooks/c1/new",
+      },
     }),
   });
   start("/settings/automation/c1");
@@ -326,6 +397,9 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(false);
   const ask = await screen.findByRole("dialog", { name: "Make a new webhook address?" });
   await userEvent.click(within(ask).getByRole("button", { name: "Make a new address" }));
-  expect(await screen.findByText(/\/api\/v1\/automation\/hooks\/c1\/new$/)).toBeTruthy();
+  // By the server's own address, where it gives one.
+  expect(await screen.findByText("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new")).toBeTruthy();
   expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
 });

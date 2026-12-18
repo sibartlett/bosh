@@ -410,6 +410,9 @@ pub(crate) struct RequestOptions {
     /// The libraries it sees that take requests, movies' first; none when
     /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
+    /// Whether it has requests, made while it could: its Requests page
+    /// stays while it has them, whether or not it may make more.
+    requests: bool,
 }
 
 /// A library that takes requests.
@@ -453,8 +456,12 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         Vec::new()
     };
     let may = may && !libraries.is_empty();
+    let requests = match state.catalog.has_requests(viewer.profile).await {
+        Ok(has) => has,
+        Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
+    };
     // As not_here::shown tells it, from what's known.
-    Json(RequestOptions { may, not_here: may && access.is_everything(), libraries }).into_response()
+    Json(RequestOptions { may, not_here: may && access.is_everything(), libraries, requests }).into_response()
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`).

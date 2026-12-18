@@ -6,7 +6,9 @@
 .play-line {
   position: relative;
 }
-.more-menu button:not(.menu-done) {
+/* A menu's rows: its buttons, but Done and those of a form or an aside
+   (.menu-aside) in it, which keep their own look. */
+.more-menu button:not(.menu-done, :where(form, .menu-aside) *) {
   display: flex;
   gap: 12px;
   align-items: flex-start;
@@ -848,6 +850,10 @@ progress::-moz-progress-bar {
 }
 .result-count {
   color: var(--color-muted);
+}
+/* Each kind of result its own section, apart from the one before. */
+.search-kind + .search-kind {
+  margin-top: var(--space-section);
 }
 .search-kind h2,
 .search-browse h2,

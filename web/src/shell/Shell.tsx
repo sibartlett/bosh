@@ -112,8 +112,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const pageLibrary = useState<string | null>(null);
   const libraries = useQuery(librariesQuery);
   const live = useLiveEntry();
-  // Requests, for a profile that may make them.
-  const requests = !!useRequestOptions()?.may;
+  // Requests, for a profile that may make them, or has some it made while it could.
+  const options = useRequestOptions();
+  const requests = !!options?.may || !!options?.requests;
   // Downloads, where this device keeps them: in the navigation, and
   // collected while Bosh is open (downloads/collector.ts), even where the
   // profile may no longer download: its check-in says what to remove.

@@ -1933,7 +1933,8 @@ request sees its Request.
     (primary: the box's one action), or the request's state as on a page
     (its words, its bar, then the sub-line and who asked), **Request again**
     (primary) once it failed, and Remove request; said once there and not
-    again on each missing episode. The hero adds a quiet Request whose popover lists
+    again on each missing episode, nor in the season bar's line above it,
+    which keeps "1 not in the library" only where there's no box. The hero adds a quiet Request whose popover lists
     the seasons with episodes missing, and "Everything that isn't here"
     when more than one is.
   - *A box set's missing films* (`#box-set/hunger-games`): the empty
@@ -1970,13 +1971,14 @@ request sees its Request.
   are 44px. Remove is immediate, announced, with no confirmation: asking
   again undoes it. Under 860px the row stacks: poster and words, then the
   state, then the actions. Empty: "Nothing requested yet" (Everyone's:
-  "Nobody has requested anything"), with Go to Discover. A profile that may not request gets Nothing here.
+  "Nobody has requested anything"), with Go to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":
   - *Radarr and Sonarr*: a row each, the kind's icon in a 40px `well`
     square, the name and a health pill (Connected; Needs a look in
-    `caution`; "Can't reach it" in `danger`), the address and root folder
+    `caution`; "Can't reach it" in `danger`, or "Key refused" when Radarr
+    answers but refuses the key, `?rq=refused`), the address and root folder
     in `mono`, what's wrong in a line under them (why, in the same words a
     failed Test gives, "Radarr reports a problem. Its System → Status says
     what." for its own problems, and "Requests for films wait until it
@@ -1986,14 +1988,16 @@ request sees its Request.
   - *Where requests go*: each library that can take requests, with its
     connection and root folder ("Radarr · /kids"), "Takes no requests" or
     "Needs Radarr" when it has none, "Requests wait for Radarr" in `danger`
-    while it can't be reached, and **Change**, a dialog with two selects
+    while it can't be reached, and **Change**, a dialog titled "Where
+    requests for Kids Movies go" with two selects
     [saving in a dialog](#saving-in-a-dialog): **Send requests to** (Takes
     no requests, or a connection of its kind) and **Root folder** ("The
     connection's own (/movies)", or one of its folders), with "Choose the
     folder that is one of the library's, whatever Radarr or Sonarr calls
     it, so what arrives is found." under it.
   - *Adding or editing* (`#settings/automation/new/radarr`,
-    `#settings/automation/radarr`): a page. Name, Address, API key (with
+    `#settings/automation/radarr`): a page. Name (the service's, or
+    "Radarr 2" and on, apart from those there), Address, API key (with
     Show, and "In Radarr's Settings → General." under it), then **Test**.
     Untested (`#settings/automation/new/radarr`, and again once the address
     or key changes), there's no answer line, no Quality or Root folder,
@@ -2002,8 +2006,8 @@ request sees its Request.
     the key. Copy it again from Radarr's Settings → General."); only then
     do Quality and Root folder appear, as selects filled from Radarr, and
     **Add Radarr** is enabled. A test that answers keeps the new
-    connection, as it's what lists those folders and profiles; **Cancel**
-    takes it back. Added, it takes the requests of each library of its
+    connection, as it's what lists those folders and profiles; **Cancel**,
+    or leaving the page any other way without **Add Radarr**, takes it back. Added, it takes the requests of each library of its
     kind that has nowhere to send them, and Automation says "Added
     Radarr." Editing adds **Remove Radarr…** (quiet danger), which [asks
     first](#confirming-before-what-cant-be-undone): "Requests for films
@@ -2011,7 +2015,10 @@ request sees its Request.
     its place."
   - *Webhook* (editing, after the form): "Add this address in Radarr's
     Settings → Connect as a webhook, so Bosh hears at once when something
-    is grabbed or imported.", the address in `mono` on a `well`, **Copy**
+    is grabbed or imported.", the address in `mono` on a `well` (the
+    server's own on Radarr's network, "http://192.168.1.10:2674/api/v1/…",
+    never the browser's, which may be a domain or this computer Radarr
+    can't reach; the browser's only where the server can't tell), **Copy**
     ("Copied."), and **Make a new address** (quiet), which asks first:
     "Make a new webhook address?", the old one stopping at once.
   - *Before the first*: Connections (`?rq=off#settings/connections`) has a
@@ -3136,8 +3143,9 @@ focus stays on it). The lists are
   which says whether one work would be shown and why. It's the editor's
   proof: change a limit and the count moves. The sentences come in the
   tabs' two groups: what it sees under the count, then, under a `line`
-  rule and a small **What Kids can do** heading, playing, downloads and
-  Live TV.
+  rule and a small **What Kids can do** heading, playing, downloads,
+  Live TV and, for an administrator once a library takes requests,
+  Requests ("Requests films and shows." or "No requests.").
 - **The age line says the age once.** Set by a rating, it names the
   rating and its country, and the age only where the rating's name
   doesn't carry it: "Works rated up to 15 in the UK.", "Works rated up

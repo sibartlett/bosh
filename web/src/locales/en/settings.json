@@ -867,7 +867,8 @@
     "health": {
       "online": "Connected",
       "degraded": "Needs a look",
-      "offline": "Can’t reach it"
+      "offline": "Can’t reach it",
+      "refused": "Key refused"
     },
     "what": {
       "radarr": "films",
@@ -879,8 +880,8 @@
     "needs": "Needs {{name}}",
     "targetWaits": "Requests wait for {{name}}",
     "change": "Change",
-    "changeLabel": "Change where {{library}}’s requests go",
-    "changeTitle": "Where {{library}}’s requests go",
+    "changeLabel": "Change where requests for {{library}} go",
+    "changeTitle": "Where requests for {{library}} go",
     "sendTo": "Send requests to",
     "rootFolder": "Root folder",
     "rootFolderHint": "Where {{name}} puts them, unless a library names another.",
@@ -888,7 +889,7 @@
     "connectionsOwn": "The connection’s own ({{path}})",
     "free": "{{size}} free",
     "unreachableFolder": "can’t be reached",
-    "targetSaved": "Saved where {{library}}’s requests go.",
+    "targetSaved": "Saved where requests for {{library}} go.",
     "name": "Name",
     "address": "Address",
     "addressExample": "http://192.168.1.20:{{port}}",

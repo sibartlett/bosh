@@ -120,6 +120,24 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
   return marks;
 }
 
+/** What a season's box shows: the season, its request if one is open, and whether the box is drawn at all. */
+function useSeasonBox(show: ShowDetail, number: number) {
+  const me = useMe();
+  const season = show.seasons.find((s) => s.number === number);
+  const requests = openRequestsOf(useShownRequests(me), show.id, me);
+  const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
+  const can = useCanRequest(subject);
+  const missing = !!season && number !== SPECIALS && season.missing > 0;
+  const asked = missing ? requestForSeason(requests, number) : undefined;
+  return { season, asked, subject, shown: missing && (!!asked || can) };
+}
+
+/** Whether a season's box says how many episodes aren't here, so its bar doesn't say it again. */
+export function useSeasonBoxSaysMissing(show: ShowDetail, number: number): boolean {
+  const box = useSeasonBox(show, number);
+  return box.shown && !box.asked;
+}
+
 /**
  * The box after a season's bar: "2 episodes aren't here" with Request
  * season 2, or the request's state with Remove request; said once there,
@@ -128,13 +146,8 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
 export function SeasonRequest({ show, number }: { show: ShowDetail; number: number }) {
   const me = useMe();
   const { t } = useTranslation("requests");
-  const season = show.seasons.find((s) => s.number === number);
-  const requests = openRequestsOf(useShownRequests(me), show.id, me);
-  const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
-  const can = useCanRequest(subject);
-  if (!season || number === SPECIALS || season.missing === 0) return null;
-  const asked = requestForSeason(requests, number);
-  if (!asked && !can) return null;
+  const { season, asked, shown, subject } = useSeasonBox(show, number);
+  if (!season || !shown) return null;
   const words = asked ? stateWords(asked, { admin: isAdmin(me) }) : null;
   return (
     <div className={cx("rq-season", words && `is-${words.tone}`)}>

@@ -50,7 +50,7 @@ pub use channels::{
 };
 pub use devices::{Found, Protocol};
 pub use menu::{TAKEN_WITHIN, target_id};
-pub use network::Listening;
+pub use network::{Listening, docker_bridge};
 pub use player::State as PlayerState;
 pub use store::{Pairing, StoreError};
 

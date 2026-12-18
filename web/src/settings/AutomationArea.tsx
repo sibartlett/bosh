@@ -2,11 +2,11 @@
 // the Radarr and Sonarr connections, each with its health and why, to add,
 // test and edit; and where each movies or shows library's requests go.
 // Test opens the connection with what's typed: adding, the first Test
-// keeps it (the server keeps only one that opens), and Cancel removes it
-// again; editing, Test and Save change it, and one that doesn't open goes
-// back to what it had.
+// keeps it (the server keeps only one that opens), and Cancel, or leaving
+// the page without Add, removes it again; editing, Test and Save change it,
+// and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -159,11 +159,13 @@ function Overview() {
   );
 }
 
-/** A connection's health, as a pill. */
+/** A connection's health, as a pill: a refused key in its own words, as it answers. */
 function HealthPill({ connection }: { connection: Connection }) {
   const { t } = useTranslation("settings");
   const state = connection.health?.state ?? "online";
   if (state === "online") return <Badge tone="ok">{t("automation.health.online")}</Badge>;
+  if (connection.health?.reason === "fulfiller.key_refused")
+    return <Badge tone="bad">{t("automation.health.refused")}</Badge>;
   if (state === "degraded") return <Badge tone="caution">{t("automation.health.degraded")}</Badge>;
   return <Badge tone="bad">{t("automation.health.offline")}</Badge>;
 }
@@ -442,11 +444,16 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const navigate = useNavigate();
   const words = useReasonWords();
   const name = SERVICE_NAME[service];
-  const [label, setLabel] = useState(saved?.name ?? name);
+  const connections = useQuery(connectionsQuery);
+  const [typed, setLabel] = useState(saved?.name ?? null);
   const [address, setAddress] = useState(setting(saved, "address"));
   const [key, setKey] = useState("");
   // The connection this form made or edits, once one is kept.
   const [id, setId] = useState(saved?.id ?? "");
+  // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
+  const free = freeName(name, (connections.data?.items ?? []).filter((c) => c.id !== id));
+  const label = typed ?? free;
+  const named = label.trim() || free;
   // What the last Test found: what answered, or why it didn't.
   const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
   const [failed, setFailed] = useState<Said | null>(null);
@@ -455,6 +462,26 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [root, setRoot] = useState(setting(saved, "root_folder"));
   const [removing, setRemoving] = useState(false);
   const tested = found !== null && id !== "";
+  // A new one Test kept, until Add: taken back if the page is left without it.
+  const unfinished = useRef("");
+  useEffect(() => {
+    if (saved) return;
+    const takeBack = (keepalive: boolean) => {
+      const made = unfinished.current;
+      if (!made) return;
+      unfinished.current = "";
+      void call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: made } }, keepalive }))
+        .catch(() => undefined)
+        .finally(() => void client.invalidateQueries({ queryKey: connectionsQuery.queryKey }));
+    };
+    // Closing the tab or the browser too, as far as it lets the call go.
+    const hide = () => takeBack(true);
+    window.addEventListener("pagehide", hide);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      takeBack(false);
+    };
+  }, [saved, client]);
   const choices = useQuery(choicesQuery(id, tested));
   const back = "/settings/automation";
 
@@ -478,13 +505,13 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       if (id === "")
         return call(
           api.POST("/api/v1/connections", {
-            body: { integration: service, name: label.trim() || name, settings: settings() },
+            body: { integration: service, name: named, settings: settings() },
           }),
         );
       return call(
         api.PATCH("/api/v1/connections/{id}", {
           params: { path: { id } },
-          body: { name: label.trim() || name, settings: settings() },
+          body: { name: named, settings: settings() },
         }),
       );
     },
@@ -494,6 +521,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     },
     onSuccess: (answer) => {
       setId(answer.connection.id);
+      if (!saved) unfinished.current = answer.connection.id;
       const facts = factsOf(answer);
       setFound(facts);
       // What it chose for itself, until another is picked.
@@ -514,16 +542,18 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       await call(
         api.PATCH("/api/v1/connections/{id}", {
           params: { path: { id } },
-          body: { name: label.trim() || name, settings: chosen },
+          body: { name: named, settings: chosen },
         }),
       );
+      // Added: it stays when the page is left.
+      unfinished.current = "";
       // A new one takes the requests of each library of its kind that has nowhere to send them.
       if (!saved) await adoptLibraries(client, id, service);
     },
     onSuccess: () => {
       afterChange();
       navigate(back, {
-        state: { flash: saved ? t("automation.saved", { name: label }) : t("automation.added", { name: label }) },
+        state: { flash: saved ? t("automation.saved", { name: named }) : t("automation.added", { name: named }) },
       });
     },
     onError: refused,
@@ -537,7 +567,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   const cancel = async () => {
     // A new one kept by Test goes again.
-    if (!saved && id !== "") await drop.mutateAsync().catch(() => undefined);
+    if (!saved && id !== "") {
+      unfinished.current = "";
+      await drop.mutateAsync().catch(() => undefined);
+    }
     navigate(back);
   };
   const submit = (event: FormEvent) => {
@@ -701,7 +734,8 @@ function Webhook({ connection, name }: { connection: string; name: string }) {
       say(t("automation.webhookRenewed"));
     },
   });
-  const address = hook.data ? new URL(hook.data.path, window.location.origin).href : "";
+  // The server's, by its own address on the way to the service; the browser's, where it has none.
+  const address = hook.data ? (hook.data.address ?? new URL(hook.data.path, window.location.origin).href) : "";
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(address);
@@ -744,6 +778,15 @@ function Webhook({ connection, name }: { connection: string; name: string }) {
       )}
     </div>
   );
+}
+
+/** `name`, or `name 2`, `name 3` and on: the first no connection in `taken` has. */
+export function freeName(name: string, taken: Connection[]): string {
+  const names = new Set(taken.map((c) => c.name.trim().toLowerCase()));
+  if (!names.has(name.toLowerCase())) return name;
+  let n = 2;
+  while (names.has(`${name} ${n}`.toLowerCase())) n += 1;
+  return `${name} ${n}`;
 }
 
 /** Each library of the service's kind with nowhere to send requests sends them to `connection`. */

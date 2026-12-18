@@ -419,7 +419,7 @@ function WatchButton(props: {
               </button>
             );
           })}
-          <div className="where-default">
+          <div className="where-default menu-aside">
             <p>
               <Trans
                 t={t}

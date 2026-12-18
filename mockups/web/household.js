@@ -733,6 +733,10 @@
           : `Live TV: ${g.join(" and ")} only${rec}.`,
       ]);
     } else if (own.record === false) lines.push(["live", "Live TV, without recording."]);
+    // Requests: for administrators, where the editor has it (requestsBlock).
+    const rq = window.boshRequests;
+    if (mock.admin && rq && (rq.takes() || rq.may(id)))
+      lines.push(["request", rq.may(id) ? "Requests films and shows." : "No requests."]);
     return lines;
   }
   // What a profile may do with downloads (accounts.md → Downloads): the
@@ -815,6 +819,7 @@
     play: "tv",
     download: "download",
     live: "tv",
+    request: "request",
   };
   // The editor's three tabs, each at its own address: Sees at the
   // profile's own, the others after it. Profile holds Name (or Role), PIN
@@ -845,6 +850,7 @@
     play: ["can-do", "lim-play-h", "Playing"],
     download: ["can-do", "lim-dl-h", "Downloads"],
     live: ["can-do", "lim-live-h", "Live TV"],
+    request: ["can-do", "lim-rq-h", "Requests"],
   };
   const lineItems = (lines) =>
     lines

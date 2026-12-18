@@ -95,10 +95,10 @@ export function placesFor(options: RequestOptions | undefined, kind: string): Re
 /**
  * The requests the pages show states by: the profile's own, and for an
  * administrator everyone's, as they may remove any. Asked for only once the
- * profile may request.
+ * profile may request, or has requests.
  */
 function shownRequestsQuery(me: Me | undefined, options: RequestOptions | undefined) {
-  return { ...requestsQuery(isAdmin(me)), enabled: !!me && !!options?.may };
+  return { ...requestsQuery(isAdmin(me)), enabled: !!me && (!!options?.may || !!options?.requests) };
 }
 
 export function useShownRequests(me: Me | undefined): RequestView[] {

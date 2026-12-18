@@ -617,6 +617,7 @@ fn run_once(
         // Radarr's and Sonarr's webhooks mark their connections due a read
         // (automation.md#security).
         .with_hooks(hooks)
+        .with_listening(listen)
         .with_automation(automation.clone());
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with

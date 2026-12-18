@@ -1565,13 +1565,16 @@ dialog [tabindex="-1"]:focus {
   font-weight: 600;
   color: var(--color-ink);
 }
-.more-menu .where-default button {
+.where-default button {
+  display: inline-flex;
   flex: none;
-  width: auto;
+  gap: 12px;
   min-height: 40px;
   align-items: center;
   padding: 6px 12px;
+  border: 0;
   border-radius: var(--radius-full);
+  background: transparent;
   font: 500 var(--text-sm) var(--font-sans);
   color: var(--color-primary-strong);
   cursor: pointer;

@@ -38,8 +38,10 @@ export function RequestsPage({ me }: { me: Me }) {
   const options = useRequestOptions();
   const sub = useParams()["*"];
   const everyone = admin && sub === "everyone";
-  const list = useQuery({ ...requestsQuery(admin), enabled: admin || !!options?.may });
-  if (!admin && options && !options.may) return <NothingHere />;
+  // A member's page stays while it has requests, though it may make no more.
+  const listed = !!options?.may || !!options?.requests;
+  const list = useQuery({ ...requestsQuery(admin), enabled: admin || listed });
+  if (!admin && options && !listed) return <NothingHere />;
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   const all = list.data?.requests ?? [];
   const own = all.filter((r) => r.profile === me.profile.id || r.by.includes(me.profile.id));

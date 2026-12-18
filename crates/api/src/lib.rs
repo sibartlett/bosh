@@ -330,6 +330,9 @@ pub(crate) struct Inner {
     pub(crate) connections: Connections,
     /// Radarr's and Sonarr's webhooks: set by [`Api::with_hooks`].
     pub(crate) hooks: OnceLock<::automation::Hooks>,
+    /// Where the server listens, for the addresses others call it by
+    /// (a webhook's): set by [`Api::with_listening`].
+    pub(crate) listening: OnceLock<std::net::SocketAddr>,
     /// Requests and wants through Radarr and Sonarr: set by
     /// [`Api::with_automation`].
     pub(crate) automation: OnceLock<::automation::Automation>,
@@ -466,6 +469,7 @@ impl Api {
             search,
             connections,
             hooks: OnceLock::new(),
+            listening: OnceLock::new(),
             automation: OnceLock::new(),
             jobs,
             blobs: OnceLock::new(),
@@ -504,6 +508,14 @@ impl Api {
     /// keys there: without it, no webhook is taken.
     pub fn with_hooks(self, hooks: ::automation::Hooks) -> Self {
         let _ = self.state.hooks.set(hooks);
+        self
+    }
+
+    /// Where the server listens: a webhook's address is the server's own
+    /// on the way to Radarr or Sonarr, on this port. Without it, only the
+    /// address's path is given.
+    pub fn with_listening(self, listening: std::net::SocketAddr) -> Self {
+        let _ = self.state.listening.set(listening);
         self
     }
 
