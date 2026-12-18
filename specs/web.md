@@ -822,7 +822,7 @@ time left on the end's status.
   client doesn't know is skipped.
 - **Because you watched** and **Coming soon** (RQ9, to be built): the
   first as a shelf of the library's own poster cards, titled "Because
-  you watched The Hunger Games"; the second as a row of episode cards in Continue
+  you watched Primetime"; the second as a row of episode cards in Continue
   Watching's shape (the still, the show, the code and title, and "Airs
   today", "Airs tomorrow", "Airs Friday" or "Airs December 3"
   in place of the time left, with no play mark), each opening its

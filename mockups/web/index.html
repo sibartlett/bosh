@@ -8762,11 +8762,13 @@
       new Intl.DateTimeFormat("en", { ...opts, timeZone: "UTC" }).format(new Date(day));
     function airsLabel(day) {
       const days = Math.round((new Date(day) - new Date(today)) / 864e5);
-      return days === 1
-        ? "Arrives tomorrow"
-        : days < 7
-          ? "Arrives " + dateLabel(day, { weekday: "long" })
-          : "Arrives " + dateLabel(day, { month: "long", day: "numeric" });
+      return days <= 0
+        ? "Airs today"
+        : days === 1
+          ? "Airs tomorrow"
+          : days < 7
+            ? "Airs " + dateLabel(day, { weekday: "long" })
+            : "Airs " + dateLabel(day, { month: "long", day: "numeric" });
     }
     // Episodes a profile marked by hand, over its progress: true watched, false not.
     const episodeMarks = {};
@@ -9552,41 +9554,39 @@
     // most recent film or show the profile finished, TMDB's recommendations
     // first. Only works here, as every row of Home.
     function becauseYouWatched() {
-      // Tenet is still in Continue Watching, so the last film finished is The Hunger Games.
-      // The carousel's arrivals and titles that can't play now are left out.
+      // Tenet is still in Continue Watching, so the last film finished is Primetime
+      // (watched in the sample's formats). What the profile has watched, the
+      // carousel's arrivals and titles that can't play now are left out.
       const ids = [
-        "film-1715087295",
+        "film-6801608783",
         "film-6805950597",
         "film-6786409023",
         "film-6805267689",
-        "film-1896844187",
         "film-6788867495",
+        "film-6800063149",
       ];
       const cards = ids
         .map((id) => films.find((f) => f[0] === id))
         .filter(Boolean)
         .map(entry);
-      return cards.length ? shelf("Because you watched The Hunger Games", cards.join("")) : "";
+      return cards.length ? shelf("Because you watched Primetime", cards.join("")) : "";
     }
     // Coming soon: the next episode of each show the profile follows, airing
     // today or in the next 90 days, soonest first. Its cards are episodes, as
     // Continue Watching's, and open the episode's season; nothing plays yet.
-    function airsOn(day) {
-      const days = Math.round((new Date(day) - new Date(today)) / 864e5);
-      return days <= 0
-        ? "Airs today"
-        : days === 1
-          ? "Airs tomorrow"
-          : days < 7
-            ? "Airs " + dateLabel(day, { weekday: "long" })
-            : "Airs " + dateLabel(day, { month: "long", day: "numeric" });
-    }
-    // The sample's shows mostly end with what's aired: their next episodes are made up here.
-    const madeUpNext = {
-      "show-slow-horses": { season: 5, ep: [5, "Scars", 50, "2026-11-27"] },
-      "show-ted-lasso": { season: 4, ep: [2, "The Return", 45, "2026-12-03"] },
-      "show-dark-matter": { season: 2, ep: [3, "Superposition", 55, "2026-12-10"] },
-    };
+    // The sample's shows end with what's aired: their next episodes, the first
+    // of a season after the last, are made up here.
+    const madeUpNext = Object.fromEntries(
+      [
+        ["show-slow-horses", "Old Ghosts", "2026-11-27"],
+        ["show-ted-lasso", "Preseason", "2026-12-03"],
+        ["show-dark-matter", "Elsewhere", "2026-12-10"],
+      ].map(([id, title, day]) => {
+        const show = shows.find((x) => x.id === id);
+        const season = Math.max(0, ...(show?.seasons || []).map((x) => x.number)) + 1;
+        return [id, { season, ep: [1, title, 50, day] }];
+      }),
+    );
     function comingSoon() {
       const soon = shows
         .filter((s) => following.has(s.id))
@@ -9596,8 +9596,7 @@
       if (!soon.length) return "";
       const card = ({ show, next }) => {
         const code = epCode(show, next.season, next.ep);
-        // "Airs", not "Arrives": the episode airs then, and reaches the library after.
-        const when = airsOn(next.ep[3]);
+        const when = airsLabel(next.ep[3]);
         return `<a class="resume-card coming-card" href="#show/${show.id}/season-${next.season}" aria-label="${escapeText(show.title)}, ${code}, ${escapeText(next.ep[1])}, ${when}"><img src="${next.ep[5] || show.backdrop.src}" alt="" loading="lazy"><strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(next.ep[1])}</span><small>${when}</small></a>`;
       };
       return `<section class="movie-shelf"><div class="heading"><h2>Coming soon</h2>${soon.length > 1 ? shelfControls("Coming soon") : ""}</div><div class="poster-row resume-row">${soon.map(card).join("")}</div></section>`;

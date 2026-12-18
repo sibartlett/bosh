@@ -1255,8 +1255,9 @@ profile may see or request: those are [Requests' rows](#requests-rows).
   left empty isn't shown, as Home's other rows aren't; neither has a
   least number of titles.
 - **Not pinned or moved**: they're the profile's own, as Continue
-  Watching is, so they keep their place before My List and aren't in
-  Arrange Home's rows. Top Unwatched, which is a collection, is (below).
+  Watching is, so they keep their place before My List; Arrange Home's
+  rows lists them locked with it, and administrators can't move or take
+  them off. Top Unwatched, which is a collection, is a pinned row (below).
 
 Home and a library's home are the first screens people open, so they
 never wait for the database's writer, which a scan or a move-in can hold
@@ -1471,8 +1472,11 @@ RQ9, to be built
   TMDB id first, and a title the server has, whether or not the profile
   sees it, is left out (decided by the owner, RQ9), as is a title that
   already has a request, by anyone: it's in the list above, or on its
-  way. A title requested from a row keeps its card, with its state,
-  until the page is opened again.
+  way. So is a title of a kind no library the profile sees takes
+  requests for: with only Radarr, no shows, and with only Sonarr no
+  Coming to cinemas. A title requested from a row keeps its card, with
+  its state, until the page is opened again; the page scrolls by as
+  much as the list above grows, so the card stays under the pointer.
 - **Only for a profile that may request titles that aren't here**: one
   whose access is the whole server and whose Wanting limit lets it
   request ([automation.md](automation.md#titles-that-arent-here)), once
@@ -1480,8 +1484,8 @@ RQ9, to be built
   may not request but still has requests sees only them, and one with
   neither doesn't have the page. Not on Everyone's, an administrator's
   view of the household's requests.
-- **Each row leads with its own**: in the order the rows are shown and
-  after each row's filtering, a title in the first line (6) of a row
+- **Each row leads with its own**: in the order the rows are shown, after
+  each row's filtering and leaving out rows not shown, a title in the first line (6) of a row
   above moves to the end of a row below, in that row's order, rather
   than leading it again; nothing is dropped for it. Coming to cinemas
   keeps its order, soonest first.

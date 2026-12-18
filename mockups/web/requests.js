@@ -18,7 +18,8 @@
 //   ?rq=empty     Nobody has requested anything yet.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
 //   ?lists=thin   Only one of Requests' rows has a line's worth.
-//   ?tmdb=off     No TMDB connection: no rows, nothing to search beyond.
+//   ?tmdb=off     No TMDB key: no rows, no titles that aren't here anywhere,
+//                 and Connections says TMDB has no key.
 //
 // Titles that aren't here have TMDB's posters; the mockup stands its stock
 // pictures in for them, lettered with the title. Air and release dates of
@@ -140,8 +141,10 @@
   const wantingIds = new Set(["alex", "jamie"]);
   const wanting = () => mock.profile.admin || wantingIds.has(mock.profile.id);
   const mayRequest = () => connected() && wanting();
-  // Titles that aren't here: only with requests on, to a profile that may request and sees everything.
-  const beyond = () => mayRequest() && !limited();
+  // Titles that aren't here: only with requests on, to a profile that may request and sees everything,
+  // and while there's a TMDB key to find them with (?tmdb=off has none).
+  const mayBeyond = () => mayRequest() && !limited();
+  const beyond = () => mayBeyond() && !tmdbOff;
   const me = () => mock.profile.id;
   const nameOf = (id) => (id === me() ? "you" : (sampleProfiles[id] || moreProfiles?.[id])?.name || id);
 
@@ -710,7 +713,7 @@
       r?.state === "downloading"
         ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
         : "";
-    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
+    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : plain ? "" : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
   }
 
   /* ---------- The page of a title that isn't here ---------- */
@@ -1022,14 +1025,14 @@
           P.requests,
           reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
           // With no TMDB there's nothing beyond the libraries to search; an administrator is shown where to look.
-          beyond() && !tmdbOff
+          beyond()
             ? "Search for a film or show to request it."
-            : beyond() && mock.admin
-              ? "Films and shows to request come from TMDB, which this server can’t reach."
+            : mayBeyond() && mock.admin
+              ? "Films and shows to request come from TMDB, which needs a key."
               : "Request a missing season from its show’s page.",
-          beyond() && !tmdbOff
+          beyond()
             ? `<a class="empty-link" href="#search">Search</a>`
-            : beyond() && mock.admin
+            : mayBeyond() && mock.admin
               ? `<a class="empty-link" href="#settings/connections">Go to Connections</a>`
               : "",
         );
@@ -1119,7 +1122,6 @@
       "tm-low-tide",
       "tm-quiet-hour",
       "tm-city-of-kites",
-      "tm-sunrise",
     ],
     // From Dune: Part Two and Dune: Part Three, Simon's latest.
     like: [
@@ -1145,22 +1147,26 @@
   function findRows() {
     if (tmdbOff || lists === "none") return [];
     const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
+    // Only titles of a kind some library takes requests for: with only Radarr, no shows.
+    const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
     const named = [
       ["Trending this week", LISTS.trending],
       ["Popular", LISTS.popular],
       ["Coming to cinemas", LISTS.cinemas, outDate],
       ["More like what you requested", R.list.some(mine) ? LISTS.like : []],
-    ].map(([name, refs, part]) => [name, refs.filter((ref) => T[ref] && !requested(ref)), part]);
+    ].map(([name, refs, part]) => [name, refs.filter(requestable), part]);
+    // A row with fewer than a line is left out (the mock's ?lists=thin keeps only the first),
+    // before working out what leads: a row not shown pushes nothing down.
+    const kept = named.filter(([, refs]) => refs.length >= LINE);
+    const shown = lists === "thin" ? kept.slice(0, 1) : kept;
     // Each row leads with its own: a title in the first line of a row above goes to the end.
+    // Coming to cinemas keeps its order, soonest first, though its first line counts below.
     const led = new Set();
-    const rows = named.map(([name, refs, part]) => {
-      const fresh = refs.filter((ref) => !led.has(ref));
-      const order = [...fresh, ...refs.filter((ref) => led.has(ref))];
+    return shown.map(([name, refs, part]) => {
+      const order = part ? refs : [...refs.filter((ref) => !led.has(ref)), ...refs.filter((ref) => led.has(ref))];
       order.slice(0, LINE).forEach((ref) => led.add(ref));
       return [name, order.map((ref) => notHereCard(ref, part?.(ref) || "", true))];
     });
-    const shown = rows.filter(([, cards]) => cards.length >= LINE);
-    return lists === "thin" ? shown.slice(0, 1) : shown;
   }
 
   /* ---------- The navigation ---------- */
@@ -1172,11 +1178,11 @@
   paintDestinations();
 
   // Discover went in RQ9: its old address opens Requests, where its titles to
-  // request went, for a profile that has them; Home for everyone else.
+  // request went, for a profile with rows to request; Home for everyone else.
   extraPages.discover = {
     title: () => "Home",
     active: "home",
-    render: () => location.replace(beyond() && !tmdbOff ? "#requests" : "#home"),
+    render: () => location.replace(beyond() && findRows().length ? "#requests" : "#home"),
   };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
   extraPages.tmdb = {
@@ -1430,14 +1436,21 @@
     return h;
   };
   // Redraw in place: the window's and each poster row's scroll kept, focus where it was.
+  // A request made on Requests' rows joins the list above them: the window
+  // scrolls by as much, so the card pressed stays under the pointer.
   const redraw = (from) => {
     const y = scrollY;
     const rows = [...view.querySelectorAll(".poster-row")].map((r) => r.scrollLeft);
     const find = from && spot(from);
+    const card = from?.closest(".rq-find .rq-card");
+    const before = card?.getBoundingClientRect().top;
     route();
     scrollTo(0, y);
     view.querySelectorAll(".poster-row").forEach((r, i) => (r.scrollLeft = rows[i] || 0));
-    find?.()?.focus({ preventScroll: true });
+    const found = find?.();
+    const after = card && found?.closest(".rq-card")?.getBoundingClientRect().top;
+    if (after !== undefined && before !== undefined) scrollBy(0, after - before);
+    found?.focus({ preventScroll: true });
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(

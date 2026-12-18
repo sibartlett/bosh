@@ -649,15 +649,16 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
   are left out.
-- **Because you watched The Hunger Games** (RQ9) is a shelf of the library's own
+- **Because you watched Primetime** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
   episode cards in Continue Watching's 16:9 shape: the still (the show's
   backdrop when the episode has none yet), the show's name, the code and
-  title ("S5 E5 · Scars"), and when it airs in the line Continue
+  title ("S7 E1 · Old Ghosts"), and when it airs in the line Continue
   Watching gives to time left ("Airs today", "Airs tomorrow", "Airs
-  Friday", "Airs December 3": airs, not arrives, which on a server with
-  requests reads as a copy landing), in `muted` with no play mark,
+  Friday", "Airs December 3", as a season's episodes to come say it:
+  airs, not arrives, which on a server with requests reads as a copy
+  landing; RQ9 changes the season's words to match), in `muted` with no play mark,
   since nothing plays yet; a card opens its season. No × and no menu:
   following is changed from the show's More. One card shows on its own
   (no arrows). The mock's Home has both
@@ -823,7 +824,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   progress, the bar and "“Missiles” · 14 min left"; not started, or its
   next episode not begun, the episode and its length, "“Circus” · 44 min",
   with no bar. Only when there's nothing next does a line sit after the
-  playback line instead: "You're caught up. S2 E5, “Go Time!”, arrives
+  playback line instead: "You're caught up. S2 E5, “Go Time!”, airs
   tomorrow." or "You've watched every episode." On a TV, a show part
   way through an episode gets From the start after Play, as a film does.
   A show's facts keep **Watched** ("27 of 36 episodes") in every
@@ -1183,7 +1184,7 @@ The row's states:
 |---|---|---|---|
 | Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
 | Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
-| To come | Grayed, not a button | "Nov 25, 2026 · Arrives tomorrow" in `accent` | None |
+| To come | Grayed, not a button | "Nov 25, 2026 · Airs tomorrow" in `accent` | None |
 | Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
 | Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
 
@@ -2005,7 +2006,7 @@ request sees its Request.
   state, then the actions. Empty, with no rows under it (RQ9): "Nothing requested yet" (Everyone's:
   "Nobody has requested anything"), "Search for a film or show to request it." and
   **Search**; with no TMDB connection (`?rq=empty&tmdb=off`), an administrator gets "Films and shows
-  to request come from TMDB, which this server can’t reach." and Go to
+  to request come from TMDB, which needs a key." and Go to
   Connections, a member the line about missing seasons. RQ1 and RQ7 led to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
@@ -2077,8 +2078,10 @@ request sees its Request.
   each row's title says what it is, and the rows are a region named "To
   request" for screen readers.
   A title requested from a row keeps its card, its Request turned to
-  the state, until the page is opened again, so the row doesn't jump
-  under the pointer; the request joins On the way above at once. With
+  the state, until the page is opened again; the request joins On the
+  way above at once, and the page scrolls by as much, so the card stays
+  under the pointer. Only titles of a kind a library takes requests
+  for: with only Radarr (`?rq=radarr#requests`) the rows hold no shows. With
   no requests the page leads with the rows (the Yours · Everyone's
   control reads 0); with a short day only the rows with six cards show
   (`?lists=thin`); with none (lists not fetched yet, `?lists=none`) the

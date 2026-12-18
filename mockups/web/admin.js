@@ -102,7 +102,12 @@
     // Settings → Server: what setup's Your server step asks, and can skip.
     server: { language: "English", country: "United States", history: "1 year", refetch: [], saved: {} },
     // Settings → Connections: TMDB's key is built into this copy, the owner's own, or missing.
-    tmdb: { key: "built-in", last: "", checked: "2026-11-24T06:00", saved: false },
+    tmdb: {
+      key: new URLSearchParams(location.search).get("tmdb") === "off" ? "none" : "built-in",
+      last: "",
+      checked: "2026-11-24T06:00",
+      saved: false,
+    },
     // Background work: the first build (seek previews alone), quiet hours (Settings →
     // Server), kinds off per library, what was removed, and Tenet's 1080p copy's
     // previews. How the work is going is Activity → Tasks's (activity.js).
