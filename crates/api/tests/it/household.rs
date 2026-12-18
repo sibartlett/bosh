@@ -1581,4 +1581,18 @@ async fn a_browser_is_named_for_its_account_alone() {
     let (status, back) = call(&s, Method::PUT, browser, Some(&sam), Some(json!({ "name": "" }))).await;
     assert_eq!((status, back), (StatusCode::OK, json!({ "name": null })));
     assert_eq!(call(&s, Method::GET, browser, Some(&sam), None).await.1, json!({ "name": null }));
+
+    // 64 names are kept: naming another gives the one named longest ago its own.
+    let path = |n: u128| format!("/api/v1/account/browsers/{}", Uuid::from_u128(n));
+    for n in 1..=64 {
+        call(&s, Method::PUT, &path(n), Some(&sam), Some(json!({ "name": format!("Browser {n}") }))).await;
+        s.clock.advance(Duration::from_secs(1));
+    }
+    call(&s, Method::PUT, &path(1), Some(&sam), Some(json!({ "name": "Renamed" }))).await;
+    s.clock.advance(Duration::from_secs(1));
+    let (status, named) = call(&s, Method::PUT, &path(65), Some(&sam), Some(json!({ "name": "Newest" }))).await;
+    assert_eq!((status, named), (StatusCode::OK, json!({ "name": "Newest" })));
+    assert_eq!(call(&s, Method::GET, &path(2), Some(&sam), None).await.1, json!({ "name": null }), "the oldest");
+    assert_eq!(call(&s, Method::GET, &path(1), Some(&sam), None).await.1, json!({ "name": "Renamed" }));
+    assert_eq!(call(&s, Method::GET, &path(3), Some(&sam), None).await.1, json!({ "name": "Browser 3" }));
 }

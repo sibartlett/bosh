@@ -21,19 +21,15 @@ impl Accounts {
 
     /// Names `account`'s browser `id` (1 to 64 printable characters,
     /// trimmed), or gives it back its own name with `None` or an empty
-    /// name. Gives the name it has now. Past [`BROWSER_NAMES_AT_MOST`],
-    /// the browser named longest ago has its own name again.
-    pub async fn name_browser(
-        &self,
-        account: Uuid,
-        id: Uuid,
-        name: Option<&str>,
-    ) -> Result<Option<String>, AccountsError> {
+    /// name. Past [`BROWSER_NAMES_AT_MOST`], the browser named longest
+    /// ago (never `id`) has its own name again.
+    pub async fn name_browser(&self, account: Uuid, id: Uuid, name: Option<&str>) -> Result<Named, AccountsError> {
         let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
             Some(name) => Some(check_name("name", name)?),
             None => None,
         };
         let mut tx = self.inner.db.write().await?;
+        let mut unnamed = Vec::new();
         match &name {
             Some(name) => {
                 let now = self.inner.context.now_ms();
@@ -47,15 +43,18 @@ impl Accounts {
                 )
                 .execute(&mut *tx)
                 .await?;
-                // Past the most, the one named longest ago has its own name again.
-                sqlx::query!(
-                    "DELETE FROM browser_names WHERE account_id = ?1 AND id IN (
+                // Past the most, the one named longest ago has its own name
+                // again; never the one just named, whatever the clock says.
+                unnamed = sqlx::query_scalar!(
+                    r#"DELETE FROM browser_names WHERE account_id = ?1 AND id IN (
                          SELECT id FROM browser_names WHERE account_id = ?1
-                         ORDER BY named DESC, id LIMIT -1 OFFSET ?2)",
+                         ORDER BY id = ?2 DESC, named DESC, id LIMIT -1 OFFSET ?3)
+                       RETURNING id AS "id: Uuid""#,
                     account,
+                    id,
                     BROWSER_NAMES_AT_MOST
                 )
-                .execute(&mut *tx)
+                .fetch_all(&mut *tx)
                 .await?;
             }
             None => {
@@ -65,6 +64,15 @@ impl Accounts {
             }
         }
         tx.commit().await?;
-        Ok(name)
+        Ok(Named { name, unnamed })
     }
+}
+
+/// A browser named.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Its name now; `None` for its own.
+    pub name: Option<String>,
+    /// Other browsers that have their own names again, past the most.
+    pub unnamed: Vec<Uuid>,
 }

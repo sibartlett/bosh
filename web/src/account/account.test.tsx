@@ -976,7 +976,7 @@ test("a profile that isn't the main one has its own apps and devices", async () 
     kidsMe,
   );
   start("/account/apps");
-  expect(await screen.findByText("This browser, and everything else signed in as you.")).toBeTruthy();
+  expect(await screen.findByText("The devices signed in as you.")).toBeTruthy();
   const passwords = await screen.findByRole("region", { name: "App passwords" });
   expect(within(passwords).getByText("Kodi")).toBeTruthy();
   expect(within(passwords).getByText(/not used yet/)).toBeTruthy();

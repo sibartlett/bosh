@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM browser_names WHERE account_id = ?1 AND id IN (\n                         SELECT id FROM browser_names WHERE account_id = ?1\n                         ORDER BY id = ?2 DESC, named DESC, id LIMIT -1 OFFSET ?3)\n                       RETURNING id AS \"id: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "browser_names",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "72f19bfb62296983f9b50a7f5e902ff4a2e7b81b4d2d93987cc7ef4699006a0c"
+}

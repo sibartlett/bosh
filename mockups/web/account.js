@@ -495,7 +495,7 @@
     // This browser's name, as the account's other devices list it when casting: empty for its own.
     const browser = `<section class="pb-section" aria-labelledby="ad-browser-h"><div class="pb-head"><h2 id="ad-browser-h">This browser</h2></div><p class="area-sub">What your other devices call it when they cast.</p>
         <div class="field"><label for="ad-browser-name">Name</label><input id="ad-browser-name" value="${esc(S.browserName || "")}" placeholder="Safari on Mac" maxlength="64" autocomplete="off"></div></section>`;
-    return `${head("Apps and devices", isMain() ? "This browser, and everything else signed in to your account." : "This browser, and everything else signed in as you.")}
+    return `${head("Apps and devices", isMain() ? "The devices signed in to your account." : "The devices signed in as you.")}
       ${S.newPassword ? newPasswordShown() : ""}
       ${browser}
       ${groups

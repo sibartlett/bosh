@@ -732,6 +732,9 @@ struct Registered {
     names: HashMap<Uuid, String>,
     /// Goes up with every naming ([`Targets::name_browser`]).
     named: u64,
+    /// When each browser was last named, as [`Registered::named`] was
+    /// then, while a tab of theirs is registered.
+    named_at: HashMap<Uuid, u64>,
 }
 
 impl Registered {
@@ -813,18 +816,24 @@ impl Targets {
     }
 
     /// Names `browser` as [`Targets::name_browser`] does, with a name read
-    /// when [`Targets::naming`] was `naming`; unless the person named a
+    /// when [`Targets::naming`] was `naming`; unless the person named this
     /// browser since, when the name they gave stands. Doesn't count as a
     /// naming itself.
     pub fn name_browser_since(&self, browser: Uuid, name: Option<String>, naming: Option<u64>) {
         let mut registered = self.registered();
+        let present = registered.tabs.contains_key(&browser);
         match naming {
             // Named since: that name stands.
-            Some(n) if n != registered.named => return,
+            Some(n) if registered.named_at.get(&browser).is_some_and(|&at| at > n) => return,
             Some(_) => {}
-            None => registered.named += 1,
+            None => {
+                registered.named += 1;
+                if present {
+                    let named = registered.named;
+                    registered.named_at.insert(browser, named);
+                }
+            }
         }
-        let present = registered.tabs.contains_key(&browser);
         let name = name.filter(|_| present);
         if registered.names.get(&browser) == name.as_ref() {
             return;
@@ -1066,6 +1075,7 @@ impl Drop for Registration {
             Some(browser) if left => Change::Changed(browser),
             Some(browser) => {
                 registered.names.remove(&browser);
+                registered.named_at.remove(&browser);
                 Change::Gone(browser)
             }
             None => Change::Gone(self.id),
@@ -1378,9 +1388,14 @@ mod tests {
         assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Studio", "the newer name stands");
 
         let naming = targets.naming();
+        targets.name_browser(Uuid::from_u128(51), Some("Elsewhere".into()));
         targets.name_browser_since(browser, Some("Den".into()), Some(naming));
-        assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Den");
-        assert_eq!(targets.naming(), naming, "giving a name read earlier isn't a naming");
+        assert_eq!(
+            targets.find(&SAM, browser).unwrap().description.name,
+            "Den",
+            "another browser's naming is no matter"
+        );
+        assert_eq!(targets.naming(), naming + 1, "giving a name read earlier isn't a naming");
     }
 
     #[test]

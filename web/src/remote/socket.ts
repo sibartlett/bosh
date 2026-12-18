@@ -81,9 +81,19 @@ function usedNow() {
   }
 }
 
-/** Whether this tab is in front: shown, its window focused or not. */
-function inFront(): boolean {
-  return globalThis.document?.visibilityState === "visible";
+/** Whether this tab is in front: shown, and its window focused (`focus`), or either. */
+function inFront(focus = false): boolean {
+  const doc = globalThis.document;
+  return doc?.visibilityState === "visible" && (!focus || (doc.hasFocus?.() ?? true));
+}
+
+/** Forgets when this browser was used: signed out, it's no other account's to say. */
+export function forgetUsed(): void {
+  try {
+    localStorage.removeItem(USED_KEY);
+  } catch {
+    // Nothing kept.
+  }
 }
 
 let tab: string | null = null;
@@ -369,7 +379,8 @@ function receive(message: ServerMessage) {
       if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
       relist(listed);
-      if (inFront()) focused();
+      // Connecting again, a window only shown doesn't take the browser's commands.
+      if (inFront(true)) focused();
       // What plays already, said again on a new socket.
       sentKey = "";
       reportState(state);
@@ -444,7 +455,10 @@ function open() {
     if (!wanted) return;
     // A sign-in that ended goes to sign-in. A duplicated tab's copy, whose
     // first socket took its place, connects again as a tab of its own.
-    if (event.code === SIGNED_OUT) handlers?.onSignedOut();
+    if (event.code === SIGNED_OUT) {
+      forgetUsed();
+      handlers?.onSignedOut();
+    }
     if (event.code === REPLACED) tabId(true);
     const wait = Math.min(reconnectAtMost, reconnectAfter * 2 ** attempts);
     attempts += 1;
@@ -471,12 +485,6 @@ export function startRemote(given: Handlers): () => void {
   return () => {
     globalThis.removeEventListener?.("focus", onFront);
     globalThis.document?.removeEventListener?.("visibilitychange", onFront);
-    // Signed out: when this browser was used is no other account's to say.
-    try {
-      localStorage.removeItem(USED_KEY);
-    } catch {
-      // Nothing kept.
-    }
     wanted = false;
     handlers = null;
     clearTimeout(reconnect);

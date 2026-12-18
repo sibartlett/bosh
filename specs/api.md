@@ -813,7 +813,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   (`announced` gives it), so it's the same whichever tab connects. Its
   state is its tab's that plays, else the one focused or shown last's;
   a command for it goes to that tab. A tab says when it's focused or shown
-  (`focus`), and its `hello` says when the browser was last used
+  (`focus`; connecting again, only while its window is focused), and its `hello` says when the browser was last used
   (`used_at`, as it kept it: focused, shown or playing); the browser's
   `used_at` is the latest its tabs said, moved by focus and play. A
   browser's name is the one the account gave it under Account, kept by

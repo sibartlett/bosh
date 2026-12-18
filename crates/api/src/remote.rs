@@ -1395,13 +1395,16 @@ impl Remote {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.helloFirst"));
         };
         let state = state.bounded();
-        if state.playing != targets::Playing::Idle {
-            player.use_now();
-        }
+        // Remotes are told when it was last used, now and then, even when
+        // what it plays is the same.
+        let used = state.playing != targets::Playing::Idle && player.use_now();
         let mut held = player.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if *held != state {
+        let changed = *held != state;
+        if changed {
             *held = state;
-            drop(held);
+        }
+        drop(held);
+        if changed || used {
             registration.changed();
         }
         Next::Carry
@@ -1497,9 +1500,12 @@ pub(crate) async fn name_browser(
         return ApiError::new(ErrorCode::BadRequest, "remote.notABrowserName").into_response();
     };
     match state.accounts.name_browser(viewer.account, id, body.name.as_deref()).await {
-        Ok(name) => {
-            state.targets.name_browser(browser_id(viewer.account, id), name.clone());
-            Json(BrowserNameView { name }).into_response()
+        Ok(named) => {
+            for other in named.unnamed {
+                state.targets.name_browser(browser_id(viewer.account, other), None);
+            }
+            state.targets.name_browser(browser_id(viewer.account, id), named.name.clone());
+            Json(BrowserNameView { name: named.name }).into_response()
         }
         Err(err) => crate::auth::error(err),
     }
