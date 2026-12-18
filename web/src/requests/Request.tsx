@@ -341,6 +341,7 @@ export function RequestState(props: {
   const { t } = useTranslation("requests");
   const me = useMe();
   const places = usePlaces(props.subject);
+  const mayAgain = useMayAskAgain();
   const { request } = props;
   const many = places.length > 1;
   const library = libraryName(places, request.library);
@@ -367,7 +368,7 @@ export function RequestState(props: {
           {tail}
         </p>
       )}
-      {request.state === "failed" && request.work && request.kind && (
+      {request.state === "failed" && mayAgain && request.work && request.kind && (
         <div className="rq-status-actions">
           <AgainButton request={{ ...request, work: request.work, kind: request.kind }} title={props.subject.title} />
         </div>
@@ -377,6 +378,11 @@ export function RequestState(props: {
 }
 
 /** Request again: the failed request sent again as it was asked. */
+/** Whether Request again is offered: only while the profile may request, as its page stays for the requests it made while it could. */
+export function useMayAskAgain(): boolean {
+  return !!useRequestOptions()?.may;
+}
+
 export function AgainButton({
   request,
   title,
@@ -390,7 +396,6 @@ export function AgainButton({
 }) {
   const { t } = useTranslation("requests");
   const after = useAfterRequest();
-  const may = !!useRequestOptions()?.may;
   const again = useMutation({
     mutationFn: () =>
       sendRequest({
@@ -408,9 +413,6 @@ export function AgainButton({
     },
     onError: (error: Error) => announce(error.message),
   });
-  // Only while the profile may request: its page stays for the requests it
-  // made while it could.
-  if (!may) return null;
   return (
     <button
       type="button"

@@ -166,7 +166,7 @@ function Row({
             {t("row.play")}
           </Link>
         )}
-        {r.state === "failed" && (
+        {r.state === "failed" && options?.may && (
           <AgainButton
             request={r}
             title={r.title}
@@ -175,7 +175,7 @@ function Row({
           />
         )}
         {/* A ready one too where no more can be made, so the page can be emptied. */}
-        {(r.state !== "available" || !options?.may) && (
+        {(r.state !== "available" || (options && !options.may)) && (
           <RemoveRequest
             request={r}
             title={r.title}

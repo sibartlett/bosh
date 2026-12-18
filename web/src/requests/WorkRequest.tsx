@@ -28,6 +28,7 @@ import {
   RequestState,
   StateBar,
   useCanRequest,
+  useMayAskAgain,
   type Subject,
 } from "./Request";
 
@@ -147,6 +148,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
   const me = useMe();
   const { t } = useTranslation("requests");
   const { number, season, asked, shown, subject } = box;
+  const mayAgain = useMayAskAgain();
   if (!season || !shown) return null;
   const words = asked ? stateWords(asked, { admin: isAdmin(me) }) : null;
   return (
@@ -159,7 +161,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
             <StateBar request={asked} label={words?.head ?? ""} />
             <span>{[words?.sub, whoAsked(asked, me)].filter(Boolean).join(" · ")}</span>
           </p>
-          {asked.state === "failed" && <AgainButton request={asked} title={show.title} />}
+          {asked.state === "failed" && mayAgain && <AgainButton request={asked} title={show.title} />}
           <RemoveRequest request={asked} title={show.title} me={me} />
         </>
       ) : (

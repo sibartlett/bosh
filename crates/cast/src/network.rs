@@ -44,7 +44,8 @@ impl Listening {
 
     /// The address a service at `service` (Radarr, Sonarr) calls the server
     /// at, as [`Self::base_url`] gives devices: only for one on this
-    /// computer or its network. None in a container's bridge network, where
+    /// computer, its local network or a shared one (Tailscale's 100.64.0.0/10).
+    /// None in a container's bridge network (`bridge`, [`docker_bridge`]), where
     /// the server's own address changes when the container is made again,
     /// and from elsewhere the host's port is called, which the server can't
     /// know. A service at this computer's own address may be in a container
@@ -54,12 +55,11 @@ impl Listening {
     /// the route is looked up), which this computer's programs reach too.
     /// Only a server listening on this computer alone is given this
     /// computer's address.
-    pub fn toward_service(&self, service: SocketAddr) -> Option<String> {
-        self.toward_service_in(service, docker_bridge())
-    }
-
-    fn toward_service_in(&self, service: SocketAddr, bridge: bool) -> Option<String> {
-        if bridge || !local(service.ip(), true) {
+    pub fn toward_service(&self, service: SocketAddr, bridge: bool) -> Option<String> {
+        let ip = service.ip();
+        let shared = matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64);
+        let own = || toward(service) == Some(ip);
+        if bridge || !(local(ip, true) || shared || own()) {
             return None;
         }
         if service.ip().is_loopback() {
@@ -148,14 +148,17 @@ mod tests {
     fn services_call_the_server_only_from_this_computer_or_its_network() {
         let here = "127.0.0.1:7878".parse().unwrap();
         let tests = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: true };
-        assert_eq!(tests.toward_service_in(here, false).as_deref(), Some("http://127.0.0.1:2674"));
+        assert_eq!(tests.toward_service(here, false).as_deref(), Some("http://127.0.0.1:2674"));
         let only_here = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: false };
-        assert_eq!(only_here.toward_service_in(here, false), None);
+        assert_eq!(only_here.toward_service(here, false), None);
         // A seedbox's Radarr can't reach this network's address.
         let everywhere = Listening { address: "0.0.0.0:2674".parse().unwrap(), loopback: true };
-        assert_eq!(everywhere.toward_service_in("93.184.216.34:7878".parse().unwrap(), false), None);
+        assert_eq!(everywhere.toward_service("93.184.216.34:7878".parse().unwrap(), false), None);
+        // Tailscale's addresses are a network of its own.
+        let tailscale = "100.101.102.103:7878".parse().unwrap();
+        assert_eq!(everywhere.toward_service(tailscale, false), everywhere.base_url(tailscale));
         // In a bridge network, the server's address there changes.
-        assert_eq!(everywhere.toward_service_in("172.18.0.4:7878".parse().unwrap(), true), None);
+        assert_eq!(everywhere.toward_service("172.18.0.4:7878".parse().unwrap(), true), None);
     }
 
     #[test]

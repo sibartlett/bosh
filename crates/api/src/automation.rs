@@ -110,9 +110,10 @@ async fn reached_by(state: &AppState, id: Uuid) -> Option<String> {
     // A name that doesn't answer soon gives no address, not a wait.
     let found = tokio::time::timeout(std::time::Duration::from_secs(2), tokio::net::lookup_host((host, port)));
     let listening = cast::Listening { address: listening, loopback: true };
+    let bridge = cast::docker_bridge();
     // `localhost` may give `::1` first, where a server listening on IPv4
     // alone isn't: each address is tried.
-    found.await.ok()?.ok()?.find_map(|service| listening.toward_service(service))
+    found.await.ok()?.ok()?.find_map(|service| listening.toward_service(service, bridge))
 }
 
 /// The connection's webhook address, its key made if it has none.

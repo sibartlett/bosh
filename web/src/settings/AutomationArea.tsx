@@ -466,9 +466,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [removing, setRemoving] = useState(false);
   const tested = found !== null && id !== "";
   // A new one Test kept, until Add: taken back if the page is left without
-  // it, or once a Test still asking when it was left answers.
+  // it, or once a Test still asking when it was left answers. Left within
+  // Bosh while Add is asking, it stays unless Add fails.
   const unfinished = useRef("");
   const left = useRef(false);
+  const adding = useRef(false);
   const takeBack = useCallback(
     (made: string, keepalive: boolean) =>
       void call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: made } }, keepalive }))
@@ -481,18 +483,22 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     left.current = false;
     const leave = (keepalive: boolean) => {
       const made = unfinished.current;
+      if (!made || (adding.current && !keepalive)) return "";
       unfinished.current = "";
-      if (made) takeBack(made, keepalive);
+      takeBack(made, keepalive);
       return made;
     };
     // Closing the tab or the browser too, as far as it lets the call go. A
     // page kept to come Back to starts again from the Test.
     let hidden = "";
     const hide = () => {
+      left.current = true;
       hidden = leave(true);
     };
     const show = (event: PageTransitionEvent) => {
-      if (!event.persisted || !hidden) return;
+      if (!event.persisted) return;
+      left.current = false;
+      if (!hidden) return;
       hidden = "";
       setId("");
       setFound(null);
@@ -569,9 +575,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
-      // Being added: it stays when the page is left, unless Add fails.
       const made = unfinished.current;
-      unfinished.current = "";
+      adding.current = true;
       try {
         await call(
           api.PATCH("/api/v1/connections/{id}", {
@@ -580,15 +585,23 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           }),
         );
       } catch (error) {
-        if (made && !left.current) unfinished.current = made;
-        else if (made) takeBack(made, false);
+        if (made && left.current && unfinished.current === made) {
+          unfinished.current = "";
+          takeBack(made, false);
+        }
         throw error;
+      } finally {
+        adding.current = false;
       }
+      // Added: it stays when the page is left.
+      unfinished.current = "";
       // A new one takes the requests of each library of its kind that has nowhere to send them.
       if (!saved) await adoptLibraries(client, id, service);
     },
     onSuccess: () => {
       afterChange();
+      // Not back from another page it was left for.
+      if (left.current) return;
       navigate(back, {
         state: { flash: saved ? t("automation.saved", { name: named }) : t("automation.added", { name: named }) },
       });
@@ -612,6 +625,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // One at a time: a second Test would keep a second connection.
+    if (test.isPending || save.isPending) return;
     if (!tested) test.mutate();
     else save.mutate();
   };

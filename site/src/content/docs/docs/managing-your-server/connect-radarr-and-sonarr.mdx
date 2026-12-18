@@ -77,8 +77,8 @@ or imported:
 
 Bosh gives the address Radarr or Sonarr can reach it at: its own address
 on their network, for example `http://192.168.1.10:2674/…`. Where it can’t
-tell, such as behind a reverse proxy, in Docker, or with Radarr on another
-network, the address starts with the one in your browser. Then check that Radarr or
+tell, such as behind a reverse proxy, in Docker's bridge network, or with
+Radarr on another network, the address starts with the one in your browser. Then check that Radarr or
 Sonarr can reach that address, and change its start if it can’t.
 
 The address works without signing in, so keep it private. If it gets out,
