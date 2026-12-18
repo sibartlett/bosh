@@ -36,45 +36,121 @@ pub fn tag(code: &str) -> Option<String> {
 
 /// How close a track's language is to the one wanted, by RFC 4647 lookup:
 /// the wanted tag whole, then with a subtag dropped from its end at a time
-/// (`zh-Hant-TW`, then `zh-Hant`, then `zh`), the more subtags it keeps
-/// when it's the track's own tag, the closer. The language a group's code
-/// means (Bokmål, `nob`, for Norwegian, `no`) is as close as the group's
-/// code alone. Another track of the language (`zh-Hans`), or another of
-/// its group's (Nynorsk), is the least close, and one of another language,
-/// or of none where one is wanted (or of one where none is), not close at
-/// all (`None`). Codes are compared as [`tag`] gives them.
+/// (`sr-Latn-RS`, then `sr-Latn`, then `sr`), the more subtags it keeps
+/// when it's the track's own tag, the closer. Another track of the
+/// language (`sr-Cyrl`, or `sr-Latn` for `sr`: more than wanted isn't
+/// looked up) is the least close, and one of another language, or of none
+/// where one is wanted (or of one where none is), not close at all
+/// (`None`). Codes are compared as [`tag`] gives them.
+///
+/// Where the wanted tag is a group's own code that means one of the
+/// group's (`zh`, `no`, `fa`), alone or with a script and nothing else
+/// (`zh-Hant`), a track in the language it means is looked up as the
+/// group's code with the same region or script after it (`cmn-Hans` as
+/// `zh-Hans`, `nb-NO` as `no-NO`), and each rank above is one more, so
+/// that another of the group's (Cantonese, Nynorsk, Dari) alone is the
+/// least close: for `zh-Hant`, `zh-Hant` and `cmn-Hant` rank 3, `zh` and
+/// `cmn` 2, `zh-Hans` and `cmn-Hans` 1, `yue` and `yue-Hant` 0. The meant
+/// language thus beats another of the group's at every level of detail.
+///
+/// A wanted region (`zh-HK`, `zh-Hant-HK`, `fa-AF`, `no-NO`) may be where
+/// another of the group's is spoken, so there the meant language gains
+/// nothing beyond being as close as the group's code alone when it has
+/// nothing after it (`cmn` as `zh`): `cmn-HK` and `yue-HK` tie. Wanting
+/// one of the group's (`yue`, `nn`, `prs`, or `cmn` itself) ranks by
+/// lookup alone: `yue-HK`, then `yue`, then the group's code alone (`zh`),
+/// then any other track of the group, Mandarin (`cmn`) among them.
 pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
     match (wanted.and_then(tag), code.and_then(tag)) {
         (None, None) => Some(0),
         (Some(wanted), Some(found)) => {
-            let mut range: Vec<&str> = wanted.split('-').collect();
-            let language = range.first().copied().unwrap_or_default();
+            let language = wanted.split('-').next().unwrap_or_default();
             if found.split('-').next() != Some(language) {
                 return None;
             }
-            // The language a group's code means (`nor-nob` for `no`) is as
-            // close as the group's own code, not another of the group's;
-            // one with more after it (`zho-cmn-hans`) isn't looked up, as
-            // more than wanted isn't.
-            let meant = || match (normalized(&wanted), normalized(&found)) {
-                (Some(wanted), Some(code)) => code == found && wanted != code && same_spoken(&wanted, &code),
-                _ => false,
+            // Only a group's code with no other of the group's after it
+            // (`zh-hakka` is Hakka, as `hak` is) means the language it means.
+            let wanted_language = normalized(&wanted);
+            let names_other = wanted.split('-').nth(1).map(|first| member(language, first)).is_some_and(|first| {
+                MEANT.iter().all(|(group, meant)| *group != language || *meant != first) && !names_no_language(first)
+            });
+            let Some(meant) =
+                MEANT.iter().find(|(group, _)| !names_other && wanted_language.as_deref() == Some(*group)).map(|m| m.1)
+            else {
+                return Some(lookup(&wanted, &found).unwrap_or(0));
             };
-            while !range.is_empty() {
-                if range.join("-") == found {
-                    return Some(range.len());
-                }
-                range.pop();
-                // A one-letter subtag left at the end (`x` of a private
-                // use) goes with what followed it.
-                if range.last().is_some_and(|s| s.len() == 1) {
-                    range.pop();
-                }
+            // With a region, or anything but a script, after the group's
+            // code: the meant language with nothing after it is as close
+            // as the group's code alone, and no closer than another of the
+            // group's otherwise.
+            let rest: Vec<&str> = wanted.split('-').skip(1).collect();
+            let script = |s: &str| s.len() == 4 && names_no_language(s);
+            if !(rest.is_empty() || matches!(rest[..], [only] if script(only))) {
+                let bare =
+                    normalized(&found).is_some_and(|code| code == found && code == format!("{language}-{meant}"));
+                return Some(lookup(&wanted, &found).unwrap_or(usize::from(bare)));
             }
-            Some(usize::from(meant()))
+            // The track's subtag after the group's code: the meant language
+            // is looked up without it, another of the group's not at all.
+            let mut subtags = found.split('-');
+            let group = subtags.next().unwrap_or_default();
+            let rest: Vec<&str> = subtags.collect();
+            let (found, own) = match rest.first().map(|first| member(group, first)) {
+                Some(first) if first == meant => {
+                    (std::iter::once(group).chain(rest[1..].iter().copied()).collect::<Vec<_>>().join("-"), true)
+                }
+                Some(first) => (found.clone(), names_no_language(first)),
+                None => (found.clone(), true),
+            };
+            Some(match lookup(&wanted, &found) {
+                Some(close) => close + 1,
+                None => usize::from(own),
+            })
         }
         _ => None,
     }
+}
+
+/// A subtag after a group's code as the language of the group's it names,
+/// where it names one by its two-letter code (`nb` after `no`, as
+/// Bokmål's `nob`); else as it is.
+fn member<'a>(group: &str, subtag: &'a str) -> &'a str {
+    LANGUAGES
+        .iter()
+        .find(|(two, _, terminology)| *two == subtag && GROUPED.contains(&(*terminology, group)))
+        .map_or(subtag, |(_, _, terminology)| terminology)
+}
+
+/// Whether a subtag after a language names no other: a script (`hant`), a
+/// region (`tw`, `419`) or the start of a private use (`x`). Another,
+/// such as `yue` after `zh`, an extended language (`min-nan`, `hakka`,
+/// `gan`) or a variant, names another of the group's, or may.
+fn names_no_language(subtag: &str) -> bool {
+    let letters = subtag.bytes().all(|b| b.is_ascii_alphabetic());
+    match subtag.len() {
+        1 => true,
+        2 | 4 => letters,
+        3 => subtag.bytes().all(|b| b.is_ascii_digit()),
+        _ => false,
+    }
+}
+
+/// How many subtags of `wanted` are kept where, dropping one from its end
+/// at a time, it is `found`; `None` where it never is.
+fn lookup(wanted: &str, found: &str) -> Option<usize> {
+    let mut range: Vec<&str> = wanted.split('-').collect();
+    while !range.is_empty() {
+        if range.join("-") == found {
+            return Some(range.len());
+        }
+        range.pop();
+        // A one-letter subtag left at the end (`x` of a private use) goes
+        // with what followed it.
+        if range.last().is_some_and(|s| s.len() == 1) {
+            range.pop();
+        }
+    }
+    None
 }
 
 /// A code's language, as [`normalized`] gives it, and the rest of it in
@@ -402,9 +478,11 @@ mod tests {
             }
             let subtags = tagged.as_deref().map_or(0, |t| t.split('-').count());
             let own = closeness(Some(&wanted), Some(&wanted));
-            assert!(tagged.is_none() || own.is_some_and(|n| n <= subtags), "{wanted:?}: {own:?}");
+            // One more for a group's own code that means one of the group's.
+            let most = subtags + usize::from(normal.as_deref().is_some_and(|n| MEANT.iter().any(|(g, _)| *g == n)));
+            assert!(tagged.is_none() || own.is_some_and(|n| n <= most), "{wanted:?}: {own:?}");
             let close = closeness(Some(&wanted), Some(&found));
-            assert!(close.is_none_or(|n| n <= subtags), "{wanted:?}, {found:?}: {close:?}");
+            assert!(close.is_none_or(|n| n <= most), "{wanted:?}, {found:?}: {close:?}");
             closeness(None, Some(&found));
         }
         // Five seconds for the cases run by default, and a second a thousand
@@ -459,12 +537,9 @@ mod tests {
         assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
         assert_eq!(normalized("nb").as_deref(), Some("nor-nob"), "Bokmål, as its group's");
         assert_eq!(normalized("nn"), normalized("nno"));
-        assert_eq!(closeness(Some("no"), Some("nob")), Some(1), "what no means");
+        assert_eq!(closeness(Some("no"), Some("nob")), closeness(Some("no"), Some("no")), "what no means");
         assert_eq!(closeness(Some("no"), Some("nno")), Some(0), "another of the group's");
-        assert_eq!(closeness(Some("zh"), Some("cmn")), Some(1), "what zh means");
-        assert_eq!(closeness(Some("zh-Hant"), Some("cmn")), Some(1));
-        assert_eq!(closeness(Some("zh-Hant"), Some("cmn-Hans")), Some(0), "more than wanted isn't looked up");
-        assert_eq!(closeness(Some("no"), Some("nb-NO")), Some(0));
+        assert_eq!(closeness(Some("zh"), Some("cmn")), closeness(Some("zh"), Some("zh")), "what zh means");
         assert_eq!(closeness(Some("nb"), Some("nob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
             let grouped = GROUPED.iter().find(|(language, _)| language == terminology);
@@ -476,18 +551,164 @@ mod tests {
 
     #[test]
     fn a_tag_is_looked_up_dropping_a_subtag_at_a_time() {
-        let wanted = Some("zh-Hant-TW");
-        assert_eq!(closeness(wanted, Some("zh-Hant-TW")), Some(3));
-        assert_eq!(closeness(wanted, Some("chi-hant")), Some(2));
-        assert_eq!(closeness(wanted, Some("zho")), Some(1));
-        assert_eq!(closeness(wanted, Some("zh-Hans")), Some(0), "another of the language");
-        assert_eq!(closeness(wanted, Some("zh-Hant-HK")), Some(0));
+        let wanted = Some("sr-Latn-RS");
+        assert_eq!(closeness(wanted, Some("sr-Latn-RS")), Some(3));
+        assert_eq!(closeness(wanted, Some("srp-latn")), Some(2));
+        assert_eq!(closeness(wanted, Some("srp")), Some(1));
+        assert_eq!(closeness(wanted, Some("sr-Cyrl")), Some(0), "another of the language");
+        assert_eq!(closeness(wanted, Some("sr-Latn-ME")), Some(0));
         assert_eq!(closeness(wanted, Some("jpn")), None);
         assert_eq!(closeness(wanted, None), None, "undetermined");
-        assert_eq!(closeness(Some("zh"), Some("zh-Hant")), Some(0), "more than wanted isn't looked up");
+        assert_eq!(closeness(Some("sr"), Some("sr-Latn")), Some(0), "more than wanted isn't looked up");
+        assert_eq!(closeness(Some("pt"), Some("pt-BR")), Some(0));
+        assert_eq!(closeness(Some("ar"), Some("ar-EG")), Some(0), "a group with no language it means");
+        assert_eq!(closeness(Some("ar"), Some("arz")), Some(0));
         assert_eq!(closeness(None, Some("und")), Some(0), "undetermined for undetermined");
         assert_eq!(closeness(None, Some("eng")), None);
         assert_eq!(closeness(Some("en-x-sdh-a"), Some("en")), Some(1), "a private use goes whole");
         assert_eq!(closeness(Some("en-x-sdh"), Some("en-x")), Some(0));
+    }
+
+    #[test]
+    fn a_groups_code_is_looked_up_with_the_language_it_means_in_it() {
+        // Wanted, then the tracks from closest to least close; those in one
+        // slice rank the same.
+        let cases: &[(&str, &[&[&str]])] = &[
+            (
+                "zh",
+                &[
+                    &["zh", "cmn", "zh-cmn"],
+                    &["cmn-Hans", "zh-Hans", "cmn-Hant-TW", "zh-419", "zh-x-sdh"],
+                    &["yue", "yue-Hant", "nan", "zh-min-nan", "zh-hakka", "zh-gan"],
+                ],
+            ),
+            (
+                "zh-Hant",
+                &[
+                    &["zh-Hant", "cmn-Hant", "zh-cmn-Hant"],
+                    &["zh", "cmn"],
+                    &["cmn-Hans", "zh-Hans", "cmn-Hant-HK"],
+                    &["yue", "yue-Hant", "yue-HK"],
+                ],
+            ),
+            ("zh-Hans", &[&["zh-Hans", "cmn-Hans"], &["zh", "cmn"], &["cmn-Hant", "zh-TW"], &["yue-Hans", "yue"]]),
+            ("no", &[&["no", "nob", "nb", "no-nb"], &["nb-NO", "no-NO", "no-nb-NO"], &["nn", "nno", "nn-NO", "no-nn"]]),
+            ("fa", &[&["fa", "pes"], &["pes-IR", "fa-IR"], &["prs", "prs-AF"]]),
+        ];
+        for (wanted, ranks) in cases {
+            let mut above = None;
+            for same in *ranks {
+                let close = closeness(Some(wanted), Some(same[0])).expect(same[0]);
+                for track in *same {
+                    assert_eq!(closeness(Some(wanted), Some(track)), Some(close), "{wanted}: {track} as {}", same[0]);
+                }
+                assert!(above.is_none_or(|a| a > close), "{wanted}: {} isn't below the one before", same[0]);
+                above = Some(close);
+            }
+        }
+        assert_eq!(closeness(Some("zh-Hant"), Some("cmn-Hant")), Some(3));
+        assert_eq!(closeness(Some("zh-Hant"), Some("yue")), Some(0));
+    }
+
+    /// Wanting one of a group's, ranks are lookup's alone: Mandarin is no
+    /// closer for one who wants Cantonese than any other of the group's.
+    #[test]
+    fn wanting_one_of_a_group_ranks_by_lookup_alone() {
+        let cases = [
+            ("yue", "yue", Some(2)),
+            ("yue", "zh-yue", Some(2)),
+            ("yue", "zh", Some(1)),
+            ("yue", "yue-HK", Some(0)),
+            ("yue", "cmn", Some(0)),
+            ("yue", "cmn-Hans", Some(0)),
+            ("yue", "nn", None),
+            ("yue-HK", "yue-HK", Some(3)),
+            ("yue-HK", "yue", Some(2)),
+            ("yue-HK", "zh", Some(1)),
+            ("yue-HK", "yue-TW", Some(0)),
+            ("yue-HK", "cmn", Some(0)),
+            ("yue-HK", "cmn-HK", Some(0)),
+            ("yue-HK", "zh-HK", Some(0)),
+            ("nn", "nno", Some(2)),
+            ("nn", "no", Some(1)),
+            ("nn", "nb", Some(0)),
+            ("nn", "nb-NO", Some(0)),
+            ("nn", "nn-NO", Some(0)),
+            ("prs", "prs", Some(2)),
+            ("prs", "fa", Some(1)),
+            ("prs", "pes", Some(0)),
+            ("prs", "pes-IR", Some(0)),
+            ("cmn", "cmn", Some(2)),
+            ("cmn", "zh", Some(1)),
+            ("cmn", "zh-Hans", Some(0)),
+            ("cmn", "yue", Some(0)),
+            ("zh-min-nan", "zh-min-nan", Some(3)),
+            ("zh-min-nan", "zh", Some(1)),
+            ("zh-min-nan", "cmn", Some(0)),
+            ("zh-min-nan", "nan", Some(0)),
+            ("zh-hakka", "cmn", Some(0)),
+        ];
+        for (wanted, track, close) in cases {
+            assert_eq!(closeness(Some(wanted), Some(track)), close, "{wanted}: {track}");
+        }
+        let cantonese = Some("yue-HK");
+        assert!(closeness(cantonese, Some("cmn")) <= closeness(cantonese, Some("yue-TW")), "Mandarin is no closer");
+    }
+
+    /// Wanting a group's code with a region, where another of the group's
+    /// may be spoken, the meant language gains nothing from it: ranks are
+    /// lookup's, and the meant language with nothing after it is as close
+    /// as the group's code alone.
+    #[test]
+    fn a_groups_code_with_a_region_ranks_by_lookup() {
+        let cases = [
+            ("zh-HK", "zh-HK", 2),
+            ("zh-HK", "zh", 1),
+            ("zh-HK", "cmn", 1),
+            ("zh-HK", "cmn-HK", 0),
+            ("zh-HK", "yue-HK", 0),
+            ("zh-HK", "yue", 0),
+            ("zh-HK", "zh-Hant", 0),
+            ("zh-MO", "cmn-MO", 0),
+            ("zh-MO", "yue-MO", 0),
+            ("zh-TW", "cmn-TW", 0),
+            ("zh-Hant-HK", "zh-Hant-HK", 3),
+            ("zh-Hant-HK", "zh-Hant", 2),
+            ("zh-Hant-HK", "zh", 1),
+            ("zh-Hant-HK", "cmn", 1),
+            ("zh-Hant-HK", "cmn-Hant", 0),
+            ("zh-Hant-HK", "cmn-Hant-HK", 0),
+            ("zh-Hant-HK", "yue-Hant-HK", 0),
+            ("zh-Hant-HK", "yue", 0),
+            ("fa-AF", "fa-AF", 2),
+            ("fa-AF", "fa", 1),
+            ("fa-AF", "pes", 1),
+            ("fa-AF", "pes-AF", 0),
+            ("fa-AF", "prs-AF", 0),
+            ("fa-AF", "prs", 0),
+            ("no-NO", "no", 1),
+            ("no-NO", "nb", 1),
+            ("no-NO", "nb-NO", 0),
+            ("no-NO", "nn-NO", 0),
+            ("no-NO", "no-nb", 0),
+            ("fa-IR", "fa-IR", 2),
+            ("fa-IR", "pes", 1),
+            ("fa-IR", "pes-IR", 0),
+            ("fa-IR", "prs", 0),
+            ("zh-Hant-TW", "zh-Hant-TW", 3),
+            ("zh-Hant-TW", "cmn", 1),
+            ("zh-Hant-TW", "cmn-Hant-TW", 0),
+            ("zh-Hant-TW", "yue-Hant-TW", 0),
+            ("zh-Hans-CN", "zh-Hans-CN", 3),
+            ("zh-Hans-CN", "cmn", 1),
+            ("zh-Hans-CN", "cmn-Hans-CN", 0),
+            ("zh-Hans-CN", "yue", 0),
+        ];
+        for (wanted, track, close) in cases {
+            assert_eq!(closeness(Some(wanted), Some(track)), Some(close), "{wanted}: {track}");
+        }
+        for (wanted, meant, other) in [("zh-HK", "cmn-HK", "yue-HK"), ("fa-AF", "pes-AF", "prs-AF")] {
+            assert_eq!(closeness(Some(wanted), Some(meant)), closeness(Some(wanted), Some(other)), "{wanted}");
+        }
     }
 }

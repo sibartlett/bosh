@@ -886,7 +886,8 @@ pub(crate) fn aac_channels(profile: &DeviceProfile, wanted: u32) -> u32 {
 /// the first of `languages` (the profile's, [`Input::audio_languages`])
 /// that a main track has, else of the default track's language. Languages
 /// are compared as subtitles' are (`eng` is `en`), the closest to the tag
-/// by RFC 4647 lookup ([`language::closeness`]); an undetermined track is
+/// by RFC 4647 lookup, the language a group's code means looked up as it
+/// ([`language::closeness`]); an undetermined track is
 /// never taken for a language. Of that language: the main sound (not
 /// commentary), the one the device plays as it is (its codec, with no more
 /// channels than it decodes of it), at no more channels than its output
@@ -1481,6 +1482,19 @@ mod tests {
         russian.default = true;
         let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), russian]);
         assert_eq!(chosen_for(&unknown, None, &["und", "mul", ""]), Some(2), "the default, not the undetermined");
+    }
+
+    #[test]
+    fn a_groups_code_takes_the_language_it_means_with_a_region_over_another_of_the_groups() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "nn"), audio(2, "aac", 2, "nb-NO")]);
+        assert_eq!(chosen_for(&m, None, &["no"]), Some(2), "Bokmål, not the Nynorsk before it");
+        assert_eq!(chosen_for(&m, None, &["nn"]), Some(1));
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "yue"), audio(2, "aac", 2, "cmn-Hans")]);
+        assert_eq!(chosen_for(&m, None, &["zh"]), Some(2), "Mandarin, not the Cantonese before it");
+        assert_eq!(chosen_for(&m, None, &["zh-Hant"]), Some(2));
+        assert_eq!(chosen_for(&m, None, &["yue-HK"]), Some(1), "Mandarin is never closer to Cantonese");
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "cmn"), audio(2, "aac", 2, "yue-TW")]);
+        assert_eq!(chosen_for(&m, None, &["yue-HK"]), Some(1), "level with it: the first, as before");
     }
 
     #[test]
