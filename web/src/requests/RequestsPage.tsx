@@ -13,6 +13,7 @@ import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import {
+  requestsListed,
   requestsQuery,
   stateWords,
   useRequestOptions,
@@ -39,7 +40,7 @@ export function RequestsPage({ me }: { me: Me }) {
   const sub = useParams()["*"];
   const everyone = admin && sub === "everyone";
   // A member's page stays while it has requests, though it may make no more.
-  const listed = !!options?.may || !!options?.requests;
+  const listed = requestsListed(options);
   const list = useQuery({ ...requestsQuery(admin), enabled: admin || listed });
   if (!admin && options && !listed) return <NothingHere />;
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;

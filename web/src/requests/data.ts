@@ -86,6 +86,22 @@ export function useRequestOptions(): RequestOptions | undefined {
   return useQuery(optionsQuery).data;
 }
 
+/**
+ * Whether the profile has a Requests page: while it may request, or has
+ * requests it made while it could.
+ */
+export function requestsListed(options: RequestOptions | undefined): boolean {
+  return !!options?.may || !!options?.requests;
+}
+
+/**
+ * Whether an administrator is offered the profile's Requests switch: once a
+ * library takes requests, or while it's on.
+ */
+export function requestsOffered(options: RequestOptions | undefined, wanting: boolean): boolean {
+  return !!options?.libraries.length || wanting;
+}
+
 /** The libraries a title of `kind` (`movie`, `show`) can go to. */
 export function placesFor(options: RequestOptions | undefined, kind: string): RequestPlace[] {
   const library = kind === "show" ? "shows" : "movies";
@@ -98,7 +114,7 @@ export function placesFor(options: RequestOptions | undefined, kind: string): Re
  * profile may request, or has requests.
  */
 function shownRequestsQuery(me: Me | undefined, options: RequestOptions | undefined) {
-  return { ...requestsQuery(isAdmin(me)), enabled: !!me && (!!options?.may || !!options?.requests) };
+  return { ...requestsQuery(isAdmin(me)), enabled: !!me && requestsListed(options) };
 }
 
 export function useShownRequests(me: Me | undefined): RequestView[] {

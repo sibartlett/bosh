@@ -22,6 +22,9 @@
   color: inherit;
   font: 400 var(--text-base) var(--font-sans);
 }
+.more-menu button:not(.menu-done, :where(form, .menu-aside) *):hover {
+  background: var(--color-well);
+}
 .menu-head,
 .picker-note {
   padding: 4px 10px 6px;

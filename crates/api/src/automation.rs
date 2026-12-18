@@ -9,8 +9,6 @@
 //! connection or key, or one not as the server makes them, answers 404,
 //! the same as no such route.
 
-use std::net::SocketAddr;
-
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -99,18 +97,10 @@ async fn webhook(state: &AppState, id: Uuid, made: Result<String, automation::Ho
     }
 }
 
-/// Whether `ip` is in the range Docker's bridge networks take (172.16.0.0/12).
-fn in_bridge(ip: std::net::IpAddr) -> bool {
-    matches!(ip, std::net::IpAddr::V4(v4) if v4.octets()[0] == 172 && (v4.octets()[1] & 0xf0) == 16)
-}
-
 /// `http://` and the server's own address on the way to connection `id`'s
-/// service, on the port it listens on, as casting gives devices
-/// ([`cast::Listening::base_url`]): `None` when its address can't be read
-/// or found, or the server doesn't listen where the service would call.
-/// For a service at this computer's own address, the server's address on
-/// its network (on the way to a documentation address, which nothing
-/// answers: no packet is sent, only the route is looked up).
+/// service, on the port it listens on
+/// ([`cast::Listening::toward_service`]): `None` when its address can't be
+/// read or found, or the server can't be reached there by one.
 async fn reached_by(state: &AppState, id: Uuid) -> Option<String> {
     let listening = *state.listening.get()?;
     let info = state.connections.store().get(id).await.ok()??;
@@ -120,28 +110,7 @@ async fn reached_by(state: &AppState, id: Uuid) -> Option<String> {
     // A name that doesn't answer soon gives no address, not a wait.
     let found = tokio::time::timeout(std::time::Duration::from_secs(2), tokio::net::lookup_host((host, port)));
     let service = found.await.ok()?.ok()?.next()?;
-    // In Docker's bridge network, the server's own address there is
-    // reached only from the same network: from elsewhere, the host's port
-    // is, which the server can't know.
-    if cast::docker_bridge() && !in_bridge(service.ip()) {
-        return None;
-    }
-    let listening = cast::Listening { address: listening, loopback: true };
-    // A service reached on this computer's own address may be in a
-    // container whose port is published here, where that address is the
-    // container's own: it's given the server's address on its network
-    // instead, which this computer's programs reach too. Only a server
-    // listening on this computer alone is given this computer's address.
-    if service.ip().is_loopback() {
-        let network = match service {
-            SocketAddr::V4(_) => SocketAddr::from(([192, 0, 2, 1], 9)),
-            SocketAddr::V6(_) => SocketAddr::new("2001:db8::1".parse().ok()?, 9),
-        };
-        if let Some(base) = listening.base_url(network) {
-            return Some(base);
-        }
-    }
-    listening.base_url(service)
+    cast::Listening { address: listening, loopback: true }.toward_service(service)
 }
 
 /// The connection's webhook address, its key made if it has none.

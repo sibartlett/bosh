@@ -44,7 +44,7 @@ import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
 import { downloadsHome } from "../downloads/data";
-import { useRequestOptions } from "../requests/data";
+import { requestsListed, useRequestOptions } from "../requests/data";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -114,7 +114,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const live = useLiveEntry();
   // Requests, for a profile that may make them, or has some it made while it could.
   const options = useRequestOptions();
-  const requests = !!options?.may || !!options?.requests;
+  const requests = requestsListed(options);
   // Downloads, where this device keeps them: in the navigation, and
   // collected while Bosh is open (downloads/collector.ts), even where the
   // profile may no longer download: its check-in says what to remove.

@@ -13,7 +13,7 @@ import { count } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { useLiveSeesLine } from "../live/LiveLimits";
 import { useDownloadsSeesLine } from "./DownloadsPart";
-import { useRequestOptions } from "../requests/data";
+import { requestsOffered, useRequestOptions } from "../requests/data";
 import { checkQuery, limitsQuery, seesQuery, type CheckedWork, type Limits } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 import { goOnArrival, tabHref, toSection, useStacked, type LimitsTab } from "./tabs";
@@ -186,7 +186,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
 function useRequestsSeesLine(limits: Limits | undefined): string | null {
   const { t } = useTranslation("limits");
   const options = useRequestOptions();
-  if (!limits || (!options?.libraries.length && !limits.wanting)) return null;
+  if (!limits || !requestsOffered(options, limits.wanting)) return null;
   return limits.wanting ? t("requests.line.on") : t("requests.line.off");
 }
 

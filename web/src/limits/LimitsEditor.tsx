@@ -12,7 +12,7 @@ import { api, call, Failure, type Library } from "../api";
 import { count, date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
-import { useRequestOptions } from "../requests/data";
+import { requestsOffered, useRequestOptions } from "../requests/data";
 import { cx, Notice, NumberStepper, Problem, Skeleton, Switch, Segmented } from "../ui";
 import {
   AGE_AT_MOST,
@@ -370,7 +370,7 @@ function RequestsPart(props: {
 }) {
   const { t } = useTranslation("limits");
   const options = useRequestOptions();
-  if (!options?.libraries.length && !props.limits.wanting) return null;
+  if (!requestsOffered(options, props.limits.wanting)) return null;
   return (
     <Section id={props.id} title={t("requests.title")} saved={props.saved}>
       <Switch

@@ -334,17 +334,13 @@ pub(crate) async fn set_listed(
         return ApiError::new(ErrorCode::BadRequest, "myList.notAChange").into_response();
     };
     take!(here(&state, &viewer, &kind, &tmdb).await);
-    // One no list has named yet is fetched and kept first, as its page
-    // would be: My List shows what it holds as kept.
+    // It's fetched and kept first, as its page would be (a title no list
+    // has named yet isn't kept): My List shows what it holds as kept.
     if request.listed {
-        match state.catalog.title_not_here(&kind, &tmdb).await {
+        match metadata::not_here::fetch_title(&state.catalog, &state.connections, &kind, &tmdb).await {
             Ok(Some(_)) => {}
-            Ok(None) => match metadata::not_here::fetch_title(&state.catalog, &state.connections, &kind, &tmdb).await {
-                Ok(Some(_)) => {}
-                Ok(None) => return ApiError::not_found().into_response(),
-                Err(err) => return provider_failed(&err),
-            },
-            Err(err) => return internal(&err),
+            Ok(None) => return ApiError::not_found().into_response(),
+            Err(err) => return provider_failed(&err),
         }
     }
     match state.catalog.set_title_listed(viewer.profile, &kind, &tmdb, request.listed).await {

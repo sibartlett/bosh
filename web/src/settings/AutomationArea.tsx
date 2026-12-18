@@ -445,7 +445,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const words = useReasonWords();
   const name = SERVICE_NAME[service];
   const connections = useQuery(connectionsQuery);
-  const [typed, setLabel] = useState(saved?.name ?? null);
+  const [typed, setTyped] = useState(saved?.name ?? null);
   const [address, setAddress] = useState(setting(saved, "address"));
   const [key, setKey] = useState("");
   // The connection this form made or edits, once one is kept.
@@ -597,7 +597,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         <Field
           label={t("automation.name")}
           value={label}
-          onChange={(e) => setLabel(e.target.value)}
+          onChange={(e) => setTyped(e.target.value)}
           autoComplete="off"
         />
         <Field
@@ -784,7 +784,7 @@ function Webhook({ connection, name }: { connection: string; name: string }) {
 }
 
 /** `name`, or `name 2`, `name 3` and on: the first no connection in `taken` has. */
-export function freeName(name: string, taken: Connection[]): string {
+function freeName(name: string, taken: Connection[]): string {
   const names = new Set(taken.map((c) => c.name.trim().toLowerCase()));
   if (!names.has(name.toLowerCase())) return name;
   let n = 2;
