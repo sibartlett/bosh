@@ -5264,7 +5264,8 @@ Save ([Saving in a dialog](#saving-in-a-dialog)). Anything that can't be undone 
 files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
-files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
+unreachable files in Movies?", Forget 212 files): Bosh only reads. The
+action that opens it is **Forget files…** wherever files are forgotten. Opening Settings asks
 nothing: when the server refuses a change because administration hasn't
 been confirmed in the last 4 hours, Bosh asks for the password (and the
 code, with two-step), a passkey or a single sign-on sign-in, then sends the
@@ -5721,11 +5722,13 @@ What the mockup uses, and the rules for the client:
 - **Missing is not offline**: a work whose files are gone says "Its files
   are missing from /media/Movies" and that it plays again if they're put
   back; one whose folder can't be reached says the folder. An
-  administrator gets a quiet danger "The files are gone…" under it (and
-  "Forget files that can't play" in More), asking "Forget the 2 files of
-  Heat that can't play?" with what happens to the title. A folder whose
-  missing files Bosh is keeping, as so many went at once, says "120 files
-  missing." on its row in Settings → Libraries, with The files are gone….
+  administrator gets a quiet danger "Forget files…" under it (and in
+  More), asking "Forget Heat's missing file?" ("Heat's 3 missing files",
+  "unreachable" for files in a folder that's offline, "that can't play"
+  for a mix) with what happens to the title. A folder whose missing files
+  Bosh is keeping, as so many went at once, says "120 files missing." on
+  its row in Settings → Libraries, with Forget files…, asking "Forget the
+  120 missing files in Movies?".
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
 - **The limits editor in three tabs** (Sees, Can do, Profile), each line

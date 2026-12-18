@@ -1615,8 +1615,8 @@ test("a work whose files are missing says so, not that a folder is out of reach,
   expect(screen.getByText("(missing)")).toBeTruthy();
   expect(screen.queryByText("(offline)")).toBeNull();
 
-  await user.click(screen.getByRole("button", { name: "The files are gone…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget the 1 file of Tenet that can't play?" });
+  await user.click(screen.getByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's missing file?" });
   expect(within(dialog).getByText("Nothing on disk is touched: Bosh only reads.")).toBeTruthy();
   expect(
     within(dialog).getByText("Tenet leaves its library. If its files come back, they're scanned as new."),
@@ -1644,7 +1644,7 @@ test("a watcher is told a work's files are missing, with no Forget", async () =>
       "Its files are missing. The person who runs this server can bring it back. Nothing has been removed: it plays again if they're put back.",
     ),
   ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "The files are gone…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Forget files…" })).toBeNull();
   expect(sent.some((s) => s.route.endsWith("/unplayable"))).toBe(false);
 });
 
@@ -1681,8 +1681,8 @@ test("a work with some files missing and others offline says the folder's, and i
     "Its files are in /media/Old, which the server can't reach right now. Its other files are missing. Nothing has been removed: it plays again when the folder is back.",
   );
   expect(screen.getByText("(no copy plays)")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "The files are gone…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget the 2 files of Tenet that can't play?" });
+  await user.click(screen.getByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's 2 files that can't play?" });
   expect(
     within(dialog).getByText("1 file is in a folder the server can't reach: forget it only if it's gone for good."),
   ).toBeTruthy();
@@ -1702,8 +1702,8 @@ test("More offers an administrator Forget for a work that plays with a copy miss
   expect(screen.queryByText("Can't play right now.")).toBeNull();
   expect(await screen.findByText("(1080p missing)")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("button", { name: /Forget files that can't play/ }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget the 1 file of Tenet that can't play?" });
+  await user.click(await screen.findByRole("button", { name: /Forget files…/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's missing file?" });
   expect(within(dialog).getByText("The files that play stay, and Tenet with them.")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
   expect(await screen.findByText("Forgot 1 file.")).toBeTruthy();
@@ -1728,4 +1728,18 @@ test("a screen reader reads a film's title and story before its details", async 
   expect(title.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const story = screen.getByText(/Armed with only one word/);
   expect(story.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Forget on a work whose files are in a folder that's offline names them unreachable", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: offlineTenet }),
+    "GET /api/v1/libraries/l1": () =>
+      libraryWith([location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" })]),
+    "GET /api/v1/works/w1/unplayable": () => ({ status: 200, body: { missing: 0, offline: 3, playable: 0 } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's 3 unreachable files?" });
+  expect(within(dialog).getByRole("button", { name: "Forget 3 files" })).toBeTruthy();
 });

@@ -214,7 +214,7 @@
     "artHint": "Poster, backdrop and logo",
     "scan": "Scan its folder",
     "scanHint": "Look for changed or new files now",
-    "forget": "Forget files that can't play"
+    "forget": "Forget files…"
   },
   "edit": {
     "title": "Edit details",
@@ -317,10 +317,15 @@
   "saving": "Saving…",
   "cancel": "Cancel",
   "forget": {
-    "open": "The files are gone…",
+    "open": "Forget files…",
     "files_one": "{{shown}} file",
     "files_other": "{{shown}} files",
-    "title": "Forget the {{files}} of {{title}} that can't play?",
+    "titleMissing_one": "Forget {{title}}'s missing file?",
+    "titleMissing_other": "Forget {{title}}'s {{shown}} missing files?",
+    "titleOffline_one": "Forget {{title}}'s unreachable file?",
+    "titleOffline_other": "Forget {{title}}'s {{shown}} unreachable files?",
+    "titleMixed_one": "Forget {{title}}'s file that can't play?",
+    "titleMixed_other": "Forget {{title}}'s {{shown}} files that can't play?",
     "confirm": "Forget {{files}}",
     "forgetting": "Forgetting…",
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",

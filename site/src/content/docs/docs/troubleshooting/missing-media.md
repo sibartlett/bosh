@@ -25,7 +25,7 @@ and episode.
 2. If the folder is **Offline**, reconnect the drive or network share,
    [check access](/docs/managing-your-server/media-folders/#check-access)
    and choose **Check again**. Leave the library in place while the
-   drive is disconnected. **The files are gone** is for files you’ve
+   drive is disconnected. **Forget files…** is for files you’ve
    permanently removed.
 3. If you just copied the file, wait at least a minute after the copy
    finishes. Bosh skips files that may still be changing.
@@ -50,15 +50,14 @@ When a title shows **Can't play right now**, the message says why:
   Put the files back, or forget them if they're gone for good.
 
 To forget a title's files that can't play, sign in as an administrator
-and open the title. Choose **The files are gone…** under the message, or
-**More → Forget files that can't play** when some of its copies still
-play. On a show's page, this forgets the files of every episode that
-can't play. The dialog says how many files it forgets and what happens to
-the title. Files that still play are kept, and nothing on disk is
-touched.
+and open the title. Choose **Forget files…** under the message, or
+**More → Forget files…** when some of its copies still play. On a show's
+page, this forgets the files of every episode that can't play. The dialog
+says how many files it forgets and what happens to the title. Files that
+still play are kept, and nothing on disk is touched.
 
 When many files went missing from one folder, **Settings → Libraries**
-shows how many on that folder's row. Choose **The files are gone…** there
+shows how many on that folder's row. Choose **Forget files…** there
 to forget only the missing files. The folder's other files stay.
 
 If a request is stuck at **Adding to**, [check where Radarr or Sonarr

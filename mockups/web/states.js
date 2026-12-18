@@ -340,7 +340,7 @@
       ? "Nothing has been removed: it plays again if they're put back."
       : "Nothing has been removed: it plays again when the folder is back.";
     return `<div class="state-notice is-unavailable" id="unavailable-note">${draw(paths.unavailable)}<div><p><strong>Can't play right now.</strong> ${where} ${removed}</p>
-  <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<button type="button" class="btn quiet danger" data-forget-title>The files are gone…</button><a href="#settings/libraries">See the location in Settings</a>' : ""}</p></div></div>`;
+  <p class="notice-actions"><button type="button" class="notice-button" data-retry-play>${draw(paths.retry)}Try again</button>${mock.admin ? '<button type="button" class="btn quiet danger" data-forget-title>Forget files…</button><a href="#settings/libraries">See the location in Settings</a>' : ""}</p></div></div>`;
   }
   function markUnavailable(id) {
     if (!unavailable.has(id)) return;
@@ -368,7 +368,7 @@
       if (e.target.closest("[data-forget-title]")) {
         const title = view.querySelector("h1")?.textContent || "this title";
         window.boshAdmin?.askFirst({
-          title: `Forget the 1 file of ${escapeText(title)} that can't play?`,
+          title: `Forget ${escapeText(title)}'s missing file?`,
           body: `<p>Nothing on disk is touched: Bosh only reads.</p>${missingFiles ? "" : "<p>1 file is in a folder the server can't reach: forget it only if it's gone for good.</p>"}<p>${escapeText(title)} leaves its library. If its files come back, they're scanned as new.</p>`,
           confirm: "Forget 1 file",
           onConfirm: () => say("Forgot 1 file.", alertRegion),

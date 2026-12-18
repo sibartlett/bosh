@@ -449,7 +449,11 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       )}
       {forgettingMissing && (
         <AskFirst
-          title={t("libraries.held.forgetTitle", { files: missing, name: library.name })}
+          title={t("libraries.held.forgetTitle", {
+            count: folder.missing,
+            shown: count(folder.missing),
+            name: library.name,
+          })}
           confirm={t("libraries.forget.confirm", { files: missing })}
           busy={forgetMissing.isPending && t("libraries.forget.forgetting")}
           error={forgetMissing.error}
@@ -471,7 +475,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       )}
       {forgetting && (
         <AskFirst
-          title={t("libraries.forget.title", { files, name: library.name })}
+          title={t("libraries.forget.title", { count: folder.files, shown: count(folder.files), name: library.name })}
           confirm={t("libraries.forget.confirm", { files })}
           busy={forget.isPending && t("libraries.forget.forgetting")}
           error={forget.error}

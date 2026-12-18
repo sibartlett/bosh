@@ -49,7 +49,11 @@ export function ForgetFiles(props: {
   });
   return (
     <AskFirst
-      title={t("forget.title", { files, title: props.title })}
+      title={t(missing === 0 ? "forget.titleOffline" : offline === 0 ? "forget.titleMissing" : "forget.titleMixed", {
+        count: total,
+        shown: count(total),
+        title: props.title,
+      })}
       confirm={t("forget.confirm", { files })}
       busy={forget.isPending && t("forget.forgetting")}
       error={forget.error}
