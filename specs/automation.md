@@ -142,7 +142,7 @@ AUTO-7. Nothing in the server depends on automation:
 
 | Method | Path | What |
 |---|---|---|
-| `GET` | `/api/v1/wanted` | Wants: the profile's own, everyone's for administrators (`all=true`), or every want of a work the profile sees (`work`, a movie, show or season); filtered by `state`, `reason` and `library`; at most `limit` (1 to 1,000, 200 unless asked), with `more` when there were more |
+| `GET` | `/api/v1/wanted` | Wants: the profile's own, everyone's for administrators (`all=true`), or every want of a work the profile sees (`work`, a movie, show or season; of recordings' wants, a member's own alone); filtered by `state`, `reason` and `library`; at most `limit` (1 to 1,000, 200 unless asked), with `more` when there were more |
 | `GET` | `/api/v1/calendar?from=&to=` | Calendar entries in a range (at most 92 days), the profile's or, for administrators, `all=true` |
 | `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |

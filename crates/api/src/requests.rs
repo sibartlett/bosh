@@ -368,6 +368,7 @@ pub(crate) async fn wanted(
         library: query.library,
         access,
         limit: limit + 1,
+        recordings_of: (!viewer.admin).then_some(viewer.profile),
     };
     let mut wants = match state.catalog.wants(&filter).await {
         Ok(wants) => wants,

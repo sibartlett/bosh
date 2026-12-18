@@ -248,6 +248,9 @@ pub struct WantsFilter {
     pub library: Option<Uuid>,
     /// Only those whose work `access` sees.
     pub access: crate::Access,
+    /// Of recordings' wants, only this profile's: a member sees no one
+    /// else's recordings (automation.md#security).
+    pub recordings_of: Option<Uuid>,
     pub limit: u32,
 }
 
@@ -871,6 +874,7 @@ impl Catalog {
                  AND (?3 IS NULL OR d.state = ?3)
                  AND (?4 IS NULL OR d.reason = ?4)
                  AND (?5 IS NULL OR d.library_id = ?5)
+                 AND (?9 IS NULL OR d.reason != 'recording' OR d.by_profile = ?9)
                  AND (?6 IS NULL OR d.library_id IN (SELECT unhex(value) FROM json_each(?6)))
                  AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -888,7 +892,8 @@ impl Catalog {
             filter.library,
             libraries,
             rules,
-            limit
+            limit,
+            filter.recordings_of
         )
         .fetch_all(self.db.read())
         .await?;

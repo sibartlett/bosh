@@ -45,6 +45,7 @@ impl Auth for Signed {
 
 struct Server {
     _dir: tempfile::TempDir,
+    db: db::Db,
     fake: FakeServarr,
     api: Api,
     jobs: jobs::Jobs,
@@ -92,10 +93,11 @@ async fn server() -> Server {
         automation::Timings::default(),
     );
     let signed = Arc::new(Mutex::new(Some(OWNER)));
-    let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(signed.clone())))
-        .with_hooks(hooks)
-        .with_automation(automation);
-    Server { _dir: dir, fake, api, jobs, signed }
+    let api =
+        Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(signed.clone())))
+            .with_hooks(hooks)
+            .with_automation(automation);
+    Server { _dir: dir, db, fake, api, jobs, signed }
 }
 
 /// The owner's account with its main profile and another; a member's with
@@ -409,4 +411,28 @@ async fn a_want_s_changes_are_told_to_who_asked_and_administrators() {
     assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
     let told = told_until(&mut members, "event: want_changed\n").await;
     assert!(told.contains(&format!(r#""work":"{HEAT}""#)), "{told}");
+}
+
+#[tokio::test]
+async fn a_member_sees_no_one_elses_recordings_among_a_works_wants() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO wants (id, work_id, reason, library_id, state, since, seq, by_profile)
+         VALUES (?1, ?2, 'recording', ?3, 'wanted', 0, 0, ?4)",
+    )
+    .bind(Uuid::from_u128(50))
+    .bind(HEAT)
+    .bind(FILMS)
+    .bind(OWNER.profile)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let uri = format!("/api/v1/wanted?work={HEAT}");
+    let owners = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(owners["wants"].as_array().unwrap().len(), 1);
+    s.sign_in(MEMBER);
+    let members = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(members["wants"], json!([]), "the owner's recording isn't the member's to see");
 }

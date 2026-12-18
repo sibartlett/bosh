@@ -241,6 +241,7 @@ impl Setup {
             library: None,
             access: Access::new(None, Vec::new()),
             limit: 1000,
+            recordings_of: None,
         };
         self.catalog.wants(&filter).await.unwrap()
     }
