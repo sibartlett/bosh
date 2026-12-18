@@ -210,8 +210,8 @@
     }
   },
   "apps": {
-    "line": "Everything signed in to your account that isn't a browser.",
-    "lineOwn": "Everything signed in as you that isn't a browser.",
+    "line": "This browser, and everything else signed in to your account.",
+    "lineOwn": "This browser, and everything else signed in as you.",
     "browser": "This browser",
     "browserLine": "What your other devices call it when they cast.",
     "browserName": "Name",

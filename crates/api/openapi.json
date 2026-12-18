@@ -270,7 +270,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Names one of the account's browsers, by its own id: its players are\nlisted by that name to the account's devices from now on, in place of\nits browser and system. Any of the account's profiles may.",
+        "summary": "Names one of the account's browsers, by its own id: its players are\nlisted by that name to the account's devices from now on, in place of\nits browser and system. Any of the account's profiles may. An account\nkeeps 64 names: past that, the browser named longest ago has its own\nagain.",
         "operationId": "name_browser",
         "parameters": [
           {
@@ -327,16 +327,6 @@
           },
           "404": {
             "description": "Not a browser's id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`too_many_browser_names`: the account named 64 browsers already",
             "content": {
               "application/json": {
                 "schema": {

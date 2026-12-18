@@ -1238,7 +1238,9 @@ The page also names this browser: the name the account gives it (1 to
 browser (`/api/v1/account/browsers/{id}`, by the browser's own device id),
 is what the account's devices list it by when casting
 ([web.md](web.md#casting-and-remote-control)). Any of the account's
-profiles may name it; an account names 64 browsers at most.
+profiles may name it; an account keeps 64 names at most, naming another
+giving the browser named longest ago back its own (a browser whose storage
+was cleared has a new id, and its old name is left behind).
 
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's

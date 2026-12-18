@@ -611,7 +611,7 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     target: { ...laptop, id: "t-self", name: "This one", state: { playing: "playing", work: "w1", title: "Heat" } },
   });
   expect(await menu.findByText("Playing in another tab")).toBeTruthy();
-  await user.click(menu.getByRole("button", { name: "Pause Heat on Playing in another tab" }));
+  await user.click(menu.getByRole("button", { name: "Pause Heat on another tab" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-self", command: { type: "pause" } });
 });
 

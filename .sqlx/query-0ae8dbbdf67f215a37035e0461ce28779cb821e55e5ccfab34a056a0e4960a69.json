@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO browser_names (account_id, id, name, named) VALUES (?1, ?2, ?3, ?4)\n                     ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, named = excluded.named",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "0ae8dbbdf67f215a37035e0461ce28779cb821e55e5ccfab34a056a0e4960a69"
+}

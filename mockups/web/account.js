@@ -143,7 +143,7 @@
 
   // Apps and devices is every profile's: the main profile's lists the
   // account's, another profile's its own, in its You group.
-  const appsItem = ["apps", "Apps and devices", "Jellyfin apps and app passwords."];
+  const appsItem = ["apps", "Apps and devices", "This browser's name, Jellyfin apps and app passwords."];
   const sections = [
     [
       "You",
@@ -492,8 +492,12 @@
     ];
     const row = (x) =>
       `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === "tool" ? "chip" : x.kind === "password" ? "key" : x.kind === "jellyfin" ? "tv" : "phone")}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || "Simon")} · ${esc(x.scopes)}</small><small>${x.kind === "jellyfin" ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small>${x.addr ? `<small>${PL().line(x.addr)}</small>` : ""}</span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
-    return `${head("Apps and devices", isMain() ? "Everything signed in to your account that isn't a browser." : "Everything signed in as you that isn't a browser.")}
+    // This browser's name, as the account's other devices list it when casting: empty for its own.
+    const browser = `<section class="pb-section" aria-labelledby="ad-browser-h"><div class="pb-head"><h2 id="ad-browser-h">This browser</h2></div><p class="area-sub">What your other devices call it when they cast.</p>
+        <div class="field"><label for="ad-browser-name">Name</label><input id="ad-browser-name" value="${esc(S.browserName || "")}" placeholder="Safari on Mac" maxlength="64" autocomplete="off"></div></section>`;
+    return `${head("Apps and devices", isMain() ? "This browser, and everything else signed in to your account." : "This browser, and everything else signed in as you.")}
       ${S.newPassword ? newPasswordShown() : ""}
+      ${browser}
       ${groups
         .map(([k, t, line]) => {
           const items = S.apps.filter((x) => x.kind === k && (isMain() || x.profile === mock.profile.id));
@@ -703,6 +707,11 @@
   document.addEventListener("change", (e) => {
     const t = e.target;
     if (!t.closest(".account-page")) return;
+    if (t.id === "ad-browser-name") {
+      S.browserName = t.value.trim();
+      A.say(S.browserName ? `This browser is now ${S.browserName}.` : "This browser has its own name again.");
+      return;
+    }
     const pr = prefsOf(mock.profile.id);
     if (t.id === "ap-name") {
       if (!t.value.trim()) {

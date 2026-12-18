@@ -1,8 +1,9 @@
 // Account → Apps and devices (specs/accounts.md#apps-and-devices,
 // mockups/web/account.js): this browser's name, which the account's other
 // devices list it by when casting (specs/web.md#casting-and-remote-control),
-// and what's signed in to the account that isn't a browser. Jellyfin apps, with how each signed in, and app passwords, each
-// ended on its own after asking; New app password names one and shows it
+// and what's signed in to the account that isn't a browser. Jellyfin apps,
+// with how each signed in, and app passwords, each ended on its own after
+// asking; New app password names one and shows it
 // once, with where to type it. The account's main profile sees the
 // account's; another profile, its own. App grants and tool tokens join as
 // they come.

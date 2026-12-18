@@ -358,9 +358,6 @@ pub enum Clash {
     /// A profile has at most [`app_passwords::APP_PASSWORDS_AT_MOST`] app
     /// passwords.
     TooManyAppPasswords,
-    /// An account names at most [`browser_names::BROWSER_NAMES_AT_MOST`]
-    /// browsers.
-    TooManyBrowserNames,
     /// The account has a link through this provider already.
     AlreadyLinked,
     /// The account has no link through this provider.

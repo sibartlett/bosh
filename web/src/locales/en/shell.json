@@ -54,6 +54,7 @@
     },
     "player": "Player",
     "anotherTab": "Playing in another tab",
+    "anotherTabName": "another tab",
     "used": "Used {{when}}",
     "more": "More",
     "moreLine_one": "{{count, number}} browser not used today",

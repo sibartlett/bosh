@@ -819,7 +819,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   browser's name is the one the account gave it under Account, kept by
   the server per account and device (`PUT /api/v1/account/browsers/{id}`,
   `{name}`, 1 to 64 characters, null or empty for its own; 64 named
-  browsers at most, `too_many_browser_names`; `GET` reads it), and
+  browsers at most, naming another giving the one named longest ago its own again; `GET` reads it), and
   listed at once wherever it's open; else its browser and system. A
   tab's own id is never listed or reached.
 - **Switching profile**: when the socket's session switches profile (seen

@@ -718,9 +718,6 @@ pub enum Change {
 #[derive(Clone)]
 pub struct Targets {
     registered: Arc<Mutex<Registered>>,
-    /// Browsers' names, given by the person, while a tab of theirs is
-    /// registered.
-    names: Arc<Mutex<HashMap<Uuid, String>>>,
     changes: broadcast::Sender<Change>,
 }
 
@@ -730,6 +727,11 @@ pub struct Targets {
 struct Registered {
     all: HashMap<Uuid, Arc<dyn Target>>,
     tabs: HashMap<Uuid, Vec<Uuid>>,
+    /// Browsers' names, given by the person, while a tab of theirs is
+    /// registered.
+    names: HashMap<Uuid, String>,
+    /// Goes up with every naming ([`Targets::name_browser`]).
+    named: u64,
 }
 
 impl Registered {
@@ -783,15 +785,7 @@ impl Default for Targets {
 
 impl Targets {
     pub fn new() -> Self {
-        Self {
-            registered: Arc::new(Mutex::new(Registered::default())),
-            names: Arc::new(Mutex::new(HashMap::new())),
-            changes: broadcast::Sender::new(CHANGES_KEPT),
-        }
-    }
-
-    fn names(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, String>> {
-        self.names.lock().unwrap_or_else(PoisonError::into_inner)
+        Self { registered: Arc::new(Mutex::new(Registered::default())), changes: broadcast::Sender::new(CHANGES_KEPT) }
     }
 
     fn registered(&self) -> std::sync::MutexGuard<'_, Registered> {
@@ -809,15 +803,37 @@ impl Targets {
     /// own with `None`, while a tab of it is registered: listeners are
     /// told.
     pub fn name_browser(&self, browser: Uuid, name: Option<String>) {
-        let registered = self.registered().tabs.contains_key(&browser);
-        {
-            let mut names = self.names();
-            match name.filter(|_| registered) {
-                Some(name) => names.insert(browser, name),
-                None => names.remove(&browser),
-            };
+        self.name_browser_since(browser, name, None);
+    }
+
+    /// How many times a browser was named so far: give it to
+    /// [`Targets::name_browser_since`] with a name read after.
+    pub fn naming(&self) -> u64 {
+        self.registered().named
+    }
+
+    /// Names `browser` as [`Targets::name_browser`] does, with a name read
+    /// when [`Targets::naming`] was `naming`; unless the person named a
+    /// browser since, when the name they gave stands. Doesn't count as a
+    /// naming itself.
+    pub fn name_browser_since(&self, browser: Uuid, name: Option<String>, naming: Option<u64>) {
+        let mut registered = self.registered();
+        match naming {
+            // Named since: that name stands.
+            Some(n) if n != registered.named => return,
+            Some(_) => {}
+            None => registered.named += 1,
         }
-        if registered {
+        let present = registered.tabs.contains_key(&browser);
+        let name = name.filter(|_| present);
+        if registered.names.get(&browser) == name.as_ref() {
+            return;
+        }
+        match name {
+            Some(name) => registered.names.insert(browser, name),
+            None => registered.names.remove(&browser),
+        };
+        if present {
             let _ = self.changes.send(Change::Changed(browser));
         }
     }
@@ -899,13 +915,13 @@ impl Targets {
     }
 
     /// Of a browser's tabs, the one `who` is shown and whose commands it
-    /// takes: one `who` reaches first, then one that plays, then the one
-    /// focused last.
+    /// takes: one `who` reaches first, then one that plays (playing before
+    /// paused), then the one focused last.
     fn chosen_tab<'a>(tabs: &'a [Arc<dyn Target>], who: &Who) -> Option<&'a Arc<dyn Target>> {
         tabs.iter()
             .filter_map(|t| match t.reach(who) {
                 Reach::Never => None,
-                reach => Some((reach == Reach::Yes, t.state().playing != Playing::Idle, t.focused(), t)),
+                reach => Some((reach == Reach::Yes, plays_rank(t.state().playing), t.focused(), t)),
             })
             .max_by_key(|(reaches, plays, focused, _)| (*reaches, *plays, *focused))
             .map(|(.., t)| t)
@@ -914,14 +930,18 @@ impl Targets {
     /// `id` as `who` sees it, from what it resolved to: a browser's, from
     /// its tab chosen, with its tabs' latest use and its name.
     fn listed_of(&self, id: Uuid, resolved: &Resolved, who: &Who) -> Option<Listed> {
+        let name = match resolved {
+            Resolved::Browser(_) => self.registered().names.get(&id).cloned(),
+            Resolved::One(_) => None,
+        };
         let tabs = match resolved {
             Resolved::One(target) => return Self::listed(id, target.as_ref(), who),
             Resolved::Browser(tabs) => tabs,
         };
         let mut listed = Self::listed(id, Self::chosen_tab(tabs, who)?.as_ref(), who)?;
         listed.used = tabs.iter().filter_map(|t| t.used()).max();
-        if let Some(name) = self.names().get(&id) {
-            listed.description.name.clone_from(name);
+        if let Some(name) = name {
+            listed.description.name = name;
         }
         Some(listed)
     }
@@ -996,6 +1016,16 @@ impl Targets {
     }
 }
 
+/// How much a tab plays, for which of a browser's tabs is chosen: playing
+/// before paused or starting, before idle.
+fn plays_rank(playing: Playing) -> u8 {
+    match playing {
+        Playing::Playing | Playing::Buffering => 2,
+        Playing::Paused | Playing::Starting => 1,
+        Playing::Idle => 0,
+    }
+}
+
 /// What an id names: a target, or a browser's tabs.
 enum Resolved {
     One(Arc<dyn Target>),
@@ -1024,18 +1054,18 @@ impl Registration {
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        let left = {
-            let mut registered = self.targets.registered();
-            if !registered.all.get(&self.id).is_some_and(|t| Arc::ptr_eq(t, &self.target)) {
-                return;
-            }
-            registered.remove(self.id).unwrap_or(false)
-        };
+        // Told while it's held, so a tab of the same browser that comes
+        // meanwhile is told after.
+        let mut registered = self.targets.registered();
+        if !registered.all.get(&self.id).is_some_and(|t| Arc::ptr_eq(t, &self.target)) {
+            return;
+        }
+        let left = registered.remove(self.id).unwrap_or(false);
         // A tab that goes changes its browser, until its last goes.
         let change = match self.target.browser() {
             Some(browser) if left => Change::Changed(browser),
             Some(browser) => {
-                self.targets.names().remove(&browser);
+                registered.names.remove(&browser);
                 Change::Gone(browser)
             }
             None => Change::Gone(self.id),
@@ -1214,7 +1244,7 @@ mod tests {
     struct Tab {
         fake: Arc<Fake>,
         browser: Uuid,
-        playing: bool,
+        playing: Playing,
         focused: u64,
         used: Option<i64>,
     }
@@ -1224,7 +1254,10 @@ mod tests {
             self.fake.describe()
         }
         fn state(&self) -> TargetState {
-            if self.playing { self.fake.state() } else { TargetState::default() }
+            match self.playing {
+                Playing::Idle => TargetState::default(),
+                playing => TargetState { playing, ..self.fake.state() },
+            }
         }
         fn reach(&self, who: &Who) -> Reach {
             self.fake.reach(who)
@@ -1244,6 +1277,10 @@ mod tests {
     }
 
     fn tab(owner: Who, browser: u128, playing: bool, focused: u64) -> (Arc<Tab>, Arc<Fake>) {
+        tab_in(owner, browser, if playing { Playing::Playing } else { Playing::Idle }, focused)
+    }
+
+    fn tab_in(owner: Who, browser: u128, playing: Playing, focused: u64) -> (Arc<Tab>, Arc<Fake>) {
         let fake = fake(owner, "Safari on Mac");
         let tab = Arc::new(Tab {
             fake: fake.clone(),
@@ -1312,6 +1349,38 @@ mod tests {
         assert_eq!(sams_got.got.lock().unwrap().len(), 1);
         assert!(child_got.got.lock().unwrap().is_empty());
         assert!(targets.list(&ALEX).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_browsers_tab_playing_comes_before_one_paused_focused_later() {
+        let targets = Targets::new();
+        let browser = Uuid::from_u128(50);
+        let (paused, paused_got) = tab_in(SAM, 50, Playing::Paused, 9);
+        let (playing, playing_got) = tab_in(SAM, 50, Playing::Playing, 1);
+        let _a = targets.add(Uuid::from_u128(10), paused);
+        let _b = targets.add(Uuid::from_u128(11), playing);
+        assert_eq!(targets.find(&SAM, browser).unwrap().state.playing, Playing::Playing);
+        targets.send(&SAM, browser, Command::Pause).await.unwrap();
+        assert_eq!(playing_got.got.lock().unwrap().len(), 1);
+        assert!(paused_got.got.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_name_read_before_the_person_named_the_browser_doesnt_undo_it() {
+        let targets = Targets::new();
+        let browser = Uuid::from_u128(50);
+        let (one, _) = tab(SAM, 50, false, 1);
+        let _a = targets.add(Uuid::from_u128(10), one);
+
+        let naming = targets.naming();
+        targets.name_browser(browser, Some("Studio".into()));
+        targets.name_browser_since(browser, None, Some(naming));
+        assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Studio", "the newer name stands");
+
+        let naming = targets.naming();
+        targets.name_browser_since(browser, Some("Den".into()), Some(naming));
+        assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Den");
+        assert_eq!(targets.naming(), naming, "giving a name read earlier isn't a naming");
     }
 
     #[test]

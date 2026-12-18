@@ -487,6 +487,8 @@ struct SocketPlayer {
     focused: AtomicU64,
     /// When its browser was last used, in milliseconds since 1970.
     used: AtomicI64,
+    /// When remotes were last told of its use, likewise.
+    used_told: AtomicI64,
 }
 
 impl SocketPlayer {
@@ -554,8 +556,10 @@ impl SocketPlayer {
     /// Its browser was used now; whether that moved enough to say.
     fn use_now(&self) -> bool {
         let now = self.context.now_ms();
-        let was = self.used.swap(now, Ordering::Relaxed);
-        now - was >= USED_TOLD_EVERY
+        self.used.store(now, Ordering::Relaxed);
+        let told = self.used_told.load(Ordering::Relaxed);
+        now - told >= USED_TOLD_EVERY
+            && self.used_told.compare_exchange(told, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
     }
 
     /// The player answered command `id`.
@@ -1210,7 +1214,12 @@ impl Remote {
                             system: code(system).as_deref().and_then(System::of),
                             can,
                             used,
-                            named: if self.player.is_none() { self.browser_name(device).await } else { None },
+                            named: if self.player.is_none() {
+                                let naming = self.state.targets.naming();
+                                Some((self.browser_name(device).await, naming))
+                            } else {
+                                None
+                            },
                         };
                         self.hello(hello, commands)
                     }
@@ -1363,6 +1372,7 @@ impl Remote {
             browser: browser_id(self.who.account, hello.device),
             focused: AtomicU64::new(0),
             used: AtomicI64::new(hello.used),
+            used_told: AtomicI64::new(hello.used),
         });
         let targets = &self.state.targets;
         let registration = if hello.tab.is_some() {
@@ -1372,8 +1382,8 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        if hello.named.is_some() {
-            targets.name_browser(player.browser, hello.named);
+        if let Some((named, naming)) = hello.named {
+            targets.name_browser_since(player.browser, named, Some(naming));
         }
         let id = player.browser;
         self.player = Some((registration, player));
@@ -1456,7 +1466,9 @@ pub(crate) async fn browser_name(
 
 /// Names one of the account's browsers, by its own id: its players are
 /// listed by that name to the account's devices from now on, in place of
-/// its browser and system. Any of the account's profiles may.
+/// its browser and system. Any of the account's profiles may. An account
+/// keeps 64 names: past that, the browser named longest ago has its own
+/// again.
 #[utoipa::path(
     put,
     path = "/account/browsers/{id}",
@@ -1469,7 +1481,6 @@ pub(crate) async fn browser_name(
         (status = 400, description = "The body isn't a name", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "Not a browser's id", body = ApiError),
-        (status = 409, description = "`too_many_browser_names`: the account named 64 browsers already", body = ApiError),
         (status = 422, description = "The name is over 64 characters, or has unprintable ones", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -1505,8 +1516,9 @@ struct Hello {
     /// When its browser was last used, in milliseconds since 1970; 0 for
     /// unknown.
     used: i64,
-    /// The name the account gave its browser, if it gave one.
-    named: Option<String>,
+    /// The name the account gave its browser, if it gave one, as read when
+    /// [`targets::Targets::naming`] was the number beside.
+    named: Option<(Option<String>, u64)>,
 }
 
 /// A browser's id, which its tabs are listed and reached by: the same for
@@ -1720,6 +1732,7 @@ mod tests {
             browser: Uuid::from_u128(9),
             focused: AtomicU64::new(0),
             used: AtomicI64::new(0),
+            used_told: AtomicI64::new(0),
         };
         (Arc::new(player), for_me, clock)
     }

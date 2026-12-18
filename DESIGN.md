@@ -3330,11 +3330,17 @@ replaced.
 
 ### Apps and devices
 
-Account → Apps and devices (`index.html#account/apps`): everything signed
-in that isn't a browser. The account's main profile lists the account's,
-in **Your account**; another profile lists its own, in **You**, with a
-line saying so ("Everything signed in as you that isn't a browser.").
-Sessions' rows, grouped, at the list's measure (52rem).
+Account → Apps and devices (`index.html#account/apps`): this browser's
+name, then everything signed in that isn't a browser. The account's main
+profile lists the account's, in **Your account**; another profile lists
+its own, in **You**, with a line saying so ("This browser, and everything
+else signed in as you."). Sessions' rows, grouped, at the list's measure
+(52rem).
+
+- **This browser**: a section as Settings' are (its heading with the
+  "Saved" mark), a line ("What your other devices call it when they
+  cast.") and a Name field, its placeholder the browser's own name
+  ("Safari on Mac"), saved as it's left; emptied, it has its own again.
 
 - **Groups**: **Jellyfin apps**, then **App passwords**; each a
   `text-subheading` heading with its count beside it, `muted` and

@@ -81,9 +81,9 @@ function usedNow() {
   }
 }
 
-/** Whether this tab is in front: shown, and its window focused. */
+/** Whether this tab is in front: shown, its window focused or not. */
 function inFront(): boolean {
-  return globalThis.document?.visibilityState === "visible" && (globalThis.document?.hasFocus?.() ?? true);
+  return globalThis.document?.visibilityState === "visible";
 }
 
 let tab: string | null = null;
@@ -471,6 +471,12 @@ export function startRemote(given: Handlers): () => void {
   return () => {
     globalThis.removeEventListener?.("focus", onFront);
     globalThis.document?.removeEventListener?.("visibilitychange", onFront);
+    // Signed out: when this browser was used is no other account's to say.
+    try {
+      localStorage.removeItem(USED_KEY);
+    } catch {
+      // Nothing kept.
+    }
     wanted = false;
     handlers = null;
     clearTimeout(reconnect);
@@ -524,8 +530,9 @@ export function reportState(given: TargetState) {
   const was = state.playing;
   state = given;
   if (given.playing !== "idle") usedNow();
-  // Whether another tab plays and this one doesn't may have changed.
-  if ((was === "idle") !== (given.playing === "idle")) update({ elsewhere: playingElsewhere() });
+  // Started or stopped here: this browser's row is this tab's until the
+  // server lists it again, so nothing is said to play elsewhere meanwhile.
+  if ((was === "idle") !== (given.playing === "idle")) update({ elsewhere: null });
   if (!remote.self) return;
   // A switch of profile not yet taken up: idle, as said there.
   const next: TargetState = hushes > 0 ? { playing: "idle" } : given;

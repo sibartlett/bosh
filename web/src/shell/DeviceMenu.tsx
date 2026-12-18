@@ -43,7 +43,7 @@ export const IDLE_AFTER = 24 * 60 * 60 * 1000;
  */
 function kindOf(target: Target): string {
   if (target.kind === "player" && (target.browser || target.system) && target.used_at) {
-    return t("shell:devices.used", { when: ago(Date.parse(target.used_at)) });
+    return t("shell:devices.used", { when: ago(usedAt(target)) });
   }
   if (target.kind === "jellyfin_app" && target.app) return target.app;
   const kind = `shell:devices.kinds.${target.kind}`;
@@ -79,6 +79,12 @@ export function playingLine(target: Target): string | null {
   }
 }
 
+/** When a target was last used, by the server's clock, never after now on this one's; now where it doesn't say. */
+function usedAt(target: Target, now = Date.now()): number {
+  const used = target.used_at ? Date.parse(target.used_at) : NaN;
+  return Number.isNaN(used) ? now : Math.min(used, now);
+}
+
 /** Whether a target plays, as far as this profile may see. */
 function plays(target: Target): boolean {
   return target.reachable && target.state.playing !== "idle";
@@ -95,7 +101,7 @@ export function ordered(
   chosen: string | null,
   now = Date.now(),
 ): { first: Target[]; more: Target[] } {
-  const used = (t: Target) => (t.used_at ? Date.parse(t.used_at) : now);
+  const used = (t: Target) => usedAt(t, now);
   const idle = (t: Target) => t.kind === "player" && now - used(t) > IDLE_AFTER;
   const lately = targets
     .filter((t) => plays(t) || t.id === chosen || (t.kind === "player" && !idle(t)))
@@ -350,11 +356,10 @@ function ElsewhereRow({ target }: { target: Target }) {
   const [problem, setProblem] = useState("");
   const line = playingLine(target);
   if (!line) return null;
-  const name = t("devices.anotherTab");
   return (
     <div className="flex min-h-[54px] items-center gap-1.5 px-2 pl-[54px]">
       <p className="min-w-0 flex-1 text-base">
-        <span className="block truncate">{name}</span>
+        <span className="block truncate">{t("devices.anotherTab")}</span>
         <small className="block truncate text-xs text-muted">{line}</small>
         {problem && (
           <small role="alert" className="block text-xs text-danger">
@@ -362,7 +367,7 @@ function ElsewhereRow({ target }: { target: Target }) {
           </small>
         )}
       </p>
-      <PlayControls target={target} name={name} onProblem={setProblem} />
+      <PlayControls target={target} name={t("devices.anotherTabName")} onProblem={setProblem} />
     </div>
   );
 }

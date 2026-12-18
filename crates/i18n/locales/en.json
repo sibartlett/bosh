@@ -773,8 +773,7 @@
     }
   },
   "apps": {
-    "tooManyAppPasswords": "A profile can have at most {{most}} app passwords. End one you no longer use first.",
-    "tooManyBrowserNames": "An account can name at most {{most}} browsers. Give one back its own name first."
+    "tooManyAppPasswords": "A profile can have at most {{most}} app passwords. End one you no longer use first."
   },
   "quickConnect": {
     "notACode": "Send the code the app shows.",
