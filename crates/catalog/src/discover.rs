@@ -51,7 +51,7 @@ const COMING_DAYS: i64 = 90;
 /// still sees.
 const FINISHED_LOOKED_AT: i64 = 10;
 /// How many of the most common genres are looked at for the two shown:
-/// the most common, and the next four for the second.
+/// the most common, and the rest for the second.
 const GENRES_LOOKED_AT: i64 = 5;
 
 /// TMDB's lists, as fetched for the day.
@@ -321,11 +321,10 @@ async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
     let Some((first, _)) = genres.next() else { return Ok(Vec::new()) };
     let rest: Vec<(String, i64)> = genres.collect();
     let overlaps = genre_overlaps(tx, &first).await?;
-    let at_least = i64::try_from(DISCOVER_ROW_AT_LEAST).unwrap_or(i64::MAX);
     // `min_by_key` keeps the first of equals: the more common.
     let second = rest
         .iter()
-        .filter(|(_, works)| *works >= at_least)
+        .filter(|(_, works)| usize::try_from(*works).is_ok_and(|works| works >= DISCOVER_ROW_AT_LEAST))
         .min_by_key(|(genre, _)| overlaps.get(genre).copied().unwrap_or(0))
         .or(rest.first())
         .map(|(genre, _)| genre.clone());
@@ -527,27 +526,26 @@ impl Catalog {
         let mut shown: Vec<DiscoverRow> = Vec::new();
         for Pending { kind, name, work, candidates } in rows {
             let mut once = HashSet::new();
-            let kept: Vec<(Candidate, DiscoverEntry)> = candidates
+            let mut kept: Vec<(Candidate, DiscoverEntry)> = candidates
                 .into_iter()
                 .filter(|c| once.insert(c.clone()))
-                .filter_map(|c| {
-                    let entry = match &c {
-                        Candidate::Work(id) => seen.contains(id).then_some(DiscoverEntry::Work(*id)),
-                        Candidate::Title(kind, tmdb) => {
-                            not_here.get(&(kind.clone(), tmdb.clone())).cloned().map(DiscoverEntry::NotHere)
-                        }
-                    };
-                    entry.map(|e| (c, e))
+                .filter_map(|c| match c {
+                    Candidate::Work(id) => seen.contains(&id).then_some((c, DiscoverEntry::Work(id))),
+                    Candidate::Title(kind, tmdb) => {
+                        let key = (kind, tmdb);
+                        let title = not_here.get(&key).cloned()?;
+                        Some((Candidate::Title(key.0, key.1), DiscoverEntry::NotHere(title)))
+                    }
                 })
                 .take(DISCOVER_ROW_AT_MOST)
                 .collect();
             if kept.len() < DISCOVER_ROW_AT_LEAST {
                 continue;
             }
-            let (fresh, repeats): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(c, _)| !led.contains(c));
-            let ordered: Vec<_> = fresh.into_iter().chain(repeats).collect();
-            led.extend(ordered.iter().take(DISCOVER_ROW_AT_LEAST).map(|(c, _)| c.clone()));
-            let entries = ordered.into_iter().map(|(_, e)| e).collect();
+            // Stable: those not led with above first, each in the row's order.
+            kept.sort_by_key(|(c, _)| led.contains(c));
+            led.extend(kept.iter().take(DISCOVER_ROW_AT_LEAST).map(|(c, _)| c.clone()));
+            let entries = kept.into_iter().map(|(_, e)| e).collect();
             shown.push(DiscoverRow { kind, name, work, entries });
         }
         Ok(if shown.len() >= DISCOVER_ROWS_AT_LEAST { shown } else { Vec::new() })

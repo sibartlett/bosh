@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use Bind::{Id, Int, Text};
+use Bind::{Id, Int, MaybeInt, Real, Text};
 use catalog::{
     Access, Catalog, DISCOVER_EVERY_MS, DiscoverEntry, DiscoverKind, DiscoverLists, DiscoverRow, Fetched, NewTitle,
 };
@@ -90,6 +90,8 @@ impl Fixture {
                 Bind::Id(id) => query.bind(**id),
                 Bind::Text(text) => query.bind((*text).to_owned()),
                 Bind::Int(n) => query.bind(*n),
+                Bind::Real(n) => query.bind(*n),
+                Bind::MaybeInt(n) => query.bind(*n),
             };
         }
         query.execute(&mut *tx).await.unwrap();
@@ -111,22 +113,13 @@ impl Fixture {
         let name = format!("Film {n}");
         let date = format!("20{:02}-01-01", n % 100);
         let (score, votes) = rating.unzip();
-        let mut tx = self.db.write().await.unwrap();
-        sqlx::query(
+        self.exec(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, date, year, origin, seq,
                                 audience_rating, audience_votes, added)
              VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, ?4, ?5, ?6)",
+            &[Id(&id), Text(&name), Text(&date), Real(score), MaybeInt(votes), Int(self.now_ms())],
         )
-        .bind(id)
-        .bind(&name)
-        .bind(&date)
-        .bind(score)
-        .bind(votes)
-        .bind(self.now_ms())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
+        .await;
         self.exec(
             "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added_seq)
              VALUES (?1, ?2, ?2, 'movie', 1, 1, (SELECT value + 1 FROM catalog_seq WHERE id = 1))",
@@ -180,6 +173,10 @@ enum Bind<'a> {
     Id(&'a Uuid),
     Text(&'a str),
     Int(i64),
+    /// A number, or NULL.
+    Real(Option<f64>),
+    /// A whole number, or NULL.
+    MaybeInt(Option<i64>),
 }
 
 fn kinds(rows: &[DiscoverRow]) -> Vec<DiscoverKind> {

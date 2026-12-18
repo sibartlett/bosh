@@ -91,9 +91,7 @@ export function useReasonWords() {
       "fulfiller.quality_profile_gone",
       "fulfiller.errors",
     ];
-    // Before the service that answered was named, its reason named none.
-    const unnamed = said.key === "fulfiller.not_the_service" && !said.values.found;
-    const key = unnamed ? "fulfiller.not_as_the_service" : known.includes(said.key) ? said.key : "other";
+    const key = known.includes(said.key) ? said.key : "other";
     return t(`automation.reasons.${key.replace("fulfiller.", "") as "other"}`, {
       ...said.values,
       name,

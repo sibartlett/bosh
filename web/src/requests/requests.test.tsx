@@ -366,8 +366,6 @@ test("a test that reaches another service names it, and one that can't tell says
   const failures = [
     { reason: "fulfiller.not_the_service", reason_values: { found: "Sonarr" } },
     { reason: "fulfiller.not_as_the_service" },
-    // As kept before the service that answered was named.
-    { reason: "fulfiller.not_the_service", reason_values: { service: "Radarr" } },
   ];
   let attempt = 0;
   signedIn({
@@ -385,9 +383,6 @@ test("a test that reaches another service names it, and one that can't tell says
   const unnamed =
     "Something answered at that address, but not as Radarr would. Check the address, including any URL base.";
   await userEvent.click(screen.getByRole("button", { name: "Test" }));
-  expect(await screen.findByText(unnamed)).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Test" }));
-  await waitFor(() => expect(attempt).toBe(3));
   expect(await screen.findByText(unnamed)).toBeTruthy();
 });
 
