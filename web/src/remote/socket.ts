@@ -53,14 +53,17 @@ export const reportEvery = 250;
 const CHOSEN_KEY = "bosh.playsOn";
 /** Where the tab keeps its own id, so its player keeps its id as it reconnects. */
 const TAB_KEY = "bosh.tab";
-/** Where the browser keeps when it was last used (a tab focused, shown or playing), for all its tabs. */
+/**
+ * Where the browser keeps when it was last used (a tab focused, shown or
+ * playing), for all its tabs: the account's id, a space, and RFC 3339.
+ */
 const USED_KEY = "bosh.used";
 
-/** When this browser was last used, as kept: RFC 3339, or nothing. */
+/** When this browser was last used by the account signed in, as kept: RFC 3339, or nothing. */
 function usedAt(): string | undefined {
   try {
-    const kept = localStorage.getItem(USED_KEY);
-    return kept && !Number.isNaN(Date.parse(kept)) ? kept : undefined;
+    const [account, at] = (localStorage.getItem(USED_KEY) ?? "").split(" ");
+    return account === handlers?.account && at && !Number.isNaN(Date.parse(at)) ? at : undefined;
   } catch {
     return undefined;
   }
@@ -73,9 +76,10 @@ let usedSaid = 0;
 function usedNow() {
   const now = Date.now();
   if (now - usedSaid < 30_000) return;
+  if (!handlers) return;
   usedSaid = now;
   try {
-    localStorage.setItem(USED_KEY, new Date(now).toISOString());
+    localStorage.setItem(USED_KEY, `${handlers.account} ${new Date(now).toISOString()}`);
   } catch {
     // Not kept: the server knows it from this tab's focus.
   }
@@ -87,7 +91,7 @@ function inFront(focus = false): boolean {
   return doc?.visibilityState === "visible" && (!focus || (doc.hasFocus?.() ?? true));
 }
 
-/** Forgets when this browser was used: signed out, it's no other account's to say. */
+/** Forgets when this browser was used: signed out. */
 export function forgetUsed(): void {
   try {
     localStorage.removeItem(USED_KEY);
@@ -208,6 +212,8 @@ let reconnect: ReturnType<typeof setTimeout> | undefined;
 let handlers: Handlers | null = null;
 
 interface Handlers {
+  /** The account signed in: when the browser was used is kept for it alone. */
+  account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
   /** The server closed the socket for the sign-in. */
@@ -455,10 +461,7 @@ function open() {
     if (!wanted) return;
     // A sign-in that ended goes to sign-in. A duplicated tab's copy, whose
     // first socket took its place, connects again as a tab of its own.
-    if (event.code === SIGNED_OUT) {
-      forgetUsed();
-      handlers?.onSignedOut();
-    }
+    if (event.code === SIGNED_OUT) handlers?.onSignedOut();
     if (event.code === REPLACED) tabId(true);
     const wait = Math.min(reconnectAtMost, reconnectAfter * 2 ** attempts);
     attempts += 1;

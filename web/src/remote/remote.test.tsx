@@ -616,7 +616,8 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
 });
 
 test("a tab in front says so, and says when the browser was last used as it connects", async () => {
-  localStorage.setItem("bosh.used", "2026-12-01T10:00:00.000Z");
+  localStorage.setItem("bosh.used", "a 2026-12-01T10:00:00.000Z");
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const sockets = remoteSockets();
   signedIn();
   start("/works/w1");
@@ -630,5 +631,19 @@ test("a tab in front says so, and says when the browser was last used as it conn
   await new Promise((done) => setTimeout(done, 600));
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(2);
-  expect(Date.parse(localStorage.getItem("bosh.used")!)).toBeGreaterThan(Date.parse("2026-12-02"));
+  const [account, at] = localStorage.getItem("bosh.used")!.split(" ");
+  expect(account).toBe("a");
+  expect(Date.parse(at!)).toBeGreaterThan(Date.parse("2026-12-02"));
+});
+
+test("a tab only shown doesn't say it's in front as it connects, nor another account's last use", async () => {
+  localStorage.setItem("bosh.used", "b 2026-12-01T10:00:00.000Z");
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const sockets = remoteSockets();
+  signedIn();
+  start("/works/w1");
+  const socket = await connected(sockets);
+  await screen.findByRole("heading", { name: "Heat" });
+  expect(socket.sent.find((m) => m.type === "hello")?.used_at).toBeUndefined();
+  expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(0);
 });

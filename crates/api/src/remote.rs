@@ -1382,8 +1382,21 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        if let Some((named, naming)) = hello.named {
-            targets.name_browser_since(player.browser, named, Some(naming));
+        if let Some((named, naming)) = hello.named
+            && !targets.name_browser_since(player.browser, named, Some(naming))
+        {
+            // Named as it read it: read again, now its tab is there.
+            let (state, account, device, browser) =
+                (self.state.clone(), self.who.account, hello.device, player.browser);
+            tokio::spawn(async move {
+                for _ in 0..3 {
+                    let naming = state.targets.naming();
+                    let Ok(named) = state.accounts.browser_name(account, device).await else { return };
+                    if state.targets.name_browser_since(browser, named, Some(naming)) {
+                        return;
+                    }
+                }
+            });
         }
         let id = player.browser;
         self.player = Some((registration, player));
@@ -1499,6 +1512,10 @@ pub(crate) async fn name_browser(
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "remote.notABrowserName").into_response();
     };
+    // One naming at a time, so the names listed follow the stored ones in
+    // the order they were stored, evictions too.
+    static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _naming = NAMING.lock().await;
     match state.accounts.name_browser(viewer.account, id, body.name.as_deref()).await {
         Ok(named) => {
             for other in named.unnamed {

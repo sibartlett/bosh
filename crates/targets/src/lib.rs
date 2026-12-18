@@ -806,7 +806,7 @@ impl Targets {
     /// own with `None`, while a tab of it is registered: listeners are
     /// told.
     pub fn name_browser(&self, browser: Uuid, name: Option<String>) {
-        self.name_browser_since(browser, name, None);
+        let _ = self.name_browser_since(browser, name, None);
     }
 
     /// How many times a browser was named so far: give it to
@@ -817,14 +817,16 @@ impl Targets {
 
     /// Names `browser` as [`Targets::name_browser`] does, with a name read
     /// when [`Targets::naming`] was `naming`; unless the person named this
-    /// browser since, when the name they gave stands. Doesn't count as a
-    /// naming itself.
-    pub fn name_browser_since(&self, browser: Uuid, name: Option<String>, naming: Option<u64>) {
+    /// browser since (or, without a tab of it since, any browser), when
+    /// the name they gave stands: false, to read the name again. Doesn't
+    /// count as a naming itself.
+    pub fn name_browser_since(&self, browser: Uuid, name: Option<String>, naming: Option<u64>) -> bool {
         let mut registered = self.registered();
         let present = registered.tabs.contains_key(&browser);
         match naming {
-            // Named since: that name stands.
-            Some(n) if registered.named_at.get(&browser).is_some_and(|&at| at > n) => return,
+            // Named since: that name stands. Without a tab then, any naming
+            // since may have been its.
+            Some(n) if registered.named_at.get(&browser).map_or(registered.named != n, |&at| at > n) => return false,
             Some(_) => {}
             None => {
                 registered.named += 1;
@@ -836,7 +838,7 @@ impl Targets {
         }
         let name = name.filter(|_| present);
         if registered.names.get(&browser) == name.as_ref() {
-            return;
+            return true;
         }
         match name {
             Some(name) => registered.names.insert(browser, name),
@@ -845,6 +847,7 @@ impl Targets {
         if present {
             let _ = self.changes.send(Change::Changed(browser));
         }
+        true
     }
 
     /// Registers `target` under `id`, until the registration is dropped. A
@@ -1396,6 +1399,16 @@ mod tests {
             "another browser's naming is no matter"
         );
         assert_eq!(targets.naming(), naming + 1, "giving a name read earlier isn't a naming");
+
+        // Without a tab then, any naming since may have been its: read again.
+        let other = Uuid::from_u128(52);
+        let naming = targets.naming();
+        targets.name_browser(other, Some("Den".into()));
+        let (two, _) = tab(SAM, 52, false, 1);
+        let _b = targets.add(Uuid::from_u128(11), two);
+        assert!(!targets.name_browser_since(other, None, Some(naming)));
+        assert!(targets.name_browser_since(other, Some("Den".into()), Some(targets.naming())));
+        assert_eq!(targets.find(&SAM, other).unwrap().description.name, "Den");
     }
 
     #[test]
