@@ -170,6 +170,7 @@ h1 {
   border: 0;
 }
 .sidebar-content a[aria-current="page"] {
+  scroll-margin-block: 2rem;
   background: none;
   color: var(--sl-color-accent);
   text-decoration: underline;

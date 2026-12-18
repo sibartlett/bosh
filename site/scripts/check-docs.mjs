@@ -68,6 +68,14 @@ try {
     if (hash) assert(ids.get(pathname)?.has(decodeURIComponent(hash.slice(1))), link);
   }
 
+  // Opening a late guide must reveal the current link without losing the section in the article.
+  await page.goto(origin + "/docs/reference/keyboard-shortcuts/#live-tv");
+  await page.evaluate(() => document.fonts.ready);
+  for (const selector of ['.sidebar a[aria-current="page"]', "main #live-tv"]) {
+    const box = await page.locator(selector).boundingBox();
+    assert(box && box.y >= 0 && box.y + box.height <= page.viewportSize().height, selector);
+  }
+
   await page.goto(origin + "/docs/");
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
