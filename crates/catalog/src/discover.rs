@@ -429,7 +429,10 @@ impl Catalog {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let seen = self.sees_all(access, &works).await?;
+        // Seen, and still in a library: a library taken away leaves its
+        // works in the lists kept until they're next worked out.
+        let (seen, here) = tokio::try_join!(self.sees_all(access, &works), self.in_libraries(&works))?;
+        let seen: HashSet<Uuid> = seen.intersection(&here).copied().collect();
         let mut not_here: HashMap<(String, String), TitleNotHere> = HashMap::new();
         if beyond {
             let keys: Vec<(&str, &str)> = rows
@@ -490,6 +493,22 @@ impl Catalog {
             list.entries.push((candidate, row.date));
         }
         Ok(lists)
+    }
+
+    /// Those of `works` with a place in a library.
+    async fn in_libraries(&self, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids = crate::ids_json(works);
+        let here = sqlx::query_scalar!(
+            r#"SELECT DISTINCT v.work_id AS "id!: Uuid" FROM library_works v
+               WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(here.into_iter().collect())
     }
 
     /// Those of `works` `profile` has seen: a movie marked watched, a show

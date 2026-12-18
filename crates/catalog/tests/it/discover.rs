@@ -350,6 +350,16 @@ async fn the_lists_are_worked_out_daily_and_kept_while_tmdb_fails() {
 }
 
 #[tokio::test]
+async fn works_whose_library_went_leave_the_rows_at_once() {
+    let (f, films) = server().await;
+    assert!(!f.rows(&Access::everything(), true).await.is_empty());
+    f.exec("DELETE FROM library_works", &[]).await;
+    let rows = f.rows(&Access::everything(), true).await;
+    let works: Vec<String> = films.iter().map(ToString::to_string).collect();
+    assert!(rows.iter().flat_map(shown).all(|w| !works.contains(&w)), "{rows:?}");
+}
+
+#[tokio::test]
 async fn a_fresh_server_is_due() {
     let f = fixture().await;
     let due = f.catalog.discover_due().await.unwrap();
