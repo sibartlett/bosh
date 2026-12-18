@@ -1,12 +1,12 @@
 ---
 title: Install the Bosh server
-description: Run Bosh on the computer or NAS that can read your movies and shows.
+description: Run Bosh on a computer or NAS with access to your movies and shows.
 sidebar:
   order: 1
 ---
 
 :::caution[Before the first release]
-Bosh is still in development. These instructions use development builds.
+These instructions use development builds of Bosh.
 Start with a separate data folder and a few test files. To explore Bosh
 without installing anything, [try the demo](/demo/).
 :::
@@ -16,20 +16,22 @@ If someone already runs Bosh for you, ask for their server address and
 
 ## Choose an installation
 
-- [Docker](#docker) builds Bosh and includes FFmpeg on x86-64 and ARM64.
-- [Synology](#synology) uses Package Center on an Intel NAS running DSM 7 or later.
-- [Linux](#linux) runs Bosh directly on x86-64 or ARM64 with FFmpeg 8 or newer.
+- [Docker](#docker) on x86-64 or ARM64 Linux. The build includes FFmpeg.
+- [Synology](#synology) on an Intel NAS running DSM 7 or later.
+- [Linux](#linux) on x86-64 or ARM64 without Docker. You’ll need FFmpeg 8 or newer.
 
-Keep the server on while you watch. Give it read access to your media and
-a separate writable folder for its database, settings, artwork and backups.
-Bosh uses TCP port `2674`. Keep setup on a trusted network and keep the
-setup link private. Whoever uses it first can become the server owner.
+Keep the server on while you watch. Give Bosh read access to your media
+and a separate folder for its database, settings, artwork and backups.
+Bosh listens on TCP port `2674`.
+
+Set up Bosh on a trusted network. Keep the setup link private because
+the first person to use it can take control of the server.
 
 ## Docker
 
-On a Linux computer with Git, Docker and Docker Compose, open a terminal
-as a regular user who can run Docker and read your media. The included
-Compose file builds from source, so you don’t need a published Bosh image.
+You’ll need Git, Docker and Docker Compose. Open a terminal on the Linux
+server as a regular user who can run Docker and read your media.
+Get the Bosh source code and create a folder for your server data.
 
 ```sh wrap
 git clone https://github.com/sibartlett/bosh.git
@@ -48,22 +50,24 @@ docker compose up -d
 docker compose logs bosh
 ```
 
-The first build can take a while. Bosh keeps its data in `config` and sees
-your media as read-only under `/media`. Keep the same environment variables
-when running Compose again.
+The first build can take a while. Bosh stores its data in `config` and
+has read-only access to your media under `/media`.
+In a new terminal session, return to `bosh/deploy/docker` and run the three
+`export` commands again before using Compose.
 
-By default, only this computer can open Bosh. Open the setup link from the
-log in a browser on this computer. If the server has no screen, use
-SSH from the computer where you’ll watch. Replace `user@server` with your
-usual SSH login.
+By default, only the server itself can connect to Bosh. If you’re using
+a browser on the server, follow the setup link in the log to
+[create your owner account](/docs/getting-started/first-library/).
+
+If you’re on another computer, run this command there to connect over SSH.
+Replace `user@server` with your usual SSH login.
 
 ```sh wrap
 ssh -N -L 2674:127.0.0.1:2674 user@server
 ```
 
-Leave that terminal open and open the setup link on your computer.
-
-[Create your owner account](/docs/getting-started/first-library/).
+Keep the SSH connection open. Follow the setup link in the Docker log to
+[create your owner account](/docs/getting-started/first-library/).
 
 ## Synology
 
@@ -78,17 +82,16 @@ Leave that terminal open and open the setup link on your computer.
    Bosh log at `/var/packages/bosh/var/logs/bosh.log`.
 5. In **Control Panel → Shared Folder**, edit your media folder. Under
    **Permissions**, choose **System internal user** and give `bosh`
-   **Read only** access. Repeat for each share you want Bosh to scan.
+   **Read only** access. Repeat for each shared folder you want Bosh to scan.
 
 Open the setup link and [create your owner account](/docs/getting-started/first-library/).
-A folder on the NAS might look like `/volume1/video/Movies`.
+When you add a library, look for a path such as `/volume1/video/Movies`.
 
 ## Linux
 
-Run `uname -m` to check your processor. [Get the development build](#get-a-development-build)
-that matches it.
+Run `uname -m` in a terminal. Use the result to [download the right build](#get-a-development-build).
 
-| Processor | Artifact |
+| `uname -m` result | GitHub artifact |
 | --- | --- |
 | `x86_64` | `archive-x86_64-unknown-linux-gnu` |
 | `aarch64` | `archive-aarch64-unknown-linux-gnu` |
@@ -112,9 +115,9 @@ read access to your media.
 ./bosh --data-dir "$HOME/bosh-test" --listen 127.0.0.1:2674
 ```
 
-This starts Bosh on this computer only. Leave the terminal open while
-you watch. Use the same data folder the next time you start Bosh.
-Open the setup link in the terminal to [create your owner account](/docs/getting-started/first-library/).
+Leave the terminal open while you watch. On the same computer, open the
+setup link printed in the terminal to [create your owner account](/docs/getting-started/first-library/).
+Use the same data folder next time so Bosh can find your settings and library.
 
 ## Get a development build
 

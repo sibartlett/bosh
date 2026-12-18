@@ -1,54 +1,56 @@
 ---
 title: Set up your first library
-description: Create the owner account, add a folder and play your first movie.
+description: Create your owner account, add a folder and play your first movie.
 sidebar:
   order: 2
 ---
 
 ## Create your owner account
 
-Open the setup link from [your server’s installation](/docs/getting-started/install-bosh/).
-If Bosh asks for a code, paste the 12 characters from the latest startup
-log and choose **Continue**. Restarting an unclaimed server changes the code.
+[Install the Bosh server](/docs/getting-started/install-bosh/) if you haven’t already,
+then open the setup link. If prompted, enter the 12-character code from
+the latest startup log and choose **Continue**. The code changes each
+time you restart the server before creating your account.
 
-Enter a **Sign-in name** and **Password**. You can give your profile a
-different name. Choose **Create account**. This account manages the
-server and everyone you invite.
+Enter a **Sign-in name** and **Password**, then choose **Create account**.
+You’ll use this account to manage the server and invite others.
 
 ## Name your server
 
-On **Your server**, pick a name people will recognize when they sign in.
-Check the language for titles and summaries, country and time zone.
+On **Your server**, choose a name people will recognize when they sign in.
+Check your country, time zone and preferred language for titles and summaries.
 
-A TMDB API key helps Bosh match movies and find artwork. Without one,
-movies stay unmatched, but you can still play them. You can add the key
-later in **Settings → Connections**.
+If you have a **TMDB API key**, enter it so Bosh can look up movie titles,
+summaries and artwork. You can play movies without a key and add one later
+in **Settings → Connections**.
 
-Choose **Continue**. At **How do you want to start?**, choose **Start fresh**
-to add folders yourself. If you want to keep your Plex history,
-[move from Plex](/docs/getting-started/move-from-plex/) instead.
+Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
+to add your own folders. To keep your Plex watch history, follow
+[Move from Plex](/docs/getting-started/move-from-plex/) instead.
 
 ## Add a movie folder
 
-Start with one folder containing a movie you know plays. If you’ve already
-finished setup, open **Settings → Libraries → Add a library**.
+Start with a folder that contains at least one movie. If you’ve already
+finished setup, go to **Settings → Libraries → Add a library**.
 
-1. Choose **Movies** for **Kind** and give the library a name. You can’t
-   change its kind later.
-2. Select **Choose folder** and open the folder as Bosh sees it.
-   For example, the Docker setup maps `/srv/media/Movies` to `/media/Movies`.
-3. Select **Use this folder**, then **Add library**. Scanning starts
-   as soon as you add the library.
-4. Add a separate **TV shows** library if you want one, then choose **Continue** in setup.
+1. Name the library and set **Kind** to **Movies**. You can’t change the
+   library type later.
+2. Select **Choose folder** and browse to your movies. If you followed
+   the [Docker instructions](/docs/getting-started/install-bosh/#docker),
+   choose `/media/Movies` for movies stored in `/srv/media/Movies`.
+3. Select **Use this folder**, then **Add library**. Bosh starts scanning
+   the folder right away.
 
-If the folder is missing, [check the path and permissions](/docs/managing-your-server/media-folders/).
+If you can’t find the folder, [check the path and permissions](/docs/managing-your-server/media-folders/).
 
 ## Play your first movie
 
-On **Playback**, start with the suggested limits and choose **Finish setup**.
-If Bosh finds no hardware encoder, it uses the processor for video conversions.
+In setup, choose **Continue** to reach **Playback**. Keep the suggested
+limits for now, then choose **Finish setup** and **Go to Home**.
 
-Select **Go to Home**, open the movie’s **Details** and choose **Play**. Check that you
-can hear the sound and jump ahead. If Home is still empty, open the library
-and check the scan in **Settings → Libraries**. After fixing a folder or
-adding a file, choose **Scan now**.
+Open the movie’s **Details** and choose **Play**. Check the sound, then
+skip ahead to make sure playback continues.
+
+If the movie doesn’t appear on Home, check the scan progress in
+**Settings → Libraries**. If the scan finished without finding your movie,
+check that you chose the right folder and select **Scan now**.
