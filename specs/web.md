@@ -1647,7 +1647,24 @@ version 1.
   requests are read 200 a page, every page, as cards elsewhere show a
   request's state by them;
   it's read again every 15 seconds while one is moving, besides the
-  event stream.
+  event stream. From RQ9 (to be built in RQ11, the flag in RQ10):
+  - Four groups: couldn't get, on the way, ready to watch and
+    **Following**, a request for a whole show or its coming episodes,
+    which never finishes; it shows its state as the others do
+    (Requested, "As each one airs", On its way for an episode). Failed,
+    it's in couldn't get with the rest.
+  - A **watched** request leaves Yours: a film once the profile it's
+    Yours for has watched it, seasons once it has watched every episode
+    it asked for. The request itself stays as it was (kept as long, the
+    state on the work's page, Remove); only its place on the profile's
+    own page changes. On Everyone's it stays until it goes, as the
+    household's record, its line saying so ("Since yesterday ·
+    Watched", or "Watched by Alex" when more than one asked). Yours
+    counts what Yours shows, and a member's page and its entry stay
+    while Yours has requests.
+  - Every group is newest first and shows its 6 newest; with more, an
+    **All 9** button under them opens the rest in place, focus going to
+    the first row it opened, until the page is left.
 - **Rows to request** (RQ9, to be built, in Discover's place): under the
   profile's requests, for a profile that may request titles that aren't
   here, rows of them only, each a card with Request, the year under its

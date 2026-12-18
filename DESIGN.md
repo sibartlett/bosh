@@ -1995,8 +1995,14 @@ request sees its Request.
   with **Search everywhere** (primary) and Edit search follows. Only for a profile that sees titles that aren't here.
 - **Requests** (`#requests`, `#requests/everyone`, `?rq=empty`): the page
   icon and title, then, for administrators, a segmented **Yours ·
-  Everyone's** with counts. Three groups, each a `subheading` with its
-  count: Couldn't get, On the way, Ready to watch. A row is a 56px poster,
+  Everyone's** with counts. Groups, each a `subheading` with its
+  count: Couldn't get, On the way, Ready to watch and (RQ9) Following,
+  a whole show or its coming episodes, newest first. From RQ9 each shows
+  its 6 newest, then a quiet small **All 7** under the last row's line
+  opens the rest in place (focus to the first row it opened) until the
+  page is left. A request the profile has watched leaves Yours (in the
+  mockup, Project Hail Mary); on Everyone's it stays, its line ending
+  "· Watched" ("Watched by you" when more than one asked). A row is a 56px poster,
   the title and year, what and where ("Season 2 · For TV Shows"), who and
   when ("Requested by Simon and you, 2 hours ago"), the state with its
   bar, and the actions (Play once ready, Request again when it failed,
@@ -5813,7 +5819,7 @@ What the mockup uses, and the rules for the client:
   - *The not-here page* leads with the poster over a blur of itself
     (recommended), as a work without a backdrop does; TMDB's backdrop
     would mean fetching another picture per title.
-  - *Requests grouped* Couldn't get, On the way, Ready to watch
+  - *Requests grouped* Couldn't get, On the way, Ready to watch (and Following from RQ9)
     (recommended), what needs a decision first; not one list by date.
   - *Automation in Media* (recommended), beside Libraries and Live TV,
     since it fills the libraries; [web.md](specs/web.md#administration) had it in
@@ -5864,3 +5870,16 @@ What the mockup uses, and the rules for the client:
     Home for everyone is the other choice.
   - *The job becomes `tmdb.lists`* (recommended), as it fetches only
     TMDB's lists now; keeping `discover.lists` spares a rename.
+  - *"All 7" opens in place* (recommended): the rest of the group
+    under its 6, focus to the first opened, so Remove and Play stay
+    where they were; a page of its own (`#requests/ready`) would need
+    its own back and empty states for a list that's rarely long.
+  - *Watched requests stay on Everyone's* until they go, marked
+    "Watched" (recommended): it's the household's record of what was
+    asked for; leaving them out would hide who asked for what.
+  - *Following after Ready to watch* (recommended), last, as it's
+    standing rather than news; a failed one stays in Couldn't get, which
+    needs a decision.
+  - *Newest first in every group* (recommended), On the way included,
+    so the 6 shown are the newest; by how near each is, a new request
+    could sit behind older ones once trimmed.

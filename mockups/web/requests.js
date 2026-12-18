@@ -425,7 +425,7 @@
               library: "library",
               by: ["simon"],
               state: "requested",
-              when: "3 days ago",
+              when: "yesterday",
             },
             {
               id: "r4",
@@ -434,7 +434,7 @@
               library: "shows",
               by: ["simon"],
               state: "searching",
-              when: "yesterday",
+              when: "2 days ago",
             },
             {
               id: "r5",
@@ -444,7 +444,7 @@
               state: "failed",
               why: "Radarr found no copy that fits its HD-1080p profile.",
               plain: "No copy turned up in the quality this server takes.",
-              when: "2 days ago",
+              when: "3 days ago",
             },
             {
               id: "r6",
@@ -454,6 +454,8 @@
               state: "available",
               when: "4 days ago",
               done: "yesterday",
+              // Simon has watched it: gone from Yours, still on Everyone's until it goes.
+              watched: ["simon"],
             },
             {
               id: "r7",
@@ -464,11 +466,91 @@
               state: "requested",
               when: "last week",
             },
+            // Following: a show's coming episodes, fetched as each airs.
+            {
+              id: "r8",
+              ref: "show-ted-lasso",
+              what: "Coming episodes",
+              library: "shows",
+              by: ["simon"],
+              state: "requested",
+              when: "last week",
+            },
+            {
+              id: "r9",
+              ref: "film-6821732138",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "5 days ago",
+              done: "4 days ago",
+            },
+            {
+              id: "r10",
+              ref: "film-6793590242",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "6 days ago",
+              done: "5 days ago",
+            },
+            {
+              id: "r11",
+              ref: "film-6808034868",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "last week",
+              done: "6 days ago",
+            },
+            {
+              id: "r12",
+              ref: "film-6791110621",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "last week",
+              done: "last week",
+            },
+            {
+              id: "r13",
+              ref: "film-6825120884",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "2 weeks ago",
+              done: "last week",
+            },
+            {
+              id: "r14",
+              ref: "film-1338530881",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "2 weeks ago",
+              done: "2 weeks ago",
+            },
+            {
+              id: "r15",
+              ref: "film-1886871755",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "3 weeks ago",
+              done: "2 weeks ago",
+            },
           ],
   };
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
   const mine = (r) => r.by.includes(me());
+  // Watched: the profile has watched all it asked for (the film, every episode
+  // of the seasons). The request stays as it was; it only leaves Yours.
+  const watchedBy = (r, who) => (r.watched || []).includes(who);
+  const onYours = (r) => mine(r) && !watchedBy(r, me());
+  // A whole show or its coming episodes: followed, never finished.
+  const follows = (r) =>
+    titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.
   const canRemove = (r) => mine(r) || mock.admin;
   // A show's request that covers season n.
@@ -981,7 +1063,13 @@
   let reqView = "mine";
   // The Requests page and its entry: while the profile may request, or has
   // requests it made while it could.
-  const requestsShown = () => mayRequest() || R.list.some(mine);
+  const requestsShown = () => mayRequest() || R.list.some(onYours);
+  // Each group shows its 6 newest; "All N" opens the rest in place, until the page is left.
+  const FEW = 6;
+  const opened = new Set();
+  addEventListener("hashchange", () => {
+    if (!location.hash.startsWith("#requests")) opened.clear();
+  });
   function requestsPage([, sub]) {
     if (!requestsShown()) {
       view.className = "library";
@@ -995,20 +1083,16 @@
       return;
     }
     reqView = mock.admin && sub === "everyone" ? "everyone" : "mine";
-    const shown = R.list.filter((r) => reqView === "everyone" || mine(r));
-    const order = ["failed", "downloading", "importing", "searching", "requested", "available"];
+    // Newest first in every group, so the 6 shown are the newest.
+    const shown = R.list.filter((r) => reqView === "everyone" || onYours(r));
     const groups = [
-      ["Couldn’t get", shown.filter((r) => r.state === "failed")],
-      [
-        "On the way",
-        shown
-          .filter((r) => ["requested", "searching", "downloading", "importing"].includes(r.state))
-          .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)),
-      ],
-      ["Ready to watch", shown.filter((r) => r.state === "available")],
-    ].filter(([, rows]) => rows.length);
+      ["failed", "Couldn’t get", shown.filter((r) => r.state === "failed")],
+      ["way", "On the way", shown.filter((r) => r.state !== "failed" && r.state !== "available" && !follows(r))],
+      ["ready", "Ready to watch", shown.filter((r) => r.state === "available" && !follows(r))],
+      ["following", "Following", shown.filter((r) => r.state !== "failed" && follows(r))],
+    ].filter(([, , rows]) => rows.length);
     const seg = mock.admin
-      ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(mine).length}</small></a><a href="#requests/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
+      ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(onYours).length}</small></a><a href="#requests/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
       : "";
     view.className = "library rq-requests btn-set";
     const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${seg}</div>`;
@@ -1046,10 +1130,13 @@
     view.innerHTML =
       head +
       groups
-        .map(
-          ([label, rows]) =>
-            `<section class="rq-group" aria-labelledby="rq-g-${label.length}"><h2 id="rq-g-${label.length}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
-        )
+        .map(([key, label, rows]) => {
+          const all = opened.has(key) || rows.length <= FEW;
+          const more = all
+            ? ""
+            : `<button type="button" class="btn quiet small rq-all" data-rq-all="${key}" aria-describedby="rq-g-${key}">All ${rows.length}</button>`;
+          return `<section class="rq-group" aria-labelledby="rq-g-${key}"><h2 id="rq-g-${key}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${(all ? rows : rows.slice(0, FEW)).map(requestRow).join("")}</ul>${more}</section>`;
+        })
         .join("") +
       (shelves
         ? `<div class="rq-find${groups.length ? " after-groups" : ""}" role="region" aria-label="To request">${shelves}</div>`
@@ -1059,6 +1146,12 @@
   function requestRow(r) {
     const t = titleOf(r.ref);
     const s = stateText(r);
+    // On Everyone's, who has watched it: it stays there until it goes, as the household's ledger.
+    const saw = reqView === "everyone" ? r.by.filter((p) => watchedBy(r, p)) : [];
+    if (saw.length)
+      s.sub = [s.sub, r.by.length === 1 ? "Watched" : `Watched by ${saw.map(nameOf).join(" and ")}`]
+        .filter(Boolean)
+        .join(" · ");
     const href = t.here || `#tmdb/${r.ref}`;
     const pic = t.poster
       ? `<span class="cover rq-thumb"><img src="${t.poster}" alt="" loading="lazy"></span>`
@@ -1459,11 +1552,18 @@
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(
-      "[data-rq-ask], [data-rq-again], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target], [data-rq-cancel], [data-rq-hook-copy], [data-rq-hook-renew]",
+      "[data-rq-all], [data-rq-ask], [data-rq-again], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target], [data-rq-cancel], [data-rq-hook-copy], [data-rq-hook-renew]",
     );
     if (!t) return;
     e.preventDefault();
-    if (t.dataset.rqAsk) {
+    if (t.dataset.rqAll) {
+      // The rest of the group in place; focus to the first row it opened.
+      const group = t.closest(".rq-group");
+      opened.add(t.dataset.rqAll);
+      redraw();
+      const id = group?.getAttribute("aria-labelledby");
+      view.querySelectorAll(`[aria-labelledby="${id}"] .rq-row-title`)[FEW]?.focus({ preventScroll: true });
+    } else if (t.dataset.rqAsk) {
       ask(t.dataset.rqAsk);
       redraw(t);
     } else if (t.dataset.rqAgain) {
@@ -1749,13 +1849,13 @@
   const group = addMock(
     "Requests (RQ1, RQ9)",
     `
-    <a href="${go("", "#requests")}">Requests: yours, then titles to request</a>
+    <a href="${go("", "#requests")}">Requests: yours (Following, All 7, a watched one gone), then titles to request</a>
     <a href="${go("rq=empty", "#requests")}">Requests: none yet, only the rows</a>
     <a href="${go("lists=thin", "#requests")}">Requests: one row long enough</a>
     <a href="${go("lists=none", "#requests")}">Requests: lists not fetched yet</a>
     <a href="${go("rq=empty&lists=none", "#requests")}">Requests: none yet, lists not fetched yet</a>
     <a href="${go("rq=empty&tmdb=off", "#requests")}">Requests: none yet, no TMDB</a>
-    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators</a>
+    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators, the watched one still there</a>
     <a href="${go("", "#home")}">Home: Because you watched, Coming soon, Top Unwatched</a>
     <a href="${go("", "#tmdb/tm-dune-2")}">A film that isn’t here, requested and on its way</a>
     <a href="${go("", "#tmdb/tm-arrival")}">A film that isn’t here: Request, choosing a library</a>
