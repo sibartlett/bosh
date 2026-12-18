@@ -53,9 +53,11 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
                 return None;
             }
             // The language a group's code means (`nor-nob` for `no`) is as
-            // close as the group's own code, not another of the group's.
+            // close as the group's own code, not another of the group's;
+            // one with more after it (`zho-cmn-hans`) isn't looked up, as
+            // more than wanted isn't.
             let meant = || match (normalized(&wanted), normalized(&found)) {
-                (Some(wanted), Some(found)) => wanted != found && same_spoken(&wanted, &found),
+                (Some(wanted), Some(code)) => code == found && wanted != code && same_spoken(&wanted, &code),
                 _ => false,
             };
             while !range.is_empty() {
@@ -461,6 +463,8 @@ mod tests {
         assert_eq!(closeness(Some("no"), Some("nno")), Some(0), "another of the group's");
         assert_eq!(closeness(Some("zh"), Some("cmn")), Some(1), "what zh means");
         assert_eq!(closeness(Some("zh-Hant"), Some("cmn")), Some(1));
+        assert_eq!(closeness(Some("zh-Hant"), Some("cmn-Hans")), Some(0), "more than wanted isn't looked up");
+        assert_eq!(closeness(Some("no"), Some("nb-NO")), Some(0));
         assert_eq!(closeness(Some("nb"), Some("nob")), Some(2));
         for (two, _, terminology) in LANGUAGES {
             let grouped = GROUPED.iter().find(|(language, _)| language == terminology);

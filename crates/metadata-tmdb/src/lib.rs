@@ -337,8 +337,7 @@ impl Client {
             match self.get_json::<Images>(path, &[("include_image_language", language)]).await {
                 Ok(found) => images.get_or_insert_default().logos.extend(found.map(|f| f.logos).unwrap_or_default()),
                 Err(ProviderError::Malformed(why)) => {
-                    let asked = path.join("/");
-                    tracing::warn!(%asked, "the logos in the work's original language can't be read: {why}");
+                    tracing::warn!(%language, "the logos in the work's original language can't be read: {why}");
                 }
                 Err(err) => return Err(err),
             }

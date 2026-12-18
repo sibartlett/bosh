@@ -20,6 +20,8 @@ const THREE: Record<string, string> = {
   jpn: "ja",
   kor: "ko",
   nld: "nl",
+  nno: "nn",
+  nob: "nb",
   nor: "no",
   pol: "pl",
   por: "pt",
@@ -42,8 +44,9 @@ function namer(type: "language" | "region"): Intl.DisplayNames {
 
 /**
  * A language's code as one code whichever a file gives ("eng", "en-GB", "cze", "ces" → "en", "cs"), as the
- * server's `language::normalized` tells them alike: ISO 639's codes by the browser's own aliases, and downloaders'
- * "pb" and "pob" as Portuguese.
+ * server's `language::normalized` tells them alike: ISO 639's codes by the browser's own aliases, downloaders'
+ * "pb" and "pob" as Portuguese, and a language its group's code names with it as its own ("zho-yue", "nb" →
+ * "yue", "nob").
  */
 export function languageCode(code: string): string {
   const [language = "", next] = code.trim().toLowerCase().replace(/_/g, "-").split("-");
@@ -75,6 +78,7 @@ const GROUPED: Record<string, string> = {
   nob: "no",
   nno: "no",
 };
+
 
 /** Of those, the ones ISO 639-1 names by a code of their own, which the browser gives: Bokmål and Nynorsk. */
 const GROUPED_BY_TWO: Record<string, string> = { nb: "nob", nn: "nno" };

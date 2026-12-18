@@ -425,7 +425,9 @@ Without a track asked for, the server chooses, as Pley does:
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
     ([Audio](#audio)). Of that language, a full track before a forced
-    one, then the closest to its tag, one not a commentary's, text
+    one, then the closest to its tag (looked up a subtag at a time; the
+    language a group's code means, Bokmål `nob` for `no`, as close as
+    the code alone, another of the group's least), one not a commentary's, text
     before pictures (which may not show), one not for the hearing
     impaired (as the file marks it, or its title says SDH), the file's
     default, the first.

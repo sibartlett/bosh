@@ -1238,3 +1238,42 @@ async fn a_picture_of_any_kind_that_wont_come_makes_way_for_the_next() {
     let asked: Vec<String> = s.pictures.asked().into_iter().filter(|p| p.starts_with("/poster")).collect();
     assert_eq!(asked, ["/poster.jpg"]);
 }
+
+#[tokio::test]
+async fn a_picture_shown_no_longer_listed_goes_once_one_here_takes_over() {
+    let s = setup().await;
+    let backdrop = |name: &str| NewArtwork {
+        kind: "backdrop".into(),
+        url: format!("http://pictures.test/{name}.jpg"),
+        language: None,
+        tier: None,
+    };
+    s.pictures.set("/old.jpg", StatusCode::OK, png(100, 50));
+    let work = s.matched_with("Heat", vec![backdrop("old")], async |_| {}).await;
+    s.run_out().await;
+    // A refresh lists others: the one shown stays until the best is here.
+    s.pictures.set("/gone.jpg", StatusCode::NOT_FOUND, Vec::new());
+    let revision = s.catalog.work_revision(work).await.unwrap().unwrap();
+    let found = Metadata {
+        ids: vec![("tmdb".into(), "1".into())],
+        title: "Heat".into(),
+        artwork: vec![backdrop("gone"), backdrop("next")],
+        ..Metadata::default()
+    };
+    s.catalog.write_metadata(work, revision, "tmdb", &found, false).await.unwrap();
+    // The next is here already, fetched as the owner looked at them.
+    let hash = Blobs::new(s.dir.path().join("blobs")).put(png(120, 60)).await.unwrap();
+    assert!(s.catalog.option_fetched(work, "http://pictures.test/next.jpg", &hash, 120, 60).await.unwrap());
+    // The best won't come: the next takes over, and the old one goes.
+    s.run().await;
+    let backdrops: Vec<(String, bool)> =
+        sqlx::query_as("SELECT url, chosen FROM artwork WHERE work_id = ? AND kind = 'backdrop' ORDER BY rank")
+            .bind(work)
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        backdrops,
+        [("http://pictures.test/next.jpg".to_owned(), true), ("http://pictures.test/gone.jpg".to_owned(), false)]
+    );
+}
