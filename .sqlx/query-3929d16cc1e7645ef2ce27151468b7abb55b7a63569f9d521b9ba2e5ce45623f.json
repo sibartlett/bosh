@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT c.work_id AS \"work!: Uuid\" FROM files f\n           JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n           WHERE f.location_id = ?1",
+  "query": "SELECT DISTINCT c.work_id AS \"work!: Uuid\" FROM copy_parts p JOIN copies c ON c.id = p.copy_id\n           WHERE p.file_id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "ad7b9da324d3ba8cfda0e86a7c95b25d2c7ec310dcaf7af1f0fbd191749789bd"
+  "hash": "3929d16cc1e7645ef2ce27151468b7abb55b7a63569f9d521b9ba2e5ce45623f"
 }

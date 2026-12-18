@@ -203,6 +203,7 @@ mod tests {
             path: "Heat (1995).mkv".into(),
             size: 1,
             reachable: true,
+            missing: false,
             container: Some("matroska".into()),
             width: Some(1920),
             height: Some(800),

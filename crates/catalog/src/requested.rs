@@ -394,12 +394,20 @@ impl Catalog {
         .await?)
     }
 
-    /// Whether `work` has a copy, in any library.
+    /// Whether `work` has a copy, in any library: not one hidden as its
+    /// file is missing (scanning.md#finding-changes).
     pub async fn has_copy(&self, work: Uuid) -> Result<bool, CatalogError> {
-        Ok(sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM copies WHERE work_id = ?1 LIMIT 1"#, work)
-            .fetch_optional(self.db.read())
-            .await?
-            .is_some())
+        Ok(sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM copies c WHERE c.work_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                                 JOIN locations hl ON hl.id = hf.location_id
+                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)
+               LIMIT 1"#,
+            work
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .is_some())
     }
 
     /// The libraries `work` has a row in: a copy there, or a request's.
@@ -415,7 +423,11 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", COALESCE(n.season, s."index") AS "season?: i64",
                       COALESCE(n.number, e."index") AS "number?: f64", e.date,
-                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id) AS "here!: bool"
+                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id
+                        AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                                        JOIN locations hl ON hl.id = hf.location_id
+                                        WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0))
+                        AS "here!: bool"
                FROM works e
                LEFT JOIN episode_numbers n ON n.work_id = e.id AND n."order" = 'aired'
                LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'
@@ -972,7 +984,10 @@ impl Catalog {
                 "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, seq)
                  SELECT ?1, ?2, 'fulfiller', ?3, ?4, 'wanted', ?5, ?6
                  WHERE EXISTS (SELECT 1 FROM works WHERE id = ?2)
-                   AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?2)
+                   AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = ?2
+                     AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                                     JOIN locations hl ON hl.id = hf.location_id
+                                     WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0))
                    AND NOT EXISTS (SELECT 1 FROM wants WHERE work_id = ?2 AND reason = 'request'
                                    AND state NOT IN ('met', 'missed'))",
                 id,

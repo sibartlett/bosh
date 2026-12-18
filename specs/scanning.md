@@ -32,8 +32,9 @@ queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
 probed now waits longer each time. Built in Settings → Libraries: Needs a
 match, Files with problems, each library's scan as it runs, and each
-location's row, with Forget for an offline one's files
-([Needs a match](#needs-a-match), [Progress](#progress)). Not yet: probing
+location's row, with Forget for an offline one's files or the missing
+files a location holds, and Forget for a title's files that can't play
+on its page ([Needs a match](#needs-a-match), [Progress](#progress)). Not yet: probing
 as a step of the scan itself, `season.nfo`, extras as works,
 `.plexignore`, `.strm` files, scanning only the folders that changed, refreshing on a
 schedule or when asked (a change of language refreshes movies, not
@@ -200,20 +201,33 @@ Each location finds changes by what its backend can do
   missing discs with it. Else its files leave for the work their name
   says. A file written again at a missing file's place takes it, and the
   missing file goes.
-- **Gone files** get `missing_since`; their copies go when the file has
-  been missing for a day, so a file replaced in two steps (deleted, then
-  copied in) doesn't lose its people's data in between. A stack's missing
-  disc stays, missing, while another of its parts is there: the copy
-  shows it can't play whole.
+- **Gone files** get `missing_since`, and their copies are hidden at
+  once, for everyone, as if they had gone (decided by the owner): not
+  listed, not offered to play, not counted in a library's numbers or the
+  available filter, and a title left with no copy leaves browsing,
+  search and Home's rows, as one whose copies were removed does
+  ([catalog.md](catalog.md#when-works-go)); an episode shows as one with
+  no file, and a show with none left is hidden. The file's record stays
+  for a day, so a file replaced in two steps (deleted, then copied in), or
+  a move a later scan finds, takes it back with its probe, tracks, seek
+  previews and NFO's data, and its title is back as it was; after a day,
+  a scan removes it and copies left with no file. A stack's missing disc
+  stays, missing, while another of its parts is there, and its copy is
+  hidden with it. A watched location is walked whole once a day, so a
+  file gone from it is removed within two days at most; Scan now removes
+  those missing for a day at once.
 - **A location that disappears is offline, not empty.** When a location's
   root can't be read, or it lists nothing at all while it has files (an
   unmounted share's mount point), the scanner marks the location offline
   instead of the files missing: its copies show as unavailable, nothing is
   removed, and it's looked at again every 10 minutes. When more than a
-  fifth of its files (and more than 20) are missing, what's there still
-  plays and what isn't shows so, but none is removed until the files
-  return or an administrator confirms. An unmounted NAS never empties a
-  library.
+  fifth of its files (and more than 20) are missing, the location
+  **holds** them (`locations.holding`, kept until a scan finds few enough
+  missing, so it lasts through a restart): what's there still plays, its
+  missing files' copies show as missing rather than hidden (Bosh doesn't
+  know yet whether they're gone), and none is removed until the files
+  return or an administrator forgets them. An unmounted NAS never empties
+  a library.
 - **A folder that can't be read** keeps its files as they were, neither
   gone nor new. The location keeps which folders its last scan couldn't
   read (up to 1,000); one that has just become unreadable is the scan's
@@ -1227,7 +1241,20 @@ its first episode.
   administrator confirms its files are gone, and Bosh forgets them, the
   copies left with no file, and their works with no copy left. The files
   on disk are never touched, and an online location's files, or one being
-  scanned, can't be forgotten. Check again, like Scan now, tries again
+  scanned, can't be forgotten. A location holding its missing files says
+  how many, with Forget for those alone (`/forget-missing`), online or
+  not: only files a scan found gone go, the rest stay, and a stack's
+  missing disc stays while another of its parts plays.
+- A title's files that can't play (missing, or in an offline location;
+  its seasons' and episodes' too) are forgotten from its page by an
+  administrator, asked first with how many and what becomes of the title
+  (`/api/v1/works/{id}/unplayable`, `/forget`): those in an offline
+  location too, as confirming there is the administrator's say, and
+  never a file that plays, nor a stack's disc while another of its parts
+  plays. A copy that can't play says why (`unavailable`: `missing` or
+  `offline`), so its page words a missing file as gone, not as a folder
+  out of reach. Like Settings' Forget, it doesn't yet let go of what a
+  forgotten file's NFO gave a work that stays. Check again, like Scan now, tries again
   the files the probe rejected. Its tabs are Needs a match and Files with
   problems: the files the probe rejected, with FFprobe's reason as it
   said it, or Bosh's own as a code the client words (`cause`:

@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT f.id AS \"id!: Uuid\", l.id AS \"location!: Uuid\", l.library_id AS \"library!: Uuid\",\n                  f.missing_since IS NOT NULL AS \"missing!: bool\"\n           FROM works w JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE (w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1)\n             AND (f.missing_since IS NOT NULL OR l.reachable = 0)\n             AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n             AND NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id\n                             JOIN locations m ON m.id = g.location_id\n                             WHERE q.copy_id = p.copy_id AND g.missing_since IS NULL AND m.reachable = 1)\n           ORDER BY f.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "missing!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8965ec3dd9e03fd17e850ffadca0de912fcd4d2ba95e3534c781fa0de86ac050"
+}

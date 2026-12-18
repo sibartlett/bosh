@@ -104,6 +104,27 @@ impl CopyToPlay {
     pub fn reachable(&self) -> bool {
         !self.parts.is_empty() && self.parts.iter().all(|p| p.reachable)
     }
+
+    /// Why it can't play now, if it can't: a file of it is missing, else
+    /// one is in a location that's offline.
+    pub fn unplayable(&self) -> Option<Unplayable> {
+        if self.parts.iter().any(|p| p.missing) {
+            Some(Unplayable::Missing)
+        } else if self.reachable() {
+            None
+        } else {
+            Some(Unplayable::Offline)
+        }
+    }
+}
+
+/// Why a copy or a file can't play now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unplayable {
+    /// A scan found its file gone from a location that's online.
+    Missing,
+    /// Its location can't be reached now: it plays when that's back.
+    Offline,
 }
 
 /// A file a copy plays, and where it is.
@@ -116,6 +137,10 @@ pub struct PartToPlay {
     pub size: i64,
     /// Its location is reachable and the file isn't missing.
     pub reachable: bool,
+    /// A scan found it gone from its location, which is holding its
+    /// missing files (scanning.md#finding-changes): it won't play when an
+    /// offline location is back.
+    pub missing: bool,
     pub container: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
@@ -301,6 +326,9 @@ impl Catalog {
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                                 JOIN locations hl ON hl.id = hf.location_id
+                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                 JOIN locations m ON m.id = g.location_id
                                                 WHERE q.copy_id = c.id
@@ -331,6 +359,7 @@ impl Catalog {
                     path: part.path,
                     size: part.size,
                     reachable: part.location_reachable && part.missing_since.is_none(),
+                    missing: part.missing_since.is_some(),
                     container: part.container,
                     width: part.width,
                     height: part.height,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE locations SET holding = ?2 WHERE id = ?1 AND holding != ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "38bd4cef5902cf994a8da0ac83fa73aabb238c33cae81069f7122f2989f822cc"
+}

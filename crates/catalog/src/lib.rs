@@ -64,7 +64,7 @@ pub use artwork::{
 };
 pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, ProblemPlace, RetryProbe,
-    WAITING_AT_MOST, Waiting, WaitingList,
+    UnplayableFiles, WAITING_AT_MOST, Waiting, WaitingList,
 };
 pub use box_sets::{
     BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetArt,
@@ -113,7 +113,7 @@ pub use people::{
 };
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PictureFormat, PlayedTo, Progress, RESUME_AFTER_MS, Resume, ShowAudio,
-    ShowFormats, WATCHED_AT, WorkToPlay, past_watched, watched_from,
+    ShowFormats, Unplayable, WATCHED_AT, WorkToPlay, past_watched, watched_from,
 };
 pub use playlists::{
     ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist,

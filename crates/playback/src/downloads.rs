@@ -2634,6 +2634,7 @@ mod tests {
             path: format!("{id}.mkv"),
             size: 1,
             reachable,
+            missing: false,
             container: Some("matroska".into()),
             width: Some(width),
             height: Some(height),

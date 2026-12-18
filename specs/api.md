@@ -74,7 +74,10 @@ where a language or country sent as `null` follows the server's again;
 `/locations`, `PUT /api/v1/libraries/order`), a library's scan as it runs
 (`GET /api/v1/libraries/{id}/scan`, for anyone signed in), and for
 administrators scanning or forgetting one of its folders
-(`/locations/{location}/scan`, `/forget`), the works waiting for a match
+(`/locations/{location}/scan`, `/forget`, `/forget-missing`), forgetting a
+title's files that can't play (`/api/v1/works/{id}/unplayable`, `/forget`;
+a copy and a file say why they can't play, `unavailable`: `missing` or
+`offline`), the works waiting for a match
 and owning one (`/api/v1/libraries/needs-match`, `/{work}/own`; searching,
 looking up and choosing are the shared routes above), and the files with problems
 (`/api/v1/libraries/problems`, `/{file}/retry`), the server's name, language

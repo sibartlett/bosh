@@ -315,22 +315,27 @@ async fn a_file_moved_keeps_its_id_and_a_renamed_one_its_work() {
 }
 
 #[tokio::test]
-async fn a_gone_file_is_missing_for_a_day_then_its_copy_goes() {
+async fn a_gone_file_is_hidden_at_once_and_its_copy_goes_after_a_day() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
     s.scan().await;
+    let cut = s.file_id("Heat (1995)/Heat (1995) - Director's Cut.mkv").await;
 
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - Director's Cut.mkv")).unwrap();
     let scanned = s.scan().await;
-    assert_eq!(scanned.missing, 1);
-    assert_eq!(s.works().await, ["Heat (1995): 2/1"], "kept, but it doesn't play");
+    assert_eq!((scanned.missing, scanned.holding), (1, false));
+    // Its copy no longer counts, but it's kept, for its file to come back.
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"], "hidden at once");
+    assert_eq!(s.copies("Heat").await.len(), 2, "kept for the day");
 
-    // Back within the day: as it was. Written again, it's a change too.
+    // Back within the day: as it was, the same file. Written again, it's a
+    // change too.
     s.file("Heat (1995)/Heat (1995) - Director's Cut.mkv", 200_000);
     let scanned = s.scan().await;
     assert_eq!((scanned.returned + scanned.changed, scanned.added), (1, 0), "{scanned:?}");
     assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+    assert_eq!(s.file_id("Heat (1995)/Heat (1995) - Director's Cut.mkv").await, cut, "the same file, with its data");
 
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) - Director's Cut.mkv")).unwrap();
     s.scan().await;
@@ -475,7 +480,21 @@ async fn so_many_files_missing_at_once_removes_none() {
     let works = s.works().await;
     assert_eq!(works.len(), 31);
     assert!(works.contains(&"Kept (2002): 1/1".to_owned()), "what's there plays: {works:?}");
-    assert!(works.contains(&"Film 0 (2001): 1/0".to_owned()));
+    assert!(works.contains(&"Film 0 (2001): 1/0".to_owned()), "held, it shows as missing");
+    let holding = s.catalog.location_facts(s.library).await.unwrap()[0].holding;
+    assert!(holding, "Settings shows the hold");
+
+    // Most come back: the hold ends, and those still missing are hidden.
+    for n in 3..30 {
+        s.file(&format!("Film {n} (2001)/Film {n} (2001).mkv"), 1_000 + n);
+    }
+    let scanned = s.scan().await;
+    assert!(!scanned.holding, "{scanned:?}");
+    let facts = &s.catalog.location_facts(s.library).await.unwrap()[0];
+    assert_eq!((facts.holding, facts.missing), (false, 0), "missing two days: removed");
+    let works = s.works().await;
+    assert_eq!(works.len(), 28, "{works:?}");
+    assert!(!works.iter().any(|w| w.starts_with("Film 0 ")));
 }
 
 #[tokio::test]
@@ -521,7 +540,9 @@ async fn a_stack_missing_a_disc_doesnt_play() {
     s.scan().await;
     s.clock.advance(Duration::from_secs(25 * 60 * 60));
     assert_eq!(s.scan().await.removed, 0, "kept while the copy has another part");
-    assert_eq!(s.works().await, ["Kill Bill (2003): 1/0"]);
+    // Hidden, as it can't play whole, and kept whole.
+    assert!(s.works().await.is_empty());
+    assert_eq!(s.parts("Kill Bill").await, [2]);
 
     std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd1.avi")).unwrap();
     s.scan().await;
@@ -749,8 +770,9 @@ async fn a_stack_missing_a_disc_moves_whole() {
         s.rename(&format!("Haet (2003)/Haet (2003) - cd{n}.avi"), &format!("Heat (2003)/Heat (2003) - cd{n}.avi"));
     }
     s.scan().await;
-    assert_eq!(s.works().await, ["Heat (2003): 1/0"], "one copy, its missing disc with it");
-    assert_eq!(s.parts("Heat").await, [3]);
+    // Hidden while its disc is missing.
+    assert!(s.works().await.is_empty());
+    assert_eq!(s.parts("Heat").await, [3], "one copy, its missing disc with it");
 }
 
 #[tokio::test]
@@ -876,7 +898,8 @@ async fn two_discs_one_missing_move_whole() {
     s.scan().await;
     s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd1.avi");
     s.scan().await;
-    assert_eq!(s.works().await, ["Heat (2003): 1/0"]);
+    // Hidden while its disc is missing.
+    assert!(s.works().await.is_empty());
     assert_eq!(s.parts("Heat").await, [2]);
 }
 
@@ -983,7 +1006,8 @@ async fn the_last_disc_there_renamed_to_another_film_leaves_its_stack() {
     s.scan().await;
     s.rename("Movies/Alien (1979) - cd2.avi", "Movies/Aliens (1986).avi");
     s.scan().await;
-    assert_eq!(s.works().await, ["Alien (1979): 1/0", "Aliens (1986): 1/1"]);
+    // Alien's copy, of a missing disc, is hidden.
+    assert_eq!(s.works().await, ["Aliens (1986): 1/1"]);
     assert_eq!(s.copies("Aliens").await, [(None, vec!["Movies/Aliens (1986).avi".to_owned()])]);
     assert_eq!(s.copies("Alien").await, [(None, vec!["Movies/Alien (1979) - cd1.avi".to_owned()])]);
 }
@@ -1042,7 +1066,9 @@ async fn a_missing_disc_stays_when_no_file_takes_its_place() {
     s.rename("Heat (2003)/Heat (2003) - cd1.avi", "Heat (2003)/Other (2000).avi");
     s.file("Heat (2003)/Heat (2003) - cd1.mkv", 71_000);
     s.scan().await;
-    assert_eq!(s.works().await, ["Heat (2003): 1/0", "Other (2000): 1/1"], "disc 2 is still missing");
+    // Heat's copy is hidden while disc 2 is missing.
+    assert_eq!(s.works().await, ["Other (2000): 1/1"]);
+    assert_eq!(s.parts("Heat").await, [2], "disc 2 is still missing");
 }
 
 #[tokio::test]
@@ -1119,9 +1145,10 @@ async fn a_stack_renamed_in_place_keeps_its_copy_beside_an_old_release() {
     assert_eq!(parts, ["Heat (1995)/Heat (1995) - part1.mkv", "Heat (1995)/Heat (1995) - part2.mkv"]);
     assert_eq!(
         s.works().await,
-        ["Heat! (1995): 1/1", "Heat (1995): 1/0"],
-        "its own copy and work; the old copy, of a missing disc, beside it"
+        ["Heat! (1995): 1/1"],
+        "its own copy and work; the old copy, of a missing disc, hidden"
     );
+    assert_eq!(s.parts("Heat").await, [1], "the old copy, kept beside it");
 }
 
 #[tokio::test]
@@ -1172,7 +1199,8 @@ async fn a_second_release_doesnt_fill_a_gap_in_the_first() {
             ),
         ]
     );
-    assert_eq!(s.works().await, ["Heat (1995): 2/1"]);
+    // The first, missing a disc, is hidden.
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
 }
 
 #[tokio::test]

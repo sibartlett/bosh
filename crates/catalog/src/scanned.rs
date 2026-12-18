@@ -730,8 +730,10 @@ impl Catalog {
         Ok(done)
     }
 
-    /// Files the source no longer has: their copies show as unavailable
-    /// until they return or [`Catalog::remove_missing`] removes them.
+    /// Files the source no longer has: their copies are hidden, as if they
+    /// had gone, until they return or [`Catalog::remove_missing`] removes
+    /// them; while their location is holding ([`Catalog::set_holding`]),
+    /// they show as missing instead.
     pub async fn files_missing(&self, ids: &[Uuid]) -> Result<(), CatalogError> {
         self.set_missing(ids, true).await
     }
@@ -739,6 +741,35 @@ impl Catalog {
     /// Missing files the source has again.
     pub async fn files_returned(&self, ids: &[Uuid]) -> Result<(), CatalogError> {
         self.set_missing(ids, false).await
+    }
+
+    /// Whether `location` holds its missing files (scanning.md#finding-changes):
+    /// so many are missing that none is taken for gone, and their copies
+    /// show as missing rather than hidden. Its works with missing files are
+    /// counted again when that changes.
+    pub async fn set_holding(&self, location: Uuid, holding: bool) -> Result<(), CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let changed =
+            sqlx::query!("UPDATE locations SET holding = ?2 WHERE id = ?1 AND holding != ?2", location, holding)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        if changed > 0 {
+            let works = sqlx::query_scalar!(
+                r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
+                   JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+                   WHERE f.location_id = ?1 AND f.missing_since IS NOT NULL"#,
+                location
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            for work in works {
+                availability(&mut tx, work, now).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn set_missing(&self, ids: &[Uuid], missing: bool) -> Result<(), CatalogError> {
@@ -1142,9 +1173,11 @@ pub(crate) async fn stamp_added(tx: &mut Transaction<'static, Sqlite>, work: Uui
 /// each library, how many it has and how many play now (every part's file
 /// there, in a reachable location; a stack's discs numbered 1 to n, its
 /// missing disc kept while the others are there; a file alone plays
-/// whole); and when it first had one. A work with
-/// no copies left is marked so, for removing it later
-/// (catalog.md#when-works-go).
+/// whole); and when it first had one. A copy with a file missing from a
+/// location that isn't holding its missing files doesn't count: it's
+/// hidden as if it had gone, until its file is back or it's removed
+/// (scanning.md#finding-changes). A work with no copies left is marked
+/// so, for removing it later (catalog.md#when-works-go).
 pub(crate) async fn availability(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
@@ -1190,7 +1223,11 @@ async fn availability_of(
                            ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
-               WHERE c.work_id = ?1 GROUP BY c.id, l.library_id)
+               WHERE c.work_id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                                 JOIN locations hl ON hl.id = hf.location_id
+                                 WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0)
+               GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
                   MIN(added) AS "added!: i64"
            FROM per_copy GROUP BY library_id"#,
@@ -1235,7 +1272,10 @@ async fn availability_of(
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (
              SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)
+             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM copy_parts hp JOIN files hf ON hf.id = hp.file_id
+                               JOIN locations hl ON hl.id = hf.location_id
+                               WHERE hp.copy_id = c.id AND hf.missing_since IS NOT NULL AND hl.holding = 0))
            AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work
     )

@@ -154,6 +154,13 @@ pub(crate) struct LocationInfo {
     offline_since: Option<String>,
     /// Its files there now.
     files: i64,
+    /// Its files a scan found gone that are still known: hidden, and
+    /// removed after a day, unless `holding`.
+    missing: i64,
+    /// Whether its last scan found so many files missing that it took none
+    /// for gone: they show as missing, until they're back or forgotten
+    /// (`/forget-missing`).
+    holding: bool,
     /// When its last scan that read it to the end began; none before its
     /// first has.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -191,6 +198,8 @@ impl LocationInfo {
             reachable: location.reachable,
             offline_since: facts.and_then(|f| f.offline_since).filter(|_| !location.reachable).map(rfc3339),
             files: facts.map_or(0, |f| f.files),
+            missing: facts.map_or(0, |f| f.missing),
+            holding: facts.is_some_and(|f| f.holding),
             last_scanned: facts.and_then(|f| f.scanned_at).map(rfc3339),
             watched,
             walk_every_hours: walk.as_secs() / 3600,
@@ -803,7 +812,14 @@ pub(crate) async fn add_location(
             if let Err(err) = &queued {
                 tracing::error!(library = %id, "a new folder's first scan can't be queued: {err}");
             }
-            let facts = LocationFacts { id: location.id, files: 0, scanned_at: None, offline_since: None };
+            let facts = LocationFacts {
+                id: location.id,
+                files: 0,
+                scanned_at: None,
+                offline_since: None,
+                missing: 0,
+                holding: false,
+            };
             let info = LocationInfo::new(&state, location, Some(&facts), Some(queued.is_ok()));
             (StatusCode::CREATED, Json(info)).into_response()
         }
@@ -1241,7 +1257,7 @@ pub(crate) async fn scan_location(
 /// How many files were forgotten.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Forgotten {
-    files: u64,
+    pub(crate) files: u64,
 }
 
 /// Forgets an offline folder's files: an administrator says they're gone
@@ -1292,6 +1308,54 @@ pub(crate) async fn forget_location(
         Err(CatalogError::Invalid { .. }) => {
             ApiError::new(ErrorCode::Conflict, "catalog.invalid.onlineFolder").into_response()
         }
+        Err(err) => internal(&err),
+    }
+}
+
+/// Forgets the missing files a scan of a folder held: so many were missing
+/// at once that none was taken for gone, and an administrator says they
+/// are (scanning.md#finding-changes). Only files a scan found gone are
+/// forgotten, online or offline; nothing on disk is touched. Their copies
+/// go, and works with no other copy go as catalog.md#when-works-go says.
+/// Can't be undone.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/locations/{location}/forget-missing",
+    operation_id = "forget_missing",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The library's id"),
+        ("location" = Uuid, Path, description = "The location's id"),
+    ),
+    responses(
+        (status = 200, description = "Forgotten", body = Forgotten),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library or location", body = ApiError),
+        (status = 409, description = "The folder is being scanned", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn forget_missing(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, location))) = ids else {
+        return ApiError::not_found().into_response();
+    };
+    if state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location)) {
+        return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
+    }
+    match state.catalog.forget_missing(id, location).await {
+        Ok(Some(files)) => {
+            publish(&state, id);
+            Json(Forgotten { files }).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
 }
