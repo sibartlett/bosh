@@ -368,8 +368,8 @@ Without a track asked for, the server chooses, as Pley does:
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time, the language a group's
   code means (`nob` for `no`, `nb-NO` as `no-NO`) as close as the code,
-  and, for a code wanted with no region, closer than another of the
-  group's ([Subtitles](#subtitles)).
+  and, for a code wanted alone or with only a script, closer than another
+  of the group's ([Subtitles](#subtitles)).
 - **Track**, of that language: the main sound (never commentary or audio
   description, as the file marks them or by their titles
   ([scanning.md](scanning.md#reading-a-file)), unless chosen); one not

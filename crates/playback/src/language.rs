@@ -690,6 +690,19 @@ mod tests {
             ("no-NO", "nb", 1),
             ("no-NO", "nb-NO", 0),
             ("no-NO", "nn-NO", 0),
+            ("no-NO", "no-nb", 0),
+            ("fa-IR", "fa-IR", 2),
+            ("fa-IR", "pes", 1),
+            ("fa-IR", "pes-IR", 0),
+            ("fa-IR", "prs", 0),
+            ("zh-Hant-TW", "zh-Hant-TW", 3),
+            ("zh-Hant-TW", "cmn", 1),
+            ("zh-Hant-TW", "cmn-Hant-TW", 0),
+            ("zh-Hant-TW", "yue-Hant-TW", 0),
+            ("zh-Hans-CN", "zh-Hans-CN", 3),
+            ("zh-Hans-CN", "cmn", 1),
+            ("zh-Hans-CN", "cmn-Hans-CN", 0),
+            ("zh-Hans-CN", "yue", 0),
         ];
         for (wanted, track, close) in cases {
             assert_eq!(closeness(Some(wanted), Some(track)), Some(close), "{wanted}: {track}");
