@@ -155,7 +155,7 @@ impl Catalog {
                  WHERE e.date >= ?3 AND e.date <= ?4
                )
                SELECT show AS "show!: Uuid", episode AS "episode!: Uuid", title AS "title!: String",
-                      date AS "date!: String", season AS "season?: i64", CAST(number AS INTEGER) AS "number?: i64"
+                      date AS "date!: String", season AS "season?: i64", CASE WHEN number = CAST(number AS INTEGER) THEN CAST(number AS INTEGER) END AS "number?: i64"
                FROM coming WHERE nth = 1 ORDER BY date, show"#,
             profile,
             since,
@@ -181,14 +181,28 @@ impl Catalog {
             .collect())
     }
 
-    /// Those of `works` `access` sees with a copy here in a library it
-    /// sees.
+    /// Those of `works` `access` sees that are in a library it sees,
+    /// copies or none: a show followed before its first episode is here
+    /// still is (catalog.md#because-you-watched-and-coming-soon).
     async fn here_for(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let summaries = self.work_summaries(access, works).await?;
-        Ok(summaries.into_iter().filter(|(_, s)| s.copies > 0).map(|(id, _)| id).collect())
+        let (ids, libraries) = (crate::ids_json(works), access.libraries_json());
+        let in_libraries = async {
+            sqlx::query_scalar!(
+                r#"SELECT DISTINCT v.work_id AS "id!: Uuid" FROM library_works v
+                   WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1))
+                     AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))"#,
+                ids,
+                libraries
+            )
+            .fetch_all(self.db.read())
+            .await
+            .map_err(CatalogError::from)
+        };
+        let (seen, here) = tokio::try_join!(self.sees_all(access, works), in_libraries)?;
+        Ok(here.into_iter().filter(|w| seen.contains(w)).collect())
     }
 
     /// Those of `works` `profile` has seen: a movie marked watched, a show

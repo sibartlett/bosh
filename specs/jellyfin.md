@@ -376,9 +376,9 @@ same limits as the server's own API: an episode is seen where its show is.
   has. Marking a file of two episodes marks both. A show's counts are
   the catalog's (`catalog::show_counts`), a double episode's file once.
 - **Not yet**: missing episodes shown among the others (Jellyfin's
-  `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with
-  Coming soon, [Home's rows](#homes-rows)), and a show taken off
-  Continue Watching leaving Next up.
+  `DisplayMissingEpisodes`), `AirsBefore…`, and a show taken off
+  Continue Watching leaving Next up. `/Shows/Upcoming` answers Coming
+  soon ([Home's rows](#homes-rows)).
 
 ## Home's rows
 

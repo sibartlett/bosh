@@ -43030,6 +43030,36 @@
           }
         }
       },
+      "RequestsRowKind": {
+        "type": "string",
+        "description": "The kinds of Requests' rows.",
+        "enum": [
+          "trending",
+          "popular",
+          "cinemas",
+          "like_requested"
+        ]
+      },
+      "RequestsRowTitle": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotHereCard"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When it's out, on Coming to cinemas: `YYYY-MM-DD`."
+              }
+            }
+          }
+        ],
+        "description": "A title that isn't here, on a row."
+      },
       "RequestsRowView": {
         "type": "object",
         "description": "A row of titles that aren't here.",
@@ -43040,7 +43070,7 @@
         ],
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/RowKind",
+            "$ref": "#/components/schemas/RequestsRowKind",
             "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
           },
           "title": {
@@ -43050,7 +43080,7 @@
           "titles": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RowTitle"
+              "$ref": "#/components/schemas/RequestsRowTitle"
             },
             "description": "Its titles, 6 to 20."
           }
@@ -43271,26 +43301,6 @@
             "description": "Its collections, in their rows' order, for everyone."
           }
         }
-      },
-      "RowTitle": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/NotHereCard"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "out": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "When it's out, on Coming to cinemas: `YYYY-MM-DD`."
-              }
-            }
-          }
-        ],
-        "description": "A title that isn't here, on a row."
       },
       "RowsRequest": {
         "type": "object",

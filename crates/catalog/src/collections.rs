@@ -402,11 +402,13 @@ impl Catalog {
     /// Makes new `library`'s built-in collections in `tx`: Recently Added
     /// (on Home and the library's home), Recently Released and Top Rated
     /// (on the library's home) and Top Unwatched (on Home, after Recently
-    /// Added), for libraries of movies and shows.
+    /// Added), for libraries of movies and shows; on Home only while it
+    /// has room ([`ROWS_AT_MOST`]).
     pub(crate) async fn make_built_ins(&self, tx: &mut Tx, library: Uuid, kind: &str) -> Result<(), CatalogError> {
         let Some(kind) = top_kind(kind) else { return Ok(()) };
         let now = self.context.now_ms();
         let seq = next_seq(tx).await?;
+        let rows_at_most = i64::try_from(ROWS_AT_MOST).unwrap_or(i64::MAX);
         for builtin in BUILT_IN {
             let (home, here) = match *builtin {
                 "recently_added" => (true, true),
@@ -421,7 +423,8 @@ impl Catalog {
                 "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, rule, sort,
                                           home_position, library_position, created, updated, seq)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'smart', ?6, 'custom',
-                         CASE WHEN ?7 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
+                         CASE WHEN ?7 AND (SELECT COUNT(*) FROM collections WHERE home_position IS NOT NULL) < ?11
+                              THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
                          CASE WHEN ?8 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections
                                             WHERE library_id = ?2) END, ?9, ?9, ?10)",
                 id,
@@ -433,7 +436,8 @@ impl Catalog {
                 home,
                 here,
                 now,
-                seq
+                seq,
+                rows_at_most
             )
             .execute(&mut **tx)
             .await?;

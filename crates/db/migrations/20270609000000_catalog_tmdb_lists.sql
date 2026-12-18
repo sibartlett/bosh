@@ -72,17 +72,23 @@ CREATE VIEW request_works (request_id, work_id) AS
 -- Top Unwatched starts on Home after Recently Added (catalog.md#built-in-
 -- collections): each movie and show library's that isn't on Home yet goes
 -- there once, after its library's Recently Added (or last, with that off
--- Home), and the rows are numbered again in order.
-WITH placed (id, at) AS (
-    SELECT id, CAST(home_position AS REAL) FROM collections WHERE home_position IS NOT NULL
-    UNION ALL
-    SELECT t.id, coalesce(
-               (SELECT r.home_position + 0.5 FROM collections r
-                WHERE r.library_id = t.library_id AND r.builtin = 'recently_added' AND r.home_position IS NOT NULL
-                ORDER BY r.home_position LIMIT 1),
-               (SELECT coalesce(max(home_position), 0) + 1 FROM collections))
+-- Home), and the rows are numbered again in order. Home holds at most 50
+-- rows (catalog's ROWS_AT_MOST), so none goes past them.
+WITH adding (id, library_id, nth) AS (
+    SELECT t.id, t.library_id, row_number() OVER (ORDER BY t.id)
     FROM collections t JOIN libraries l ON l.id = t.library_id
     WHERE t.builtin = 'top_unwatched' AND t.home_position IS NULL AND l.kind IN ('movies', 'shows')
+),
+placed (id, at) AS (
+    SELECT id, CAST(home_position AS REAL) FROM collections WHERE home_position IS NOT NULL
+    UNION ALL
+    SELECT a.id, coalesce(
+               (SELECT r.home_position + 0.5 FROM collections r
+                WHERE r.library_id = a.library_id AND r.builtin = 'recently_added' AND r.home_position IS NOT NULL
+                ORDER BY r.home_position LIMIT 1),
+               (SELECT coalesce(max(home_position), 0) + 1 FROM collections))
+    FROM adding a
+    WHERE a.nth <= 50 - (SELECT count(*) FROM collections WHERE home_position IS NOT NULL)
 ),
 numbered (id, n) AS (SELECT id, row_number() OVER (ORDER BY at, id) FROM placed)
 UPDATE collections SET home_position = (SELECT n FROM numbered WHERE numbered.id = collections.id)

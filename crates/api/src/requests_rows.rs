@@ -40,6 +40,7 @@ pub(crate) struct RequestsRowView {
 
 /// The kinds of Requests' rows.
 #[derive(Serialize, ToSchema)]
+#[schema(as = RequestsRowKind)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RowKind {
     /// TMDB's trending this week.
@@ -54,6 +55,7 @@ pub(crate) enum RowKind {
 
 /// A title that isn't here, on a row.
 #[derive(Serialize, ToSchema)]
+#[schema(as = RequestsRowTitle)]
 pub(crate) struct RowTitle {
     #[serde(flatten)]
     card: NotHereCard,

@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH followed AS (\n                 SELECT s.work_id AS show FROM work_states s JOIN works w ON w.id = s.work_id AND w.kind = 'show'\n                 WHERE s.profile_id = ?1 AND (s.following = 1 OR (s.following IS NULL AND s.listed IS NOT NULL))\n                 UNION\n                 SELECT e.root_id FROM work_states s JOIN works e ON e.id = s.work_id AND e.kind = 'episode'\n                 WHERE s.profile_id = ?1 AND s.last_watched >= ?2\n                   AND NOT EXISTS (SELECT 1 FROM work_states f WHERE f.profile_id = ?1 AND f.work_id = e.root_id\n                                   AND f.following = 0)\n               ),\n               coming AS (\n                 SELECT f.show, e.id AS episode, e.title, e.date,\n                        coalesce(n.season, s.\"index\") AS season, coalesce(n.number, e.\"index\") AS number,\n                        row_number() OVER (PARTITION BY f.show\n                                           ORDER BY e.date, coalesce(n.season, s.\"index\"),\n                                                    coalesce(n.number, e.\"index\"), e.id) AS nth\n                 FROM followed f JOIN works e ON e.root_id = f.show AND e.kind = 'episode'\n                   LEFT JOIN episode_numbers n ON n.work_id = e.id AND n.\"order\" = 'aired'\n                   LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'\n                 WHERE e.date >= ?3 AND e.date <= ?4\n               )\n               SELECT show AS \"show!: Uuid\", episode AS \"episode!: Uuid\", title AS \"title!: String\",\n                      date AS \"date!: String\", season AS \"season?: i64\", CASE WHEN number = CAST(number AS INTEGER) THEN CAST(number AS INTEGER) END AS \"number?: i64\"\n               FROM coming WHERE nth = 1 ORDER BY date, show",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "episode!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "date!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "number?: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9622155e8ad655304956f646164c3fa7d9b8c2ecd3939be785d0f0adaf39c38f"
+}

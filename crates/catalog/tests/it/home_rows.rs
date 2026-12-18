@@ -130,6 +130,16 @@ async fn coming_soon_has_the_next_episode_of_each_show_followed() {
 }
 
 #[tokio::test]
+async fn coming_soon_has_a_show_requested_before_any_episode_is_here() {
+    let f = fixture().await;
+    let (show, episodes) = f.show(1, &["2026-11-25"]).await;
+    f.exec("UPDATE library_works SET copies = 0, reachable = 0 WHERE work_id = ?1", &[Id(&show)]).await;
+    f.listed(show).await;
+    let coming = f.catalog.coming_soon(&Access::everything(), ALEX).await.unwrap();
+    assert_eq!(coming.iter().map(|c| c.episode).collect::<Vec<_>>(), [episodes[0]], "in a library, no copy yet");
+}
+
+#[tokio::test]
 async fn coming_soon_counts_today_in_the_servers_time_zone() {
     let f = fixture().await;
     // It's 11:06 on 2026-11-18 in UTC, and already the 19th on Kiritimati.
