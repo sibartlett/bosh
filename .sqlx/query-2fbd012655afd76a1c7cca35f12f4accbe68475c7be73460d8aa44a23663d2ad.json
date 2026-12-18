@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE libraries SET settings = CASE WHEN ?2 IS NULL THEN json_remove(settings, '$.import_target')\n                                                  ELSE json_set(settings, '$.import_target', json(?2)) END,\n                                  seq = ?3\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2fbd012655afd76a1c7cca35f12f4accbe68475c7be73460d8aa44a23663d2ad"
+}

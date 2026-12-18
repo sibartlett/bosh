@@ -1,0 +1,730 @@
+//! Requests and wants ([automation.md](../../../specs/automation.md#the-api)):
+//! a profile whose Wanting limit lets it asks for a movie, or a show's
+//! seasons, all of it or its coming episodes, into a library with an
+//! import target; it goes straight to Radarr or Sonarr. The profile's own
+//! requests and wants, or everyone's for administrators; a member sees
+//! only itself among who asked. Administrators set where each library's
+//! requests go: its import target, a Radarr or Sonarr connection and a
+//! root folder there.
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use catalog::{Asked, RequestRow, WantListed};
+use i18n::Text;
+use integrations::Role;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::events::{Audience, Event, EventType, Hub};
+use crate::{AppState, Viewer};
+
+/// The most wants one answer lists.
+const WANTS_AT_MOST: u32 = 1000;
+
+/// A request (`POST /requests`): a work here, by its id. A movie, a show
+/// (with `seasons`, or `episodes`), or a show's season.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RequestBody {
+    /// The movie, show or season asked for.
+    work: Option<Uuid>,
+    /// For a show: the seasons asked for.
+    seasons: Option<Vec<u32>>,
+    /// For a show, without `seasons`: `all` (the whole show, the default)
+    /// or `coming` (only episodes still to air).
+    episodes: Option<String>,
+    /// The library it goes to; needed when more than one could take it.
+    library: Option<Uuid>,
+}
+
+/// A request, with how it's going.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestView {
+    id: Uuid,
+    /// The movie or show.
+    work: Uuid,
+    /// `movie` or `show`.
+    kind: String,
+    title: String,
+    year: Option<i64>,
+    library: Uuid,
+    /// `all` (a movie, or the whole show), `coming`, or `seasons`.
+    episodes: &'static str,
+    /// The seasons asked for (with `seasons`, or besides `coming`).
+    seasons: Vec<u32>,
+    /// The profile that made it.
+    profile: Uuid,
+    /// Everyone who asked for what it wants, for administrators; a
+    /// member, only itself.
+    by: Vec<Uuid>,
+    /// When it was made, in milliseconds since 1970.
+    made: i64,
+    /// `requested` (which covers a title not yet out or not yet found),
+    /// `searching`, `downloading`, `importing`, `available` or `failed`.
+    state: &'static str,
+    /// Why it failed: `download_failed`, `import_blocked`, `ignored`,
+    /// `removed` (taken out of Radarr or Sonarr).
+    failure: Option<String>,
+    /// While downloading, how much is done, 0 to 1.
+    progress: Option<f64>,
+    /// While downloading, when it's expected done, in milliseconds since
+    /// 1970.
+    done_at: Option<i64>,
+    /// How many works it wants (a movie, or a show's episodes), and how
+    /// many of them are here.
+    wanted: u32,
+    here: u32,
+}
+
+/// The profile's requests, or everyone's.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestList {
+    /// The newest first.
+    requests: Vec<RequestView>,
+}
+
+/// A want, as listed.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WantView {
+    id: Uuid,
+    /// A movie or an episode.
+    work: Uuid,
+    /// `movie` or `episode`.
+    kind: String,
+    title: String,
+    /// An episode's show; a movie itself.
+    show: Uuid,
+    show_title: String,
+    season: Option<i64>,
+    number: Option<i64>,
+    library: Uuid,
+    /// `recording`, `request` or `fulfiller` (a title Radarr or Sonarr
+    /// monitors that no request covers).
+    reason: String,
+    /// `wanted`, `recording`, `searching`, `downloading`, `importing`,
+    /// `met`, `missed` or `failed`.
+    state: String,
+    /// Why it was missed or failed.
+    failure: Option<String>,
+    progress: Option<f64>,
+    done_at: Option<i64>,
+    /// When it was made, and when it stops being wanted, in milliseconds
+    /// since 1970.
+    since: i64,
+    until: Option<i64>,
+    /// Who asked: everyone, for administrators; a member, only itself.
+    by: Vec<Uuid>,
+}
+
+/// Wants, newest first.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WantList {
+    wants: Vec<WantView>,
+    /// There were more than were listed.
+    more: bool,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RequestsQuery {
+    /// Everyone's: for administrators.
+    all: Option<bool>,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct WantedQuery {
+    /// Everyone's: for administrators. Without it (or `work`), the
+    /// profile's own.
+    all: Option<bool>,
+    /// Every want of this work (a movie, or a show's or season's
+    /// episodes) the profile sees, whoever asked.
+    work: Option<Uuid>,
+    state: Option<String>,
+    /// `recording`, `request` or `fulfiller`.
+    reason: Option<String>,
+    library: Option<Uuid>,
+    /// How many, 1 to 1000; 200 unless asked.
+    limit: Option<u32>,
+}
+
+/// Whether the viewer may request: an administrator's main profile
+/// always, its other profiles never, anyone else by its Wanting limit
+/// (accounts.md#limits).
+async fn may_request(state: &AppState, viewer: &Viewer) -> Result<(), Box<Response>> {
+    let unreadable = |err: limits::LimitsError| {
+        tracing::error!("a profile's limits can't be read: {err}");
+        Box::new(ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response())
+    };
+    let who = state.seer.who(viewer.profile).await.map_err(unreadable)?;
+    let who = limits::Who { admin: viewer.admin, ..who };
+    let own = state.seer.limits().of(viewer.profile).await.map_err(unreadable)?;
+    if limits::may_request(&who, &own) {
+        Ok(())
+    } else {
+        Err(Box::new(ApiError::new(ErrorCode::Forbidden, "requests.notAllowed").into_response()))
+    }
+}
+
+fn automation(state: &AppState) -> Result<&::automation::Automation, Box<Response>> {
+    state
+        .automation
+        .get()
+        .ok_or_else(|| Box::new(ApiError::new(ErrorCode::Unavailable, "requests.off").into_response()))
+}
+
+/// A refusal as its answer.
+fn refused(err: ::automation::RequestError) -> Response {
+    use ::automation::RequestError;
+    match err {
+        RequestError::NotFound => ApiError::not_found().into_response(),
+        RequestError::Invalid { field, why } => ApiError::invalid(field, why).into_response(),
+        RequestError::NoLibrary => ApiError::new(ErrorCode::NoLibrary, "requests.noLibrary").into_response(),
+        RequestError::AlreadyHere => ApiError::new(ErrorCode::AlreadyHere, "requests.alreadyHere").into_response(),
+        RequestError::ConnectionDown { connection, name } => {
+            ApiError::new(ErrorCode::ConnectionDown, Text::new("requests.connectionDown").with("name", name))
+                .with_details(serde_json::json!({ "connection": connection }))
+                .into_response()
+        }
+        RequestError::Failed(err) => internal_error!("requests.unreadable", "a request can't be made or read: {err}"),
+    }
+}
+
+/// Requests a work: a movie, or a show's seasons, all of it or its coming
+/// episodes. It goes straight to Radarr or Sonarr; asking again for what
+/// failed sends it again.
+#[utoipa::path(
+    post,
+    path = "/requests",
+    operation_id = "request_work",
+    tag = "automation",
+    request_body = RequestBody,
+    responses(
+        (status = 201, description = "Requested, or the profile's request widened", body = RequestView),
+        (status = 400, description = "The body can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "The profile's Wanting limit is off", body = ApiError),
+        (status = 404, description = "No such work the profile sees", body = ApiError),
+        (status = 409, description = "`already_here`: nothing to get, or the profile asked already", body = ApiError),
+        (status = 422, description = "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from), or `no_library`", body = ApiError),
+        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached; `details.connection` names it", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn request(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<RequestBody>, JsonRejection>,
+) -> Response {
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    take!(may_request(&state, &viewer).await);
+    let automation = take!(automation(&state));
+    let episodes = match body.episodes.as_deref() {
+        None => None,
+        Some("all") => Some(::automation::EpisodesAsked::All),
+        Some("coming") => Some(::automation::EpisodesAsked::Coming),
+        Some(_) => return ApiError::invalid("episodes", "requests.invalid.episodes").into_response(),
+    };
+    // A work here, by its id; a title that isn't here comes by its TMDB id
+    // (automation.md#titles-that-arent-here).
+    let ask = match body.work {
+        Some(work) => ::automation::Ask { work, seasons: body.seasons, episodes, library: body.library },
+        None => return ApiError::invalid("work", "requests.invalid.noWork").into_response(),
+    };
+    let asker = ::automation::Asker { profile: viewer.profile, access };
+    match automation.request(&asker, &ask).await {
+        Ok(made) => {
+            let row = match state.catalog.request(made.request).await {
+                Ok(Some(row)) => row,
+                Ok(None) => return ApiError::not_found().into_response(),
+                Err(err) => return internal_error!("requests.unreadable", "a request can't be read: {err}"),
+            };
+            match views(&state, &viewer, vec![row]).await {
+                Ok(mut views) => match views.pop() {
+                    Some(view) => (StatusCode::CREATED, Json(view)).into_response(),
+                    None => ApiError::not_found().into_response(),
+                },
+                Err(response) => *response,
+            }
+        }
+        Err(err) => refused(err),
+    }
+}
+
+/// The profile's requests, or everyone's for administrators (`all=true`).
+#[utoipa::path(
+    get,
+    path = "/requests",
+    operation_id = "list_requests",
+    tag = "automation",
+    params(RequestsQuery),
+    responses(
+        (status = 200, description = "Requests, the newest first", body = RequestList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`all=true` from someone not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<RequestsQuery>, QueryRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    let all = query.all.unwrap_or(false);
+    if all && !viewer.admin {
+        return ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response();
+    }
+    let rows = match state.catalog.requests((!all).then_some(viewer.profile), None).await {
+        Ok(rows) => rows,
+        Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
+    };
+    match views(&state, &viewer, rows).await {
+        Ok(requests) => Json(RequestList { requests }).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Removes a request: its profile's, or any for an administrator. Its
+/// profile leaves the wants it shares; Radarr or Sonarr stops looking only
+/// for what no other request asks for, never for what it looked for before
+/// any request. Files are never deleted.
+#[utoipa::path(
+    delete,
+    path = "/requests/{id}",
+    operation_id = "remove_request",
+    tag = "automation",
+    params(("id" = Uuid, Path, description = "The request's id")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No such request of the profile's", body = ApiError),
+        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, so nothing changed", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let automation = take!(automation(&state));
+    match automation.remove_request(viewer.profile, viewer.admin, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => refused(err),
+    }
+}
+
+/// Wants: the profile's own, or everyone's for administrators (`all=true`),
+/// or every want of a work the profile sees (`work`); filtered by state,
+/// reason and library.
+#[utoipa::path(
+    get,
+    path = "/wanted",
+    operation_id = "list_wanted",
+    tag = "automation",
+    params(WantedQuery),
+    responses(
+        (status = 200, description = "Wants, the newest first", body = WantList),
+        (status = 400, description = "A filter can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`all=true` from someone not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn wanted(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<WantedQuery>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    let all = query.all.unwrap_or(false);
+    if all && !viewer.admin {
+        return ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response();
+    }
+    let limit = query.limit.unwrap_or(200);
+    if !(1..=WANTS_AT_MOST).contains(&limit) {
+        return ApiError::invalid("limit", "requests.invalid.limit").into_response();
+    }
+    let filter = catalog::WantsFilter {
+        by: (!all && query.work.is_none()).then_some(viewer.profile),
+        work: query.work,
+        state: query.state,
+        reason: query.reason,
+        library: query.library,
+        access,
+        limit: limit + 1,
+    };
+    let mut wants = match state.catalog.wants(&filter).await {
+        Ok(wants) => wants,
+        Err(err) => return internal_error!("requests.unreadable", "wants can't be read: {err}"),
+    };
+    let more = wants.len() > limit as usize;
+    wants.truncate(limit as usize);
+    let wants = wants.into_iter().map(|w| want_view(w, &viewer)).collect();
+    Json(WantList { wants, more }).into_response()
+}
+
+/// Who asked, as `viewer` may see it: everyone for administrators; a
+/// member, only itself.
+fn who_asked(by: Vec<Uuid>, viewer: &Viewer) -> Vec<Uuid> {
+    if viewer.admin { by } else { by.into_iter().filter(|p| *p == viewer.profile).collect() }
+}
+
+fn want_view(want: WantListed, viewer: &Viewer) -> WantView {
+    WantView {
+        id: want.id,
+        work: want.work,
+        kind: want.kind,
+        title: want.title,
+        show: want.root,
+        show_title: want.root_title,
+        season: want.season,
+        number: want.number,
+        library: want.library,
+        reason: want.reason,
+        state: want.state,
+        failure: want.note,
+        progress: want.progress,
+        done_at: want.done_at,
+        since: want.since,
+        until: want.until,
+        by: who_asked(want.by, viewer),
+    }
+}
+
+/// Requests as listed, with how each is going.
+async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Result<Vec<RequestView>, Box<Response>> {
+    let failed =
+        |err: catalog::CatalogError| Box::new(internal_error!("requests.unreadable", "requests can't be read: {err}"));
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let wants = state.catalog.requests_wants(&ids).await.map_err(failed)?;
+    let mut works: HashMap<Uuid, catalog::Requestable> = HashMap::new();
+    for row in &rows {
+        if !works.contains_key(&row.work)
+            && let Some(work) = state.catalog.requestable(row.work).await.map_err(failed)?
+        {
+            works.insert(row.work, work);
+        }
+    }
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
+            let work = works.get(&row.work);
+            let (episodes, seasons) = asked_view(&row.asked);
+            let mut by: Vec<Uuid> = theirs.iter().flat_map(|w| w.by.iter().copied()).collect();
+            by.push(row.profile);
+            by.sort();
+            by.dedup();
+            let going = going(theirs);
+            RequestView {
+                id: row.id,
+                work: row.work,
+                kind: work.map(|w| w.kind.clone()).unwrap_or_default(),
+                title: work.map(|w| w.title.clone()).unwrap_or_default(),
+                year: work.and_then(|w| w.year),
+                library: row.library,
+                episodes,
+                seasons,
+                profile: row.profile,
+                by: who_asked(by, viewer),
+                made: row.made,
+                state: going.state,
+                failure: going.failure,
+                progress: going.progress,
+                done_at: going.done_at,
+                wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
+                here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
+            }
+        })
+        .collect())
+}
+
+fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
+    let seasons = asked.seasons.iter().copied().collect();
+    match (asked.all, asked.coming) {
+        (true, _) => ("all", Vec::new()),
+        (false, true) => ("coming", seasons),
+        (false, false) => ("seasons", seasons),
+    }
+}
+
+/// How a request is going, by its wants.
+struct Going {
+    state: &'static str,
+    failure: Option<String>,
+    progress: Option<f64>,
+    done_at: Option<i64>,
+}
+
+/// A request is available once every want is met; failed while one has
+/// failed; else as far as its furthest want has come.
+fn going(wants: &[WantListed]) -> Going {
+    let plain = |state| Going { state, failure: None, progress: None, done_at: None };
+    if wants.is_empty() {
+        return plain("requested");
+    }
+    if wants.iter().all(|w| w.state == "met") {
+        return plain("available");
+    }
+    if let Some(failed) = wants.iter().find(|w| w.state == "failed") {
+        return Going { state: "failed", failure: failed.note.clone(), progress: None, done_at: None };
+    }
+    if wants.iter().any(|w| w.state == "importing") {
+        return plain("importing");
+    }
+    let downloading: Vec<&WantListed> = wants.iter().filter(|w| w.state == "downloading").collect();
+    if !downloading.is_empty() {
+        #[expect(clippy::cast_precision_loss, reason = "a fraction, shown as a percentage")]
+        let progress = downloading.iter().map(|w| w.progress.unwrap_or(0.0)).sum::<f64>() / downloading.len() as f64;
+        let done_at = downloading.iter().filter_map(|w| w.done_at).max();
+        return Going { state: "downloading", failure: None, progress: Some(progress), done_at };
+    }
+    if wants.iter().any(|w| w.state == "searching") {
+        return plain("searching");
+    }
+    plain("requested")
+}
+
+/// Publishes wants' changes as events, each to the profiles that asked and
+/// the administrators, until `changes` ends.
+pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<::automation::WantChange>, hub: Hub) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let change = match changes.recv().await {
+            Ok(change) => change,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let mut data = serde_json::Map::new();
+        data.insert("want".into(), change.want.to_string().into());
+        if !change.work.is_nil() {
+            data.insert("work".into(), change.work.to_string().into());
+            data.insert("library".into(), change.library.to_string().into());
+        }
+        data.insert("state".into(), change.state.into());
+        hub.publish(Event::new(EventType::WantChanged, Audience::Wanted(change.profiles.into()), data));
+    }
+}
+
+/// Where a library's requests go.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub(crate) struct ImportTargetView {
+    /// The Radarr connection, for a movies library, or Sonarr, for shows.
+    connection: Uuid,
+    /// The root folder there, as the service sees it; null for the
+    /// connection's own.
+    root_folder: Option<String>,
+}
+
+/// A library's import target, if it has one.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ImportTargetAnswer {
+    /// Null: it takes no requests.
+    import_target: Option<ImportTargetView>,
+}
+
+async fn library_kind(state: &AppState, id: Uuid) -> Result<String, Box<Response>> {
+    match state.catalog.library(id).await {
+        Ok(Some(detail)) => Ok(detail.library.kind),
+        Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(internal_error!("libraries.unreadable", "a library can't be read: {err}"))),
+    }
+}
+
+/// Where a library's requests go: its import target for automation.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/import-target",
+    operation_id = "get_import_target",
+    tag = "automation",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "Its import target, or none", body = ImportTargetAnswer),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "No such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn get_import_target(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    take!(library_kind(&state, id).await);
+    match state.catalog.import_target(id).await {
+        Ok(target) => Json(ImportTargetAnswer {
+            import_target: target.map(|t| ImportTargetView { connection: t.connection, root_folder: t.root_folder }),
+        })
+        .into_response(),
+        Err(err) => internal_error!("libraries.unreadable", "a library's import target can't be read: {err}"),
+    }
+}
+
+/// Sets where a library's requests go: a Radarr connection for a movies
+/// library, Sonarr for shows, and the root folder there. Its requests
+/// follow the new one.
+#[utoipa::path(
+    put,
+    path = "/libraries/{id}/import-target",
+    operation_id = "set_import_target",
+    tag = "automation",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = ImportTargetView,
+    responses(
+        (status = 200, description = "Set", body = ImportTargetAnswer),
+        (status = 400, description = "The body can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "No such library", body = ApiError),
+        (status = 422, description = "A library that takes no requests, a connection that isn't Radarr for movies or Sonarr for shows, or a root folder it doesn't have", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn set_import_target(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<ImportTargetView>, JsonRejection>,
+) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    let kind = take!(library_kind(&state, id).await);
+    let wanted = match kind.as_str() {
+        "movies" => "radarr",
+        "shows" => "sonarr",
+        _ => return ApiError::invalid("library", "requests.invalid.libraryKind").into_response(),
+    };
+    match state.connections.store().get(body.connection).await {
+        Ok(Some(info)) if info.roles.contains(&Role::Fulfiller) && info.integration == wanted => {}
+        Ok(_) => return ApiError::invalid("connection", "requests.invalid.connection").into_response(),
+        Err(err) => return internal_error!("connections.unreadable", "the connections can't be read: {err}"),
+    }
+    let root_folder = body.root_folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
+    if let Some(folder) = &root_folder {
+        if folder.chars().count() > automation_api::TEXT_AT_MOST {
+            return ApiError::invalid("root_folder", "requests.invalid.rootFolder").into_response();
+        }
+        // Checked where the service can say; one it can't reach now is
+        // taken as given, and its health says when it's gone.
+        let fulfiller = state.connections.get(body.connection).as_deref().and_then(automation_api::fulfiller_of);
+        if let Some(fulfiller) = fulfiller
+            && let Ok(folders) = fulfiller.root_folders().await
+            && !folders.iter().any(|f| f.path == *folder)
+        {
+            return ApiError::invalid("root_folder", "requests.invalid.rootFolder").into_response();
+        }
+    }
+    let target = catalog::ImportTarget { connection: body.connection, root_folder };
+    match state.catalog.set_import_target(id, Some(&target)).await {
+        Ok(true) => Json(ImportTargetAnswer {
+            import_target: Some(ImportTargetView { connection: target.connection, root_folder: target.root_folder }),
+        })
+        .into_response(),
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal_error!("libraries.unreadable", "a library's import target can't be set: {err}"),
+    }
+}
+
+/// Clears a library's import target: it takes no more requests. Those made
+/// stay, and are followed again once it has one.
+#[utoipa::path(
+    delete,
+    path = "/libraries/{id}/import-target",
+    operation_id = "clear_import_target",
+    tag = "automation",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 204, description = "Cleared"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "No such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn clear_import_target(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    match state.catalog.set_import_target(id, None).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal_error!("libraries.unreadable", "a library's import target can't be cleared: {err}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn want(state: &str, progress: Option<f64>) -> WantListed {
+        WantListed {
+            id: Uuid::nil(),
+            work: Uuid::nil(),
+            kind: "episode".into(),
+            root: Uuid::nil(),
+            title: String::new(),
+            root_title: String::new(),
+            season: Some(1),
+            number: Some(1),
+            library: Uuid::nil(),
+            reason: "request".into(),
+            state: state.into(),
+            note: (state == "failed").then(|| "download_failed".into()),
+            progress,
+            done_at: None,
+            since: 0,
+            until: None,
+            by: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_request_goes_as_its_wants_do() {
+        assert_eq!(going(&[]).state, "requested");
+        assert_eq!(going(&[want("met", None), want("met", None)]).state, "available");
+        let failed = going(&[want("met", None), want("failed", None), want("downloading", Some(0.5))]);
+        assert_eq!((failed.state, failed.failure.as_deref()), ("failed", Some("download_failed")));
+        let on_its_way = going(&[want("downloading", Some(0.5)), want("downloading", Some(1.0)), want("wanted", None)]);
+        assert_eq!((on_its_way.state, on_its_way.progress), ("downloading", Some(0.75)));
+        assert_eq!(going(&[want("searching", None), want("met", None)]).state, "searching");
+        assert_eq!(going(&[want("wanted", None), want("met", None)]).state, "requested");
+    }
+
+    #[test]
+    fn a_member_sees_only_itself_among_who_asked() {
+        let (me, them) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let member = Viewer { account: Uuid::nil(), profile: me, admin: false };
+        assert_eq!(who_asked(vec![me, them], &member), vec![me]);
+        assert_eq!(who_asked(vec![them], &member), Vec::<Uuid>::new());
+        let admin = Viewer { admin: true, ..member };
+        assert_eq!(who_asked(vec![me, them], &admin), vec![me, them]);
+    }
+}

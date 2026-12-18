@@ -204,6 +204,12 @@ pub enum EventType {
     /// for again. At most one every ten seconds for each library, and for
     /// Home's rows (catalog.md#rows-and-changes).
     HomeChanged,
+    /// A want changed (automation.md#the-api), to the profiles that asked
+    /// for it and the administrators: its `want` id, `work`, `library` and
+    /// `state` (`wanted`, `searching`, `downloading`, `importing`, `met`,
+    /// `failed`), or `removed` when it went. Requests and the wanted list
+    /// are asked for again.
+    WantChanged,
 }
 
 impl EventType {
@@ -232,6 +238,7 @@ impl EventType {
             Self::ConversionChanged => "conversion_changed",
             Self::ActivityDownloads => "activity_downloads",
             Self::HomeChanged => "home_changed",
+            Self::WantChanged => "want_changed",
         }
     }
 }
@@ -263,6 +270,9 @@ pub enum Audience {
     /// A profile's recordings: the profile, and every administrator
     /// (live.md#recordings).
     Recording(Uuid),
+    /// A want: the profiles that asked for it, and every administrator
+    /// (automation.md#security).
+    Wanted(Arc<[Uuid]>),
 }
 
 impl Audience {
@@ -278,6 +288,7 @@ impl Audience {
                 everyone || viewer.admin || access.is_none_or(|a| libraries.iter().any(|l| a.sees_library(*l)))
             }
             Self::Recording(id) => viewer.admin || viewer.profile == id,
+            Self::Wanted(ref profiles) => viewer.admin || profiles.contains(&viewer.profile),
             Self::Activity { account, guarded } => {
                 viewer.admin && (viewer.account == account || guarded.is_none_or(|owner| viewer.profile == owner))
             }

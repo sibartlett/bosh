@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT added AS \"added!: bool\", prior, pending FROM automation_titles\n           WHERE connection_id = ?1 AND title_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "added!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "automation_titles",
+            "name": "added"
+          }
+        }
+      },
+      {
+        "name": "prior",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "automation_titles",
+            "name": "prior"
+          }
+        }
+      },
+      {
+        "name": "pending",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "automation_titles",
+            "name": "pending"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ff5b755b81a4681c65d6dba85871598b48db622efb9115b7bfe39683268418dc"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_limits (profile_id, limits, updated)\n             SELECT ?1, json_set(limits, '$.downloads', json('true'), '$.download_devices', json('null'),\n                                 '$.send_downloads', json('false'), '$.manage_downloads', json('false'),\n                                 '$.wanting', json('false')), ?3\n             FROM profile_limits WHERE profile_id = ?2\n             ON CONFLICT (profile_id) DO UPDATE SET limits = excluded.limits, updated = excluded.updated",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "85cfbe4051c8f5901f5d840972e699da08668d4c1ebe785474dbf18bf02b85ad"
+}

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\",\n                      library_id AS \"library!: Uuid\", episodes, seasons, made\n               FROM requests WHERE (?1 IS NULL OR profile_id = ?1) AND (?2 IS NULL OR work_id = ?2)\n               ORDER BY made DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "made"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "70f4b38ebef5d8b2d8c07953ade25c44d47e2eab357a7600bd281ca9c72ec20d"
+}

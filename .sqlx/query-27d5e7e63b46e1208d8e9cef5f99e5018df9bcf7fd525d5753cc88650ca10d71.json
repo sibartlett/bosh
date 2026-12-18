@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT want_id AS \"w!: Uuid\" FROM want_requests WHERE request_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "27d5e7e63b46e1208d8e9cef5f99e5018df9bcf7fd525d5753cc88650ca10d71"
+}

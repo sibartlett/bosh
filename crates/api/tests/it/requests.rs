@@ -1,0 +1,412 @@
+//! Requests and wants through the API: who may request, where a library's
+//! requests go, what each profile sees of who asked, and the errors, with
+//! a local stand-in for Radarr.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::response::Response;
+use context::Context;
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use servarr::fake::{FakeMovie, FakeServarr};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+/// The owner's other profile: an administrator's, which never requests.
+const OWNERS_OTHER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(5), admin: true };
+const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+const FILMS: Uuid = Uuid::from_u128(10);
+const TV: Uuid = Uuid::from_u128(11);
+const HEAT: Uuid = Uuid::from_u128(100);
+
+struct Signed(Arc<Mutex<Option<Viewer>>>);
+
+/// Whoever was last signed in, or, for an event stream that must stay
+/// theirs, the profile its `x-as` header names.
+impl Auth for Signed {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let viewer = match headers.get("x-as").and_then(|v| v.to_str().ok()) {
+            Some("owner") => Some(OWNER),
+            Some("member") => Some(MEMBER),
+            _ => *self.0.lock().unwrap(),
+        };
+        Box::pin(std::future::ready(viewer))
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    fake: FakeServarr,
+    api: Api,
+    jobs: jobs::Jobs,
+    signed: Arc<Mutex<Option<Viewer>>>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.jobs.stop();
+    }
+}
+
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::system();
+    let fake = FakeServarr::radarr(
+        KEY,
+        context.now_ms(),
+        vec![FakeMovie { tmdb: 949, imdb: "tt0113277", title: "Heat", year: 1995 }],
+    )
+    .await;
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(radarr::Radarr)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    household(&db).await;
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let hooks = automation::Hooks::new(context.clone(), db.clone());
+    let automation = automation::Automation::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        None,
+        hooks.clone(),
+        automation::Timings::default(),
+    );
+    let signed = Arc::new(Mutex::new(Some(OWNER)));
+    let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(signed.clone())))
+        .with_hooks(hooks)
+        .with_automation(automation);
+    Server { _dir: dir, fake, api, jobs, signed }
+}
+
+/// The owner's account with its main profile and another; a member's with
+/// its own; a movies library holding Heat with no copy; an empty shows
+/// library.
+async fn household(db: &db::Db) {
+    let mut tx = db.write().await.unwrap();
+    for (account, name) in [(OWNER.account, "owner"), (MEMBER.account, "member")] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (viewer, role, main) in [(OWNER, 1, 1), (OWNERS_OTHER, 2, 0), (MEMBER, 3, 1)] {
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'A', ?3, ?4, 0)")
+            .bind(viewer.profile)
+            .bind(viewer.account)
+            .bind(role)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (library, kind, position) in [(FILMS, "movies", 0), (TV, "shows", 1)] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Library', ?2, ?3, 'en', 'US', 0, 0)",
+        )
+        .bind(library)
+        .bind(kind)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Heat', 'heat', 1995, 'provider', 0)",
+    )
+    .bind(HEAT)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', '949', ?1)")
+        .bind(HEAT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies) VALUES (?1, ?2, ?2, 'movie', 0)",
+    )
+    .bind(FILMS)
+    .bind(HEAT)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+impl Server {
+    fn sign_in(&self, viewer: Viewer) {
+        *self.signed.lock().unwrap() = Some(viewer);
+    }
+
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// Radarr, as the owner adds it: its id.
+    async fn add_radarr(&self) -> String {
+        let settings = json!({ "address": self.fake.address().as_str(), "api_key": KEY });
+        let added = self
+            .send(Method::POST, "/api/v1/connections", Some(json!({ "integration": "radarr", "settings": settings })))
+            .await;
+        assert_eq!(added.status(), StatusCode::CREATED);
+        json(added).await["connection"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Radarr added, and the movies library's requests going to it.
+    async fn ready(&self) -> String {
+        let radarr = self.add_radarr().await;
+        let set = self
+            .send(
+                Method::PUT,
+                &format!("/api/v1/libraries/{FILMS}/import-target"),
+                Some(json!({ "connection": radarr })),
+            )
+            .await;
+        assert_eq!(set.status(), StatusCode::OK);
+        radarr
+    }
+
+    /// An event stream that stays `who`'s.
+    async fn events(&self, who: &str) -> Body {
+        let request = Request::builder()
+            .uri("/api/v1/events")
+            .header("x-requested-with", "web")
+            .header("x-as", who)
+            .body(Body::empty())
+            .unwrap();
+        self.api.router().oneshot(request).await.unwrap().into_body()
+    }
+
+    async fn request(&self, body: Value) -> Response {
+        self.send(Method::POST, "/api/v1/requests", Some(body)).await
+    }
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap()
+}
+
+async fn code(response: Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let body = json(response).await;
+    (status, body["code"].clone())
+}
+
+#[tokio::test]
+async fn an_administrator_sets_where_a_librarys_requests_go() {
+    let s = server().await;
+    let radarr = s.add_radarr().await;
+    let uri = format!("/api/v1/libraries/{FILMS}/import-target");
+    let none = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(none, json!({ "import_target": null }));
+
+    // Radarr is for movies; a root folder it hasn't is refused.
+    let shows = s
+        .send(Method::PUT, &format!("/api/v1/libraries/{TV}/import-target"), Some(json!({ "connection": radarr })))
+        .await;
+    assert_eq!(code(shows).await, (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid")));
+    let elsewhere = s.send(Method::PUT, &uri, Some(json!({ "connection": radarr, "root_folder": "/nowhere" }))).await;
+    assert_eq!(code(elsewhere).await, (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid")));
+    let unknown = s.send(Method::PUT, &uri, Some(json!({ "connection": Uuid::from_u128(9) }))).await;
+    assert_eq!(code(unknown).await, (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid")));
+
+    let set = s.send(Method::PUT, &uri, Some(json!({ "connection": radarr, "root_folder": "/media/two" }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let read = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(read, json!({ "import_target": { "connection": radarr, "root_folder": "/media/two" } }));
+
+    s.sign_in(MEMBER);
+    assert_eq!(s.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send(Method::PUT, &uri, Some(json!({ "connection": radarr }))).await.status(), StatusCode::FORBIDDEN);
+
+    s.sign_in(OWNER);
+    assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(json(s.send(Method::GET, &uri, None).await).await, json!({ "import_target": null }));
+}
+
+#[tokio::test]
+async fn only_profiles_the_wanting_limit_lets_request() {
+    let s = server().await;
+    s.ready().await;
+
+    // A member, until an administrator turns Wanting on.
+    s.sign_in(MEMBER);
+    assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::FORBIDDEN, json!("forbidden")));
+    // An administrator's other profile, never.
+    s.sign_in(OWNERS_OTHER);
+    assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::FORBIDDEN, json!("forbidden")));
+
+    s.sign_in(OWNER);
+    let limits = format!("/api/v1/profiles/{}/limits", MEMBER.profile);
+    let set = s.send(Method::PUT, &limits, Some(json!({ "wanting": true }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    // A change that leaves it out keeps it.
+    let set = s.send(Method::PUT, &limits, Some(json!({ "unrated": true }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let read = json(s.send(Method::GET, &limits, None).await).await;
+    assert_eq!(read["limits"]["wanting"], true, "{read}");
+
+    s.sign_in(MEMBER);
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn requests_are_listed_and_a_member_sees_only_itself_among_who_asked() {
+    let s = server().await;
+    s.ready().await;
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+
+    let made = s.request(json!({ "work": HEAT })).await;
+    assert_eq!(made.status(), StatusCode::CREATED);
+    let made = json(made).await;
+    assert_eq!(made["work"], json!(HEAT));
+    assert_eq!(made["kind"], "movie");
+    assert_eq!(made["title"], "Heat");
+    assert_eq!(made["library"], json!(FILMS));
+    assert_eq!(made["episodes"], "all");
+    assert_eq!(made["state"], "requested");
+    assert_eq!(made["by"], json!([OWNER.profile]));
+    assert_eq!(s.fake.movies().len(), 1, "sent to Radarr");
+    assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::CONFLICT, json!("already_here")));
+
+    s.sign_in(MEMBER);
+    let theirs = json(s.request(json!({ "work": HEAT })).await).await;
+    assert_eq!(theirs["by"], json!([MEMBER.profile]), "only itself");
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"].as_array().unwrap().len(), 1, "its own");
+    assert_eq!(s.send(Method::GET, "/api/v1/requests?all=true", None).await.status(), StatusCode::FORBIDDEN);
+    let wanted = json(s.send(Method::GET, "/api/v1/wanted", None).await).await;
+    assert_eq!(wanted["wants"][0]["work"], json!(HEAT));
+    assert_eq!(wanted["wants"][0]["reason"], "request");
+    assert_eq!(wanted["wants"][0]["by"], json!([MEMBER.profile]));
+    assert_eq!(s.send(Method::GET, "/api/v1/wanted?all=true", None).await.status(), StatusCode::FORBIDDEN);
+    // Not its to remove.
+    let owners = made["id"].as_str().unwrap();
+    assert_eq!(
+        s.send(Method::DELETE, &format!("/api/v1/requests/{owners}"), None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    s.sign_in(OWNER);
+    let all = json(s.send(Method::GET, "/api/v1/requests?all=true", None).await).await;
+    assert_eq!(all["requests"].as_array().unwrap().len(), 2);
+    let mut by: Vec<String> =
+        all["requests"][0]["by"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_owned()).collect();
+    by.sort();
+    assert_eq!(by, [OWNER.profile.to_string(), MEMBER.profile.to_string()]);
+    let wanted = json(s.send(Method::GET, "/api/v1/wanted?all=true&reason=request", None).await).await;
+    assert_eq!(wanted["wants"].as_array().unwrap().len(), 1, "one shared want");
+    assert_eq!(wanted["more"], false);
+
+    let theirs = theirs["id"].as_str().unwrap();
+    assert_eq!(
+        s.send(Method::DELETE, &format!("/api/v1/requests/{theirs}"), None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        s.send(Method::DELETE, &format!("/api/v1/requests/{owners}"), None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(s.fake.movies().is_empty(), "the last request took out what it added");
+    let wanted = json(s.send(Method::GET, "/api/v1/wanted?all=true", None).await).await;
+    assert_eq!(wanted["wants"], json!([]));
+}
+
+#[tokio::test]
+async fn a_request_says_why_it_cant_be_made() {
+    let s = server().await;
+    let radarr = s.add_radarr().await;
+    assert_eq!(
+        code(s.request(json!({ "work": HEAT })).await).await,
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("no_library"))
+    );
+    s.send(Method::PUT, &format!("/api/v1/libraries/{FILMS}/import-target"), Some(json!({ "connection": radarr })))
+        .await;
+    assert_eq!(
+        code(s.request(json!({ "work": Uuid::from_u128(9) })).await).await,
+        (StatusCode::NOT_FOUND, json!("not_found"))
+    );
+    assert_eq!(
+        code(s.request(json!({ "work": HEAT, "episodes": "some" })).await).await,
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid"))
+    );
+    assert_eq!(
+        code(s.request(json!({ "work": HEAT, "seasons": [1] })).await).await,
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid"))
+    );
+    assert_eq!(code(s.request(json!({})).await).await, (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid")));
+
+    s.fake.set_down(true);
+    let down = s.request(json!({ "work": HEAT })).await;
+    assert_eq!(down.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let down = json(down).await;
+    assert_eq!(down["code"], "connection_down");
+    assert_eq!(down["details"]["connection"], json!(radarr));
+}
+
+/// What an event stream says until it has said `event`.
+async fn told_until(body: &mut Body, event: &str) -> String {
+    let mut told = String::new();
+    while !told.contains(event) {
+        let frame =
+            tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
+        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
+    }
+    told
+}
+
+#[tokio::test]
+async fn a_want_s_changes_are_told_to_who_asked_and_administrators() {
+    let s = server().await;
+    s.ready().await;
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    let mut owners = s.events("owner").await;
+    let mut members = s.events("member").await;
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let told = told_until(&mut owners, "event: want_changed\n").await;
+    assert!(told.contains(&format!(r#""work":"{HEAT}""#)), "{told}");
+    assert!(told.contains(r#""state":"wanted""#), "{told}");
+    let elsewhere = tokio::time::timeout(std::time::Duration::from_millis(200), async {
+        told_until(&mut members, "event: want_changed\n").await
+    })
+    .await;
+    assert!(elsewhere.is_err(), "the member didn't ask");
+
+    s.sign_in(MEMBER);
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let told = told_until(&mut members, "event: want_changed\n").await;
+    assert!(told.contains(&format!(r#""work":"{HEAT}""#)), "{told}");
+}

@@ -1216,11 +1216,12 @@ async fn availability_of(
     }
     stamp_added(tx, work).await?;
     // A copy arrived: every want of the work for its library still
-    // waiting is met (automation.md#wants).
+    // open (a failed one too) is met (automation.md#wants).
     for row in &rows {
         sqlx::query!(
-            "UPDATE wants SET state = 'met', ended = ?2, seq = (SELECT value FROM catalog_seq WHERE id = 1)
-             WHERE work_id = ?1 AND library_id = ?3 AND state IN ('wanted', 'recording')",
+            "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2,
+                    seq = (SELECT value FROM catalog_seq WHERE id = 1)
+             WHERE work_id = ?1 AND library_id = ?3 AND state NOT IN ('met', 'missed')",
             work,
             now,
             row.library
@@ -1228,12 +1229,14 @@ async fn availability_of(
         .execute(&mut **tx)
         .await?;
     }
-    // Rows of libraries it has no copy in now. Wanted works join their
-    // library when their copy arrives (wants.rs).
+    // Rows of libraries it has no copy in now, but those a request puts
+    // it in (requested.rs). A recording's wanted work joins its library
+    // when its copy arrives (wants.rs).
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (
              SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)",
+             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)
+           AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work
     )
     .execute(&mut **tx)

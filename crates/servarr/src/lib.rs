@@ -408,6 +408,20 @@ struct WireQueue {
     records: Vec<WireQueued>,
 }
 
+/// A page of the history, newest first.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireHistory {
+    #[serde(default)]
+    records: Vec<WireEvent>,
+    #[serde(default)]
+    total_records: Option<u64>,
+}
+
+/// How many history events a page holds: a page is read at a time, so a
+/// long window never needs one answer the service can't give in time.
+pub const HISTORY_PAGE: usize = 250;
+
 /// An episode a queued download or a history event is of.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -703,17 +717,44 @@ impl Client {
         Ok(queue.records.into_iter().take(QUEUE_AT_MOST).filter_map(WireQueued::read).collect())
     }
 
-    /// What happened since `since` (milliseconds since 1970), oldest first.
+    /// What happened since `since` (milliseconds since 1970), oldest first:
+    /// the history read a page at a time, newest first, until a page
+    /// reaches back past `since`, or [`HISTORY_AT_MOST`] events are read.
+    /// One answer for a long window can take longer than the service gives
+    /// it, every time; pages don't. Past the most, the newest are kept.
     pub async fn history(&self, since: i64) -> Result<Vec<Event>, FulfillerError> {
-        let since = jiff::Timestamp::from_millisecond(since)
-            .map_err(|_| FulfillerError::Malformed("a time out of range".into()))?
-            .to_string();
-        let query = [("date", since.as_str()), self.app.include()];
-        let events: Vec<WireEvent> = self.get(&["history", "since"], &query, TITLES_ANSWER_AT_MOST).await?;
-        let mut events: Vec<Event> = events.into_iter().filter_map(WireEvent::read).collect();
+        let size = HISTORY_PAGE.to_string();
+        let mut events: Vec<Event> = Vec::new();
+        for page in 1..=HISTORY_AT_MOST.div_ceil(HISTORY_PAGE) {
+            let number = page.to_string();
+            let query = [
+                ("page", number.as_str()),
+                ("pageSize", size.as_str()),
+                ("sortKey", "date"),
+                ("sortDirection", "descending"),
+                self.app.include(),
+            ];
+            let read: WireHistory = self.get(&["history"], &query, TITLES_ANSWER_AT_MOST).await?;
+            let count = read.records.len();
+            // Events the service can't date are left out; dated ones count
+            // toward reaching back.
+            let mut reached = false;
+            for event in read.records.into_iter().filter_map(WireEvent::read) {
+                if event.at < since {
+                    reached = true;
+                } else {
+                    events.push(event);
+                }
+            }
+            let listed =
+                read.total_records.is_some_and(|total| u64::try_from(page * HISTORY_PAGE).is_ok_and(|n| n >= total));
+            if reached || count < HISTORY_PAGE || listed || events.len() >= HISTORY_AT_MOST {
+                break;
+            }
+        }
         events.sort_by_key(|e| e.at);
-        // The oldest: the next read starts from the last of them.
-        events.truncate(HISTORY_AT_MOST);
+        let past = events.len().saturating_sub(HISTORY_AT_MOST);
+        events.drain(..past);
         Ok(events)
     }
 

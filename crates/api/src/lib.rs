@@ -82,6 +82,7 @@ mod queue;
 mod quick_connect;
 mod related;
 mod remote;
+mod requests;
 #[cfg(feature = "schedulesdirect")]
 mod schedules_direct;
 mod search;
@@ -328,6 +329,9 @@ pub(crate) struct Inner {
     pub(crate) connections: Connections,
     /// Radarr's and Sonarr's webhooks: set by [`Api::with_hooks`].
     pub(crate) hooks: OnceLock<::automation::Hooks>,
+    /// Requests and wants through Radarr and Sonarr: set by
+    /// [`Api::with_automation`].
+    pub(crate) automation: OnceLock<::automation::Automation>,
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
@@ -461,6 +465,7 @@ impl Api {
             search,
             connections,
             hooks: OnceLock::new(),
+            automation: OnceLock::new(),
             jobs,
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
@@ -498,6 +503,14 @@ impl Api {
     /// keys there: without it, no webhook is taken.
     pub fn with_hooks(self, hooks: ::automation::Hooks) -> Self {
         let _ = self.state.hooks.set(hooks);
+        self
+    }
+
+    /// Takes requests, sent through `automation`, and publishes its wants'
+    /// changes as `want_changed` events: without it, a request answers 503.
+    pub fn with_automation(self, automation: ::automation::Automation) -> Self {
+        tokio::spawn(requests::send_changes(automation.changes(), self.state.hub.clone()));
+        let _ = self.state.automation.set(automation);
         self
     }
 
@@ -903,7 +916,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "collections", description = "Libraries' collections, smart rules, and the rows on Home and libraries' homes"),
         (name = "playlists", description = "The profile's own playlists"),
         (name = "connections", description = "Connections to what's outside the server"),
-        (name = "automation", description = "Automation: Radarr's and Sonarr's webhooks"),
+        (name = "automation", description = "Automation: requests, wants, and Radarr's and Sonarr's webhooks"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
         (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
@@ -1111,6 +1124,10 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(automation::get_webhook, automation::renew_webhook))
         .routes(routes!(automation::choices))
         .routes(routes!(automation::receive))
+        .routes(routes!(requests::list, requests::request))
+        .routes(routes!(requests::remove))
+        .routes(routes!(requests::wanted))
+        .routes(routes!(requests::get_import_target, requests::set_import_target, requests::clear_import_target))
         .routes(routes!(play::report))
         .routes(routes!(play::read_ahead))
         .routes(routes!(backups::list, backups::back_up_now))

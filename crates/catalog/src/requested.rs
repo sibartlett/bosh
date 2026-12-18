@@ -1,0 +1,1031 @@
+//! Requests and the wants they make (automation.md#phase-7-requests-through-radarr-and-sonarr,
+//! catalog.md#availability-and-wants): the catalog stores them, the
+//! `automation` part decides them. A request is a profile's, for a movie or
+//! a show (all of it, its coming episodes, or some seasons) into a library;
+//! its wants are the movie's, or the show's episodes', each shared by
+//! everyone who asked for that work into that library. While a request
+//! asks for a work there, the work belongs to the library
+//! (catalog.md#libraries): it has a row there, with no copies, so the
+//! person who asked can open it.
+//!
+//! Wants Radarr's and Sonarr's monitored titles make (`reason: fulfiller`)
+//! are kept here too, for works already here, never made for them: a
+//! fulfiller's whole list would otherwise fill the catalog.
+
+use std::collections::{BTreeSet, HashMap};
+
+use sqlx::{Sqlite, Transaction};
+use uuid::Uuid;
+
+use crate::{Catalog, CatalogError, Library, next_seq};
+
+/// The states a want is in while something is still to happen to it:
+/// everything but `met` and `missed`.
+pub const OPEN_STATES: &[&str] = &["wanted", "recording", "searching", "downloading", "importing", "failed"];
+
+/// How long a request with nothing left to follow is kept: as long as its
+/// met or failed wants.
+pub const REQUEST_KEPT_MS: i64 = 30 * 86_400_000;
+
+/// Where a library's requests go (catalog.md#libraries, its import target
+/// for automation): a Radarr or Sonarr connection, and the root folder
+/// there, as that service sees it; `None` for the connection's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportTarget {
+    pub connection: Uuid,
+    pub root_folder: Option<String>,
+}
+
+impl ImportTarget {
+    /// As the library's settings keep it.
+    fn to_json(&self) -> String {
+        serde_json::json!({ "connection": self.connection.simple().to_string(), "root_folder": self.root_folder })
+            .to_string()
+    }
+
+    fn from_json(text: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        let connection = Uuid::parse_str(value.get("connection")?.as_str()?).ok()?;
+        let root_folder = value.get("root_folder").and_then(serde_json::Value::as_str).map(str::to_owned);
+        Some(Self { connection, root_folder })
+    }
+}
+
+/// A movie or a show as a request needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Requestable {
+    pub id: Uuid,
+    /// `movie`, `show`, `season` or another kind (which can't be asked for).
+    pub kind: String,
+    /// A season's show; the work itself otherwise.
+    pub root: Uuid,
+    /// A season's number.
+    pub index: Option<i64>,
+    pub title: String,
+    pub year: Option<i64>,
+    /// A show's: `continuing`, `ended`, `canceled`.
+    pub status: Option<String>,
+    /// The root's ids, as the providers give them.
+    pub tmdb: Option<u64>,
+    pub tvdb: Option<u64>,
+    pub imdb: Option<String>,
+}
+
+/// An episode of a show, in the aired order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpisodeOf {
+    pub id: Uuid,
+    pub season: u32,
+    pub number: u32,
+    /// `2026-12-17`; `None` while it has no date.
+    pub date: Option<String>,
+    /// It has a copy, in any library.
+    pub here: bool,
+}
+
+/// What of a show a request asks for; a movie's is always [`Asked::all`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The whole show (every season but specials, and new ones), or the movie.
+    pub all: bool,
+    /// Its episodes still to air, and new seasons.
+    pub coming: bool,
+    /// These seasons.
+    pub seasons: BTreeSet<u32>,
+}
+
+impl Asked {
+    pub fn all() -> Self {
+        Self { all: true, ..Self::default() }
+    }
+
+    /// This and `other` together: asking again widens a request.
+    pub fn with(&self, other: &Self) -> Self {
+        let all = self.all || other.all;
+        Self {
+            all,
+            coming: !all && (self.coming || other.coming),
+            seasons: if all { BTreeSet::new() } else { self.seasons.union(&other.seasons).copied().collect() },
+        }
+    }
+
+    /// Whether this asks for everything `other` does.
+    pub fn covers(&self, other: &Self) -> bool {
+        self.all || (!other.all && (self.coming || !other.coming) && other.seasons.is_subset(&self.seasons))
+    }
+
+    /// Whether it asks for `episode`, airing after `today` (`2026-12-17`)
+    /// when it isn't out yet.
+    pub fn asks_for(&self, season: u32, date: Option<&str>, today: &str) -> bool {
+        (self.all && season > 0)
+            || self.seasons.contains(&season)
+            || (self.coming && season > 0 && date.is_none_or(|d| d > today))
+    }
+
+    /// As stored: `episodes` (`all`, `coming` or `seasons`) and the
+    /// seasons, as a JSON array, if any.
+    fn stored(&self) -> (&'static str, Option<String>) {
+        let seasons = (!self.seasons.is_empty())
+            .then(|| serde_json::to_string(&self.seasons.iter().collect::<Vec<_>>()).unwrap_or_default());
+        match (self.all, self.coming) {
+            (true, _) => ("all", None),
+            (false, true) => ("coming", seasons),
+            (false, false) => ("seasons", seasons),
+        }
+    }
+
+    fn read(episodes: &str, seasons: Option<&str>) -> Self {
+        let seasons: BTreeSet<u32> = seasons.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        match episodes {
+            "all" => Self::all(),
+            "coming" => Self { coming: true, seasons, ..Self::default() },
+            _ => Self { seasons, ..Self::default() },
+        }
+    }
+}
+
+/// A request as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestRow {
+    pub id: Uuid,
+    pub profile: Uuid,
+    /// The movie or show.
+    pub work: Uuid,
+    pub library: Uuid,
+    pub asked: Asked,
+    pub made: i64,
+}
+
+/// A request to make, or widen.
+#[derive(Debug, Clone)]
+pub struct NewRequest {
+    pub profile: Uuid,
+    /// The movie or show.
+    pub work: Uuid,
+    pub library: Uuid,
+    pub asked: Asked,
+    /// The works wanted: the movie, or the show's episodes it asks for
+    /// that aren't here.
+    pub wants: Vec<Uuid>,
+    /// The Radarr or Sonarr connection it goes through.
+    pub connection: Uuid,
+}
+
+/// A request made or widened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedRequest {
+    pub request: Uuid,
+    /// Its wants that changed: made, joined, or failed and wanted again.
+    pub changed: Vec<Uuid>,
+}
+
+/// A want, as automation follows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantOn {
+    pub id: Uuid,
+    pub work: Uuid,
+    /// `movie` or `episode`.
+    pub kind: String,
+    /// A movie itself; an episode's show.
+    pub root: Uuid,
+    /// An episode's season and number, in the aired order.
+    pub episode: Option<(u32, u32)>,
+    pub library: Uuid,
+    pub reason: String,
+    pub state: String,
+    pub note: Option<String>,
+    pub since: i64,
+    pub progress: Option<f64>,
+    pub done_at: Option<i64>,
+}
+
+/// A want's state as automation last read it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantProgress {
+    /// One of [`OPEN_STATES`] but `recording`.
+    pub state: &'static str,
+    /// Why it failed: a key the client words.
+    pub note: Option<String>,
+    pub progress: Option<f64>,
+    pub done_at: Option<i64>,
+}
+
+/// A want as listed (automation.md#the-api).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantListed {
+    pub id: Uuid,
+    pub work: Uuid,
+    pub kind: String,
+    /// A movie itself; an episode's show.
+    pub root: Uuid,
+    pub title: String,
+    pub root_title: String,
+    pub season: Option<i64>,
+    pub number: Option<i64>,
+    pub library: Uuid,
+    pub reason: String,
+    pub state: String,
+    pub note: Option<String>,
+    pub progress: Option<f64>,
+    pub done_at: Option<i64>,
+    pub since: i64,
+    pub until: Option<i64>,
+    /// The profiles that asked: the recording rule's, or the requests'.
+    pub by: Vec<Uuid>,
+}
+
+/// Which wants to list.
+#[derive(Debug, Clone, Default)]
+pub struct WantsFilter {
+    /// Only those this profile is among `by` of.
+    pub by: Option<Uuid>,
+    /// Only those of this work: a movie, or a show's or season's episodes.
+    pub work: Option<Uuid>,
+    pub state: Option<String>,
+    pub reason: Option<String>,
+    pub library: Option<Uuid>,
+    /// Only those whose work `access` sees.
+    pub access: crate::Access,
+    pub limit: u32,
+}
+
+/// What a fulfiller's monitored titles want of the works here
+/// ([`Catalog::mirror_fulfiller`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mirrored {
+    pub made: Vec<Uuid>,
+    pub gone: Vec<Uuid>,
+}
+
+impl Catalog {
+    /// The work, as a request needs it; `None` when there's no such work.
+    pub async fn requestable(&self, work: Uuid) -> Result<Option<Requestable>, CatalogError> {
+        let Some(row) = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.root_id AS "root!: Uuid", w."index" AS "index?: i64",
+                      r.title, r.year AS "year?: i64", r.status
+               FROM works w JOIN works r ON r.id = w.root_id WHERE w.id = ?1"#,
+            work
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        else {
+            return Ok(None);
+        };
+        let root_kind = if row.kind == "season" { "show" } else { row.kind.as_str() };
+        let ids = sqlx::query!(
+            "SELECT provider, value FROM work_ids WHERE work_id = ?1 AND kind = ?2 ORDER BY provider",
+            row.root,
+            root_kind
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let id_of = |provider: &str| ids.iter().find(|i| i.provider == provider).map(|i| i.value.clone());
+        Ok(Some(Requestable {
+            id: row.id,
+            kind: row.kind,
+            root: row.root,
+            index: row.index,
+            title: row.title,
+            year: row.year,
+            status: row.status,
+            tmdb: id_of("tmdb").and_then(|v| v.parse().ok()),
+            tvdb: id_of("tvdb").and_then(|v| v.parse().ok()),
+            imdb: id_of("imdb"),
+        }))
+    }
+
+    /// The work of `kind` (`movie`, `show`) a provider's id names, if it's here.
+    pub async fn work_by_provider_id(
+        &self,
+        kind: &str,
+        provider: &str,
+        value: &str,
+    ) -> Result<Option<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT work_id AS "w!: Uuid" FROM work_ids WHERE provider = ?1 AND kind = ?2 AND value = ?3"#,
+            provider,
+            kind,
+            value
+        )
+        .fetch_optional(self.db.read())
+        .await?)
+    }
+
+    /// Whether `work` has a copy, in any library.
+    pub async fn has_copy(&self, work: Uuid) -> Result<bool, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM copies WHERE work_id = ?1 LIMIT 1"#, work)
+            .fetch_optional(self.db.read())
+            .await?
+            .is_some())
+    }
+
+    /// The libraries `work` has a row in: a copy there, or a request's.
+    pub async fn libraries_of_work(&self, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT library_id AS "l!: Uuid" FROM library_works WHERE work_id = ?1"#, work)
+            .fetch_all(self.db.read())
+            .await?)
+    }
+
+    /// A show's episodes, in the aired order (or by their seasons' and
+    /// their own numbers, without one), with whether each has a copy.
+    pub async fn episodes_to_request(&self, show: Uuid) -> Result<Vec<EpisodeOf>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT e.id AS "id!: Uuid", COALESCE(n.season, s."index") AS "season?: i64",
+                      COALESCE(n.number, e."index") AS "number?: f64", e.date,
+                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id) AS "here!: bool"
+               FROM works e
+               LEFT JOIN episode_numbers n ON n.work_id = e.id AND n."order" = 'aired'
+               LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'
+               WHERE e.root_id = ?1 AND e.kind = 'episode'"#,
+            show
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut episodes: Vec<EpisodeOf> = rows
+            .into_iter()
+            .filter_map(|r| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "checked whole and in range"
+                )]
+                let number = r.number.filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX))? as u32;
+                Some(EpisodeOf { id: r.id, season: u32::try_from(r.season?).ok()?, number, date: r.date, here: r.here })
+            })
+            .collect();
+        episodes.sort_by_key(|e| (e.season, e.number));
+        Ok(episodes)
+    }
+
+    /// A library's import target for automation, if one is set.
+    pub async fn import_target(&self, library: Uuid) -> Result<Option<ImportTarget>, CatalogError> {
+        let settings = sqlx::query_scalar!(
+            r#"SELECT json_extract(settings, '$.import_target') AS "t?: String" FROM libraries WHERE id = ?1"#,
+            library
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .flatten();
+        Ok(settings.as_deref().and_then(ImportTarget::from_json))
+    }
+
+    /// Every library with an import target, and the target.
+    pub async fn import_targets(&self) -> Result<Vec<(Library, ImportTarget)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", name, kind, json_extract(settings, '$.import_target') AS "t?: String"
+               FROM libraries WHERE json_extract(settings, '$.import_target') IS NOT NULL ORDER BY position"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let target = ImportTarget::from_json(r.t.as_deref()?)?;
+                Some((Library { id: r.id, name: r.name, kind: r.kind }, target))
+            })
+            .collect())
+    }
+
+    /// Sets a library's import target, or clears it (`None`). `false` when
+    /// there's no such library. Its requests stay, and follow the new one.
+    pub async fn set_import_target(&self, library: Uuid, target: Option<&ImportTarget>) -> Result<bool, CatalogError> {
+        let json = target.map(ImportTarget::to_json);
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let done = sqlx::query!(
+            "UPDATE libraries SET settings = CASE WHEN ?2 IS NULL THEN json_remove(settings, '$.import_target')
+                                                  ELSE json_set(settings, '$.import_target', json(?2)) END,
+                                  seq = ?3
+             WHERE id = ?1",
+            library,
+            json,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// A request by its id.
+    pub async fn request(&self, id: Uuid) -> Result<Option<RequestRow>, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
+                      library_id AS "library!: Uuid", episodes, seasons, made
+               FROM requests WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| RequestRow {
+            id: r.id,
+            profile: r.profile,
+            work: r.work,
+            library: r.library,
+            asked: Asked::read(&r.episodes, r.seasons.as_deref()),
+            made: r.made,
+        }))
+    }
+
+    /// A profile's request for a work into a library, if it made one.
+    pub async fn request_of(
+        &self,
+        profile: Uuid,
+        work: Uuid,
+        library: Uuid,
+    ) -> Result<Option<RequestRow>, CatalogError> {
+        let id = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM requests WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3"#,
+            profile,
+            work,
+            library
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        match id {
+            Some(id) => self.request(id).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Requests: a profile's, or everyone's (`None`), newest first; or
+    /// those of a work (`work`), into any library.
+    pub async fn requests(&self, profile: Option<Uuid>, work: Option<Uuid>) -> Result<Vec<RequestRow>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
+                      library_id AS "library!: Uuid", episodes, seasons, made
+               FROM requests WHERE (?1 IS NULL OR profile_id = ?1) AND (?2 IS NULL OR work_id = ?2)
+               ORDER BY made DESC, id"#,
+            profile,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| RequestRow {
+                id: r.id,
+                profile: r.profile,
+                work: r.work,
+                library: r.library,
+                asked: Asked::read(&r.episodes, r.seasons.as_deref()),
+                made: r.made,
+            })
+            .collect())
+    }
+
+    /// Makes a request, or widens the profile's for the work into the
+    /// library, and wants `new.wants` for it: joining the want of each that
+    /// another request has there (a failed one is wanted again: the same
+    /// want, sent again), else making one. The work joins the library.
+    pub async fn save_request(&self, new: &NewRequest) -> Result<SavedRequest, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let kept = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", episodes, seasons FROM requests
+               WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3"#,
+            new.profile,
+            new.work,
+            new.library
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let (request, asked) = match kept {
+            Some(row) => (row.id, Asked::read(&row.episodes, row.seasons.as_deref()).with(&new.asked)),
+            None => (self.context.new_id(), new.asked.clone()),
+        };
+        let (episodes, seasons) = asked.stored();
+        sqlx::query!(
+            "INSERT INTO requests (id, profile_id, work_id, library_id, episodes, seasons, made, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (id) DO UPDATE SET episodes = excluded.episodes, seasons = excluded.seasons,
+                                            seq = excluded.seq",
+            request,
+            new.profile,
+            new.work,
+            new.library,
+            episodes,
+            seasons,
+            now,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        let changed =
+            want_for(&mut tx, &self.context, request, new.library, &new.wants, new.connection, now, seq).await?;
+        place(&mut tx, new.work, new.library).await?;
+        tx.commit().await?;
+        Ok(SavedRequest { request, changed })
+    }
+
+    /// Wants `works` for a request already made: its show's episodes that
+    /// came since. The wants made or joined.
+    pub async fn add_request_wants(
+        &self,
+        request: Uuid,
+        works: &[Uuid],
+        connection: Uuid,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(Vec::new());
+        }
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let Some(library) =
+            sqlx::query_scalar!(r#"SELECT library_id AS "l!: Uuid" FROM requests WHERE id = ?1"#, request)
+                .fetch_optional(&mut *tx)
+                .await?
+        else {
+            return Ok(Vec::new());
+        };
+        let seq = next_seq(&mut tx).await?;
+        let changed = want_for(&mut tx, &self.context, request, library, works, connection, now, seq).await?;
+        tx.commit().await?;
+        Ok(changed)
+    }
+
+    /// The works a request wants: those of its wants, met ones included.
+    pub async fn request_wanted_works(&self, request: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT w.work_id AS "w!: Uuid" FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+               WHERE wr.request_id = ?1"#,
+            request
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// Removes a request: its profile leaves each of its wants, and those
+    /// no other request is for go, unless met (kept for the work's
+    /// history). The work leaves the library if nothing else keeps it
+    /// there. The wants that went, and those that stay with fewer who
+    /// asked; `None` when there's no such request.
+    pub async fn remove_request(&self, id: Uuid) -> Result<Option<(Vec<Uuid>, Vec<Uuid>)>, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let Some(row) = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", library_id AS "library!: Uuid" FROM requests WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let wants = sqlx::query_scalar!(r#"SELECT want_id AS "w!: Uuid" FROM want_requests WHERE request_id = ?1"#, id)
+            .fetch_all(&mut *tx)
+            .await?;
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("DELETE FROM requests WHERE id = ?1", id).execute(&mut *tx).await?;
+        let (mut gone, mut kept) = (Vec::new(), Vec::new());
+        for want in wants {
+            let deleted = sqlx::query!(
+                "DELETE FROM wants WHERE id = ?1 AND reason = 'request' AND state != 'met'
+                   AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = ?1)",
+                want
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if deleted > 0 {
+                gone.push(want);
+            } else {
+                sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut *tx).await?;
+                kept.push(want);
+            }
+        }
+        // Its row there goes, unless a copy or another request keeps it.
+        crate::scanned::availability(&mut tx, row.work, now).await?;
+        tx.commit().await?;
+        Ok(Some((gone, kept)))
+    }
+
+    /// Requests with nothing left to follow, made before `before`: a
+    /// movie's, or some seasons', whose wants have all gone (met or
+    /// failed, and kept their 30 days). A whole show's, or its coming
+    /// episodes', stay for the episodes still to come.
+    pub async fn forget_requests(&self, before: i64) -> Result<u64, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let works = sqlx::query!(
+            r#"DELETE FROM requests WHERE made < ?1
+                 AND (episodes = 'seasons' OR (episodes = 'all' AND
+                      (SELECT kind FROM works WHERE id = requests.work_id) = 'movie'))
+                 AND NOT EXISTS (SELECT 1 FROM want_requests WHERE request_id = requests.id)
+               RETURNING work_id AS "w!: Uuid""#,
+            before
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for row in &works {
+            crate::scanned::availability(&mut tx, row.w, now).await?;
+        }
+        tx.commit().await?;
+        Ok(works.len() as u64)
+    }
+
+    /// The open wants Radarr or Sonarr `connection` is getting: requests'
+    /// and its own monitored titles', failed ones included.
+    pub async fn wants_on(&self, connection: Uuid) -> Result<Vec<WantOn>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.work_id AS "work!: Uuid", x.kind, x.root_id AS "root!: Uuid",
+                      COALESCE(n.season, s."index") AS "season?: i64", COALESCE(n.number, x."index") AS "number?: f64",
+                      w.library_id AS "library!: Uuid", w.reason, w.state, w.note, w.since,
+                      w.progress, w.done_at
+               FROM wants w JOIN works x ON x.id = w.work_id
+               LEFT JOIN episode_numbers n ON n.work_id = x.id AND n."order" = 'aired'
+               LEFT JOIN works s ON s.id = x.parent_id AND s.kind = 'season'
+               WHERE w.rule_id = ?1 AND w.reason IN ('request', 'fulfiller') AND w.state NOT IN ('met', 'missed')"#,
+            connection
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let season = r.season.and_then(|s| u32::try_from(s).ok());
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "checked whole and in range"
+                )]
+                let number =
+                    r.number.filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX)).map(|n| n as u32);
+                let episode = if r.kind == "episode" { season.zip(number) } else { None };
+                WantOn {
+                    id: r.id,
+                    work: r.work,
+                    kind: r.kind,
+                    root: r.root,
+                    episode,
+                    library: r.library,
+                    reason: r.reason,
+                    state: r.state,
+                    note: r.note,
+                    since: r.since,
+                    progress: r.progress,
+                    done_at: r.done_at,
+                }
+            })
+            .collect())
+    }
+
+    /// Writes a want's state as automation read it. A failed want ends
+    /// now, to be kept 30 days; one leaving `failed` is open again. One met
+    /// meanwhile, or gone, is left. Whether it changed.
+    pub async fn set_want_progress(&self, want: Uuid, progress: &WantProgress) -> Result<bool, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let done = sqlx::query!(
+            r#"UPDATE wants SET state = ?2, note = ?3, progress = ?4, done_at = ?5,
+                                ended = CASE WHEN ?2 = 'failed' THEN COALESCE(CASE WHEN state = 'failed' THEN ended END, ?6)
+                                        END,
+                                seq = ?7
+               WHERE id = ?1 AND state NOT IN ('met', 'missed')
+                 AND (state IS NOT ?2 OR note IS NOT ?3 OR progress IS NOT ?4 OR done_at IS NOT ?5)"#,
+            want,
+            progress.state,
+            progress.note,
+            progress.progress,
+            progress.done_at,
+            now,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if done == 0 {
+            return Ok(false);
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Makes `connection`'s monitored titles' wants match `wanted` (each a
+    /// work here and the library it goes to): those missing made, those no
+    /// longer wanted gone. A work a request wants isn't wanted for the
+    /// fulfiller too, and one with a copy isn't wanted at all.
+    pub async fn mirror_fulfiller(&self, connection: Uuid, wanted: &[(Uuid, Uuid)]) -> Result<Mirrored, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        let kept: Vec<(Uuid, Uuid, Uuid)> = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", library_id AS "library!: Uuid" FROM wants
+               WHERE rule_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')"#,
+            connection
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.work, r.library))
+        .collect();
+        let wanting: std::collections::HashSet<(Uuid, Uuid)> = wanted.iter().copied().collect();
+        let mut gone = Vec::new();
+        for (id, work, library) in &kept {
+            if !wanting.contains(&(*work, *library)) {
+                sqlx::query!("DELETE FROM wants WHERE id = ?1", id).execute(&mut *tx).await?;
+                gone.push(*id);
+            }
+        }
+        let had: std::collections::HashSet<(Uuid, Uuid)> = kept.iter().map(|(_, w, l)| (*w, *l)).collect();
+        let mut made = Vec::new();
+        for (work, library) in wanted.iter().filter(|w| !had.contains(w)) {
+            let id = self.context.new_id();
+            let done = sqlx::query!(
+                "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, seq)
+                 SELECT ?1, ?2, 'fulfiller', ?3, ?4, 'wanted', ?5, ?6
+                 WHERE EXISTS (SELECT 1 FROM works WHERE id = ?2)
+                   AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?2)
+                   AND NOT EXISTS (SELECT 1 FROM wants WHERE work_id = ?2 AND reason = 'request'
+                                   AND state NOT IN ('met', 'missed'))",
+                id,
+                work,
+                connection,
+                library,
+                now,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if done > 0 {
+                made.push(id);
+            }
+        }
+        tx.commit().await?;
+        Ok(Mirrored { made, gone })
+    }
+
+    /// The profiles who asked for each of `wants`: a request's, or a
+    /// recording rule's.
+    pub async fn wants_by(&self, wants: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+        let ids = crate::ids_json(wants);
+        let rows = sqlx::query!(
+            r#"SELECT wr.want_id AS "want!: Uuid", r.profile_id AS "profile!: Uuid"
+               FROM want_requests wr JOIN requests r ON r.id = wr.request_id
+               WHERE wr.want_id IN (SELECT unhex(value) FROM json_each(?1))
+               UNION
+               SELECT id AS "want!: Uuid", by_profile AS "profile!: Uuid" FROM wants
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND by_profile IS NOT NULL"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut by: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for row in rows {
+            by.entry(row.want).or_default().push(row.profile);
+        }
+        for profiles in by.values_mut() {
+            profiles.sort();
+            profiles.dedup();
+        }
+        Ok(by)
+    }
+
+    /// The wants of each of `requests`, as listed.
+    pub async fn requests_wants(&self, requests: &[Uuid]) -> Result<HashMap<Uuid, Vec<WantListed>>, CatalogError> {
+        let ids = crate::ids_json(requests);
+        let pairs = sqlx::query!(
+            r#"SELECT request_id AS "request!: Uuid", want_id AS "want!: Uuid" FROM want_requests
+               WHERE request_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let wants: Vec<Uuid> = pairs.iter().map(|p| p.want).collect();
+        let listed = self.wants_of(&wants).await?;
+        let mut out: HashMap<Uuid, Vec<WantListed>> = HashMap::new();
+        for pair in pairs {
+            if let Some(want) = listed.get(&pair.want) {
+                out.entry(pair.request).or_default().push(want.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Wants, newest first, as `filter` says; at most `filter.limit`.
+    pub async fn wants(&self, filter: &WantsFilter) -> Result<Vec<WantListed>, CatalogError> {
+        let (libraries, rules) = (filter.access.libraries_json(), filter.access.rules_json());
+        let limit = i64::from(filter.limit.max(1));
+        let ids = sqlx::query_scalar!(
+            r#"SELECT d.id AS "id!: Uuid" FROM wants d JOIN works w ON w.id = d.work_id
+               WHERE (?1 IS NULL OR d.by_profile = ?1 OR EXISTS (
+                        SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id
+                        WHERE wr.want_id = d.id AND r.profile_id = ?1))
+                 AND (?2 IS NULL OR w.id = ?2 OR w.parent_id = ?2 OR w.root_id = ?2)
+                 AND (?3 IS NULL OR d.state = ?3)
+                 AND (?4 IS NULL OR d.reason = ?4)
+                 AND (?5 IS NULL OR d.library_id = ?5)
+                 AND (?6 IS NULL OR d.library_id IN (SELECT unhex(value) FROM json_each(?6)))
+                 AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY d.since DESC, d.id LIMIT ?8"#,
+            filter.by,
+            filter.work,
+            filter.state,
+            filter.reason,
+            filter.library,
+            libraries,
+            rules,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let listed = self.wants_of(&ids).await?;
+        Ok(ids.iter().filter_map(|id| listed.get(id).cloned()).collect())
+    }
+
+    /// Each of `wants` still kept, as listed.
+    pub async fn wants_of(&self, wants: &[Uuid]) -> Result<HashMap<Uuid, WantListed>, CatalogError> {
+        if wants.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = crate::ids_json(wants);
+        let rows = sqlx::query!(
+            r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", w.kind, w.root_id AS "root!: Uuid",
+                      w.title, r.title AS "root_title!: String",
+                      COALESCE(n.season, s."index") AS "season?: i64", COALESCE(n.number, w."index") AS "number?: f64",
+                      d.library_id AS "library!: Uuid", d.reason, d.state, d.note, d.progress, d.done_at,
+                      d.since, d."until" AS "until?: i64"
+               FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id
+               LEFT JOIN episode_numbers n ON n.work_id = w.id AND n."order" = 'aired'
+               LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'
+               WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut by = self.wants_by(wants).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                #[expect(clippy::cast_possible_truncation, reason = "an episode's number, checked whole")]
+                let number = r.number.filter(|n| n.fract() == 0.0).map(|n| n as i64);
+                let want = WantListed {
+                    id: r.id,
+                    work: r.work,
+                    kind: r.kind,
+                    root: r.root,
+                    title: r.title,
+                    root_title: r.root_title,
+                    season: r.season,
+                    number,
+                    library: r.library,
+                    reason: r.reason,
+                    state: r.state,
+                    note: r.note,
+                    progress: r.progress,
+                    done_at: r.done_at,
+                    since: r.since,
+                    until: r.until,
+                    by: by.remove(&r.id).unwrap_or_default(),
+                };
+                (want.id, want)
+            })
+            .collect())
+    }
+}
+
+/// Wants each of `works` into `library` for `request`: joining an open
+/// request want there (a failed one wanted again), else making one. The
+/// wants made, joined or wanted again.
+#[expect(clippy::too_many_arguments, reason = "one transaction's parts")]
+async fn want_for(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &context::Context,
+    request: Uuid,
+    library: Uuid,
+    works: &[Uuid],
+    connection: Uuid,
+    now: i64,
+    seq: i64,
+) -> Result<Vec<Uuid>, CatalogError> {
+    let mut changed = Vec::new();
+    for work in works {
+        let open = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", state FROM wants
+               WHERE work_id = ?1 AND library_id = ?2 AND reason = 'request' AND state NOT IN ('met', 'missed')
+               ORDER BY since LIMIT 1"#,
+            work,
+            library
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let want = match open {
+            Some(row) => {
+                if row.state == "failed" {
+                    sqlx::query!(
+                        "UPDATE wants SET state = 'wanted', note = NULL, progress = NULL, done_at = NULL, ended = NULL,
+                                rule_id = ?2, since = ?3, seq = ?4
+                         WHERE id = ?1",
+                        row.id,
+                        connection,
+                        now,
+                        seq
+                    )
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                row.id
+            }
+            None => {
+                let id = context.new_id();
+                sqlx::query!(
+                    "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, seq)
+                     VALUES (?1, ?2, 'request', ?3, ?4, 'wanted', ?5, ?6)",
+                    id,
+                    work,
+                    connection,
+                    library,
+                    now,
+                    seq
+                )
+                .execute(&mut **tx)
+                .await?;
+                // A fulfiller's want of the work steps aside for it.
+                sqlx::query!(
+                    "DELETE FROM wants WHERE work_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')",
+                    work
+                )
+                .execute(&mut **tx)
+                .await?;
+                id
+            }
+        };
+        sqlx::query!("INSERT OR IGNORE INTO want_requests (want_id, request_id) VALUES (?1, ?2)", want, request)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut **tx).await?;
+        if !changed.contains(&want) {
+            changed.push(want);
+        }
+    }
+    Ok(changed)
+}
+
+/// Puts `work` (a movie or a show) in `library`, if it isn't there: a row
+/// with no copies, kept while a request asks for it there.
+async fn place(tx: &mut Transaction<'static, Sqlite>, work: Uuid, library: Uuid) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "INSERT OR IGNORE INTO library_works (library_id, work_id, parent_id, root_id, kind)
+         SELECT ?2, id, parent_id, root_id, kind FROM works WHERE id = ?1",
+        work,
+        library
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seasons(numbers: &[u32]) -> Asked {
+        Asked { seasons: numbers.iter().copied().collect(), ..Asked::default() }
+    }
+
+    #[test]
+    fn asking_again_widens_a_request() {
+        assert_eq!(seasons(&[1]).with(&seasons(&[2])), seasons(&[1, 2]));
+        assert_eq!(seasons(&[1]).with(&Asked::all()), Asked::all());
+        let coming = Asked { coming: true, ..Asked::default() };
+        assert_eq!(coming.with(&seasons(&[3])), Asked { coming: true, seasons: [3].into(), all: false });
+        assert!(Asked::all().covers(&seasons(&[4])));
+        assert!(seasons(&[1, 2]).covers(&seasons(&[2])));
+        assert!(!seasons(&[1]).covers(&seasons(&[1, 2])));
+        assert!(!seasons(&[1]).covers(&coming));
+        assert!(!coming.covers(&Asked::all()));
+    }
+
+    #[test]
+    fn a_request_asks_for_its_episodes() {
+        let today = "2026-12-17";
+        assert!(Asked::all().asks_for(1, Some("2020-01-01"), today));
+        assert!(!Asked::all().asks_for(0, None, today), "specials aren't the whole show");
+        assert!(seasons(&[0]).asks_for(0, None, today), "unless asked for");
+        let coming = Asked { coming: true, ..Asked::default() };
+        assert!(coming.asks_for(3, Some("2026-12-18"), today));
+        assert!(coming.asks_for(3, None, today), "no date yet: still to come");
+        assert!(!coming.asks_for(3, Some("2026-12-17"), today));
+    }
+
+    #[test]
+    fn requests_are_stored_as_asked() {
+        for asked in [Asked::all(), seasons(&[2, 1]), Asked { coming: true, seasons: [4].into(), all: false }] {
+            let (episodes, stored) = asked.stored();
+            assert_eq!(Asked::read(episodes, stored.as_deref()), asked);
+        }
+    }
+}

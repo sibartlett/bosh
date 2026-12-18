@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.work_id AS \"w!: Uuid\" FROM want_requests wr JOIN wants w ON w.id = wr.want_id\n               WHERE wr.request_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4438c00bef65348450ae5947913a9f99fcd6a95b97332379addcfd80a61f726f"
+}

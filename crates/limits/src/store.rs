@@ -208,7 +208,8 @@ impl ProfileLimits {
     /// A new profile starts at its main profile's limits (none, for an
     /// administrator's), but with a new profile's download permissions
     /// whatever the main profile's: it downloads on any device, and
-    /// neither sends downloads nor manages them (accounts.md#limits).
+    /// neither sends downloads nor manages them; and it doesn't request
+    /// until an administrator lets it (accounts.md#limits).
     /// Called as the accounts part makes it, in its transaction (`conn`).
     /// A profile's limits go with it, as its row does (`ON DELETE CASCADE`).
     pub async fn start_profile_in(
@@ -225,7 +226,8 @@ impl ProfileLimits {
         sqlx::query!(
             "INSERT INTO profile_limits (profile_id, limits, updated)
              SELECT ?1, json_set(limits, '$.downloads', json('true'), '$.download_devices', json('null'),
-                                 '$.send_downloads', json('false'), '$.manage_downloads', json('false')), ?3
+                                 '$.send_downloads', json('false'), '$.manage_downloads', json('false'),
+                                 '$.wanting', json('false')), ?3
              FROM profile_limits WHERE profile_id = ?2
              ON CONFLICT (profile_id) DO UPDATE SET limits = excluded.limits, updated = excluded.updated",
             profile,

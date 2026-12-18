@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(settings, '$.import_target') AS \"t?: String\" FROM libraries WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "t?: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ca0567fe92646675a0845b806671700543d6777b6739b97a03e531b7c273fa5b"
+}

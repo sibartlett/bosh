@@ -10160,6 +10160,217 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/{id}/import-target": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Where a library's requests go: its import target for automation.",
+        "operationId": "get_import_target",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its import target, or none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportTargetAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Sets where a library's requests go: a Radarr connection for a movies\nlibrary, Sonarr for shows, and the root folder there. Its requests\nfollow the new one.",
+        "operationId": "set_import_target",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportTargetView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportTargetAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A library that takes no requests, a connection that isn't Radarr for movies or Sonarr for shows, or a root folder it doesn't have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Clears a library's import target: it takes no more requests. Those made\nstay, and are followed again once it has one.",
+        "operationId": "clear_import_target",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cleared"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/libraries/{id}/locations": {
       "post": {
         "tags": [
@@ -20503,6 +20714,216 @@
         "x-access": "session"
       }
     },
+    "/api/v1/requests": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "The profile's requests, or everyone's for administrators (`all=true`).",
+        "operationId": "list_requests",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Everyone's: for administrators.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Requests, the newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`all=true` from someone not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Requests a work: a movie, or a show's seasons, all of it or its coming\nepisodes. It goes straight to Radarr or Sonarr; asking again for what\nfailed sends it again.",
+        "operationId": "request_work",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Requested, or the profile's request widened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile's Wanting limit is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such work the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_here`: nothing to get, or the profile asked already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from), or `no_library`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`connection_down`: Radarr or Sonarr can't be reached; `details.connection` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/requests/{id}": {
+      "delete": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Removes a request: its profile's, or any for an administrator. Its\nprofile leaves the wants it shares; Radarr or Sonarr stops looking only\nfor what no other request asks for, never for what it looked for before\nany request. Files are never deleted.",
+        "operationId": "remove_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`connection_down`: Radarr or Sonarr can't be reached, so nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/rows/home": {
       "get": {
         "tags": [
@@ -22968,6 +23389,116 @@
           }
         },
         "x-access": "key"
+      }
+    },
+    "/api/v1/wanted": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Wants: the profile's own, or everyone's for administrators (`all=true`),\nor every want of a work the profile sees (`work`); filtered by state,\nreason and library.",
+        "operationId": "list_wanted",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Everyone's: for administrators. Without it (or `work`), the\nprofile's own.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "work",
+            "in": "query",
+            "description": "Every want of this work (a movie, or a show's or season's\nepisodes) the profile sees, whoever asked.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "description": "`recording`, `request` or `fulfiller`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many, 1 to 1000; 200 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wants, the newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WantList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`all=true` from someone not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/works/{id}": {
@@ -31533,7 +32064,10 @@
           "plex_not_owned",
           "plex_unreachable",
           "move_running",
-          "on_the_internet"
+          "on_the_internet",
+          "no_library",
+          "already_here",
+          "connection_down"
         ]
       },
       "EventType": {
@@ -31562,7 +32096,8 @@
           "previews_ready",
           "conversion_changed",
           "activity_downloads",
-          "home_changed"
+          "home_changed",
+          "want_changed"
         ]
       },
       "FieldInfo": {
@@ -32622,6 +33157,44 @@
           "title": {
             "type": "string",
             "description": "Its title, in the request's language."
+          }
+        }
+      },
+      "ImportTargetAnswer": {
+        "type": "object",
+        "description": "A library's import target, if it has one.",
+        "properties": {
+          "import_target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportTargetView",
+                "description": "Null: it takes no requests."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ImportTargetView": {
+        "type": "object",
+        "description": "Where a library's requests go.",
+        "required": [
+          "connection"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The Radarr connection, for a movies library, or Sonarr, for shows."
+          },
+          "root_folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The root folder there, as the service sees it; null for the\nconnection's own."
           }
         }
       },
@@ -34055,6 +34628,11 @@
           "unrated": {
             "type": "boolean",
             "description": "With an age limit, whether works with no rating show.",
+            "default": false
+          },
+          "wanting": {
+            "type": "boolean",
+            "description": "Whether it may request titles, sent straight to Radarr or Sonarr\n(automation.md#phase-7-requests-through-radarr-and-sonarr): off for\na new profile, and set only by an administrator. An\nadministrator's main profile always may, its other profiles never\n([`may_request`]).",
             "default": false
           }
         }
@@ -40986,6 +41564,47 @@
           "stopped"
         ]
       },
+      "RequestBody": {
+        "type": "object",
+        "description": "A request (`POST /requests`): a work here, by its id. A movie, a show\n(with `seasons`, or `episodes`), or a show's season.",
+        "properties": {
+          "episodes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a show, without `seasons`: `all` (the whole show, the default)\nor `coming` (only episodes still to air)."
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The library it goes to; needed when more than one could take it."
+          },
+          "seasons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "For a show: the seasons asked for."
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The movie, show or season asked for."
+          }
+        }
+      },
       "RequestLines": {
         "type": "object",
         "description": "One request's lines from both logs.",
@@ -41012,6 +41631,139 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "RequestList": {
+        "type": "object",
+        "description": "The profile's requests, or everyone's.",
+        "required": [
+          "requests"
+        ],
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestView"
+            },
+            "description": "The newest first."
+          }
+        }
+      },
+      "RequestView": {
+        "type": "object",
+        "description": "A request, with how it's going.",
+        "required": [
+          "id",
+          "work",
+          "kind",
+          "title",
+          "library",
+          "episodes",
+          "seasons",
+          "profile",
+          "by",
+          "made",
+          "state",
+          "wanted",
+          "here"
+        ],
+        "properties": {
+          "by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Everyone who asked for what it wants, for administrators; a\nmember, only itself."
+          },
+          "done_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "While downloading, when it's expected done, in milliseconds since\n1970."
+          },
+          "episodes": {
+            "type": "string",
+            "description": "`all` (a movie, or the whole show), `coming`, or `seasons`."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed: `download_failed`, `import_blocked`, `ignored`,\n`removed` (taken out of Radarr or Sonarr)."
+          },
+          "here": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie` or `show`."
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "made": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made, in milliseconds since 1970."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The profile that made it."
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "While downloading, how much is done, 0 to 1."
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The seasons asked for (with `seasons`, or besides `coming`)."
+          },
+          "state": {
+            "type": "string",
+            "description": "`requested` (which covers a title not yet out or not yet found),\n`searching`, `downloading`, `importing`, `available` or `failed`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "wanted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many works it wants (a movie, or a show's episodes), and how\nmany of them are here.",
+            "minimum": 0
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The movie or show."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -45406,6 +46158,136 @@
           }
         }
       },
+      "WantList": {
+        "type": "object",
+        "description": "Wants, newest first.",
+        "required": [
+          "wants",
+          "more"
+        ],
+        "properties": {
+          "more": {
+            "type": "boolean",
+            "description": "There were more than were listed."
+          },
+          "wants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WantView"
+            }
+          }
+        }
+      },
+      "WantView": {
+        "type": "object",
+        "description": "A want, as listed.",
+        "required": [
+          "id",
+          "work",
+          "kind",
+          "title",
+          "show",
+          "show_title",
+          "library",
+          "reason",
+          "state",
+          "since",
+          "by"
+        ],
+        "properties": {
+          "by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who asked: everyone, for administrators; a member, only itself."
+          },
+          "done_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was missed or failed."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie` or `episode`."
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`recording`, `request` or `fulfiller` (a title Radarr or Sonarr\nmonitors that no request covers)."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "show": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An episode's show; a movie itself."
+          },
+          "show_title": {
+            "type": "string"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made, and when it stops being wanted, in milliseconds\nsince 1970."
+          },
+          "state": {
+            "type": "string",
+            "description": "`wanted`, `recording`, `searching`, `downloading`, `importing`,\n`met`, `missed` or `failed`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A movie or an episode."
+          }
+        }
+      },
       "WatchBody": {
         "type": "object",
         "description": "Asking to watch a channel.",
@@ -46176,7 +47058,7 @@
     },
     {
       "name": "automation",
-      "description": "Automation: Radarr's and Sonarr's webhooks"
+      "description": "Automation: requests, wants, and Radarr's and Sonarr's webhooks"
     },
     {
       "name": "playback",

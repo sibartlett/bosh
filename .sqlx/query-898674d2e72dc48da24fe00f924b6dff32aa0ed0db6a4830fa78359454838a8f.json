@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO library_works (library_id, work_id, parent_id, root_id, kind)\n         SELECT ?2, id, parent_id, root_id, kind FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "898674d2e72dc48da24fe00f924b6dff32aa0ed0db6a4830fa78359454838a8f"
+}

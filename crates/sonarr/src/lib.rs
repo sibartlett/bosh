@@ -354,7 +354,8 @@ impl Fulfiller for Shows {
             };
             series.remove("id");
             series.insert("qualityProfileId".into(), json!(self.chosen.quality_profile));
-            series.insert("rootFolderPath".into(), json!(self.chosen.root_folder));
+            let folder = add.root_folder.as_deref().unwrap_or(&self.chosen.root_folder);
+            series.insert("rootFolderPath".into(), json!(folder));
             if let Some(profile) = self.language_profile {
                 series.insert("languageProfileId".into(), json!(profile));
             }

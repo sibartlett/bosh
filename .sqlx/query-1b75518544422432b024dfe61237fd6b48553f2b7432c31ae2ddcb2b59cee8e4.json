@@ -1,0 +1,160 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.work_id AS \"work!: Uuid\", x.kind, x.root_id AS \"root!: Uuid\",\n                      COALESCE(n.season, s.\"index\") AS \"season?: i64\", COALESCE(n.number, x.\"index\") AS \"number?: f64\",\n                      w.library_id AS \"library!: Uuid\", w.reason, w.state, w.note, w.since,\n                      w.progress, w.done_at\n               FROM wants w JOIN works x ON x.id = w.work_id\n               LEFT JOIN episode_numbers n ON n.work_id = x.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = x.parent_id AND s.kind = 'season'\n               WHERE w.rule_id = ?1 AND w.reason IN ('request', 'fulfiller') AND w.state NOT IN ('met', 'missed')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "number?: f64",
+        "ordinal": 5,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "reason",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "since",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "progress",
+        "ordinal": 11,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "done_at",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "done_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "1b75518544422432b024dfe61237fd6b48553f2b7432c31ae2ddcb2b59cee8e4"
+}

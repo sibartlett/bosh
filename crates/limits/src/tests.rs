@@ -477,3 +477,17 @@ fn the_age_line_says_the_age_once_however_the_limit_is_set() {
     // Without the server's country, the age alone.
     assert_eq!(age_line(Some(AgeLimit::Age { age: 9 }), None).render("en"), "Works rated for age 9 and under.");
 }
+
+#[test]
+fn an_administrators_main_profile_may_always_request_and_its_others_never() {
+    let (main, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let on = Limits { wanting: true, ..Limits::default() };
+    let off = Limits::default();
+    let admin = |profile| Who { profile, admin: true, main: Some(MainProfile { id: main, admin: true }) };
+    assert!(may_request(&admin(main), &off));
+    assert!(!may_request(&admin(other), &on));
+    let member = |profile| Who { profile, admin: false, main: Some(MainProfile { id: main, admin: false }) };
+    assert!(!may_request(&member(main), &off), "off for a new profile");
+    assert!(may_request(&member(main), &on));
+    assert!(may_request(&member(other), &on));
+}

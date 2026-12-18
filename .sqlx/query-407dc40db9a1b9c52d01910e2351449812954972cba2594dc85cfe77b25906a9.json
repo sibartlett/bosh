@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM automation_titles WHERE connection_id = ?1 AND title_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "407dc40db9a1b9c52d01910e2351449812954972cba2594dc85cfe77b25906a9"
+}

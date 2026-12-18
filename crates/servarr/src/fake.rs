@@ -5,7 +5,8 @@
 //! base, and refuses any other key than its own:
 //!
 //! - both: `system/status`, `config/naming`, `rootfolder`, `qualityprofile`, `health`,
-//!   `queue`, `history/since`, `command` (listing and queuing);
+//!   `queue`, `history` (by page, newest first) and `history/since`, `command`
+//!   (listing and queuing);
 //! - Radarr: `movie` (listing, by `tmdbId`, by id, adding, taking out),
 //!   `movie/lookup/tmdb`, `movie/editor`;
 //! - Sonarr: `series` (listing, by `tvdbId`, by id, adding, changing,
@@ -200,6 +201,26 @@ impl FakeServarr {
         self.state.lock().unwrap().series.clone()
     }
 
+    /// A movie's file arrives.
+    pub fn give_movie_file(&self, movie: i64) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(found) = state.movies.iter_mut().find(|m| m["id"] == movie) {
+            found["hasFile"] = json!(true);
+        }
+    }
+
+    /// Takes everything out of its queue.
+    pub fn clear_queue(&self) {
+        self.state.lock().unwrap().queue.clear();
+    }
+
+    /// Marks every command it has done.
+    pub fn finish_commands(&self) {
+        for command in &mut self.state.lock().unwrap().commands {
+            command["status"] = json!("completed");
+        }
+    }
+
     /// An episode's file arrives.
     pub fn give_episode_file(&self, series: i64, season: u32, number: u32) {
         let mut state = self.state.lock().unwrap();
@@ -287,6 +308,15 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
                 .cloned()
                 .collect();
             ok(Value::Array(events))
+        }
+        ("GET", ["history"]) => {
+            let page = param("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let size = param("pageSize").and_then(|p| p.parse::<usize>().ok()).unwrap_or(10).max(1);
+            let mut events = state.history.clone();
+            events.sort_by_key(|e| std::cmp::Reverse(crate::millis(e["date"].as_str()).unwrap_or(0)));
+            let total = events.len();
+            let records: Vec<Value> = events.into_iter().skip((page - 1) * size).take(size).collect();
+            ok(json!({"page": page, "pageSize": size, "totalRecords": total, "records": records}))
         }
         ("GET", ["command"]) => ok(Value::Array(state.commands.clone())),
         ("POST", ["command"]) => {

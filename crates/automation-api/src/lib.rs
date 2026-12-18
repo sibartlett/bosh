@@ -160,6 +160,9 @@ pub struct Add {
     pub part: Part,
     /// Look for what it monitors at once.
     pub search: bool,
+    /// The root folder it goes in, as the service sees it: a library's
+    /// own import target's; `None` for the connection's.
+    pub root_folder: Option<String>,
 }
 
 /// A folder the fulfiller puts titles in.
@@ -297,8 +300,8 @@ pub trait Fulfiller: Send + Sync {
     /// [`FulfillerError::NotFound`] when it has no such title.
     fn episodes(&self, title: TitleId) -> BoxFuture<'_, Result<Vec<EpisodeState>>>;
 
-    /// Adds a title it hasn't, into the connection's root folder and
-    /// quality profile, monitoring [`Add::part`] of it. A title it has
+    /// Adds a title it hasn't, into [`Add::root_folder`] (else the
+    /// connection's) and the connection's quality profile, monitoring [`Add::part`] of it. A title it has
     /// already is [`FulfillerError::Exists`]; one it can't look up,
     /// [`FulfillerError::NotFound`]. A show wanted for some
     /// [`Part::Episodes`] is added with none monitored, and none looked
@@ -328,8 +331,9 @@ pub trait Fulfiller: Send + Sync {
     fn queue(&self) -> BoxFuture<'_, Result<Vec<Queued>>>;
 
     /// What happened since `since` (milliseconds since 1970), oldest
-    /// first, at most [`HISTORY_AT_MOST`]: the oldest, so the next read
-    /// goes on from the last.
+    /// first, at most [`HISTORY_AT_MOST`]: the newest, read a page at a
+    /// time, so a long window never needs one answer the service can't
+    /// give in time.
     fn history(&self, since: i64) -> BoxFuture<'_, Result<Vec<Event>>>;
 
     /// The searches it has queued or is running.
