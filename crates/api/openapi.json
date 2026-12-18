@@ -213,6 +213,142 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/browsers/{id}": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The name the account gave one of its browsers, by the browser's own id\n(the device id it plays with).",
+        "operationId": "get_browser_name",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The browser's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserNameView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a browser's id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Names one of the account's browsers, by its own id: its players are\nlisted by that name to the account's devices from now on, in place of\nits browser and system. Any of the account's profiles may. An account\nkeeps 64 names: past that, the browser named longest ago has its own\nagain.",
+        "operationId": "name_browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The browser's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Named: its name now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserNameView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a browser's id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is over 64 characters, or has unprintable ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/jellyfin-apps/{id}": {
       "delete": {
         "tags": [
@@ -28776,6 +28912,33 @@
           "safari"
         ]
       },
+      "BrowserNameBody": {
+        "type": "object",
+        "description": "A browser's new name.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 64 characters, trimmed; null or empty gives it back its own."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrowserNameView": {
+        "type": "object",
+        "description": "A browser's name, as the account gave it.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name given; null while it has its own, its browser and system\n(\"Safari on Mac\")."
+          }
+        }
+      },
       "BucketView": {
         "type": "object",
         "description": "An hour or a day of the dashboard.",
@@ -42070,6 +42233,28 @@
                 "enum": [
                   "hello"
                 ]
+              },
+              "used_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When the browser was last used (a tab of it focused, shown or\nplaying), as it kept it: RFC 3339. One to come is taken as now."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The player's tab was focused or shown, after `hello`: of its\nbrowser's tabs, the one focused last that doesn't play is sent the\nbrowser's commands while none plays.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "focus"
+                ]
               }
             }
           },
@@ -42251,7 +42436,7 @@
           },
           {
             "type": "object",
-            "description": "This client is listed as the player `id`: its `hello` was taken.",
+            "description": "This client is listed as the player `id`, its browser's (the same\nfor each of the browser's tabs): its `hello` was taken.",
             "required": [
               "id",
               "at_ms",
@@ -46427,6 +46612,13 @@
                 "type": "null"
               }
             ]
+          },
+          "used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When a player was last used: a tab of its browser focused, shown or\nplaying. RFC 3339."
           }
         }
       },

@@ -1233,6 +1233,15 @@ however its sign-in ends, is refused whatever it asks next, and one
 holding Jellyfin's `/socket` open stops being a remote-control target at
 once: the socket checks its token again as the sign-in ends.
 
+The page also names this browser: the name the account gives it (1 to
+64 characters; empty for its own), kept by the server per account and
+browser (`/api/v1/account/browsers/{id}`, by the browser's own device id),
+is what the account's devices list it by when casting
+([web.md](web.md#casting-and-remote-control)). Any of the account's
+profiles may name it; an account keeps 64 names at most, naming another
+giving the browser named longest ago back its own (a browser whose storage
+was cleared has a new id, and its old name is left behind).
+
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's
 alone ([Sessions](#sessions)).

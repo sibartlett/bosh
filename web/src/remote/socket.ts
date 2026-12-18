@@ -10,6 +10,11 @@
 // the player reports and obeys through `reportState` and `obey` once it's
 // loaded. Where Play and Resume send things (`chooseTarget`) is kept per
 // tab: this browser, or one of the players listed.
+//
+// The server lists a browser's tabs as one player, by the browser's id,
+// and sends its commands to its tab that plays, else the one focused or
+// shown last: each tab says when it's focused or shown (`focus`), and when
+// the browser was last used, kept in the browser (`bosh.used`).
 import { useSyncExternalStore } from "react";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
@@ -48,6 +53,52 @@ export const reportEvery = 250;
 const CHOSEN_KEY = "bosh.playsOn";
 /** Where the tab keeps its own id, so its player keeps its id as it reconnects. */
 const TAB_KEY = "bosh.tab";
+/**
+ * Where the browser keeps when it was last used (a tab focused, shown or
+ * playing), for all its tabs: the account's id, a space, and RFC 3339.
+ */
+const USED_KEY = "bosh.used";
+
+/** When this browser was last used by the account signed in, as kept: RFC 3339, or nothing. */
+function usedAt(): string | undefined {
+  try {
+    const [account, at] = (localStorage.getItem(USED_KEY) ?? "").split(" ");
+    return account === handlers?.account && at && !Number.isNaN(Date.parse(at)) ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** When this tab last said the browser was used, by `Date.now()`. */
+let usedSaid = 0;
+
+/** This browser is used now: kept at most every 30 seconds. */
+function usedNow() {
+  const now = Date.now();
+  if (now - usedSaid < 30_000) return;
+  if (!handlers) return;
+  usedSaid = now;
+  try {
+    localStorage.setItem(USED_KEY, `${handlers.account} ${new Date(now).toISOString()}`);
+  } catch {
+    // Not kept: the server knows it from this tab's focus.
+  }
+}
+
+/** Whether this tab is in front: shown, and its window focused (`focus`), or either. */
+function inFront(focus = false): boolean {
+  const doc = globalThis.document;
+  return doc?.visibilityState === "visible" && (!focus || (doc.hasFocus?.() ?? true));
+}
+
+/** Forgets when this browser was used: signed out. */
+export function forgetUsed(): void {
+  try {
+    localStorage.removeItem(USED_KEY);
+  } catch {
+    // Nothing kept.
+  }
+}
 
 let tab: string | null = null;
 
@@ -73,6 +124,8 @@ export interface Remote {
   self: string | null;
   /** The account's players and devices the profile sees, by name, but this browser. */
   targets: Target[];
+  /** This browser as listed while another of its tabs plays and this one doesn't: its controls reach that tab. */
+  elsewhere: Target | null;
   /** Where Play and Resume go: a target, or null for this browser. */
   chosen: Chosen | null;
   /**
@@ -85,7 +138,7 @@ export interface Remote {
 
 /**
  * The target Play and Resume go to, as chosen: by its id, and by its
- * device, so a player that reconnects (with a new id) is the same choice.
+ * device, so a browser is the same choice whichever of its tabs is open.
  */
 export interface Chosen {
   id: string;
@@ -103,7 +156,15 @@ function loadChosen(): Chosen | null {
   }
 }
 
-let remote: Remote = { online: false, listed: false, self: null, targets: [], chosen: loadChosen(), mine: null };
+let remote: Remote = {
+  online: false,
+  listed: false,
+  self: null,
+  targets: [],
+  elsewhere: null,
+  chosen: loadChosen(),
+  mine: null,
+};
 /** Every target as the server listed it, this browser's own included. */
 let listed: Target[] = [];
 const listeners = new Set<() => void>();
@@ -117,12 +178,19 @@ function byName(a: Target, b: Target): number {
   return a.name.localeCompare(b.name, locale()) || a.id.localeCompare(b.id);
 }
 
+/** This browser as listed, when another of its tabs plays and this one doesn't. */
+function playingElsewhere(): Target | null {
+  const own = listed.find((t) => t.id === remote.self);
+  return own && own.state.playing !== "idle" && state.playing === "idle" ? own : null;
+}
+
 /** Puts the listing in `remote`, without this browser's own player. */
 function relist(next: Target[]) {
   listed = next.map(worded).sort(byName);
   update({
     listed: true,
     targets: listed.filter((t) => t.id !== remote.self),
+    elsewhere: playingElsewhere(),
     mine: listed.find((t) => t.id === remote.self)?.queue ?? null,
   });
 }
@@ -144,6 +212,8 @@ let reconnect: ReturnType<typeof setTimeout> | undefined;
 let handlers: Handlers | null = null;
 
 interface Handlers {
+  /** The account signed in: when the browser was used is kept for it alone. */
+  account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
   /** The server closed the socket for the sign-in. */
@@ -315,6 +385,8 @@ function receive(message: ServerMessage) {
       if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
       relist(listed);
+      // Connecting again, a window only shown doesn't take the browser's commands.
+      if (inFront(true)) focused();
       // What plays already, said again on a new socket.
       sentKey = "";
       reportState(state);
@@ -360,7 +432,15 @@ function open() {
     if (socket !== ws) return;
     attempts = 0;
     update({ online: true });
-    send({ type: "hello", device: deviceId(), tab: tabId(), ...browserCodes(), can: PLAYER_CAN });
+    const used = usedAt();
+    send({
+      type: "hello",
+      device: deviceId(),
+      tab: tabId(),
+      ...browserCodes(),
+      can: PLAYER_CAN,
+      ...(used ? { used_at: used } : {}),
+    });
   };
   ws.onmessage = (event: MessageEvent) => {
     if (socket !== ws || typeof event.data !== "string") return;
@@ -374,7 +454,7 @@ function open() {
     if (socket !== ws) return;
     socket = null;
     listed = [];
-    update({ online: false, listed: false, self: null, targets: [], mine: null });
+    update({ online: false, listed: false, self: null, targets: [], elsewhere: null, mine: null });
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
@@ -399,7 +479,15 @@ export function startRemote(given: Handlers): () => void {
   wanted = true;
   attempts = 0;
   open();
+  // This tab in front: of the browser's tabs, the one its commands go to while none plays.
+  const onFront = () => {
+    if (inFront()) focused();
+  };
+  globalThis.addEventListener?.("focus", onFront);
+  globalThis.document?.addEventListener?.("visibilitychange", onFront);
   return () => {
+    globalThis.removeEventListener?.("focus", onFront);
+    globalThis.document?.removeEventListener?.("visibilitychange", onFront);
     wanted = false;
     handlers = null;
     clearTimeout(reconnect);
@@ -408,8 +496,19 @@ export function startRemote(given: Handlers): () => void {
     ws?.close(1000);
     listed = [];
     dropPending(t("remote:lostConnection"));
-    update({ online: false, listed: false, self: null, targets: [], mine: null });
+    update({ online: false, listed: false, self: null, targets: [], elsewhere: null, mine: null });
   };
+}
+
+/** When this tab last told the server it came to the front, by `Date.now()`. */
+let focusSaid = 0;
+
+/** This tab came to the front: the browser is used now, and the server told (once for a focus and a show together). */
+function focused() {
+  usedNow();
+  const now = Date.now();
+  if (now - focusSaid < 500) return;
+  if (send({ type: "focus" })) focusSaid = now;
 }
 
 /**
@@ -439,7 +538,12 @@ export function sendCommand(target: string, command: Command): Promise<void> {
  * every few seconds for its place.
  */
 export function reportState(given: TargetState) {
+  const was = state.playing;
   state = given;
+  if (given.playing !== "idle") usedNow();
+  // Started or stopped here: this browser's row is this tab's until the
+  // server lists it again, so nothing is said to play elsewhere meanwhile.
+  if ((was === "idle") !== (given.playing === "idle")) update({ elsewhere: null });
   if (!remote.self) return;
   // A switch of profile not yet taken up: idle, as said there.
   const next: TargetState = hushes > 0 ? { playing: "idle" } : given;
@@ -565,6 +669,8 @@ export function forgetRemote() {
   held = undefined;
   aheads = [];
   tab = null;
+  usedSaid = 0;
+  focusSaid = 0;
   dropPending(t("remote:forgotten"));
   try {
     sessionStorage.removeItem(CHOSEN_KEY);
@@ -572,5 +678,5 @@ export function forgetRemote() {
   } catch {
     // Nothing kept.
   }
-  remote = { online: false, listed: false, self: null, targets: [], chosen: null, mine: null };
+  remote = { online: false, listed: false, self: null, targets: [], elsewhere: null, chosen: null, mine: null };
 }

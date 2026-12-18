@@ -1019,6 +1019,7 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(apps::end_jellyfin_app))
         .routes(routes!(apps::make))
         .routes(routes!(apps::end))
+        .routes(routes!(remote::browser_name, remote::name_browser))
         .routes(routes!(downloads::ask, downloads::list))
         .routes(routes!(downloads::cancel))
         .routes(routes!(downloads::devices))

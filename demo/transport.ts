@@ -96,6 +96,8 @@ export function createTransport(
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
+  // Browsers' names given under Account → Apps and devices, by the browser's own id, while the page is open.
+  const browserNames = new Map<string, string>();
   // Whether the signed-in profile plays on to the next episode.
   const autoplaying = () => householdProfile(profile)?.playing.autoplay ?? true;
   // Titles autoplay started in a row, with nothing touched: after three the next waits for "Still watching?".
@@ -299,6 +301,16 @@ export function createTransport(
         const answer = changeQueue(found, queue, method, body, autoplaying(), queueEntry);
         if (answer) return answer;
       }
+    }
+    const browser = /^\/api\/v1\/account\/browsers\/([^/]+)$/.exec(path);
+    if (browser && method === "GET") return json({ name: browserNames.get(browser[1]!) ?? null });
+    if (browser && method === "PUT") {
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      const name = typeof body.name === "string" ? body.name.trim().slice(0, 64) : "";
+      if (name) browserNames.set(browser[1]!, name);
+      else browserNames.delete(browser[1]!);
+      return json({ name: name || null });
     }
     if (method === "GET") {
       const log = logs(url);

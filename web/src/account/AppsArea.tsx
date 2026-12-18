@@ -1,7 +1,9 @@
 // Account → Apps and devices (specs/accounts.md#apps-and-devices,
-// mockups/web/account.js): what's signed in to the account that isn't a
-// browser. Jellyfin apps, with how each signed in, and app passwords, each
-// ended on its own after asking; New app password names one and shows it
+// mockups/web/account.js): this browser's name, which the account's other
+// devices list it by when casting (specs/web.md#casting-and-remote-control),
+// and what's signed in to the account that isn't a browser. Jellyfin apps,
+// with how each signed in, and app passwords, each ended on its own after
+// asking; New app password names one and shows it
 // once, with where to type it. The account's main profile sees the
 // account's; another profile, its own. App grants and tool tokens join as
 // they come.
@@ -12,7 +14,9 @@ import { api, call, type Me } from "../api";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
-import { aboutFields, asError, fieldError, useSay } from "../settings/common";
+import { deviceId } from "../profile";
+import { browserCodes, wordedName } from "../remote/socket";
+import { aboutFields, asError, fieldError, Section, useEdited, useSaving, useSay } from "../settings/common";
 import { AskFirst, Button, Dialog, DialogCancel, Field, Icon, type IconName, Problem, Skeleton, Stale } from "../ui";
 import { appsQuery, type AppPassword, type Apps, type JellyfinApp } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
@@ -90,6 +94,7 @@ export function AppsArea({ me }: { me: Me }) {
       </div>
       {apps.error && !data && <Problem error={apps.error} retry={() => void apps.refetch()} />}
       {apps.isPending && <Skeleton className="h-64 w-full max-w-[52rem]" />}
+      <BrowserName />
       {data && (
         <>
           <Group
@@ -165,6 +170,69 @@ export function AppsArea({ me }: { me: Me }) {
         />
       )}
     </div>
+  );
+}
+
+/** This browser's name query: the one the account gave it, or null for its own. */
+const browserNameQuery = () => ({
+  queryKey: ["account", "browser", deviceId()],
+  queryFn: () => call(api.GET("/api/v1/account/browsers/{id}", { params: { path: { id: deviceId() } } })),
+});
+
+/**
+ * This browser's name, as the account's other devices list it when casting:
+ * empty for its own ("Safari on Mac"), saved as it's left.
+ */
+function BrowserName() {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const query = useQuery(browserNameQuery());
+  const saved = query.data?.name ?? "";
+  const change = useSaving({
+    mutationFn: (name: string) =>
+      call(
+        api.PUT("/api/v1/account/browsers/{id}", {
+          params: { path: { id: deviceId() } },
+          body: { name: name || null },
+        }),
+      ),
+    said: (answer) => {
+      client.setQueryData(browserNameQuery().queryKey, answer);
+      return answer.name ? t("apps.browserNamed", { name: answer.name }) : t("apps.browserUnnamed");
+    },
+  });
+  const sending = change.isPending ? change.variables : undefined;
+  const [name, setName] = useEdited(saved, sending);
+  const save = () => {
+    const next = name.trim();
+    if (!query.data || next === (sending ?? saved)) return;
+    if (change.isError && next === change.variables) return;
+    change.mutate(next);
+  };
+  return (
+    <Section id="apps-browser" title={t("apps.browser")} saved={change.saved}>
+      <p className="-mt-2 text-base text-ink-soft">{t("apps.browserLine")}</p>
+      {query.error && !query.data ? (
+        <Problem error={query.error} retry={() => void query.refetch()} />
+      ) : (
+        <Field
+          className="max-w-[26rem]"
+          label={t("apps.browserName")}
+          value={name}
+          required={false}
+          disabled={!query.data}
+          placeholder={wordedName(browserCodes())}
+          maxLength={64}
+          autoComplete="off"
+          error={fieldError(change.error, "name") ?? (change.error ? asError(change.error).message : undefined)}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") save();
+          }}
+        />
+      )}
+    </Section>
   );
 }
 

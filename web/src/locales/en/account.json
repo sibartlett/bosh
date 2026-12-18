@@ -24,7 +24,7 @@
     },
     "apps": {
       "name": "Apps and devices",
-      "line": "Jellyfin apps and app passwords."
+      "line": "This browser's name, Jellyfin apps and app passwords."
     },
     "quick-connect": {
       "name": "Quick Connect",
@@ -210,8 +210,13 @@
     }
   },
   "apps": {
-    "line": "Everything signed in to your account that isn't a browser.",
-    "lineOwn": "Everything signed in as you that isn't a browser.",
+    "line": "The devices signed in to your account.",
+    "lineOwn": "The devices signed in as you.",
+    "browser": "This browser",
+    "browserLine": "What your other devices call it when they cast.",
+    "browserName": "Name",
+    "browserNamed": "This browser is now {{name}}.",
+    "browserUnnamed": "This browser has its own name again.",
     "jellyfin": "Jellyfin apps",
     "jellyfinLine": "Signed in with Quick Connect, a password or an app password. Each profile is its own Jellyfin user.",
     "passwords": "App passwords",

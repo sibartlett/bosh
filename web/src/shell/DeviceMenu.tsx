@@ -1,16 +1,17 @@
 // Casting and remote control (specs/web.md#casting-and-remote-control;
 // mockups/web/index.html, `#device-picker`): the one place for every
 // playback target, in the top bar. Its list says where Play and Resume
-// send things, this browser first, then the account's other players
-// (and, with casting, its devices); above it, what the chosen one plays,
-// with its controls. While one is chosen, the trigger says its name.
+// send things, this browser first (with "Playing in another tab" under
+// it while another of its tabs plays), then what plays and the account's
+// browsers used lately, then the household's devices, and under More the
+// browsers idle for over a day; above it, what the chosen one plays, with
+// its controls. While one is chosen, the trigger says its name.
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
-import { clock } from "../format";
+import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
-import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
 import { entryName, queueQuery, upcoming } from "../queue/data";
@@ -32,9 +33,18 @@ const StoppedRow = lazy(() =>
   ),
 );
 
-/** What a target is, for the line under its name: a Jellyfin app by its own name ("Swiftfin 1.3"). */
+/** How long a browser may go unused before it's listed under More: about a day. */
+export const IDLE_AFTER = 24 * 60 * 60 * 1000;
+
+/**
+ * What a target is, for the line under its name: a Jellyfin app by its own
+ * name ("Swiftfin 1.3"); a browser with no name of its own, by when it was
+ * last used ("Used 2 days ago"), to tell it from others of the same kind.
+ */
 function kindOf(target: Target): string {
-  if (target.kind === "player" && target.device === deviceId()) return t("shell:devices.anotherTab");
+  if (target.kind === "player" && (target.browser || target.system) && target.used_at) {
+    return t("shell:devices.used", { when: ago(usedAt(target)) });
+  }
   if (target.kind === "jellyfin_app" && target.app) return target.app;
   const kind = `shell:devices.kinds.${target.kind}`;
   return i18n.exists(kind)
@@ -69,6 +79,38 @@ export function playingLine(target: Target): string | null {
   }
 }
 
+/** When a target was last used, by the server's clock, never after now on this one's; now where it doesn't say. */
+function usedAt(target: Target, now = Date.now()): number {
+  const used = target.used_at ? Date.parse(target.used_at) : NaN;
+  return Number.isNaN(used) ? now : Math.min(used, now);
+}
+
+/** Whether a target plays, as far as this profile may see. */
+function plays(target: Target): boolean {
+  return target.reachable && target.state.playing !== "idle";
+}
+
+/**
+ * The targets in the order the menu lists them: what plays and the
+ * browsers used lately (and the one chosen), latest first; then the
+ * household's devices and apps, by name; then, as `more`, the browsers
+ * idle for over a day, latest first.
+ */
+export function ordered(
+  targets: Target[],
+  chosen: string | null,
+  now = Date.now(),
+): { first: Target[]; more: Target[] } {
+  const used = (t: Target) => usedAt(t, now);
+  const idle = (t: Target) => t.kind === "player" && now - used(t) > IDLE_AFTER;
+  const lately = targets
+    .filter((t) => plays(t) || t.id === chosen || (t.kind === "player" && !idle(t)))
+    .sort((a, b) => Number(plays(b)) - Number(plays(a)) || used(b) - used(a));
+  const rest = targets.filter((t) => !lately.includes(t));
+  const latest = (a: Target, b: Target) => used(b) - used(a);
+  return { first: [...lately, ...rest.filter((t) => !idle(t))], more: rest.filter(idle).sort(latest) };
+}
+
 /** Has the server look for cast devices, as the menu opens: it looks when its last look is over 30 seconds old. */
 function lookForDevices() {
   // Only the household's accounts cast; for others it's refused, and
@@ -89,6 +131,8 @@ export function DeviceMenu() {
   const [open, setOpen] = useState(false);
   // Worded as it's drawn, so a change of language redraws it.
   const [note, setNote] = useState<Sentence | null>(null);
+  // Whether the browsers idle for over a day are shown.
+  const [showMore, setShowMore] = useState(false);
   // A device's queue, shown in the menu in place of the list, by the target's id.
   const [queueOf, setQueueOf] = useState<string | null>(null);
   // Said to screen readers from the queue's view.
@@ -96,7 +140,10 @@ export function DeviceMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const on = playsOn(remote);
   const missing = away(remote);
-  const playing = remote.targets.filter((t) => t.reachable && playingLine(t)).length;
+  // This browser's other tab playing counts, though it isn't listed.
+  const playing = [...remote.targets, ...(remote.elsewhere ? [remote.elsewhere] : [])].filter(
+    (t) => t.reachable && playingLine(t),
+  ).length;
   const say = (text: string) => setSaid((was) => ({ text, n: was.n + 1 }));
   const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
   // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
@@ -122,7 +169,9 @@ export function DeviceMenu() {
   const closeMenu = () => {
     setOpen(false);
     setQueueOf(null);
+    setShowMore(false);
   };
+  const { first, more } = ordered(remote.targets, on?.id ?? null);
   /** Back to Casting, focus on the line that opened the queue. */
   const backToList = () => {
     const was = queueOf;
@@ -230,36 +279,25 @@ export function DeviceMenu() {
                 </span>
                 {!remote.chosen && <Icon name="check" className="size-5 text-accent" />}
               </button>
-              {remote.targets.map((target) => {
-                const line = playingLine(target);
-                const chosen = on?.id === target.id;
-                return (
-                  <button
-                    key={target.id}
-                    type="button"
-                    aria-pressed={chosen}
-                    aria-disabled={!target.reachable || undefined}
-                    className={row}
-                    onClick={() => choose(target)}
-                  >
-                    <Icon name={iconOf(target)} className={rowIcon} />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate">{target.name}</span>
-                      <small className="truncate text-xs text-muted">
-                        {target.reachable
-                          ? line
-                            ? t("devices.kindAndLine", { kind: kindOf(target), line })
-                            : kindOf(target)
-                          : t("devices.onAnotherProfile")}
-                      </small>
-                      {target.reachable && target.problem && !line && (
-                        <small className="truncate text-xs text-danger">{target.problem}</small>
-                      )}
-                    </span>
-                    {chosen && <Icon name="check" className="size-5 text-accent" />}
-                  </button>
-                );
-              })}
+              {remote.elsewhere && <ElsewhereRow target={remote.elsewhere} />}
+              {first.map((target) => (
+                <TargetRow key={target.id} target={target} chosen={on?.id === target.id} onChoose={choose} />
+              ))}
+              {more.length > 0 && (
+                <button type="button" aria-expanded={showMore} className={row} onClick={() => setShowMore(!showMore)}>
+                  <Icon name={showMore ? "up" : "down"} className={rowIcon} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    {t("devices.more")}
+                    <small className="truncate text-xs text-muted">
+                      {t("devices.moreLine", { count: more.length })}
+                    </small>
+                  </span>
+                </button>
+              )}
+              {showMore &&
+                more.map((target) => (
+                  <TargetRow key={target.id} target={target} chosen={on?.id === target.id} onChoose={choose} />
+                ))}
             </div>
             {!remote.online ? (
               <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.offline")}</p>
@@ -279,6 +317,103 @@ export function DeviceMenu() {
   );
 }
 
+/** A target to send Play to: its name, what it is or plays, and a tick while it's the one chosen. */
+function TargetRow(props: { target: Target; chosen: boolean; onChoose: (target: Target) => void }) {
+  const { t } = useTranslation("shell");
+  const { target, chosen } = props;
+  const line = playingLine(target);
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      aria-disabled={!target.reachable || undefined}
+      className={row}
+      onClick={() => props.onChoose(target)}
+    >
+      <Icon name={iconOf(target)} className={rowIcon} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">{target.name}</span>
+        <small className="truncate text-xs text-muted">
+          {target.reachable
+            ? line
+              ? t("devices.kindAndLine", { kind: kindOf(target), line })
+              : kindOf(target)
+            : t("devices.onAnotherProfile")}
+        </small>
+        {target.reachable && target.problem && !line && (
+          <small className="truncate text-xs text-danger">{target.problem}</small>
+        )}
+      </span>
+      {chosen && <Icon name="check" className="size-5 text-accent" />}
+    </button>
+  );
+}
+
+/**
+ * Under This browser, while another of its tabs plays and this one doesn't:
+ * "Playing in another tab", what plays, and Pause or Resume and Stop, which
+ * reach that tab.
+ */
+function ElsewhereRow({ target }: { target: Target }) {
+  const { t } = useTranslation("shell");
+  const [problem, setProblem] = useState("");
+  const line = playingLine(target);
+  if (!line) return null;
+  return (
+    <div className="flex min-h-[54px] items-center gap-1.5 px-2 pl-[54px]">
+      <p className="min-w-0 flex-1 text-base">
+        <span className="block truncate">{t("devices.anotherTab")}</span>
+        <small className="block truncate text-xs text-muted">{line}</small>
+        {problem && (
+          <small role="alert" className="block text-xs text-danger">
+            {problem}
+          </small>
+        )}
+      </p>
+      <PlayControls target={target} name={t("devices.anotherTabName")} onProblem={setProblem} />
+    </div>
+  );
+}
+
+/** Pause or Resume, and Stop, for what `target` plays, named `name` to screen readers; a refusal goes to `onProblem`. */
+function PlayControls(props: { target: Target; name: string; onProblem: (problem: string) => void }) {
+  const { t } = useTranslation("shell");
+  const { target, name, onProblem } = props;
+  const paused = target.state.playing === "paused";
+  const title = target.state.title ?? t("devices.whatPlays");
+  const send = (command: Command) => {
+    onProblem("");
+    sendCommand(target.id, command).catch((failed: Error) => onProblem(failed.message));
+  };
+  const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
+  return (
+    <>
+      {target.can.includes("pause") && (
+        <button
+          type="button"
+          aria-label={paused ? t("devices.resumeOn", { title, name }) : t("devices.pauseOn", { title, name })}
+          title={paused ? t("devices.resume") : t("devices.pause")}
+          onClick={() => send({ type: paused ? "resume" : "pause" })}
+          className={round}
+        >
+          <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
+        </button>
+      )}
+      {target.can.includes("stop") && (
+        <button
+          type="button"
+          aria-label={t("devices.stopOn", { title, name })}
+          title={t("devices.stop")}
+          onClick={() => send({ type: "stop" })}
+          className={round}
+        >
+          <Icon name="stop" className="size-4 stroke-[2.2]" />
+        </button>
+      )}
+    </>
+  );
+}
+
 /** What the chosen target plays, with Pause or Resume, and Stop; and what's next there, opening its queue. */
 function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }) {
   const [problem, setProblem] = useState("");
@@ -286,12 +421,6 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
   const line = playingLine(target);
   if (!line) return null;
   const { state } = target;
-  const paused = state.playing === "paused";
-  const title = state.title ?? t("devices.whatPlays");
-  const send = (command: Command) => {
-    setProblem("");
-    sendCommand(target.id, command).catch((failed: Error) => setProblem(failed.message));
-  };
   const place =
     typeof state.position_ms === "number" && state.duration_ms
       ? t("devices.place", { position: clock(state.position_ms), duration: clock(state.duration_ms) })
@@ -306,32 +435,7 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
             {place ? t("devices.kindAndLine", { kind: line, line: place }) : line}
           </small>
         </p>
-        {target.can.includes("pause") && (
-          <button
-            type="button"
-            aria-label={
-              paused
-                ? t("devices.resumeOn", { title, name: target.name })
-                : t("devices.pauseOn", { title, name: target.name })
-            }
-            title={paused ? t("devices.resume") : t("devices.pause")}
-            onClick={() => send({ type: paused ? "resume" : "pause" })}
-            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
-          >
-            <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
-          </button>
-        )}
-        {target.can.includes("stop") && (
-          <button
-            type="button"
-            aria-label={t("devices.stopOn", { title, name: target.name })}
-            title={t("devices.stop")}
-            onClick={() => send({ type: "stop" })}
-            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
-          >
-            <Icon name="stop" className="size-4 stroke-[2.2]" />
-          </button>
-        )}
+        <PlayControls target={target} name={target.name} onProblem={setProblem} />
       </div>
       {target.queue && <NextLine target={target} onOpen={onQueue} />}
       {problem && (

@@ -1554,3 +1554,45 @@ async fn chunk(body: &mut Body) -> String {
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
     String::from_utf8(frame.into_data().unwrap_or_default().to_vec()).unwrap()
 }
+
+#[tokio::test]
+async fn a_browser_is_named_for_its_account_alone() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, _) = join(&s, &sam, "Alex", "member").await;
+    let browser = "/api/v1/account/browsers/00000000-0000-0000-0000-000000000063";
+    assert_eq!(call(&s, Method::GET, browser, Some(&sam), None).await, (StatusCode::OK, json!({ "name": null })));
+
+    let (status, named) = call(&s, Method::PUT, browser, Some(&sam), Some(json!({ "name": "  Studio Mac " }))).await;
+    assert_eq!((status, named), (StatusCode::OK, json!({ "name": "Studio Mac" })), "trimmed");
+    assert_eq!(call(&s, Method::GET, browser, Some(&sam), None).await.1, json!({ "name": "Studio Mac" }));
+    // Another account's word about the same id is its own.
+    assert_eq!(call(&s, Method::GET, browser, Some(&alex), None).await.1, json!({ "name": null }));
+
+    let long = "x".repeat(65);
+    let (status, _) = call(&s, Method::PUT, browser, Some(&sam), Some(json!({ "name": long }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(&s, Method::PUT, browser, Some(&sam), Some(json!({ "title": "x" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&s, Method::PUT, browser, None, Some(json!({ "name": "x" }))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Empty, or null, gives it back its own.
+    let (status, back) = call(&s, Method::PUT, browser, Some(&sam), Some(json!({ "name": "" }))).await;
+    assert_eq!((status, back), (StatusCode::OK, json!({ "name": null })));
+    assert_eq!(call(&s, Method::GET, browser, Some(&sam), None).await.1, json!({ "name": null }));
+
+    // 64 names are kept: naming another gives the one named longest ago its own.
+    let path = |n: u128| format!("/api/v1/account/browsers/{}", Uuid::from_u128(n));
+    for n in 1..=64 {
+        call(&s, Method::PUT, &path(n), Some(&sam), Some(json!({ "name": format!("Browser {n}") }))).await;
+        s.clock.advance(Duration::from_secs(1));
+    }
+    call(&s, Method::PUT, &path(1), Some(&sam), Some(json!({ "name": "Renamed" }))).await;
+    s.clock.advance(Duration::from_secs(1));
+    let (status, named) = call(&s, Method::PUT, &path(65), Some(&sam), Some(json!({ "name": "Newest" }))).await;
+    assert_eq!((status, named), (StatusCode::OK, json!({ "name": "Newest" })));
+    assert_eq!(call(&s, Method::GET, &path(2), Some(&sam), None).await.1, json!({ "name": null }), "the oldest");
+    assert_eq!(call(&s, Method::GET, &path(1), Some(&sam), None).await.1, json!({ "name": "Renamed" }));
+    assert_eq!(call(&s, Method::GET, &path(3), Some(&sam), None).await.1, json!({ "name": "Browser 3" }));
+}

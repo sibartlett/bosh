@@ -510,7 +510,8 @@
     "helloFirst": "Say hello as a player before its state.",
     "pairingNeeded": "That device wants a PIN first: have it show one, then type it here.",
     "castUnreachable": "That device can't reach the server: Bosh listens only on its own computer.",
-    "notCastable": "That device doesn't play this."
+    "notCastable": "That device doesn't play this.",
+    "notABrowserName": "Send the browser's name as {\"name\": \"…\"}, or null for its own."
   },
   "serverBackups": {
     "notRunning": "Backups aren't running on this server.",

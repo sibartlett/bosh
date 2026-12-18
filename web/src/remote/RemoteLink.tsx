@@ -43,6 +43,7 @@ export function RemoteLink() {
   useEffect(() => {
     if (!account) return;
     return startRemote({
+      account,
       onPlay: (command: PlayCommand) => {
         const opened: Opened = {
           ...(command.title ? { title: command.title } : {}),

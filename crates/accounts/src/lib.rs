@@ -13,6 +13,7 @@
 //! 1d.
 
 pub mod app_passwords;
+pub mod browser_names;
 mod discovery;
 pub mod household;
 pub mod invitations;
