@@ -80,7 +80,7 @@ pub(crate) enum DiscoverRowKind {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DiscoverCard {
-    Work(WorkInfo),
+    Work(Box<WorkInfo>),
     NotHere(NotHereCard),
 }
 
@@ -133,7 +133,7 @@ pub(crate) async fn page(State(state): State<AppState>, language: Lang, headers:
                 .into_iter()
                 .filter_map(|entry| match entry {
                     // A work in two rows is the same card in each.
-                    DiscoverEntry::Work(id) => works.get(&id).map(|work| DiscoverCard::Work(work.clone())),
+                    DiscoverEntry::Work(id) => works.get(&id).map(|work| DiscoverCard::Work(Box::new(work.clone()))),
                     DiscoverEntry::NotHere(title) => Some(DiscoverCard::NotHere(crate::not_here::card(title))),
                 })
                 .collect();
@@ -225,12 +225,12 @@ fn kind(kind: DiscoverKind) -> DiscoverRowKind {
 fn title(language: Lang, row: &DiscoverRow) -> String {
     let name = row.name.as_deref().unwrap_or_default();
     match row.kind {
-        DiscoverKind::Trending => language.t("discover.trending"),
-        DiscoverKind::Because => language.t_with("discover.because", &[("title", name)]),
-        DiscoverKind::Coming => language.t("discover.coming"),
-        DiscoverKind::TopRated => language.t("discover.highlyRated"),
-        DiscoverKind::Popular => language.t("discover.popular"),
+        DiscoverKind::Trending => language.t("discoverRows.trending"),
+        DiscoverKind::Because => language.t_with("discoverRows.because", &[("title", name)]),
+        DiscoverKind::Coming => language.t("discoverRows.coming"),
+        DiscoverKind::TopRated => language.t("discoverRows.highlyRated"),
+        DiscoverKind::Popular => language.t("discoverRows.popular"),
         DiscoverKind::Genre => name.to_owned(),
-        DiscoverKind::Network | DiscoverKind::Studio => language.t_with("discover.from", &[("name", name)]),
+        DiscoverKind::Network | DiscoverKind::Studio => language.t_with("discoverRows.from", &[("name", name)]),
     }
 }

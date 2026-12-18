@@ -418,7 +418,7 @@
     "recentlyAddedIn": "Recently Added in {{library}}",
     "myList": "My List"
   },
-  "discover": {
+  "discoverRows": {
     "trending": "Trending this week",
     "because": "Because you watched {{title}}",
     "coming": "Coming soon",

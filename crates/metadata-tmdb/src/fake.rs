@@ -237,7 +237,7 @@ struct State {
     /// What each of Discover's lists holds, by its path
     /// (`trending/all/week`): (`movie` or `tv`, id), and the date its
     /// made-up titles come out.
-    lists: Mutex<Vec<(String, Vec<(&'static str, u64)>, Option<&'static str>)>>,
+    lists: Mutex<Vec<FakeList>>,
 }
 
 /// A person's part in a title, as the fake's credits give it.
@@ -248,6 +248,10 @@ pub enum FakePart {
     /// In the crew, in the job (`Director`).
     Crew(&'static str),
 }
+
+/// One of Discover's lists: its path, its titles (`movie` or `tv`, id),
+/// and the date its made-up titles come out.
+type FakeList = (String, Vec<(&'static str, u64)>, Option<&'static str>);
 
 /// A work's related lists: (`movie` or `tv`, id, recommendations,
 /// similar).

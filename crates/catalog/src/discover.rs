@@ -133,6 +133,20 @@ enum Candidate {
     Title(String, String),
 }
 
+/// A row before the profile's Access is applied.
+struct Pending {
+    kind: DiscoverKind,
+    name: Option<String>,
+    work: Option<Uuid>,
+    candidates: Vec<Candidate>,
+}
+
+impl Pending {
+    fn new(kind: DiscoverKind, candidates: Vec<Candidate>) -> Self {
+        Self { kind, name: None, work: None, candidates }
+    }
+}
+
 /// A list kept for the day, read for a visit.
 #[derive(Debug, Default)]
 struct KeptList {
@@ -334,13 +348,16 @@ impl Catalog {
         let because = self.because_you_watched(access, profile).await?;
         let coming = self.coming_soon(profile, upcoming).await?;
 
-        // Everything the rows name, checked at once.
-        let mut rows: Vec<(DiscoverKind, Option<String>, Option<Uuid>, Vec<Candidate>)> = Vec::new();
         let titles = |list: KeptList| list.entries.into_iter().map(|(c, _)| c).collect::<Vec<_>>();
-        let trending = (DiscoverKind::Trending, None, None, titles(trending));
-        let popular = (DiscoverKind::Popular, None, None, titles(popular));
-        let because = because.map(|(work, name, titles)| (DiscoverKind::Because, Some(name), Some(work), titles));
-        let coming = (DiscoverKind::Coming, None, None, coming);
+        let trending = Pending::new(DiscoverKind::Trending, titles(trending));
+        let popular = Pending::new(DiscoverKind::Popular, titles(popular));
+        let because = because.map(|(work, name, candidates)| Pending {
+            kind: DiscoverKind::Because,
+            name: Some(name),
+            work: Some(work),
+            candidates,
+        });
+        let coming = Pending::new(DiscoverKind::Coming, coming);
         let rated_ids: Vec<Uuid> = rated
             .entries
             .iter()
@@ -352,11 +369,14 @@ impl Catalog {
             .into_iter()
             .map(|(c, _)| c)
             .filter(|c| !matches!(c, Candidate::Work(id) if watched.contains(id)));
-        let rated = (DiscoverKind::TopRated, None, None, rated.collect());
-        let libraries = libraries.into_iter().map(|(kind, list)| (kind, list.name.clone(), None, titles(list)));
+        let rated = Pending::new(DiscoverKind::TopRated, rated.collect());
+        let libraries = libraries
+            .into_iter()
+            .map(|(kind, list)| Pending { name: list.name.clone(), ..Pending::new(kind, titles(list)) });
         // TMDB's rows lead where they hold titles that aren't here; with
         // only what's here, the libraries' own lead, and TMDB's, cut to
         // what's here, come last.
+        let mut rows: Vec<Pending> = Vec::new();
         if beyond {
             rows.push(trending);
             rows.extend(because);
@@ -372,9 +392,10 @@ impl Catalog {
             rows.push(trending);
             rows.push(popular);
         }
+        // Everything the rows name, checked at once.
         let works: Vec<Uuid> = rows
             .iter()
-            .flat_map(|(.., c)| c)
+            .flat_map(|row| &row.candidates)
             .filter_map(|c| if let Candidate::Work(id) = c { Some(*id) } else { None })
             .collect::<HashSet<_>>()
             .into_iter()
@@ -384,7 +405,7 @@ impl Catalog {
         if beyond {
             let keys: Vec<(&str, &str)> = rows
                 .iter()
-                .flat_map(|(.., c)| c)
+                .flat_map(|row| &row.candidates)
                 .filter_map(|c| {
                     if let Candidate::Title(kind, tmdb) = c { Some((kind.as_str(), tmdb.as_str())) } else { None }
                 })
@@ -395,7 +416,7 @@ impl Catalog {
         }
         let shown: Vec<DiscoverRow> = rows
             .into_iter()
-            .filter_map(|(kind, name, work, candidates)| {
+            .filter_map(|Pending { kind, name, work, candidates }| {
                 let mut once = HashSet::new();
                 let entries: Vec<DiscoverEntry> = candidates
                     .into_iter()
