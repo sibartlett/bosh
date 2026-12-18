@@ -1427,8 +1427,9 @@ with titles that aren't, which a profile allowed to request can request
   Popular (the movies and shows most popular on TMDB that were made in
   the server's language, one of each in turn: TMDB's own popular lists
   are the world's whatever the country, so a server in English would
-  otherwise lead with Turkish and Korean hits; Norwegian, `nb` or `nn`,
-  is TMDB's `no`); the two
+  otherwise lead with Turkish and Korean hits; a language TMDB names
+  otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
+  names it); the two
   genres most movies and shows here have; the network most shows here are
   from; and the studio most films are from, each newest first. TMDB's
   lists are matched to works here by TMDB id first, so a title here is

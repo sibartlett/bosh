@@ -1367,10 +1367,14 @@ fn primary_language(language: &str) -> &str {
 }
 
 /// A language as TMDB names it in a work's `original_language`: Norwegian's
-/// written forms (`nb`, `nn`) are its `no`.
+/// written forms (`nb`, `nn`) are its `no`, and the old codes for Hebrew,
+/// Indonesian and Yiddish (`iw`, `in`, `ji`) its `he`, `id` and `yi`.
 fn tmdb_language(language: &str) -> &str {
     match language {
         "nb" | "nn" => "no",
+        "iw" => "he",
+        "in" => "id",
+        "ji" => "yi",
         other => other,
     }
 }

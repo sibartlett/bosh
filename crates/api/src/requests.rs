@@ -425,8 +425,9 @@ pub(crate) struct RequestOptions {
     /// The libraries it sees that take requests, movies' first; none when
     /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
-    /// Whether it has requests, made while it could: its Requests page
-    /// stays while it has them, whether or not it may make more.
+    /// Whether it has requests it sees now (by its current Access), made
+    /// while it could: its Requests page stays while it has them, whether
+    /// or not it may make more.
     requests: bool,
 }
 

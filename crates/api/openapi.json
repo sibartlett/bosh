@@ -42455,7 +42455,7 @@
           },
           "requests": {
             "type": "boolean",
-            "description": "Whether it has requests, made while it could: its Requests page\nstays while it has them, whether or not it may make more."
+            "description": "Whether it has requests it sees now (by its current Access), made\nwhile it could: its Requests page stays while it has them, whether\nor not it may make more."
           }
         }
       },

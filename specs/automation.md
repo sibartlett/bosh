@@ -339,8 +339,8 @@ What building phase 7's requests settled, beyond the above:
   That happens at its connection's next read, which the deletion
   prompts; one whose service is down then is undone at a later read, and
   one it refuses outright is let go, with a warning. Each is found by the
-  title it was sent to, in one list of the service's titles; several of
-  one title count those still to be undone as asking.
+  title it was sent to (several at once in one list of the service's
+  titles); several of one title count those still to be undone as asking.
 - **A work merged** into another takes its requests with it, placed in
   their libraries; a profile's request meeting its own of the other work
   joins it.
