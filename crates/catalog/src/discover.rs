@@ -249,12 +249,14 @@ async fn tagged(
 ) -> Result<Vec<Uuid>, CatalogError> {
     let by_rating = matches!(order, TagOrder::Rating);
     // Each rating term is NULL for every work, and so orders nothing, when
-    // not ordered by rating.
+    // not ordered by rating. Those with too few votes for Top Rated come
+    // after the rest, as Highly rated leaves them out.
     Ok(sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM work_tags t JOIN works w ON w.id = t.work_id
            WHERE t.kind = ?1 AND t.value = ?2 AND w.kind IN ('movie', 'show') AND (?3 IS NULL OR w.kind = ?3)
              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)
-           ORDER BY CASE WHEN ?5 THEN w.audience_rating IS NULL END,
+           ORDER BY CASE WHEN ?5 THEN coalesce(w.audience_votes, 0) < ?6 END,
+                    CASE WHEN ?5 THEN w.audience_rating IS NULL END,
                     CASE WHEN ?5 THEN w.audience_rating END DESC,
                     CASE WHEN ?5 THEN coalesce(w.audience_votes, 0) END DESC,
                     w.date IS NULL, w.date DESC, w.sort_title, w.id
@@ -263,7 +265,8 @@ async fn tagged(
         tag,
         kind,
         LIBRARY_LIST_AT_MOST,
-        by_rating
+        by_rating,
+        TOP_RATED_VOTES
     )
     .fetch_all(&mut **tx)
     .await?)
@@ -315,18 +318,22 @@ async fn genre_overlaps(tx: &mut Tx, genre: &str) -> Result<HashMap<String, i64>
 
 /// The two genres Discover shows: the one most movies and shows here have,
 /// and of the next most common (each with enough to fill a row), the one
-/// sharing the fewest with it, the more common on a tie; with none of
-/// those, simply the next.
+/// whose titles it shares the least of, as a share of the candidate's own,
+/// the more common on a tie; with none of those, simply the next.
 async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
     let mut genres = most_tagged(tx, "genre", None, GENRES_LOOKED_AT).await?.into_iter();
     let Some((first, _)) = genres.next() else { return Ok(Vec::new()) };
     let rest: Vec<(String, i64)> = genres.collect();
     let overlaps = genre_overlaps(tx, &first).await?;
-    // `min_by_key` keeps the first of equals: the more common.
+    let shared = |genre: &str| overlaps.get(&genre.to_ascii_lowercase()).copied().unwrap_or(0);
+    // Shares compared without division: a/b < c/d as a·d < c·b. `min_by`
+    // keeps the first of equals: the more common.
     let second = rest
         .iter()
         .filter(|(_, works)| usize::try_from(*works).is_ok_and(|works| works >= DISCOVER_ROW_AT_LEAST))
-        .min_by_key(|(genre, _)| overlaps.get(&genre.to_ascii_lowercase()).copied().unwrap_or(0))
+        .min_by(|(a, a_works), (b, b_works)| {
+            (i128::from(shared(a)) * i128::from(*b_works)).cmp(&(i128::from(shared(b)) * i128::from(*a_works)))
+        })
         .or(rest.first())
         .map(|(genre, _)| genre.clone());
     Ok(std::iter::once(first).chain(second).collect())
@@ -334,7 +341,7 @@ async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
 
 /// Works out the libraries' lists: the highest rated (with as many votes
 /// as Top Rated needs); two genres ([`two_genres`]), each the best rated
-/// first; the network most shows here are from and the studio most films
+/// first, those with fewer votes than Top Rated needs after the rest; the network most shows here are from and the studio most films
 /// are from, each newest first.
 async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
     let rated = sqlx::query_scalar!(

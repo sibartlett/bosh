@@ -1431,11 +1431,13 @@ with titles that aren't, which a profile allowed to request can request
   otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
   names it); two genres, the one most movies and shows here have and,
   of the next four most common with at least enough to fill a line (6),
-  the one sharing the fewest movies and shows with it (the more common on
-  a tie; with none of those, simply the next most common), so the two
-  rows don't hold the same titles (Comedy and Family would), each the
-  best rated first (by audience rating, then votes, then the newest, the
-  unrated last); the network most shows here are from; and the studio
+  the one whose titles it shares least of, as a share of the candidate's
+  own (Drama sharing 10 of its 25 before Family sharing 9 of its 10; the
+  more common on a tie; with none of those, simply the next most common),
+  so the two rows don't hold the same titles (Comedy and Family would),
+  each the best rated first (by audience rating, then votes, then the
+  newest), those with fewer than Top Rated's 100 votes after the rest, as
+  Highly rated leaves them out, and the unrated last; the network most shows here are from; and the studio
   most films are from, each newest first. TMDB's
   lists are matched to works here by TMDB id first, so a title here is
   always its work.

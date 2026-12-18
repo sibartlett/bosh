@@ -481,7 +481,7 @@ async fn with_no_other_genre_full_enough_the_second_is_the_next() {
 }
 
 #[tokio::test]
-async fn a_genre_row_leads_with_the_best_rated_and_the_unrated_last() {
+async fn a_genre_row_leads_with_the_best_rated_with_enough_votes_and_the_unrated_last() {
     let f = fixture().await;
     // Newest first would be 8, 7, … 1.
     let ratings =
@@ -496,8 +496,10 @@ async fn a_genre_row_leads_with_the_best_rated_and_the_unrated_last() {
             .fetch_all(f.db.read())
             .await
             .unwrap();
-    // 9.0; 8.0; 7.5 by 300 before 7.5 by 10; 6.0; then the unrated, newest first.
-    let expected: Vec<Uuid> = [3, 7, 5, 4, 1, 8, 6, 2].into_iter().map(|n| films[n - 1]).collect();
+    // Those with Top Rated's 100 votes first: 7.5 by 300, then 6.0 by 900.
+    // Then those with fewer: 9.0 by 50, 8.0 by 2, 7.5 by 10; and last the
+    // unrated, newest first.
+    let expected: Vec<Uuid> = [5, 1, 3, 7, 4, 8, 6, 2].into_iter().map(|n| films[n - 1]).collect();
     assert_eq!(list, expected);
 }
 
@@ -577,4 +579,27 @@ async fn genres_shared_are_counted_whatever_their_case() {
     }
     f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
     assert_eq!(f.genres().await, ["Comedy", "Horror"]);
+}
+
+#[tokio::test]
+async fn the_second_genre_shares_the_least_as_a_share_of_its_own_titles() {
+    let f = fixture().await;
+    // Thirty comedies. Ten of the twenty-five dramas are comedies too (40%),
+    // and nine of the ten family films (90%): Family shares fewer titles,
+    // but nearly all of its own.
+    for n in 1..=10 {
+        f.film_of(n, &["Comedy", "Drama"], None).await;
+    }
+    for n in 11..=19 {
+        f.film_of(n, &["Comedy", "Family"], None).await;
+    }
+    for n in 20..=30 {
+        f.film_of(n, &["Comedy"], None).await;
+    }
+    for n in 31..=45 {
+        f.film_of(n, &["Drama"], None).await;
+    }
+    f.film_of(46, &["Family"], None).await;
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Drama"]);
 }
