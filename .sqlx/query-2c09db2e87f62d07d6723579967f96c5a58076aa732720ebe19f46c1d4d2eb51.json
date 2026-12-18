@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM work_tags t JOIN works w ON w.id = t.work_id\n           WHERE t.kind = ?1 AND t.value = ?2 AND w.kind IN ('movie', 'show') AND (?3 IS NULL OR w.kind = ?3)\n             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)\n           ORDER BY CASE WHEN ?5 THEN w.audience_rating IS NULL END,\n                    CASE WHEN ?5 THEN w.audience_rating END DESC,\n                    CASE WHEN ?5 THEN coalesce(w.audience_votes, 0) END DESC,\n                    w.date IS NULL, w.date DESC, w.sort_title, w.id\n           LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2c09db2e87f62d07d6723579967f96c5a58076aa732720ebe19f46c1d4d2eb51"
+}

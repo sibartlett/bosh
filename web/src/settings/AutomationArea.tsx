@@ -84,13 +84,16 @@ export function useReasonWords() {
       "fulfiller.address_not_web",
       "fulfiller.key_refused",
       "fulfiller.not_the_service",
+      "fulfiller.not_as_the_service",
       "fulfiller.no_root_folders",
       "fulfiller.no_quality_profiles",
       "fulfiller.root_folder_gone",
       "fulfiller.quality_profile_gone",
       "fulfiller.errors",
     ];
-    const key = known.includes(said.key) ? said.key : "other";
+    // Before the service that answered was named, its reason named none.
+    const unnamed = said.key === "fulfiller.not_the_service" && !said.values.found;
+    const key = unnamed ? "fulfiller.not_as_the_service" : known.includes(said.key) ? said.key : "other";
     return t(`automation.reasons.${key.replace("fulfiller.", "") as "other"}`, {
       ...said.values,
       name,

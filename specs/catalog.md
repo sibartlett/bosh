@@ -1429,9 +1429,14 @@ with titles that aren't, which a profile allowed to request can request
   are the world's whatever the country, so a server in English would
   otherwise lead with Turkish and Korean hits; a language TMDB names
   otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
-  names it); the two
-  genres most movies and shows here have; the network most shows here are
-  from; and the studio most films are from, each newest first. TMDB's
+  names it); two genres, the one most movies and shows here have and,
+  of the next four most common with at least enough to fill a line (6),
+  the one sharing the fewest movies and shows with it (the more common on
+  a tie; with none of those, simply the next most common), so the two
+  rows don't hold the same titles (Comedy and Family would), each the
+  best rated first (by audience rating, then votes, then the newest, the
+  unrated last); the network most shows here are from; and the studio
+  most films are from, each newest first. TMDB's
   lists are matched to works here by TMDB id first, so a title here is
   always its work.
 - **With requests off** (no Radarr or Sonarr connection, or a profile
@@ -1441,6 +1446,13 @@ with titles that aren't, which a profile allowed to request can request
   libraries' rows lead (Because you watched, Highly rated, Coming soon,
   the genres, the network and the studio), and Trending and Popular, cut
   to what's here, come last.
+- **Each row leads with its own**: as the page is composed, in the order
+  its rows are shown and after Access and each row's own filtering, a
+  title in the first line (6) of a row shown above moves to the end of a
+  row below, in that row's order, rather than leading it again; a title
+  here and one that isn't alike. Nothing is dropped for it, so no row and
+  no page goes because of it (a row past 20 keeps the same 20 titles).
+  Because you watched keeps its own order otherwise.
 - **Shown when it has something to show**: which titles each row may
   hold is worked out daily (hourly while movies and shows come and go), so the page doesn't come and go as titles
   do; the profile's [Access](#access) is applied on every visit, so a
