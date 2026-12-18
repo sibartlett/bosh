@@ -124,4 +124,31 @@ impl Automation {
     pub fn hooks(&self) -> &Hooks {
         &self.inner.hooks
     }
+
+    /// The connection's fulfiller, if it's open.
+    pub fn open_fulfiller(&self, connection: Uuid) -> Option<Arc<dyn automation_api::Fulfiller>> {
+        self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
+    }
+
+    /// Tells the event stream `wants` are gone, for `profiles`: of `work`
+    /// in `library`, or nil for a fulfiller's wants, which no one asked for.
+    pub(crate) fn tell_removed(&self, wants: &[Uuid], work: Uuid, library: Uuid, profiles: Vec<Uuid>) {
+        for want in wants {
+            let _ = self.inner.changes.send(WantChange {
+                want: *want,
+                work,
+                library,
+                state: "removed".into(),
+                profiles: profiles.clone(),
+            });
+        }
+    }
+}
+
+/// The kind of library a fulfiller's titles go to.
+pub(crate) fn library_kind(kind: automation_api::Kind) -> &'static str {
+    match kind {
+        automation_api::Kind::Movies => "movies",
+        automation_api::Kind::Shows => "shows",
+    }
 }

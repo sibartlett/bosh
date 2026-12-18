@@ -257,7 +257,7 @@ What building phase 7's requests settled, beyond the above:
   it's sent again. Its wants are the movie, or the show's episodes here
   that it asks for and that have no copy; episodes listed later (new
   ones from metadata) that it asks for, dated on or after the day it was
-  made or not dated yet, are wanted at the next read. A show still running can be requested for its coming episodes
+  made or not dated yet, are wanted within the hour. A show still running can be requested for its coming episodes
   with none listed yet.
 - **Placing it**: the work joins the request's library with no copies,
   so the person who asked can open it, and stays while a request asks

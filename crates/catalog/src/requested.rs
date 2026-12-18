@@ -19,14 +19,6 @@ use uuid::Uuid;
 
 use crate::{Catalog, CatalogError, Library, next_seq};
 
-/// The states a want is in while something is still to happen to it:
-/// everything but `met` and `missed`.
-pub const OPEN_STATES: &[&str] = &["wanted", "recording", "searching", "downloading", "importing", "failed"];
-
-/// How long a request with nothing left to follow is kept: as long as its
-/// met or failed wants.
-pub const REQUEST_KEPT_MS: i64 = 30 * 86_400_000;
-
 /// Where a library's requests go (catalog.md#libraries, its import target
 /// for automation): a Radarr or Sonarr connection, and the root folder
 /// there, as that service sees it; `None` for the connection's own.
@@ -125,12 +117,18 @@ impl Asked {
     /// As stored: `episodes` (`all`, `coming` or `seasons`) and the
     /// seasons, as a JSON array, if any.
     fn stored(&self) -> (&'static str, Option<String>) {
-        let seasons = (!self.seasons.is_empty())
+        let seasons = (!self.all && !self.seasons.is_empty())
             .then(|| serde_json::to_string(&self.seasons.iter().collect::<Vec<_>>()).unwrap_or_default());
+        (self.episodes(), seasons)
+    }
+
+    /// What it asks for of the episodes: `all` (a movie, or the whole
+    /// show), `coming` (besides any `seasons`), or `seasons`.
+    pub fn episodes(&self) -> &'static str {
         match (self.all, self.coming) {
-            (true, _) => ("all", None),
-            (false, true) => ("coming", seasons),
-            (false, false) => ("seasons", seasons),
+            (true, _) => "all",
+            (false, true) => "coming",
+            (false, false) => "seasons",
         }
     }
 
@@ -202,7 +200,7 @@ pub struct WantOn {
 /// A want's state as automation last read it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantProgress {
-    /// One of [`OPEN_STATES`] but `recording`.
+    /// `wanted`, `searching`, `downloading`, `importing` or `failed`.
     pub state: &'static str,
     /// Why it failed: a key the client words.
     pub note: Option<String>,
@@ -763,7 +761,7 @@ impl Catalog {
 
     /// The profiles who asked for each of `wants`: a request's, or a
     /// recording rule's.
-    pub async fn wants_by(&self, wants: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+    async fn wants_by(&self, wants: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
         let ids = crate::ids_json(wants);
         let rows = sqlx::query!(
             r#"SELECT wr.want_id AS "want!: Uuid", r.profile_id AS "profile!: Uuid"

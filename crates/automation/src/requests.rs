@@ -203,10 +203,7 @@ impl Automation {
         target: &Target,
         chosen: Option<Uuid>,
     ) -> Result<(Uuid, ImportTarget), RequestError> {
-        let kind = match target.kind {
-            Kind::Movies => "movies",
-            Kind::Shows => "shows",
-        };
+        let kind = crate::library_kind(target.kind);
         let mut can = Vec::new();
         for (library, import) in self.inner.catalog.import_targets().await? {
             if library.kind == kind
@@ -232,9 +229,7 @@ impl Automation {
 
     /// What a Radarr or Sonarr connection gets, open or not.
     pub(crate) async fn kind_of(&self, connection: Uuid) -> Option<Kind> {
-        if let Some(fulfiller) =
-            self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
-        {
+        if let Some(fulfiller) = self.open_fulfiller(connection) {
             return Some(fulfiller.kind());
         }
         let info = self.inner.connections.store().get(connection).await.ok().flatten()?;
@@ -248,12 +243,10 @@ impl Automation {
     /// The open fulfiller of a connection; one that's saved but not open is
     /// down.
     async fn fulfiller(&self, connection: Uuid) -> Result<Arc<dyn Fulfiller>, RequestError> {
-        if let Some(fulfiller) =
-            self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
-        {
-            return Ok(fulfiller);
+        match self.open_fulfiller(connection) {
+            Some(fulfiller) => Ok(fulfiller),
+            None => Err(self.down(connection).await),
         }
-        Err(self.down(connection).await)
     }
 
     pub(crate) async fn down(&self, connection: Uuid) -> RequestError {
@@ -262,6 +255,14 @@ impl Automation {
             _ => String::new(),
         };
         RequestError::ConnectionDown { connection, name }
+    }
+
+    /// A fulfiller's answer, its refusal as a request's.
+    async fn there<T>(&self, connection: Uuid, answer: Result<T, FulfillerError>) -> Result<T, RequestError> {
+        match answer {
+            Ok(value) => Ok(value),
+            Err(err) => Err(self.refused(connection, err).await),
+        }
     }
 
     /// A fulfiller's refusal as a request's.
@@ -294,11 +295,7 @@ impl Automation {
         root_folder: Option<String>,
     ) -> Result<(), RequestError> {
         let parts = parts_of(asked);
-        let found = match fulfiller.title(ids).await {
-            Ok(found) => found,
-            Err(err) => return Err(self.refused(connection, err).await),
-        };
-        let title = match found {
+        let title = match self.there(connection, fulfiller.title(ids).await).await? {
             Some(title) => title,
             None => {
                 let first = parts.first().cloned().unwrap_or(Part::Whole);
@@ -312,11 +309,10 @@ impl Automation {
                         return Ok(());
                     }
                     // Added meanwhile, by someone else: monitored as one it had.
-                    Err(FulfillerError::Exists(_)) => match fulfiller.title(ids).await {
-                        Ok(Some(title)) => title,
-                        Ok(None) => return Err(self.refused(connection, FulfillerError::NotFound).await),
-                        Err(err) => return Err(self.refused(connection, err).await),
-                    },
+                    Err(FulfillerError::Exists(_)) => {
+                        let found = fulfiller.title(ids).await.and_then(|t| t.ok_or(FulfillerError::NotFound));
+                        self.there(connection, found).await?
+                    }
                     Err(err) => return Err(self.refused(connection, err).await),
                 }
             }
@@ -326,9 +322,7 @@ impl Automation {
             self.monitor(connection, fulfiller, title.id, part).await?;
         }
         for part in &parts {
-            if let Err(err) = fulfiller.search(title.id, part).await {
-                return Err(self.refused(connection, err).await);
-            }
+            self.there(connection, fulfiller.search(title.id, part).await).await?;
         }
         Ok(())
     }
@@ -372,15 +366,7 @@ impl Automation {
             self.release(&request, import.connection).await?;
         }
         let Some((gone, kept)) = catalog.remove_request(id).await? else { return Err(RequestError::NotFound) };
-        for want in gone {
-            let _ = self.inner.changes.send(WantChange {
-                want,
-                work: request.work,
-                library: request.library,
-                state: "removed".into(),
-                profiles: vec![request.profile],
-            });
-        }
+        self.tell_removed(&gone, request.work, request.library, vec![request.profile]);
         self.tell(&kept).await;
         Ok(())
     }
@@ -394,10 +380,8 @@ impl Automation {
         }
         let fulfiller = self.fulfiller(connection).await?;
         let Some(work) = self.inner.catalog.requestable(request.work).await? else { return Ok(()) };
-        let title = match fulfiller.title(&title_ids(&work)).await {
-            Ok(Some(title)) => title,
-            Ok(None) => return Ok(()),
-            Err(err) => return Err(self.refused(connection, err).await),
+        let Some(title) = self.there(connection, fulfiller.title(&title_ids(&work)).await).await? else {
+            return Ok(());
         };
         let record = crate::titles::get(&self.inner.db, connection, title.id).await?;
         let prior = record.as_ref().map(|r| r.prior.clone()).unwrap_or_else(|| Prior::of(&title));
@@ -414,43 +398,24 @@ impl Automation {
                 others = true;
             }
         }
-        if !others {
-            if record.as_ref().is_some_and(|r| r.added) && !title.has_file {
-                if let Err(err) = fulfiller.remove(title.id).await
-                    && err != FulfillerError::NotFound
-                {
-                    return Err(self.refused(connection, err).await);
-                }
-            } else if !prior.monitored {
-                if let Err(err) = fulfiller.monitor(title.id, &Part::Whole, false).await {
-                    return Err(self.refused(connection, err).await);
-                }
-            } else if kind == Kind::Shows {
-                let seasons = unasked(&title, &request.asked, &Asked::default(), &prior);
-                if !seasons.is_empty()
-                    && let Err(err) = fulfiller.monitor(title.id, &Part::Seasons(seasons), false).await
-                {
-                    return Err(self.refused(connection, err).await);
-                }
+        if !others && record.as_ref().is_some_and(|r| r.added) && !title.has_file {
+            match fulfiller.remove(title.id).await {
+                Ok(()) | Err(FulfillerError::NotFound) => {}
+                Err(err) => return Err(self.refused(connection, err).await),
             }
-            crate::titles::forget(&self.inner.db, connection, title.id).await?;
-            return Ok(());
-        }
-        if kind == Kind::Shows {
+        } else if !others && !prior.monitored {
+            self.there(connection, fulfiller.monitor(title.id, &Part::Whole, false).await).await?;
+        } else if kind == Kind::Shows {
             let seasons = unasked(&title, &request.asked, &still, &prior);
-            if !seasons.is_empty()
-                && let Err(err) = fulfiller.monitor(title.id, &Part::Seasons(seasons), false).await
-            {
-                return Err(self.refused(connection, err).await);
+            if !seasons.is_empty() {
+                self.there(connection, fulfiller.monitor(title.id, &Part::Seasons(seasons), false).await).await?;
             }
-            if request.asked.coming
-                && !still.all
-                && !still.coming
-                && !prior.monitored
-                && let Err(err) = fulfiller.monitor(title.id, &Part::Coming, false).await
-            {
-                return Err(self.refused(connection, err).await);
+            if request.asked.coming && !still.all && !still.coming && !prior.monitored {
+                self.there(connection, fulfiller.monitor(title.id, &Part::Coming, false).await).await?;
             }
+        }
+        if !others {
+            crate::titles::forget(&self.inner.db, connection, title.id).await?;
         }
         Ok(())
     }

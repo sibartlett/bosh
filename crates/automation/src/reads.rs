@@ -197,17 +197,21 @@ impl Automation {
     }
 
     /// Reads `connection` once, and writes what it says of its wants;
-    /// with `mirror`, its monitored titles become `fulfiller` wants too.
+    /// with `mirror` (the hourly upkeep), its monitored titles become
+    /// `fulfiller` wants too, and requests' new episodes are wanted.
     /// Whether one of its wants is on its way. A connection that isn't
     /// open is skipped.
     pub async fn read(&self, connection: Uuid, mirror: bool) -> Result<bool, AutomationError> {
-        let Some(fulfiller) = self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
-        else {
+        let Some(fulfiller) = self.open_fulfiller(connection) else {
             return Ok(false);
         };
         let fulfiller = fulfiller.as_ref();
         self.monitor_pending(connection, fulfiller).await?;
-        self.follow_requests(connection, fulfiller.kind()).await?;
+        // New episodes come with metadata, at most daily: looked for with
+        // the hourly upkeep, not on every read.
+        if mirror {
+            self.follow_requests(connection, fulfiller.kind()).await?;
+        }
         let mut seen = self.see(connection, fulfiller).await?;
         if mirror {
             self.mirror(connection, fulfiller, &mut seen).await?;
@@ -244,7 +248,11 @@ impl Automation {
             if progress.state == "importing" && want.state != "importing" {
                 importing.insert(want.library);
             }
-            if self.inner.catalog.set_want_progress(want.id, &progress).await? {
+            let unchanged = progress.state == want.state
+                && progress.note == want.note
+                && progress.progress == want.progress
+                && progress.done_at == want.done_at;
+            if !unchanged && self.inner.catalog.set_want_progress(want.id, &progress).await? {
                 changed.push(want.id);
             }
         }
@@ -372,10 +380,7 @@ impl Automation {
     ) -> Result<(), AutomationError> {
         let catalog = &self.inner.catalog;
         let kind = fulfiller.kind();
-        let library_kind = match kind {
-            Kind::Movies => "movies",
-            Kind::Shows => "shows",
-        };
+        let library_kind = crate::library_kind(kind);
         let targets: Vec<Uuid> = catalog
             .import_targets()
             .await?
@@ -434,15 +439,7 @@ impl Automation {
             }
         }
         let mirrored = catalog.mirror_fulfiller(connection, &wanted).await?;
-        for want in mirrored.gone {
-            let _ = self.inner.changes.send(crate::WantChange {
-                want,
-                work: Uuid::nil(),
-                library: Uuid::nil(),
-                state: "removed".into(),
-                profiles: Vec::new(),
-            });
-        }
+        self.tell_removed(&mirrored.gone, Uuid::nil(), Uuid::nil(), Vec::new());
         self.tell(&mirrored.made).await;
         Ok(())
     }

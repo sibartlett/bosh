@@ -5,6 +5,8 @@
 ALTER TABLE wants ADD COLUMN progress REAL;
 ALTER TABLE wants ADD COLUMN done_at INTEGER;
 
+-- A connection's wants by state; it covers the rule's own index.
+DROP INDEX wants_by_rule;
 CREATE INDEX wants_by_rule_state ON wants (rule_id, state) WHERE rule_id IS NOT NULL;
 
 -- A profile's request: a movie, or a show's seasons, all of it or its

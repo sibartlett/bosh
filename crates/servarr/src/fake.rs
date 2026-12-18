@@ -5,7 +5,7 @@
 //! base, and refuses any other key than its own:
 //!
 //! - both: `system/status`, `config/naming`, `rootfolder`, `qualityprofile`, `health`,
-//!   `queue`, `history` (by page, newest first) and `history/since`, `command`
+//!   `queue`, `history` (by page, newest first), `command`
 //!   (listing and queuing);
 //! - Radarr: `movie` (listing, by `tmdbId`, by id, adding, taking out),
 //!   `movie/lookup/tmdb`, `movie/editor`;
@@ -298,16 +298,6 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
         ("GET", ["queue"]) => {
             let records = state.queue.clone();
             ok(json!({"page": 1, "pageSize": records.len(), "totalRecords": records.len(), "records": records}))
-        }
-        ("GET", ["history", "since"]) => {
-            let since = crate::millis(param("date").as_deref()).unwrap_or(0);
-            let events: Vec<Value> = state
-                .history
-                .iter()
-                .filter(|e| crate::millis(e["date"].as_str()).is_some_and(|at| at >= since))
-                .cloned()
-                .collect();
-            ok(Value::Array(events))
         }
         ("GET", ["history"]) => {
             let page = param("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);

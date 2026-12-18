@@ -158,10 +158,7 @@ pub(crate) struct WantedQuery {
 /// always, its other profiles never, anyone else by its Wanting limit
 /// (accounts.md#limits).
 async fn may_request(state: &AppState, viewer: &Viewer) -> Result<(), Box<Response>> {
-    let unreadable = |err: limits::LimitsError| {
-        tracing::error!("a profile's limits can't be read: {err}");
-        Box::new(ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response())
-    };
+    let unreadable = |err| Box::new(crate::profile_limits::unreadable(err));
     let who = state.seer.who(viewer.profile).await.map_err(unreadable)?;
     let who = limits::Who { admin: viewer.admin, ..who };
     let own = state.seer.limits().of(viewer.profile).await.map_err(unreadable)?;
@@ -459,12 +456,8 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
 }
 
 fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
-    let seasons = asked.seasons.iter().copied().collect();
-    match (asked.all, asked.coming) {
-        (true, _) => ("all", Vec::new()),
-        (false, true) => ("coming", seasons),
-        (false, false) => ("seasons", seasons),
-    }
+    let seasons = if asked.all { Vec::new() } else { asked.seasons.iter().copied().collect() };
+    (asked.episodes(), seasons)
 }
 
 /// How a request is going, by its wants.
