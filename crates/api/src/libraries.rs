@@ -982,6 +982,7 @@ pub(crate) async fn remove(
     match state.catalog.remove_library(id).await {
         Ok(true) => {
             publish(&state, id);
+            crate::requests::release_soon(&state).await;
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => ApiError::not_found().into_response(),

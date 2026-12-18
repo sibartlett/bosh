@@ -9,7 +9,8 @@
 //! `person/{id}` (with its `combined_credits` when asked for),
 //! `find/{id}` (IMDb's and TheTVDB's), `search/movie`, `search/tv` and
 //! `search/multi`, and the lists Discover reads (`trending/all/week`,
-//! `movie/popular`, `tv/popular`, `movie/upcoming`) as TMDB does, in shape, and refuses any other key than
+//! `discover/movie`, `discover/tv` (in their `with_original_language`),
+//! `movie/upcoming`) as TMDB does, in shape, and refuses any other key than
 //! its own. The lists it relates a work to give each title's details,
 //! where it knows the title.
 
@@ -417,7 +418,7 @@ impl FakeTmdb {
     }
 
     /// From now on, the list at `path` (`trending/all/week`,
-    /// `movie/popular`, `tv/popular`, `movie/upcoming`) holds these titles:
+    /// `discover/movie`, `discover/tv`, `movie/upcoming`) holds these titles:
     /// (`movie` or `tv`, its id), in order, in place of those it had (none
     /// at first). A title the fake doesn't know is given a made-up one,
     /// out on `date` (`YYYY-MM-DD`) where one's given.
@@ -460,7 +461,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     match segments.as_slice() {
         ["3", "configuration"] => (200, json!({"images": {"secure_base_url": "https://image.tmdb.org/t/p/"}})),
         ["3", list @ ..]
-            if matches!(list, ["trending", "all", "week"] | ["movie" | "tv", "popular"] | ["movie", "upcoming"]) =>
+            if matches!(list, ["trending", "all", "week"] | ["discover", "movie" | "tv"] | ["movie", "upcoming"]) =>
         {
             let path = list.join("/");
             let lists = state.lists.lock().unwrap();
@@ -477,6 +478,10 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                         entry.remove("media_type");
                     }
                     entry
+                })
+                .filter(|entry| {
+                    query("with_original_language")
+                        .is_none_or(|language| entry["original_language"].as_str() == Some(language.as_str()))
                 })
                 .collect();
             (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
@@ -716,6 +721,7 @@ fn listed_or_made_up(state: &State, kind: &str, id: u64, date: Option<&str>) -> 
         entry[title] = format!("Title {id}").into();
         entry[field] = date.unwrap_or("2020-05-01").into();
         entry["poster_path"] = format!("/poster{id}.jpg").into();
+        entry["original_language"] = "en".into();
     }
     entry
 }
@@ -773,6 +779,7 @@ fn result(movie: &FakeMovie) -> Value {
         "id": movie.id,
         "title": movie.title,
         "original_title": movie.original_title,
+        "original_language": movie.original_language,
         "release_date": movie.date,
         "popularity": movie.popularity,
         "vote_count": movie.votes,
@@ -834,6 +841,7 @@ fn show_result(show: &FakeShow) -> Value {
         "id": show.id,
         "name": show.name,
         "original_name": show.name,
+        "original_language": show.original_language,
         "first_air_date": show.date,
         "popularity": show.popularity,
         "vote_count": show.votes,

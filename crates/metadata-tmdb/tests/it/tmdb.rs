@@ -232,8 +232,32 @@ async fn discovers_lists_are_one_request_each_in_tmdbs_order() {
     assert_eq!(&fake.paths()[before..], ["/3/trending/all/week", "/3/movie/upcoming"]);
     assert_eq!(fake.queries("/3/movie/upcoming"), ["language=en-US&region=US"]);
     // Only a country's two letters go as the region.
-    tmdb.discover_list(DiscoverList::PopularShows, "en-US", Some("U&S=1")).await.unwrap();
-    assert_eq!(fake.queries("/3/tv/popular"), ["language=en-US"]);
+    tmdb.discover_list(DiscoverList::UpcomingMovies, "en-US", Some("U&S=1")).await.unwrap();
+    assert_eq!(fake.queries("/3/movie/upcoming")[1], "language=en-US");
+}
+
+#[tokio::test]
+async fn popular_is_whats_popular_in_the_language_asked_for() {
+    let fake = FakeTmdb::start(
+        KEY,
+        vec![heat(), FakeMovie { original_language: "tr", ..FakeMovie::new(80, "Kış Uykusu", "2014-06-13") }],
+    )
+    .await;
+    fake.add_show(FakeShow { original_language: "ko", ..FakeShow::new(8, "Squid Game", "2021-09-17") });
+    fake.add_show(FakeShow::new(7, "Heat Street", "2016-03-01"));
+    // TMDB's popular lists are the world's: Bosh asks for those made in
+    // its language instead.
+    fake.set_list("discover/movie", &[("movie", 80), ("movie", 949)], None);
+    fake.set_list("discover/tv", &[("tv", 8), ("tv", 7)], None);
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let movies = tmdb.discover_list(DiscoverList::PopularMovies, "en-US", Some("US")).await.unwrap();
+    assert_eq!(movies.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["949"]);
+    let shows = tmdb.discover_list(DiscoverList::PopularShows, "en-US", Some("US")).await.unwrap();
+    assert_eq!(shows.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["7"]);
+    let asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en&region=US";
+    assert_eq!(fake.queries("/3/discover/movie"), [asked]);
+    assert_eq!(fake.queries("/3/discover/tv"), [asked]);
 }
 
 #[tokio::test]

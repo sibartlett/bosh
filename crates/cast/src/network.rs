@@ -103,17 +103,14 @@ pub fn local(ip: IpAddr, loopback: bool) -> bool {
 }
 
 /// Whether the server runs in Docker (or Podman) without the host's
-/// network: in a container, with every address of its own in a bridge
-/// network's range (172.16.0.0/12), where mDNS doesn't reach the home
-/// network.
+/// network, where mDNS doesn't reach the home network: as places tells it
+/// (ops.md#places-for-addresses), in a container with every address of its
+/// own in a network Docker or Podman makes (Docker's default pools, a /16
+/// of 172.17.0.0/16 to 172.31.0.0/16 or a /20 of 192.168.0.0/16, and
+/// Podman's 10.88.0.0/16 and 10.89.0.0/16), and none of the host's bridges
+/// in sight.
 pub fn docker_bridge() -> bool {
-    let contained = std::path::Path::new("/.dockerenv").exists() || std::path::Path::new("/run/.containerenv").exists();
-    contained && bridged(&own_v4())
-}
-
-/// Whether `addresses` (not loopback) are all a bridge network's.
-fn bridged(addresses: &[Ipv4Addr]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|ip| ip.octets()[0] == 172 && (ip.octets()[1] & 0xf0) == 16)
+    places::Home::of_this_computer().bridged
 }
 
 /// This computer's IPv4 addresses, but loopback.
@@ -183,16 +180,5 @@ mod tests {
             assert!(!local(ip.parse().unwrap(), false), "{ip}");
         }
         assert!(local("127.0.0.1".parse().unwrap(), true));
-    }
-
-    #[test]
-    fn a_bridge_network_is_told_from_a_home_one() {
-        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
-        assert!(bridged(&[ip("172.17.0.2")]));
-        assert!(bridged(&[ip("172.18.0.3"), ip("172.31.255.1")]));
-        assert!(!bridged(&[ip("172.17.0.2"), ip("192.168.1.10")]), "host network");
-        assert!(!bridged(&[ip("192.168.1.10")]));
-        assert!(!bridged(&[ip("172.32.0.1")]));
-        assert!(!bridged(&[]));
     }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons FROM requests\n               WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3",
+  "query": "SELECT id AS \"id!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons, coming_since\n               FROM requests WHERE profile_id = ?1 AND work_id = ?2 AND library_id = ?3",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "seasons"
           }
         }
+      },
+      {
+        "name": "coming_since",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "coming_since"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       true,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "76b0cdf37d76ba4c1b639b8c3473687860023f4d932443607443896b1ee74804"
+  "hash": "ec3648f68f496abbf2cc4b41b4fbae170e09db25f2a3a767e3f501890a0b272b"
 }

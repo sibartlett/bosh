@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq,\n                                   coming_since, title_id)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)\n             ON CONFLICT (id) DO UPDATE SET connection_id = excluded.connection_id, episodes = excluded.episodes,\n                                            seasons = excluded.seasons, seq = excluded.seq,\n                                            coming_since = excluded.coming_since, title_id = excluded.title_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "db1284c4fe96e1a2cf1c00ce3959803c8bde6834c5dd03926db47d2774fec408"
+}

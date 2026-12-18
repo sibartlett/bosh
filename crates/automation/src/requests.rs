@@ -147,6 +147,9 @@ impl Automation {
             _ => import.connection,
         };
         let root_folder = (connection == import.connection).then_some(import.root_folder).flatten();
+        // One request at a time through each connection too: two works of
+        // one title (before the catalog merges them) share its title there.
+        let _sending = self.hold(connection).await;
         let fulfiller = self.fulfiller(connection).await?;
         let ids = title_ids(&target.work);
         if ids.tmdb.is_none() && (target.kind == Kind::Movies || ids.tvdb.is_none()) {
@@ -165,6 +168,7 @@ impl Automation {
                         asked: target.asked.clone(),
                         wants,
                         connection,
+                        title: title.0,
                     })
                     .await;
                 match saved {
@@ -431,13 +435,14 @@ impl Automation {
     /// the hourly mirror reads it as Radarr's or Sonarr's own.
     async fn undo(&self, connection: Uuid, fulfiller: &dyn Fulfiller, target: &Target, title: Option<(TitleId, bool)>) {
         let Some((title, added)) = title else { return };
-        let others: Vec<RequestRow> = match self.inner.catalog.requests(None, Some(target.work.id)).await {
-            Ok(others) => others.into_iter().filter(|r| r.connection == connection).collect(),
-            Err(err) => {
-                tracing::warn!(%connection, "a failed request can't be undone: {err}");
-                return;
-            }
-        };
+        let others: Vec<RequestRow> =
+            match self.inner.catalog.requests_of_title(connection, title, target.work.id).await {
+                Ok(others) => others,
+                Err(err) => {
+                    tracing::warn!(%connection, "a failed request can't be undone: {err}");
+                    return;
+                }
+            };
         let undone = if others.is_empty() && added {
             if let Err(err) = fulfiller.remove(title).await {
                 tracing::warn!(%connection, "a title a failed request added can't be taken out: {err}");
@@ -540,6 +545,7 @@ impl Automation {
         if !admin && request.profile != asker {
             return Err(RequestError::NotFound);
         }
+        let _sending = self.hold(request.connection).await;
         self.release(&request).await?;
         let Some((gone, kept)) = catalog.remove_request(id).await? else { return Err(RequestError::NotFound) };
         // Gone for its profile, whether or not others still ask.
@@ -565,16 +571,33 @@ impl Automation {
         let Some(title) = self.there(connection, fulfiller.title(&title_ids(&work)).await).await? else {
             return Ok(());
         };
+        self.give_back(connection, fulfiller.as_ref(), &title, &request.asked, request.work, Some(request.id)).await
+    }
+
+    /// Undoes in Radarr or Sonarr what `asked` of `title` alone asked for,
+    /// once its request is `leaving` or gone: with no other request for
+    /// the title through the connection (`work`'s, or another work's of
+    /// the same title), one a request added with no file yet is taken out,
+    /// and one it had is given back as it was before any request;
+    /// otherwise only what no other request asks for is unmonitored, never
+    /// what was monitored before any request. The caller holds the
+    /// connection.
+    async fn give_back(
+        &self,
+        connection: Uuid,
+        fulfiller: &dyn Fulfiller,
+        title: &Title,
+        asked: &Asked,
+        work: Uuid,
+        leaving: Option<Uuid>,
+    ) -> Result<(), RequestError> {
         let record = crate::titles::get(&self.inner.db, connection, title.id).await?;
-        let prior = record.as_ref().map(|r| r.prior.clone()).unwrap_or_else(|| Prior::of(&title));
+        let prior = record.as_ref().map(|r| r.prior.clone()).unwrap_or_else(|| Prior::of(title));
         // The others still asking for the title through this connection.
         let mut still = Asked::default();
         let mut others = false;
-        for other in self.inner.catalog.requests(None, Some(request.work)).await? {
-            if other.id == request.id {
-                continue;
-            }
-            if other.connection == connection {
+        for other in self.inner.catalog.requests_of_title(connection, title.id, work).await? {
+            if Some(other.id) != leaving {
                 still = still.with(&other.asked);
                 others = true;
             }
@@ -589,10 +612,55 @@ impl Automation {
         } else if !others && !prior.monitored {
             self.there(connection, fulfiller.monitor(title.id, &Part::Whole, false).await).await?;
         } else {
-            self.unmonitor_rest(connection, fulfiller.as_ref(), &title, &request.asked, &still, &prior).await?;
+            self.unmonitor_rest(connection, fulfiller, title, asked, &still, &prior).await?;
         }
         if !others {
             crate::titles::forget(&self.inner.db, connection, title.id).await?;
+        }
+        Ok(())
+    }
+
+    /// Has each connection with requests that went with their profile or
+    /// library read soon, which releases them ([`Self::release_gone`]).
+    pub async fn release_soon(&self) {
+        match self.inner.catalog.released_connections().await {
+            Ok(connections) => {
+                for connection in connections {
+                    self.inner.hooks.prompt(connection);
+                }
+            }
+            Err(err) => tracing::warn!("requests to release can't be read: {err}"),
+        }
+    }
+
+    /// Releases, through `connection`, the requests that went with their
+    /// profile or library, as removing each would have: the first first,
+    /// stopping at one that can't be now (the service down), to try again
+    /// at the next read.
+    pub(crate) async fn release_gone(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), RequestError> {
+        let catalog = &self.inner.catalog;
+        let released = catalog.released_requests(connection).await?;
+        if released.is_empty() {
+            return Ok(());
+        }
+        let _sending = self.hold(connection).await;
+        for gone in released {
+            let ids = TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() };
+            let found = if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() {
+                None
+            } else {
+                match fulfiller.title(&ids).await {
+                    Ok(found) => found,
+                    Err(FulfillerError::NotFound) => None,
+                    Err(err) => return Err(self.refused(connection, err).await),
+                }
+            };
+            // Taken out of the service meanwhile, or another title now:
+            // nothing there to give back.
+            if let Some(title) = found.filter(|t| gone.title.is_none_or(|id| id == t.id)) {
+                self.give_back(connection, fulfiller, &title, &gone.asked, gone.work, None).await?;
+            }
+            catalog.forget_released(gone.id).await?;
         }
         Ok(())
     }

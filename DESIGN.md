@@ -1982,7 +1982,7 @@ request sees its Request.
   are 44px. Remove is immediate, announced, with no confirmation: asking
   again undoes it. Under 860px the row stacks: poster and words, then the
   state, then the actions. Empty: "Nothing requested yet" (Everyone's:
-  "Nobody has requested anything"), with Go to Discover. A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
+  "Nobody has requested anything"), with Go to Discover (Go to Search while Discover isn't in the navigation). A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":

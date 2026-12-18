@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: i64\", title_id, work_id AS \"work!: Uuid\", episodes, seasons, tmdb, tvdb, imdb\n               FROM requests_released WHERE connection_id = ?1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "title_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "tmdb",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "tmdb"
+          }
+        }
+      },
+      {
+        "name": "tvdb",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "tvdb"
+          }
+        }
+      },
+      {
+        "name": "imdb",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "imdb"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3c4f5e2b449ab64b07ca85f3725239e11ed7e6354be37cae2866bcf3a2b35321"
+}

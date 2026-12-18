@@ -37,11 +37,30 @@ export const optionsQuery = {
 /** How often a list with something on its way asks again: its progress isn't an event. */
 const MOVING_EVERY_MS = 15_000;
 
+/** How many requests each page asks for: the most the server gives. */
+const REQUESTS_PAGE = 200;
+
+/**
+ * The profile's requests, or (`all`) everyone's, for administrators: every
+ * page of them, as cards anywhere show a request's state by them.
+ */
+export async function allRequests(all: boolean): Promise<{ requests: RequestView[] }> {
+  const requests: RequestView[] = [];
+  let after: string | undefined;
+  do {
+    const query = { limit: REQUESTS_PAGE, ...(all ? { all: true } : {}), ...(after ? { after } : {}) };
+    const page = await call(api.GET("/api/v1/requests", { params: { query } }));
+    requests.push(...page.requests);
+    after = page.next ?? undefined;
+  } while (after);
+  return { requests };
+}
+
 /** The profile's requests, or (`all`) everyone's, for administrators. */
 export function requestsQuery(all: boolean) {
   return queryOptions({
     queryKey: [REQUESTS, "list", all],
-    queryFn: () => call(api.GET("/api/v1/requests", { params: { query: all ? { all: true } : {} } })),
+    queryFn: () => allRequests(all),
     refetchInterval: (query) =>
       query.state.data?.requests.some((r) => r.state === "downloading" || r.state === "importing")
         ? MOVING_EVERY_MS

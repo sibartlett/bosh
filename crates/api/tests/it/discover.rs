@@ -36,8 +36,8 @@ async fn discover_mixes_tmdbs_lists_with_whats_here_for_those_who_may_request() 
     // Heat is here; the rest aren't.
     let trending = [("movie", 600), ("movie", 949), ("tv", 601), ("movie", 602), ("movie", 603), ("tv", 604)];
     s.fake.set_list("trending/all/week", &trending, None);
-    s.fake.set_list("movie/popular", &[("movie", 610), ("movie", 611), ("movie", 612)], None);
-    s.fake.set_list("tv/popular", &[("tv", 620), ("tv", 621), ("tv", 622)], None);
+    s.fake.set_list("discover/movie", &[("movie", 610), ("movie", 611), ("movie", 612)], None);
+    s.fake.set_list("discover/tv", &[("tv", 620), ("tv", 621), ("tv", 622)], None);
     // Out next month, and one out already.
     let upcoming = [("movie", 630), ("movie", 631), ("movie", 632), ("movie", 633), ("movie", 634), ("movie", 635)];
     s.fake.set_list("movie/upcoming", &upcoming, Some("2026-12-20"));
@@ -77,7 +77,7 @@ async fn discover_mixes_tmdbs_lists_with_whats_here_for_those_who_may_request() 
         assert!(page["rows"].as_array().unwrap().is_empty(), "{who} isn't shown titles that aren't here");
     }
     let paths = s.fake.paths();
-    for path in ["/3/trending/all/week", "/3/movie/popular", "/3/tv/popular", "/3/movie/upcoming"] {
+    for path in ["/3/trending/all/week", "/3/discover/movie", "/3/discover/tv", "/3/movie/upcoming"] {
         assert_eq!(paths.iter().filter(|p| *p == path).count(), 1, "{path} asked once");
     }
 }

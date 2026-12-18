@@ -655,11 +655,22 @@ impl MetadataProvider for Client {
         Box::pin(async move {
             let (path, kind): (&[&str], _) = match list {
                 DiscoverList::Trending => (&["trending", "all", "week"], None),
-                DiscoverList::PopularMovies => (&["movie", "popular"], Some("movie")),
-                DiscoverList::PopularShows => (&["tv", "popular"], Some("show")),
+                DiscoverList::PopularMovies => (&["discover", "movie"], Some("movie")),
+                DiscoverList::PopularShows => (&["discover", "tv"], Some("show")),
                 DiscoverList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
             };
             let mut asked = vec![("language", language)];
+            // TMDB's popular lists are the world's, whatever the region: the
+            // most popular made in the language asked for (its first
+            // subtag, `en` of `en-US`) are found instead.
+            let original =
+                language.split('-').next().filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()));
+            if matches!(list, DiscoverList::PopularMovies | DiscoverList::PopularShows) {
+                asked.extend([("sort_by", "popularity.desc"), ("include_adult", "false")]);
+                if let Some(original) = original {
+                    asked.push(("with_original_language", original));
+                }
+            }
             // Only a country's two letters go: anything else asks for anywhere.
             if let Some(region) = region.filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic())) {
                 asked.push(("region", region));

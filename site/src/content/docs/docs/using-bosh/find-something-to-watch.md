@@ -36,7 +36,8 @@ sheet.
 
 If your profile can [request titles](/docs/using-bosh/request-a-title/),
 Trending this week and Popular show the rest of TMDB's lists too, and Coming
-soon adds films coming to cinemas. Titles your libraries don’t have are
+soon adds films coming to cinemas. Popular keeps to titles made in your
+server's language. Titles your libraries don’t have are
 marked **Not here**, with **Request** under them.
 
 If **Discover** isn’t in the sidebar, your libraries don’t have enough yet to

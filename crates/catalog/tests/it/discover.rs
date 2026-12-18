@@ -25,6 +25,7 @@ struct Fixture {
     db: db::Db,
     catalog: Catalog,
     clock: Arc<ManualClock>,
+    context: Context,
 }
 
 async fn fixture() -> Fixture {
@@ -32,7 +33,8 @@ async fn fixture() -> Fixture {
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let clock = Arc::new(ManualClock::at_unix_secs(NOW_SECS));
-    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let catalog = Catalog::new(context.clone(), db.clone());
     let mut tx = db.write().await.unwrap();
     for (id, name, kind, position) in [(LIBRARY, "Movies", "movies", 1), (OTHER, "Shows", "shows", 2)] {
         sqlx::query(
@@ -59,7 +61,7 @@ async fn fixture() -> Fixture {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    Fixture { _dir: dir, db, catalog, clock }
+    Fixture { _dir: dir, db, catalog, clock, context }
 }
 
 fn title(kind: &str, tmdb: u32, date: &str) -> NewTitle {
@@ -327,6 +329,40 @@ async fn coming_soon_has_the_next_episodes_of_shows_followed() {
     let rows = f.rows(&Access::everything(), true).await;
     let coming = rows.iter().find(|r| r.kind == DiscoverKind::ComingSoon).unwrap();
     assert_eq!(shown(coming)[0], show.to_string(), "its episode is the soonest");
+}
+
+#[tokio::test]
+async fn coming_soon_counts_today_in_the_servers_time_zone() {
+    let (f, _) = server().await;
+    let show = Uuid::from_u128(50_000);
+    // It's 11:06 on 2026-11-18 in UTC, and already the 19th on Kiritimati.
+    f.exec(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'show', ?1, 'en', 'Show', 'Show', 'provider', 0)",
+        &[Id(&show)],
+    )
+    .await;
+    f.exec(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, date, origin, seq)
+         VALUES (?1, 'episode', ?2, ?2, 'en', 'Today', 'Today', '2026-11-18', 'provider', 0)",
+        &[Id(&Uuid::from_u128(50_001)), Id(&show)],
+    )
+    .await;
+    f.exec(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+         VALUES (?1, ?2, ?2, 'show', 1, 1)",
+        &[Id(&OTHER), Id(&show)],
+    )
+    .await;
+    f.exec("INSERT INTO work_states (profile_id, work_id, listed, seq) VALUES (?1, ?2, 1, 1)", &[Id(&ALEX), Id(&show)])
+        .await;
+    let coming = |rows: Vec<DiscoverRow>| {
+        rows.into_iter().find(|r| r.kind == DiscoverKind::ComingSoon).map(|r| shown(&r)).unwrap_or_default()
+    };
+    assert!(coming(f.rows(&Access::everything(), true).await).contains(&show.to_string()), "today, in UTC");
+    f.context.set_zone(context::Zone::named("Pacific/Kiritimati").unwrap());
+    let shown = coming(f.rows(&Access::everything(), true).await);
+    assert!(!shown.contains(&show.to_string()), "yesterday on Kiritimati: {shown:?}");
 }
 
 #[tokio::test]

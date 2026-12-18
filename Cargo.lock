@@ -700,6 +700,7 @@ dependencies = [
  "live-api",
  "live-m3u",
  "num-bigint",
+ "places",
  "playback",
  "plist",
  "rcgen",

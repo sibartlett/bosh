@@ -20,7 +20,7 @@ use automation_api::{
     EpisodeState, Event, EventKind, Fulfiller, FulfillerError, Kind, Part, QueueState, Queued, Searching, Title,
     TitleId,
 };
-use catalog::{WantOn, WantProgress};
+use catalog::{Asked, WantOn, WantProgress};
 use integrations::Role;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -254,6 +254,11 @@ impl Automation {
             return Ok(false);
         };
         let fulfiller = fulfiller.as_ref();
+        // Requests that went with their profile or library are released
+        // first; one that can't be now is tried at the next read.
+        if let Err(err) = self.release_gone(connection, fulfiller).await {
+            tracing::info!(%connection, "requests that went with their profile or library can't be released yet: {err}");
+        }
         self.monitor_pending(connection, fulfiller).await?;
         // New episodes come with metadata, at most daily: looked for with
         // the hourly upkeep, not on every read.
@@ -421,20 +426,25 @@ impl Automation {
             if request.connection != connection {
                 continue;
             }
-            let made = self.inner.context.zone().date_at(request.made).to_string();
+            let zone = self.inner.context.zone();
+            let made = zone.date_at(request.made).to_string();
+            // Coming episodes count from when they were first asked for,
+            // which a request widened to them was after it was made.
+            let coming = zone.date_at(request.coming_since.unwrap_or(request.made)).to_string();
             let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
             // Only those dated on or after the day it was made, and for
-            // `coming`, after it, as the request itself counts them,
-            // whenever they're listed.
+            // `coming`, after the day they were asked for, as the request
+            // itself counts them, whenever they're listed.
+            let seasons = Asked { coming: false, ..request.asked.clone() };
             let new: Vec<Uuid> = catalog
                 .episodes_to_request(request.work)
                 .await?
                 .into_iter()
                 .filter(|e| {
-                    !e.here
-                        && !wanted.contains(&e.id)
-                        && e.date.as_deref().is_none_or(|d| *d >= *made)
-                        && request.asked.asks_for(e.season, e.date.as_deref(), &made)
+                    let date = e.date.as_deref();
+                    let asked = (seasons.asks_for(e.season, date, &made) && date.is_none_or(|d| *d >= *made))
+                        || (request.asked.coming && Asked::coming().asks_for(e.season, date, &coming));
+                    !e.here && !wanted.contains(&e.id) && asked
                 })
                 .map(|e| e.id)
                 .collect();

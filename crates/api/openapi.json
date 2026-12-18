@@ -21062,7 +21062,7 @@
         "tags": [
           "automation"
         ],
-        "summary": "The profile's requests, or everyone's for administrators (`all=true`).",
+        "summary": "The profile's requests, or everyone's for administrators (`all=true`),\na page at a time: only those of titles the profile sees now.",
         "operationId": "list_requests",
         "parameters": [
           {
@@ -21073,6 +21073,25 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many, 1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Where the page before ended: its `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -21082,6 +21101,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RequestList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -42378,11 +42407,18 @@
       },
       "RequestList": {
         "type": "object",
-        "description": "The profile's requests, or everyone's.",
+        "description": "A page of the profile's requests, or everyone's.",
         "required": [
           "requests"
         ],
         "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
           "requests": {
             "type": "array",
             "items": {

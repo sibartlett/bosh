@@ -133,6 +133,8 @@
     "everyone": "Nobody has requested anything",
     "line": "Request a film or show from its page, or from Search.",
     "lineSeasons": "Request a missing season from its show’s page.",
-    "search": "Go to Search"
+    "lineDiscover": "Request a film or show from its page, from Search, or from Discover.",
+    "search": "Go to Search",
+    "discover": "Go to Discover"
   }
 }

@@ -139,8 +139,8 @@ pub use ranks::{
 };
 pub use related::{BoxSetFilms, Related, WithoutRelated};
 pub use requested::{
-    Asked, EpisodeOf, ImportTarget, Mirrored, NewRequest, RequestRow, Requestable, SavedRequest, WantListed, WantOn,
-    WantProgress, WantsFilter,
+    Asked, EpisodeOf, ImportTarget, Mirrored, NewRequest, ReleasedRequest, RequestRow, Requestable, RequestsAfter,
+    SavedRequest, WantListed, WantOn, WantProgress, WantsFilter,
 };
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,

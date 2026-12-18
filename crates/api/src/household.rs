@@ -807,7 +807,9 @@ pub(crate) async fn delete_profile(
     Path(id): Path<Uuid>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    done(state.accounts.delete_profile(&viewer, id).await)
+    let deleted = state.accounts.delete_profile(&viewer, id).await;
+    crate::requests::release_soon(&state).await;
+    done(deleted)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -1156,7 +1158,9 @@ pub(crate) async fn delete_account(
     Path(id): Path<Uuid>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    done(state.accounts.delete_account(&viewer, id).await)
+    let deleted = state.accounts.delete_account(&viewer, id).await;
+    crate::requests::release_soon(&state).await;
+    done(deleted)
 }
 
 #[derive(Deserialize, ToSchema)]
