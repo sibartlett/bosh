@@ -1,37 +1,47 @@
 ---
 title: Choose media folders
-description: Choose a folder your server can read, even if you manage Bosh from another computer.
+description: Find the folder Bosh needs to scan for movies or TV shows.
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 ## Find the right path
 
-Keep movies and TV shows in separate folders so you can add each as its own library.
+When you add a library, **Choose folder** shows folders on the Bosh server,
+even if you’re using a browser on another computer. Keep movies and TV shows
+in separate folders so you can give each its own library.
 
 <Tabs>
   <TabItem label="Docker">
-    In Docker, use the path inside the container. For example, this Compose volume mounts
-    the server’s media folder at `/media` and keeps your files read-only.
+    Choose the folder inside the container. For example, this line in your
+    Compose file gives Bosh read-only access to `/srv/media` as `/media`.
 
     ```yaml
     volumes:
       - /srv/media:/media:ro
     ```
 
-    For movies in `/srv/media/Movies`, choose `/media/Movies` in Bosh.
+    If your movies are in `/srv/media/Movies` on the server, choose `/media/Movies` in Bosh.
 
   </TabItem>
   <TabItem label="On the server">
-    For a direct installation, use the path on the computer running Bosh. If your movies are in
-    `/srv/media/Movies` on that computer, choose that same folder in Bosh.
+    If you installed Bosh directly on the server, choose the same folder
+    you’d open there. For example, that might be `/srv/media/Movies` on
+    Linux or `/volume1/video/Movies` on a Synology NAS.
   </TabItem>
 </Tabs>
 
 ## Check access
 
-If the folder is missing, check that the drive is mounted and the account
-running Bosh can open each parent folder and read the media files.
-For Docker, check the volume mapping too.
+If the folder is missing or the scan finds nothing, start with these checks.
 
-After the library scan finishes, open a title and play it to confirm Bosh can read the file.
+- Is the drive mounted on the server?
+- Can the account running Bosh open every folder in the path and read the media files?
+- If you use Docker, does the Compose file point to the right folder on the server?
+
+For a new library, select **Use this folder**, then **Add library**.
+For an existing library, go to **Settings → Libraries** and choose
+**Scan now** after fixing the problem.
+
+After the scan finishes, [play a movie](/docs/getting-started/first-library/#play-your-first-movie)
+or an episode to check that Bosh can read the files.
