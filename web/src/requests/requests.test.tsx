@@ -40,7 +40,7 @@ const heat = {
 const options = {
   may: true,
   not_here: true,
-  libraries: [{ library: "l1", name: "Movies", kind: "movies", connection: "Radarr", reachable: true }],
+  libraries: [{ library: "l1", name: "Movies", kind: "movies" }],
 };
 
 /** A request of Heat, as the server lists it. */

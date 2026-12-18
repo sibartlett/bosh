@@ -9,7 +9,7 @@ import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
-import { fulfillers, SERVICES } from "./AutomationArea";
+import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { AreaHead, asError, Section, useSay } from "./common";
 import {
   connectionsQuery,
@@ -69,7 +69,7 @@ function Fulfillers({ connections }: { connections: Connection[] }) {
             {SERVICES.map((service) => (
               <Link key={service} className={buttonClass("secondary")} to={`/settings/automation/new/${service}`}>
                 <Icon name="plus" />
-                {t("automation.add", { name: service === "radarr" ? "Radarr" : "Sonarr" })}
+                {t("automation.add", { name: SERVICE_NAME[service] })}
               </Link>
             ))}
           </div>

@@ -2,7 +2,7 @@
 // DESIGN.md#requests-and-discover): what the profile may request and where
 // it goes, its requests and how each is going, a work's wants, and titles
 // that aren't here. Kept current by the event stream's `want_changed`
-// (shell/events.tsx), which asks again for everything under `requests`.
+// (shell/events.tsx), which asks again for them (but Search everywhere's).
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useOutletContext } from "react-router";
 import { api, call, isAdmin, type Me } from "../api";
@@ -17,7 +17,7 @@ export type WantView = components["schemas"]["WantView"];
 export type NotHereCard = components["schemas"]["NotHereCard"];
 export type NotHerePage = components["schemas"]["NotHerePage"];
 
-/** What every query of requests starts its key with: the event stream asks again for them all. */
+/** What every query of requests starts its key with. */
 export const REQUESTS = "requests";
 
 export const optionsQuery = {
@@ -82,13 +82,15 @@ export function placesFor(options: RequestOptions | undefined, kind: string): Re
 
 /**
  * The requests the pages show states by: the profile's own, and for an
- * administrator everyone's, as they may remove any.
+ * administrator everyone's, as they may remove any. Asked for only once the
+ * profile may request.
  */
+function shownRequestsQuery(me: Me | undefined, options: RequestOptions | undefined) {
+  return { ...requestsQuery(isAdmin(me)), enabled: !!me && !!options?.may };
+}
+
 export function useShownRequests(me: Me | undefined): RequestView[] {
-  const options = useRequestOptions();
-  const all = isAdmin(me);
-  const list = useQuery({ ...requestsQuery(all), enabled: !!me && (all || !!options?.may) });
-  return list.data?.requests ?? [];
+  return useQuery(shownRequestsQuery(me, useRequestOptions())).data?.requests ?? [];
 }
 
 /** A work's open requests (not yet ready), the profile's own first. */
@@ -98,9 +100,12 @@ export function openRequestsOf(requests: RequestView[], work: string, me: Me | u
   return [...open.filter((r) => r.profile === own), ...open.filter((r) => r.profile !== own)];
 }
 
-/** The open request a work's card shows, if any. */
+/** The open request a work's card shows, if any: a card draws again only when its own changes. */
 export function useOpenRequest(work: string, me: Me | undefined): RequestView | undefined {
-  return openRequestsOf(useShownRequests(me), work, me)[0];
+  return useQuery({
+    ...shownRequestsQuery(me, useRequestOptions()),
+    select: (data) => openRequestsOf(data.requests, work, me)[0],
+  }).data;
 }
 
 /** What's asked: a request to make, of a work here or of a title that isn't. */

@@ -408,11 +408,6 @@ pub(crate) struct RequestPlace {
     name: String,
     /// `movies` or `shows`.
     kind: &'static str,
-    /// Its Radarr or Sonarr connection's name.
-    connection: String,
-    /// Whether that connection can be reached now: while it can't,
-    /// requests for this library wait.
-    reachable: bool,
 }
 
 /// Whether the profile may request, and the libraries its requests can go
@@ -435,7 +430,9 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
     if !take!(may(&state, &viewer).await) {
         return none();
     }
-    let not_here = take!(crate::not_here::shown(&state, &viewer, &access).await);
+    // Shown titles that aren't here (not_here::shown) when it sees
+    // everything; that it may, and that a connection fetches, are known.
+    let everything = access.is_everything();
     let asker = ::automation::Asker { profile: viewer.profile, access };
     let places = match automation.places(&asker).await {
         Ok(places) => places,
@@ -443,18 +440,9 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
     };
     let libraries: Vec<RequestPlace> = places
         .into_iter()
-        .map(|p| RequestPlace {
-            library: p.library,
-            name: p.library_name,
-            kind: match p.kind {
-                automation_api::Kind::Movies => "movies",
-                automation_api::Kind::Shows => "shows",
-            },
-            connection: p.connection_name,
-            reachable: p.open,
-        })
+        .map(|p| RequestPlace { library: p.library, name: p.library_name, kind: ::automation::library_kind(p.kind) })
         .collect();
-    Json(RequestOptions { may: !libraries.is_empty(), not_here: not_here && !libraries.is_empty(), libraries })
+    Json(RequestOptions { may: !libraries.is_empty(), not_here: everything && !libraries.is_empty(), libraries })
         .into_response()
 }
 
@@ -619,17 +607,22 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let wants = state.catalog.requests_wants(&ids).await.map_err(failed)?;
     let mut works: HashMap<Uuid, catalog::Requestable> = HashMap::new();
-    let mut posters: HashMap<Uuid, crate::artwork::PictureInfo> = HashMap::new();
     for row in &rows {
         if !works.contains_key(&row.work)
             && let Some(work) = state.catalog.requestable(row.work).await.map_err(failed)?
         {
             works.insert(row.work, work);
-            if let Some(poster) = state.catalog.chosen_picture(row.work, "poster").await.map_err(failed)? {
-                posters.insert(row.work, crate::artwork::PictureInfo::new(row.work, poster));
-            }
         }
     }
+    let shown: Vec<Uuid> = works.keys().copied().collect();
+    let posters: HashMap<Uuid, crate::artwork::PictureInfo> = state
+        .catalog
+        .chosen_pictures(&shown, "poster")
+        .await
+        .map_err(failed)?
+        .into_iter()
+        .map(|(work, poster)| (work, crate::artwork::PictureInfo::new(work, poster)))
+        .collect();
     // Who asked, by name: each profile read once.
     let mut names: HashMap<Uuid, String> = HashMap::new();
     for row in &rows {
@@ -650,6 +643,7 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
             by.push(row.profile);
             by.sort();
             by.dedup();
+            let by = who_asked(by, viewer);
             let going = going(theirs);
             RequestView {
                 id: row.id,
@@ -663,11 +657,8 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
                 episodes,
                 seasons,
                 profile: row.profile,
-                names: who_asked(by.clone(), viewer)
-                    .iter()
-                    .map(|p| names.get(p).cloned().unwrap_or_default())
-                    .collect(),
-                by: who_asked(by, viewer),
+                names: by.iter().map(|p| names.get(p).cloned().unwrap_or_default()).collect(),
+                by,
                 made: row.made,
                 state: going.state,
                 failure: going.failure,
@@ -687,6 +678,7 @@ fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
 }
 
 /// How a request is going, by its wants.
+#[derive(Default)]
 struct Going {
     state: &'static str,
     failure: Option<String>,
@@ -698,7 +690,7 @@ struct Going {
 /// A request is available once every want is met; failed while one has
 /// failed; else as far as its furthest want has come.
 fn going(wants: &[WantListed]) -> Going {
-    let plain = |state| Going { state, failure: None, note: None, progress: None, done_at: None };
+    let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {
         return plain("requested");
     }
@@ -706,11 +698,10 @@ fn going(wants: &[WantListed]) -> Going {
         return plain("available");
     }
     if let Some(failed) = wants.iter().find(|w| w.state == "failed") {
-        return Going { state: "failed", failure: failed.note.clone(), note: None, progress: None, done_at: None };
+        return Going { failure: failed.note.clone(), ..plain("failed") };
     }
-    let importing: Vec<&WantListed> = wants.iter().filter(|w| w.state == "importing").collect();
-    if !importing.is_empty() {
-        let note = importing.iter().find_map(|w| w.note.clone());
+    if wants.iter().any(|w| w.state == "importing") {
+        let note = wants.iter().filter(|w| w.state == "importing").find_map(|w| w.note.clone());
         return Going { note, ..plain("importing") };
     }
     let downloading: Vec<&WantListed> = wants.iter().filter(|w| w.state == "downloading").collect();
@@ -718,7 +709,7 @@ fn going(wants: &[WantListed]) -> Going {
         #[expect(clippy::cast_precision_loss, reason = "a fraction, shown as a percentage")]
         let progress = downloading.iter().map(|w| w.progress.unwrap_or(0.0)).sum::<f64>() / downloading.len() as f64;
         let done_at = downloading.iter().filter_map(|w| w.done_at).max();
-        return Going { state: "downloading", failure: None, note: None, progress: Some(progress), done_at };
+        return Going { progress: Some(progress), done_at, ..plain("downloading") };
     }
     if wants.iter().any(|w| w.state == "searching") {
         return plain("searching");

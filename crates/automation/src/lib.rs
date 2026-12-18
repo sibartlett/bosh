@@ -168,7 +168,7 @@ impl Automation {
 }
 
 /// The kind of library a fulfiller's titles go to.
-pub(crate) fn library_kind(kind: automation_api::Kind) -> &'static str {
+pub fn library_kind(kind: automation_api::Kind) -> &'static str {
     match kind {
         automation_api::Kind::Movies => "movies",
         automation_api::Kind::Shows => "shows",

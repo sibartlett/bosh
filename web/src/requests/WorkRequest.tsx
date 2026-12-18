@@ -15,6 +15,7 @@ import {
   openRequestsOf,
   stateWords,
   whoAsked,
+  useMe,
   useRequestOptions,
   useShownRequests,
   wantedQuery,
@@ -90,18 +91,15 @@ function requestForSeason(requests: RequestView[], number: number): RequestView 
 
 /** The quiet Request in a show's hero: its choice lists the seasons with episodes missing. */
 export function ShowRequest({ show }: { show: ShowDetail }) {
-  const { t } = useTranslation("requests");
   const missing = missingSeasons(show);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   if (missing.length === 0) return null;
-  return <RequestButton subject={subject} size="quiet" label={t("request")} show={{ missing }} />;
+  return <RequestButton subject={subject} size="quiet" show={{ missing }} />;
 }
 
 /** A season's tile's mark: "Not here", "Partly here", or the request's state. */
-export function useSeasonMarks(
-  show: ShowDetail,
-  me: Me | undefined,
-): Map<number, { text: string; asked: boolean; absent: boolean }> {
+export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; asked: boolean; absent: boolean }> {
+  const me = useMe();
   const { t } = useTranslation("requests");
   const requests = openRequestsOf(useShownRequests(me), show.id, me);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
@@ -124,7 +122,8 @@ export function useSeasonMarks(
  * season 2, or the request's state with Remove request; said once there,
  * not on each missing episode.
  */
-export function SeasonRequest({ show, number, me }: { show: ShowDetail; number: number; me: Me | undefined }) {
+export function SeasonRequest({ show, number }: { show: ShowDetail; number: number }) {
+  const me = useMe();
   const { t } = useTranslation("requests");
   const season = show.seasons.find((s) => s.number === number);
   const requests = openRequestsOf(useShownRequests(me), show.id, me);

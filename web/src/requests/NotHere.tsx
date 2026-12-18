@@ -10,7 +10,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "../api";
-import { MissingArt, Picture } from "../browse";
+import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { longDate } from "../format";
 import { NothingHere } from "../nothingHere";
 import { SearchBack } from "../SearchBack";
@@ -23,6 +23,7 @@ import {
   useMe,
   useShownRequests,
   type NotHereCard as Card,
+  type NotHerePage as Page,
   type RequestView,
 } from "./data";
 import { CardBar, RequestButton, RequestLine } from "./Request";
@@ -36,7 +37,7 @@ function posterAt(address: string, width: number): string {
 /** The poster of a title that isn't here, or the missing art of its kind. */
 export function NotHerePoster({ card, width = 480 }: { card: Pick<Card, "poster" | "kind">; width?: number }) {
   const [failed, setFailed] = useState(false);
-  if (!card.poster || failed) return <MissingArt icon={kindIcon(card.kind === "show" ? "shows" : "movies")} />;
+  if (!card.poster || failed) return <MissingArt icon={kindIcon(libraryKindOf(card.kind))} />;
   return <Picture src={posterAt(card.poster.address, width)} onError={() => setFailed(true)} />;
 }
 
@@ -104,7 +105,7 @@ export function NotHerePage() {
   return <Loaded key={`${kind}/${tmdb}`} page={title.data} />;
 }
 
-function Loaded({ page }: { page: NonNullable<ReturnType<typeof useQuery<import("./data").NotHerePage>>["data"]> }) {
+function Loaded({ page }: { page: Page }) {
   const { t } = useTranslation("requests");
   const wide = !useMediaQuery(PHONE);
   const client = useQueryClient();

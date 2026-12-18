@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
-import { type Me, workQuery } from "../api";
+import { workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
@@ -43,16 +43,14 @@ export function Episodes({
   season,
   episode,
   admin,
-  me,
 }: {
   show: ShowDetail;
   season: number;
   episode: number | null;
   admin: boolean;
-  me?: Me;
 }) {
   const { t } = useTranslation("shows");
-  const marked = useSeasonMarks(show, me);
+  const marked = useSeasonMarks(show);
   const navigate = useNavigate();
   const { state } = useLocation();
   const heading = useId();
@@ -139,7 +137,7 @@ export function Episodes({
         id={`${ids}-panel`}
         {...(seasons.length > 1 ? { role: "tabpanel", "aria-labelledby": `${ids}-tab-${season}` } : {})}
       >
-        <Season key={season} show={show} number={season} episode={episode} admin={admin} me={me} />
+        <Season key={season} show={show} number={season} episode={episode} admin={admin} />
       </div>
     </section>
   );
@@ -157,13 +155,11 @@ function Season({
   number,
   episode,
   admin,
-  me,
 }: {
   show: ShowDetail;
   number: number;
   episode: number | null;
   admin: boolean;
-  me?: Me;
 }) {
   const { t } = useTranslation("shows");
   const client = useQueryClient();
@@ -271,7 +267,7 @@ function Season({
         <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
       </div>
-      <SeasonRequest show={show} number={number} me={me} />
+      <SeasonRequest show={show} number={number} />
       <ol className="episode-list">
         {rows.map((row) => (
           <EpisodeRow

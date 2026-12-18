@@ -42,6 +42,7 @@ import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
+import { optionsQuery, REQUESTS } from "../requests/data";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -415,7 +416,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           return;
         case "want_changed":
           // A request moved on, arrived or went: the requests, and the pages that show their state.
-          void client.invalidateQueries({ queryKey: ["requests"] });
+          // Search everywhere's answers don't change with a want: they're TMDB's.
+          void client.invalidateQueries({
+            predicate: (query) => query.queryKey[0] === REQUESTS && query.queryKey[1] !== "everywhere",
+          });
           if (data.state === "met" || data.state === "removed") {
             void client.invalidateQueries({ queryKey: ["work"] });
             void client.invalidateQueries({ queryKey: ["show"] });
@@ -424,7 +428,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           return;
         case "connection_health":
           // Where requests can go, and the connections administrators see.
-          void client.invalidateQueries({ queryKey: ["requests", "options"] });
+          void client.invalidateQueries({ queryKey: optionsQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["settings", "connections"] });
           return;
         case "backups_changed":

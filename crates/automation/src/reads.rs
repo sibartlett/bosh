@@ -10,7 +10,7 @@
 //! A connection is read when its webhook prompts it (at most once a
 //! second, prompts in between gathered into one read after it), every 5
 //! minutes while one of its wants is searching, downloading or importing,
-//! or was asked for within the hour, and hourly otherwise. Hourly too, its monitored titles that no request
+//! or was requested within the hour, and hourly otherwise. Hourly too, its monitored titles that no request
 //! covers become `fulfiller` wants of the works here they're of.
 
 use std::collections::{HashMap, HashSet};
@@ -60,7 +60,7 @@ const KEPT_MS: i64 = 30 * 86_400_000;
 /// How long after its file is there an importing want whose copy the
 /// library's scans haven't found is noted [`NOT_FOUND`].
 const UNFOUND_AFTER_MS: i64 = 30 * 60_000;
-/// How long after it's asked for a want still `wanted` keeps its
+/// How long after it's requested a want still `wanted` keeps its
 /// connection read every few minutes, not hourly.
 const FRESH_MS: i64 = 60 * 60_000;
 /// An importing want's note: Radarr or Sonarr has the file, but the
@@ -153,10 +153,12 @@ impl Automation {
                     Vec::new()
                 }
             };
-            let connections: Vec<Uuid> =
-                connections.into_iter().filter(|c| self.open_fulfiller(*c).is_some()).collect();
             self.pacer().forget_others(&connections);
             self.filed().retain(|connection, _| connections.contains(connection));
+            // Only open ones are read: one closed for a moment keeps its
+            // pace and what it has filed.
+            let connections: Vec<Uuid> =
+                connections.into_iter().filter(|c| self.open_fulfiller(*c).is_some()).collect();
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
             for connection in &connections {
                 // The upkeep reads every connection, due or not.
@@ -293,11 +295,11 @@ impl Automation {
         for want in &wants {
             let title = ids.get(&want.root).copied().flatten();
             let Some(mut progress) = progress_of(want, title, &seen) else { continue };
-            // A want just asked for is read again soon too: the read a
-            // request or a grab prompts can come before the service's queue
-            // lists the download, and its webhook may never come.
+            // A request just made is read again soon too: the read it
+            // prompts can come before the service's queue lists the
+            // download, and its webhook may never come.
             active |= matches!(progress.state, "searching" | "downloading" | "importing")
-                || (progress.state == "wanted" && now - want.since < FRESH_MS);
+                || (progress.state == "wanted" && want.reason == "request" && now - want.since < FRESH_MS);
             // A scan when it starts importing, and again once the file is
             // there, if the first came before the file moved in.
             let filed = progress.state == "importing"

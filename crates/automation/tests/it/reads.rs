@@ -54,7 +54,7 @@ async fn a_file_the_library_never_finds_is_noted_and_the_library_scanned_again()
 }
 
 #[tokio::test]
-async fn a_want_just_asked_for_keeps_its_connection_read_often_for_an_hour() {
+async fn a_request_just_made_keeps_its_connection_read_often_for_an_hour() {
     let setup = movies().await;
     setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
     setup.fake.finish_commands();

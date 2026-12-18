@@ -268,10 +268,7 @@ async fn a_profile_is_told_where_its_requests_can_go() {
     s.ready().await;
     let ready = options().await;
     assert_eq!(ready["may"], true);
-    assert_eq!(
-        ready["libraries"],
-        json!([{ "library": FILMS, "name": "Library", "kind": "movies", "connection": "radarr", "reachable": true }])
-    );
+    assert_eq!(ready["libraries"], json!([{ "library": FILMS, "name": "Library", "kind": "movies" }]));
 
     // A member, only once Wanting is on.
     s.sign_in(MEMBER);

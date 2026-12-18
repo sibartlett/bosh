@@ -330,7 +330,7 @@ function Loaded({
           ),
         ]}
       />
-      {shown !== null && <Episodes show={show} season={shown} episode={episode} admin={admin} me={me} />}
+      {shown !== null && <Episodes show={show} season={shown} episode={episode} admin={admin} />}
       <CastRow work={show} kind="show" />
       <MoreLikeThis work={show} />
       <InCollections work={show.id} libraryKind="shows" />

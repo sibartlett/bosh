@@ -154,7 +154,7 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name, kind, the service it sends to, and whether that's reachable |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
@@ -494,7 +494,7 @@ so the design leaves room:
   gathered into one read after it. A request prompts a read the same
   way, and a connection is read as soon as it opens. The server also
   reads each connection every 5 minutes while one of its wants is
-  searching, downloading or importing, or was asked for within the hour
+  searching, downloading or importing, or was requested within the hour
   (the read a request or a grab prompts can come before the service's
   queue lists the download), and hourly otherwise.
 - **Who else asked**: a want's `by` and the request listings show a

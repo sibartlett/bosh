@@ -34,9 +34,11 @@ import { connectionsQuery, type Connection } from "./tmdb";
 /** The services, by their integrations' ids. */
 export type Service = "radarr" | "sonarr";
 export const SERVICES: Service[] = ["radarr", "sonarr"];
-const SERVICE_NAME: Record<Service, string> = { radarr: "Radarr", sonarr: "Sonarr" };
+export const SERVICE_NAME: Record<Service, string> = { radarr: "Radarr", sonarr: "Sonarr" };
 /** The library kind each service fills. */
 const LIBRARY_KIND: Record<Service, string> = { radarr: "movies", sonarr: "shows" };
+/** The service that fills a library kind. */
+const serviceFor = (kind: string): Service => (kind === LIBRARY_KIND.sonarr ? "sonarr" : "radarr");
 
 export function isService(id: string | undefined): id is Service {
   return id === "radarr" || id === "sonarr";
@@ -238,7 +240,7 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
       <ul className="flex flex-col divide-y divide-line border-y border-line">
         {taking.map((library, i) => {
           const target = targets[i]?.data;
-          const service: Service = library.kind === "shows" ? "sonarr" : "radarr";
+          const service = serviceFor(library.kind);
           const choices = connections.filter((c) => c.integration === service);
           const to = target ? connections.find((c) => c.id === target.connection) : undefined;
           const root = target?.root_folder ?? setting(to, "root_folder");
@@ -286,7 +288,7 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
         <ChangeTarget
           library={changing}
           target={targets[taking.indexOf(changing)]?.data ?? null}
-          choices={connections.filter((c) => c.integration === (changing.kind === "shows" ? "sonarr" : "radarr"))}
+          choices={connections.filter((c) => c.integration === serviceFor(changing.kind))}
           onClose={() => setChanging(null)}
         />
       )}
@@ -465,6 +467,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     void client.invalidateQueries({ queryKey: [REQUESTS, "options"] });
     void client.invalidateQueries({ queryKey: ["settings", "fulfiller"] });
   };
+  // Why Radarr or Sonarr refused, in words, or what else went wrong.
+  const refused = (error: Error) => {
+    const why = whyNot(error);
+    if (why) setFailed(why);
+    else setProblem(error.message);
+  };
   const test = useMutation({
     mutationFn: async () => {
       if (id === "")
@@ -494,11 +502,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       setKey("");
       afterChange();
     },
-    onError: (error) => {
-      const why = whyNot(error);
-      if (why) setFailed(why);
-      else setProblem(error.message);
-    },
+    onError: refused,
   });
   const save = useMutation({
     mutationFn: async () => {
@@ -522,11 +526,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         state: { flash: saved ? t("automation.saved", { name: label }) : t("automation.added", { name: label }) },
       });
     },
-    onError: (error) => {
-      const why = whyNot(error);
-      if (why) setFailed(why);
-      else setProblem(error.message);
-    },
+    onError: refused,
   });
   const drop = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),

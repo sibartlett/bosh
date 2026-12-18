@@ -42246,15 +42246,9 @@
         "required": [
           "library",
           "name",
-          "kind",
-          "connection",
-          "reachable"
+          "kind"
         ],
         "properties": {
-          "connection": {
-            "type": "string",
-            "description": "Its Radarr or Sonarr connection's name."
-          },
           "kind": {
             "type": "string",
             "description": "`movies` or `shows`."
@@ -42266,10 +42260,6 @@
           "name": {
             "type": "string",
             "description": "The library's name."
-          },
-          "reachable": {
-            "type": "boolean",
-            "description": "Whether that connection can be reached now: while it can't,\nrequests for this library wait."
           }
         }
       },

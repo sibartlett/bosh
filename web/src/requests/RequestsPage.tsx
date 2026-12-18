@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { MissingArt, Picture } from "../browse";
+import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
@@ -17,7 +17,7 @@ import {
   stateWords,
   useRequestOptions,
   whatAsked,
-  whoAsked,
+  whoAndWhen,
   type RequestOptions,
   type RequestView,
 } from "./data";
@@ -128,17 +128,15 @@ function Row({
   const words = stateWords(r, { admin, library });
   const to = `/works/${r.work}`;
   const what = [whatAsked(r), library ? t("row.where", { library }) : null].filter(Boolean).join(" · ");
-  const when = ago(r.made);
-  const who =
-    everyone || r.by.length > 1 ? t("whoWhen", { who: whoAsked(r, me), when }) : t("row.requestedWhen", { when });
+  const who = everyone || r.by.length > 1 ? whoAndWhen(r, me) : t("row.requestedWhen", { when: ago(r.made) });
   return (
-    <li className={`rq-row is-${words.tone}`}>
+    <li className="rq-row">
       <Link className="rq-row-art" to={to} tabIndex={-1} aria-hidden="true">
         <span className="rq-thumb">
           {r.poster ? (
             <Picture src={r.poster.address} width={r.poster.width} height={r.poster.height} sizes="56px" />
           ) : (
-            <MissingArt icon={kindIcon(r.kind === "show" ? "shows" : "movies")} />
+            <MissingArt icon={kindIcon(libraryKindOf(r.kind))} />
           )}
         </span>
       </Link>

@@ -12,7 +12,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { announce, buttonClass, cx, Icon, Menu } from "../ui";
+import { announce, Button, cx, Icon, Menu } from "../ui";
 import {
   placesFor,
   removeRequest,
@@ -26,7 +26,6 @@ import {
   type Asking,
   type RequestPlace,
   type RequestView,
-  type StateWords,
 } from "./data";
 import "./requests.css";
 
@@ -214,7 +213,6 @@ function Choice(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (props.busy) return;
     const where = props.places.length > 1 ? { library } : props.places[0] ? { library: props.places[0].library } : {};
     if (props.kind !== "show") return props.onSend(where);
     if (what === "coming") return props.onSend({ ...where, episodes: "coming" });
@@ -307,20 +305,15 @@ function Choice(props: {
         </p>
       )}
       <div className="rq-form-actions">
-        <button type="submit" className={buttonClass("primary")} aria-busy={props.busy || undefined}>
+        <Button type="submit" kind="primary" busy={props.busy && t("choice.sending")}>
           {t("choice.send")}
-        </button>
-        <button type="button" className={buttonClass("quiet")} onClick={props.onCancel}>
+        </Button>
+        <Button kind="quiet" onClick={props.onCancel}>
           {t("choice.cancel")}
-        </button>
+        </Button>
       </div>
     </form>
   );
-}
-
-/** A state's icon: `clock`, `search`, `arrive`, `check`, `alert`. */
-function StateIcon({ words, className }: { words: StateWords; className?: string }) {
-  return <Icon name={words.icon} className={className} />;
 }
 
 /** The bar under a state on a page: measured while on its way, a slow sweep while it's looked for or added. */
@@ -363,7 +356,7 @@ export function RequestState(props: {
   return (
     <div className={`rq-status is-${words.tone}`} role="status">
       <p className="rq-status-head">
-        <StateIcon words={words} className="rq-icon" />
+        <Icon name={words.icon} className="rq-icon" />
         <span>{words.head}</span>
       </p>
       <StateBar request={request} label={words.head} />
@@ -441,7 +434,7 @@ export function RequestLine({
   const words = stateWords(request, { admin: isAdmin(me), library });
   return (
     <p className={`rq-line is-${words.tone}`}>
-      <StateIcon words={words} />
+      <Icon name={words.icon} />
       <span>{request.state === "importing" ? words.short : words.head}</span>
     </p>
   );
@@ -468,7 +461,7 @@ export function RemoveRequest({
   label,
   onRemoved,
 }: {
-  request: Pick<RequestView, "id" | "profile" | "by">;
+  request: Pick<RequestView, "id" | "profile">;
   title: string;
   me: Me | undefined;
   className?: string;
