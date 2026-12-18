@@ -43,8 +43,22 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Find titles, cast, crew, and box sets. Filter libraries by genre, availability, or watch status.",
       ],
+      [
+        "Search everywhere",
+        "implemented",
+        "Look beyond your libraries for movies and shows you can request when your profile has access.",
+      ],
+      [
+        "Discover",
+        "implemented",
+        "Browse recommendations across your libraries, find highly rated titles you haven’t seen, and see what’s coming soon.",
+      ],
       ["Continue Watching and Next up", "implemented", "Resume where you left off or go straight to the next episode."],
-      ["More like this", "implemented", "Find similar movies and shows you already have in your libraries."],
+      [
+        "More like this",
+        "implemented",
+        "Find similar movies and shows in your libraries and, when your profile allows it, titles you can request.",
+      ],
       ["My List and ratings", "implemented", "Keep a watchlist and give titles a personal rating."],
       [
         "Collections and smart collections",
@@ -348,6 +362,16 @@ export const topics: readonly Topic[] = [
         "Browse libraries and control playback through Home Assistant’s Jellyfin integration. Live-app checks are planned.",
       ],
       [
+        "Radarr and Sonarr",
+        "implemented",
+        "Connect Radarr for movies and Sonarr for shows. Choose which libraries accept requests.",
+      ],
+      [
+        "Title requests",
+        "implemented",
+        "Request a movie, a show, or a missing season and track its progress until it’s ready to watch.",
+      ],
+      [
         "Import requests from Seerr",
         "planned",
         "Bring existing requests from Seerr into Bosh, including who requested each title and its status.",
@@ -363,15 +387,9 @@ export const topics: readonly Topic[] = [
       ["Episode calendar", "planned", "See when upcoming episodes air.", "next"],
       ["Movie release calendar", "planned", "See upcoming movie releases alongside episodes.", "later"],
       [
-        "Radarr and Sonarr",
+        "Request approvals and limits",
         "planned",
-        "Send wanted titles to connected services and see their progress in Bosh.",
-        "next",
-      ],
-      [
-        "Native requests and approvals",
-        "planned",
-        "Request movies or seasons directly in Bosh. Set approval rules and limits for each profile.",
+        "Choose which requests need approval and set limits for each profile.",
         "next",
       ],
     ],
