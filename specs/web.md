@@ -2169,7 +2169,7 @@ confirmed web-client session:
   folder that's offline, or missing from one that's there (a location
   holding its missing files; others are hidden), that nothing was
   removed, and offers Try again; administrators also have **The files are
-  gone…**, which forgets its files that can't play (a show's episodes'
+  gone…**, when one of its files can be forgotten, which forgets its files that can't play (a show's episodes'
   too) once asked, and More has **Forget files that can't play** whenever
   one of its files can't. The playback line says a copy is missing rather
   than offline.

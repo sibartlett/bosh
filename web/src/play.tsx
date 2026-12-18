@@ -136,7 +136,8 @@ export function usePlayWhere(props: {
     if (!props.available) {
       if (props.sayWhy) {
         // Said afresh each press, so it's read out again; why, from its
-        // copies (offline unless they say so).
+        // copies as read in the last 30 seconds (offline unless they say
+        // so).
         setSaid(null);
         void client
           .fetchQuery({ ...workQuery(props.work), staleTime: 30_000 })

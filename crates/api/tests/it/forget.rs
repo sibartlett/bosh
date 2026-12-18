@@ -422,3 +422,25 @@ async fn a_held_copy_doesnt_meet_a_want_made_while_it_was_hidden() {
         .unwrap();
     assert_eq!(state, "wanted");
 }
+
+#[tokio::test]
+async fn a_stack_missing_a_disc_is_left_by_its_titles_forget_and_counted_as_left() {
+    let s = server(OWNER).await;
+    let disc = |n: u8| NewPart {
+        file: FileFacts {
+            path: format!("Kill Bill (1990)/Kill Bill (1990) cd{n}.mkv"),
+            size: i64::from(n),
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![40 + n; 8]),
+        },
+        position: i64::from(n),
+    };
+    let kill_bill = s.catalog.add_copy(s.a, vec![disc(1), disc(2)], &movie("Kill Bill")).await.unwrap();
+    s.catalog.set_holding(s.a, true).await.unwrap();
+    s.gone("Kill Bill (1990)/Kill Bill (1990) cd1.mkv").await;
+    // The missing disc stays while the other is there: nothing to forget,
+    // and the copy stays.
+    assert_eq!(s.unplayable(kill_bill).await, json!({ "missing": 0, "offline": 0, "playable": 1 }));
+    assert_eq!(s.copies(kill_bill).await, ["missing"]);
+}

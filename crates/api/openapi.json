@@ -47036,7 +47036,7 @@
           "playable": {
             "type": "integer",
             "format": "int64",
-            "description": "Its copies that play now, which Forget leaves."
+            "description": "Its copies with a file that plays now, which Forget leaves."
           }
         }
       },

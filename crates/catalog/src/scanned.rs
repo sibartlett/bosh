@@ -1232,14 +1232,15 @@ async fn availability_of(
                SELECT c.id, c.added, l.library_id,
                       CASE WHEN c.origin = 'scanned' AND COUNT(*) > 1
                                 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
-                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok
+                           ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok,
+                      MAX(f.missing_since IS NOT NULL) AS gone
                FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
                  AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
-                  MIN(added) AS "added!: i64"
+                  MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64"
            FROM per_copy GROUP BY library_id"#,
         work
     )
@@ -1263,9 +1264,9 @@ async fn availability_of(
     }
     stamp_added(tx, work).await?;
     // A copy arrived: every want of the work for its library still
-    // open (a failed one too) is met (automation.md#wants). One that
-    // can't play, held while its files are missing, meets none.
-    for row in rows.iter().filter(|row| row.reachable > 0) {
+    // open (a failed one too) is met (automation.md#wants). One held
+    // while its files are missing meets none.
+    for row in rows.iter().filter(|row| row.present > 0) {
         sqlx::query!(
             "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2,
                     seq = (SELECT value FROM catalog_seq WHERE id = 1)

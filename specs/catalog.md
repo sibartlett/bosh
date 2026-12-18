@@ -371,7 +371,8 @@ A copy whose file a scan found gone, in a location that isn't holding its
 missing files, counts as no copy from then on
 ([scanning.md](scanning.md#finding-changes)): its work is a work with no
 copies here until the file is back or the copy is removed a day later, and
-its 30 days start then.
+its 30 days start then. A download made of it stays on its device for that
+day, and what was played of it offline still counts: it goes with the copy.
 
 A work with no copies is kept while any of these holds: it is wanted; its
 children are kept; someone has data for it (progress, a rating, a list, a
