@@ -654,7 +654,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
   episode cards in Continue Watching's 16:9 shape: the still (the show's
   backdrop when the episode has none yet), the show's name, the code and
-  title ("S7 E1 · Old Ghosts"), and when it airs in the line Continue
+  title ("S6 E7 · Old Ghosts"), and when it airs in the line Continue
   Watching gives to time left ("Airs today", "Airs tomorrow", "Airs
   Friday", "Airs December 3", as a season's episodes to come say it:
   airs, not arrives, which on a server with requests reads as a copy

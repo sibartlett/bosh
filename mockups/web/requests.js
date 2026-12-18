@@ -31,7 +31,9 @@
   const rqMode = params.get("rq") || "";
   // TMDB's lists for Requests' rows: ?lists=none not fetched yet, ?lists=thin only one row long enough.
   const lists = params.get("lists") || "";
-  const tmdbOff = params.get("tmdb") === "off";
+  // ?tmdb=off: no TMDB key. Settings → Connections (admin.js) holds the key, so adding or
+  // removing one there is seen here too.
+  const tmdbOff = () => (window.boshAdmin?.hasTmdbKey ? !window.boshAdmin.hasTmdbKey() : params.get("tmdb") === "off");
   const isTV = () => document.documentElement.classList.contains("tv");
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -144,7 +146,7 @@
   // Titles that aren't here: only with requests on, to a profile that may request and sees everything,
   // and while there's a TMDB key to find them with (?tmdb=off has none).
   const mayBeyond = () => mayRequest() && !limited();
-  const beyond = () => mayBeyond() && !tmdbOff;
+  const beyond = () => mayBeyond() && !tmdbOff();
   const me = () => mock.profile.id;
   const nameOf = (id) => (id === me() ? "you" : (sampleProfiles[id] || moreProfiles?.[id])?.name || id);
 
@@ -726,7 +728,7 @@
   };
   function tmdbPage([, ref]) {
     const t = T[ref];
-    if (!t || !beyond()) {
+    if (!t || !mayBeyond()) {
       view.className = "library";
       view.innerHTML = emptyState(
         "search",
@@ -1029,7 +1031,9 @@
             ? "Search for a film or show to request it."
             : mayBeyond() && mock.admin
               ? "Films and shows to request come from TMDB, which needs a key."
-              : "Request a missing season from its show’s page.",
+              : targetsFor("show").length
+                ? "Request a missing season from its show’s page."
+                : "",
           beyond()
             ? `<a class="empty-link" href="#search">Search</a>`
             : mayBeyond() && mock.admin
@@ -1145,7 +1149,7 @@
   });
   const outDate = (ref) => (T[ref]?.[5] > today ? `Out ${dateLabel(T[ref][5])}` : "");
   function findRows() {
-    if (tmdbOff || lists === "none") return [];
+    if (tmdbOff() || lists === "none") return [];
     const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
     // Only titles of a kind some library takes requests for: with only Radarr, no shows.
     const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
@@ -1186,7 +1190,7 @@
   };
   extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
   extraPages.tmdb = {
-    title: (parts) => (beyond() && T[parts[1]]?.[1]) || "Nothing here",
+    title: (parts) => (mayBeyond() && T[parts[1]]?.[1]) || "Nothing here",
     active: "",
     render: tmdbPage,
   };

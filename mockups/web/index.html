@@ -9331,7 +9331,7 @@
       } else {
         primary = "Play from the start";
         note = upcoming
-          ? `You’re caught up. ${epCode(show, upcoming.season, upcoming.ep)}, “${escapeText(titleOfEpisode(show, upcoming.season, upcoming.ep))}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`
+          ? `You’re caught up. ${epCode(show, upcoming.season, upcoming.ep)}, “${escapeText(titleOfEpisode(show, upcoming.season, upcoming.ep))}”, ${airsLabel(upcoming.ep[3]).replace(/^A/, "a")}.`
           : "You’ve watched every episode.";
       }
       const actors = show.cast
@@ -9574,8 +9574,8 @@
     // Coming soon: the next episode of each show the profile follows, airing
     // today or in the next 90 days, soonest first. Its cards are episodes, as
     // Continue Watching's, and open the episode's season; nothing plays yet.
-    // The sample's shows end with what's aired: their next episodes, the first
-    // of a season after the last, are made up here.
+    // The sample's shows end with what's aired: their next episodes, after the
+    // last episode of their latest season, are made up here.
     const madeUpNext = Object.fromEntries(
       [
         ["show-slow-horses", "Old Ghosts", "2026-11-27"],
@@ -9583,8 +9583,12 @@
         ["show-dark-matter", "Elsewhere", "2026-12-10"],
       ].map(([id, title, day]) => {
         const show = shows.find((x) => x.id === id);
-        const season = Math.max(0, ...(show?.seasons || []).map((x) => x.number)) + 1;
-        return [id, { season, ep: [1, title, 50, day] }];
+        const last =
+          show &&
+          seasonOrder(show)
+            .filter((x) => x.number !== 0)
+            .at(-1);
+        return [id, last && { season: last.number, ep: [last.episodes.length + 1, title, 50, day] }];
       }),
     );
     function comingSoon() {

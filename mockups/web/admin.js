@@ -351,6 +351,8 @@
     return found;
   }
   window.boshAdmin = {
+    // Whether the server has a TMDB key (Connections): Requests' rows and titles that aren't here need one.
+    hasTmdbKey: () => S.tmdb.key !== "none",
     // Quiet hours as Settings → Server has them, for Activity → Tasks.
     quietHours: () => ({ from: qFrom(), to: qTo(), learned: S.bg.hours === "learned" }),
     candidateList,
