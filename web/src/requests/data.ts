@@ -70,6 +70,9 @@ export function everywhereQuery(q: string) {
   return {
     queryKey: [REQUESTS, "everywhere", q],
     queryFn: () => call(api.GET("/api/v1/search/everywhere", { params: { query: { q } } })),
+    // Asked again when shown again, not on coming back to the tab: a card
+    // requested from it stays in place (afterRequest).
+    refetchOnWindowFocus: false,
   };
 }
 
@@ -132,9 +135,10 @@ export function removeRequest(id: string): Promise<void> {
 
 /**
  * After a request was made or removed: every request query asks again, and
- * what shows the work (its page, My List, Home) with it. Lists of titles
- * that aren't here (a person's, More like this, a box set's, Search
- * everywhere) keep the card in place, its state now where Request was.
+ * what shows the work (its page, My List, Home) with it. Search everywhere
+ * keeps the card in place, its state now where Request was; a person's
+ * page, More like this and a box set's list ask again as the library
+ * changes, the title then among those here.
  */
 export function afterRequest(client: QueryClient) {
   void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
