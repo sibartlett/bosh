@@ -21,9 +21,9 @@ export type NotHerePage = components["schemas"]["NotHerePage"];
 export const REQUESTS = "requests";
 
 /**
- * A query of requests that a request or want changing makes stale: all but
- * Search everywhere's, which are TMDB's answers, and whose cards take their
- * state from the requests.
+ * A query of requests that a request or want changing asks again: all but
+ * Search everywhere's, TMDB's answers, which keep a card requested from
+ * them in place, in its own state.
  */
 export function isRequestsQuery(key: readonly unknown[]): boolean {
   return key[0] === REQUESTS && key[1] !== "everywhere";
@@ -138,6 +138,9 @@ export function removeRequest(id: string): Promise<void> {
  */
 export function afterRequest(client: QueryClient) {
   void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
+  // Search everywhere's answers are kept on screen, the card's state its own,
+  // but asked again when next shown: a title requested has a work now.
+  void client.invalidateQueries({ queryKey: [REQUESTS, "everywhere"], refetchType: "none" });
   void client.invalidateQueries({ queryKey: ["work"] });
   void client.invalidateQueries({ queryKey: ["show"] });
   void client.invalidateQueries({ queryKey: ["season"] });

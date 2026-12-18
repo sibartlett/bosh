@@ -133,8 +133,9 @@ AUTO-7. Nothing in the server depends on automation:
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added. Until then nothing offers to
-  request a title that isn't here, and Discover
+  Radarr or Sonarr connection is added. Until a library takes requests
+  through one (its import target), nothing offers to request a title that
+  isn't here, and Discover
   shows only the libraries' own titles ([catalog.md](catalog.md#discover));
   no one's search looks beyond the libraries.
 

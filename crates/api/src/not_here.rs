@@ -14,6 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::TitleNotHere;
+use integrations::Role;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -69,7 +70,14 @@ pub(crate) async fn shown(state: &AppState, viewer: &Viewer, access: &catalog::A
     if !access.is_everything() || !crate::requests::may(state, viewer).await? {
         return Ok(false);
     }
-    Ok(!crate::requests::places(state, viewer.profile, access).await?.is_empty())
+    // A quick no where nothing fetches, before each library's target is read.
+    let fetching = state
+        .connections
+        .store()
+        .any_with_role(Role::Fulfiller)
+        .await
+        .map_err(|err| Box::new(crate::connections::unreadable(&err)))?;
+    Ok(fetching && !crate::requests::places(state, viewer.profile, access).await?.is_empty())
 }
 
 /// [`shown`], on a page that gives them beside what's here: what can't be
