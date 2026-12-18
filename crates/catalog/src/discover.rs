@@ -22,10 +22,10 @@ use crate::not_here::{Kept, NewTitle, TitleNotHere, keepable};
 use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 
 /// The fewest titles a row shows: one line of posters.
-pub const DISCOVER_ROW_AT_LEAST: usize = 6;
+pub(crate) const DISCOVER_ROW_AT_LEAST: usize = 6;
 /// The fewest rows Discover shows; with fewer, it leaves the profile's
 /// navigation.
-pub const DISCOVER_ROWS_AT_LEAST: usize = 3;
+pub(crate) const DISCOVER_ROWS_AT_LEAST: usize = 3;
 /// The most titles a row shows.
 pub(crate) const DISCOVER_ROW_AT_MOST: usize = 20;
 
@@ -35,6 +35,9 @@ pub const DISCOVER_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 /// again, and how often the libraries' lists are worked out again while
 /// movies and shows arrive: an hour.
 const AN_HOUR_MS: i64 = 60 * 60 * 1000;
+/// How early what's due is taken as due: the job looks each hour, and what
+/// it last did was stamped a little after it started.
+const SLACK_MS: i64 = 5 * 60 * 1000;
 /// The most works each of the libraries' lists keeps, so enough are left
 /// once a profile's Access and what it watched are applied.
 const LIBRARY_LIST_AT_MOST: i64 = 200;
@@ -294,27 +297,26 @@ async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
 
 impl Catalog {
     /// What's due of Discover's daily work: the libraries' lists worked
-    /// out a day after they last were, or again while movies and shows
-    /// arrive (added since an hour before they last were, so those matched
-    /// after the last look count too: a new server's libraries filling);
-    /// TMDB's lists fetched a day after they last were, or an hour after
-    /// they last couldn't be.
+    /// out a day after they last were, or an hour after while movies and
+    /// shows change (arrive, are matched, are moved in: a new server's
+    /// libraries filling); TMDB's lists fetched a day after they last were,
+    /// or an hour after they last couldn't be. Each a few minutes early, as
+    /// the hourly job looks.
     pub async fn discover_due(&self) -> Result<DiscoverDue, CatalogError> {
         let now = self.context.now_ms();
         let state = sqlx::query!(
             r#"SELECT worked_out, fetched, asked,
-                      EXISTS (SELECT 1 FROM works w WHERE w.kind IN ('movie', 'show')
-                              AND w.added > coalesce(discover_state.worked_out, 0) - ?1) AS "arrived!: bool"
-               FROM discover_state WHERE id = 0"#,
-            AN_HOUR_MS
+                      EXISTS (SELECT 1 FROM works w WHERE w.seq > discover_state.seq
+                              AND w.kind IN ('movie', 'show')) AS "changed!: bool"
+               FROM discover_state WHERE id = 0"#
         )
         .fetch_optional(self.db.read())
         .await?;
-        let (worked_out, fetched, asked, arrived) =
-            state.map(|s| (s.worked_out, s.fetched, s.asked, s.arrived)).unwrap_or_default();
-        let after = |at: Option<i64>, every: i64| at.is_none_or(|at| at > now || at <= now - every);
+        let (worked_out, fetched, asked, changed) =
+            state.map(|s| (s.worked_out, s.fetched, s.asked, s.changed)).unwrap_or_default();
+        let after = |at: Option<i64>, every: i64| at.is_none_or(|at| at > now || at <= now - (every - SLACK_MS));
         Ok(DiscoverDue {
-            work_out: after(worked_out, DISCOVER_EVERY_MS) || (arrived && after(worked_out, AN_HOUR_MS)),
+            work_out: after(worked_out, DISCOVER_EVERY_MS) || (changed && after(worked_out, AN_HOUR_MS)),
             fetch: after(fetched, DISCOVER_EVERY_MS) && after(asked, AN_HOUR_MS),
         })
     }
@@ -351,7 +353,12 @@ impl Catalog {
         }
         if libraries {
             work_out_library_lists(&mut tx).await?;
-            sqlx::query!("UPDATE discover_state SET worked_out = ?1 WHERE id = 0", now).execute(&mut *tx).await?;
+            sqlx::query!(
+                "UPDATE discover_state SET worked_out = ?1, seq = (SELECT coalesce(max(seq), 0) FROM works) WHERE id = 0",
+                now
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         Ok(())

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT worked_out, fetched, asked,\n                      EXISTS (SELECT 1 FROM works w WHERE w.kind IN ('movie', 'show')\n                              AND w.added > coalesce(discover_state.worked_out, 0) - ?1) AS \"arrived!: bool\"\n               FROM discover_state WHERE id = 0",
+  "query": "SELECT worked_out, fetched, asked,\n                      EXISTS (SELECT 1 FROM works w WHERE w.seq > discover_state.seq\n                              AND w.kind IN ('movie', 'show')) AS \"changed!: bool\"\n               FROM discover_state WHERE id = 0",
   "describe": {
     "columns": [
       {
@@ -37,14 +37,14 @@
         }
       },
       {
-        "name": "arrived!: bool",
+        "name": "changed!: bool",
         "ordinal": 3,
         "type_info": "Integer",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       true,
@@ -53,5 +53,5 @@
       false
     ]
   },
-  "hash": "95d92d4fd210bb5a6f725e3ba8e4952282350d9fd3a1a4f6cdba472cbc2a832d"
+  "hash": "6c632538e3ca8544aa2dcc3a2c828020fe25158c55df578db0e53b31a8275b8c"
 }

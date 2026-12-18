@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{DISCOVER_ROW_AT_LEAST, DISCOVER_ROWS_AT_LEAST, DiscoverEntry, DiscoverKind, DiscoverRow};
+use catalog::{DiscoverEntry, DiscoverKind, DiscoverRow};
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -42,7 +42,8 @@ pub(crate) struct DiscoverRowView {
     /// The work Because you watched is of.
     #[serde(skip_serializing_if = "Option::is_none")]
     work: Option<Uuid>,
-    /// Its titles, 6 to 20, those here and those that aren't in one order.
+    /// Its titles, 6 to 20 (rarely fewer: a work gone as the page is
+    /// read), those here and those that aren't in one order.
     items: Vec<DiscoverCard>,
 }
 
@@ -135,11 +136,7 @@ pub(crate) async fn page(State(state): State<AppState>, language: Lang, headers:
                 .collect();
             DiscoverRowView { kind: kind(row.kind), title, work: row.work, items }
         })
-        // A work gone since the rows were counted leaves its row short:
-        // counted again.
-        .filter(|row| row.items.len() >= DISCOVER_ROW_AT_LEAST)
         .collect();
-    let rows = if rows.len() >= DISCOVER_ROWS_AT_LEAST { rows } else { Vec::new() };
     Json(DiscoverPage { rows }).into_response()
 }
 

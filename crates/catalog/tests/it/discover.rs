@@ -103,8 +103,8 @@ impl Fixture {
         self.exec(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, date, year, origin, seq,
                                 audience_rating, audience_votes, added)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, 8.0, 500, ?4)",
-            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms())],
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', ?5, 8.0, 500, ?4)",
+            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms()), Int(i64::from(n))],
         )
         .await;
         self.exec(

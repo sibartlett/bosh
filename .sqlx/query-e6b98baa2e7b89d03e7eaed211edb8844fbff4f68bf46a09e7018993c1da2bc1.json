@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE discover_state SET worked_out = ?1, seq = (SELECT coalesce(max(seq), 0) FROM works) WHERE id = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e6b98baa2e7b89d03e7eaed211edb8844fbff4f68bf46a09e7018993c1da2bc1"
+}

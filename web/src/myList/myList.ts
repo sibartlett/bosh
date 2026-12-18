@@ -6,7 +6,7 @@
 // `rating` among its fields).
 import type { QueryClient } from "@tanstack/react-query";
 import { api, call, workQuery, type WorkDetail } from "../api";
-import { discoverQuery } from "../discover/data";
+import { DISCOVER } from "../discover/data";
 import { count } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -89,7 +89,7 @@ export async function refreshList(client: QueryClient, work: string, listed?: bo
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
     client.invalidateQueries({ queryKey: ["related"] }),
-    client.invalidateQueries({ queryKey: discoverQuery.queryKey }),
+    client.invalidateQueries({ queryKey: [DISCOVER] }),
   ]);
 }
 
