@@ -261,6 +261,11 @@ async fn popular_is_whats_popular_in_the_language_asked_for() {
     // Norwegian written either way is TMDB's `no`.
     tmdb.discover_list(DiscoverList::PopularMovies, "nb-NO", Some("NO")).await.unwrap();
     assert!(fake.queries("/3/discover/movie")[1].contains("with_original_language=no&"));
+    // As Hebrew's old code, and Cantonese.
+    tmdb.discover_list(DiscoverList::PopularMovies, "iw-IL", None).await.unwrap();
+    assert!(fake.queries("/3/discover/movie")[2].ends_with("with_original_language=he"));
+    tmdb.discover_list(DiscoverList::PopularMovies, "yue-HK", None).await.unwrap();
+    assert!(fake.queries("/3/discover/movie")[3].ends_with("with_original_language=cn"));
 }
 
 #[tokio::test]

@@ -646,15 +646,24 @@ impl Automation {
             return Ok(());
         }
         let _sending = self.hold(connection).await;
-        // Several are found in one list of what the service has, not one
-        // call each; one alone by its work's ids, then in the list.
-        let mut listed = if released.len() > 1 { Some(self.listed(connection, fulfiller).await?) } else { None };
+        // Several, or one whose title was kept, are found in one list of
+        // what the service has, not one call each; one alone by its ids.
+        let mut listed = None;
+        if released.len() > 1 {
+            listed = Some(self.listed(connection, fulfiller).await?);
+        }
         for (n, gone) in released.iter().enumerate() {
             match self.release_one(connection, fulfiller, &mut listed, gone, &released[n + 1..]).await {
                 Ok(()) => {}
-                // Refused there for good (a passing fault is tried again).
+                // Refused there for good: let go.
                 Err(err @ RequestError::Invalid { .. }) => {
                     tracing::warn!(%connection, "a request gone with its profile or library can't be undone there: {err}");
+                }
+                // An answer that can't be read: kept for a later read,
+                // the others going on.
+                Err(err @ RequestError::Failed(AutomationError::Fulfiller(_))) => {
+                    tracing::warn!(%connection, "a request gone with its profile or library isn't undone yet: {err}");
+                    continue;
                 }
                 Err(err) => return Err(err),
             }
@@ -663,62 +672,56 @@ impl Automation {
         Ok(())
     }
 
-    /// The titles `connection`'s service has; none when it answers
-    /// something else, as each is looked for by its ids then.
-    async fn listed(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<Vec<Title>, RequestError> {
+    /// The titles `connection`'s service has; `None` when it answers
+    /// something that can't be read, as each is looked for by its ids then.
+    async fn listed(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<Option<Vec<Title>>, RequestError> {
         match fulfiller.titles().await {
-            Ok(listed) => Ok(listed),
+            Ok(listed) => Ok(Some(listed)),
             Err(err @ (FulfillerError::Refused | FulfillerError::Unavailable(_))) => {
                 Err(self.refused(connection, err).await)
             }
             Err(err) => {
                 tracing::warn!(%connection, "its titles can't be listed to undo requests gone: {err}");
-                Ok(Vec::new())
+                Ok(None)
             }
         }
     }
 
     /// Gives back `gone` of the title it was sent to, if that's still
-    /// there: found in `listed` (read when it's needed), or by its work's
-    /// ids. Those `after` it of the same title still ask.
+    /// there: by that title, kept, in `listed` (read when it's needed), or
+    /// by its work's ids. Those `after` it found as the same title still
+    /// ask.
     async fn release_one(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
-        listed: &mut Option<Vec<Title>>,
+        listed: &mut Option<Option<Vec<Title>>>,
         gone: &ReleasedRequest,
         after: &[ReleasedRequest],
     ) -> Result<(), RequestError> {
-        let ids = TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() };
-        let sent_to = |t: &Title| gone.title.is_none_or(|id| id == t.id);
-        let known = |t: &&Title| match gone.title {
-            Some(id) => t.id == id,
-            None => same_title(&ids, &t.ids),
-        };
-        let mut found = listed.as_ref().and_then(|l| l.iter().find(known).cloned());
-        if found.is_none() && (ids.tmdb.is_some() || ids.tvdb.is_some() || ids.imdb.is_some()) {
-            found = match fulfiller.title(&ids).await {
-                Ok(found) => found.filter(sent_to),
+        let ids = released_ids(gone);
+        if gone.title.is_some() && listed.is_none() {
+            *listed = Some(self.listed(connection, fulfiller).await?);
+        }
+        let list = listed.as_ref().and_then(Option::as_ref);
+        let found = match (gone.title, list) {
+            (Some(id), Some(list)) => list.iter().find(|t| t.id == id).cloned(),
+            (None, Some(list)) => list.iter().find(|t| same_title(&ids, &t.ids)).cloned(),
+            (_, None) if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
+            (_, None) => match fulfiller.title(&ids).await {
+                // Another title now: not the one it went to.
+                Ok(found) => found.filter(|t| gone.title.is_none_or(|id| id == t.id)),
                 Err(FulfillerError::NotFound) => None,
                 Err(err) => return Err(self.refused(connection, err).await),
-            };
-        }
-        // The work's ids changed since it was sent: the title it went to.
-        if found.is_none() && gone.title.is_some() && listed.is_none() {
-            let list = listed.insert(self.listed(connection, fulfiller).await?);
-            found = list.iter().find(known).cloned();
-        }
-        // Taken out of the service meanwhile, or another title now:
-        // nothing there to give back.
-        let Some(title) = found.filter(sent_to) else { return Ok(()) };
+            },
+        };
+        // Taken out of the service meanwhile: nothing there to give back.
+        let Some(title) = found else { return Ok(()) };
         let pending: Vec<&Asked> = after
             .iter()
             .filter(|r| match r.title {
                 Some(id) => id == title.id,
-                None => {
-                    r.work == gone.work
-                        || same_title(&TitleIds { tmdb: r.tmdb, tvdb: r.tvdb, imdb: r.imdb.clone() }, &title.ids)
-                }
+                None => same_title(&released_ids(r), &title.ids),
             })
             .map(|r| &r.asked)
             .collect();
@@ -753,6 +756,11 @@ impl Automation {
     pub(crate) fn today(&self) -> String {
         self.inner.context.zone().date_at(self.inner.context.now_ms()).to_string()
     }
+}
+
+/// The ids a released request's work had.
+fn released_ids(gone: &ReleasedRequest) -> TitleIds {
+    TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() }
 }
 
 /// Whether `ids` (a work's) and `title`'s share one.
