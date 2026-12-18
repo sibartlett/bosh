@@ -120,8 +120,11 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
   return marks;
 }
 
-/** What a season's box shows: the season, its request if one is open, and whether the box is drawn at all. */
-/** What a season's box shows: called once by its season, which passes it to `SeasonRequest`. */
+/**
+ * What a season's box shows: the season, its request if one is open, and
+ * whether the box is drawn at all. Worked out once by its season, which
+ * passes it to `SeasonRequest`.
+ */
 export function useSeasonBox(show: ShowDetail, number: number) {
   const me = useMe();
   const season = show.seasons.find((s) => s.number === number);

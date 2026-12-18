@@ -390,6 +390,7 @@ export function AgainButton({
 }) {
   const { t } = useTranslation("requests");
   const after = useAfterRequest();
+  const may = !!useRequestOptions()?.may;
   const again = useMutation({
     mutationFn: () =>
       sendRequest({
@@ -407,6 +408,9 @@ export function AgainButton({
     },
     onError: (error: Error) => announce(error.message),
   });
+  // Only while the profile may request: its page stays for the requests it
+  // made while it could.
+  if (!may) return null;
   return (
     <button
       type="button"

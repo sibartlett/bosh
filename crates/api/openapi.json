@@ -17182,7 +17182,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Puts a title that isn't here in the signed-in profile's My List, or\ntakes it out. Once it's here, its work is in My List in its place,\nkeeping when it was added. `409` naming the work when it's here already.",
+        "summary": "Puts a title that isn't here in the signed-in profile's My List, or\ntakes it out. Once it's here, its work is in My List in its place,\nkeeping when it was added. `409` naming the work when it's here already.\nPut in, it's fetched from TMDB first when it isn't kept, or is due, as\nits page would be.",
         "operationId": "set_title_not_here_in_my_list",
         "parameters": [
           {
@@ -17267,6 +17267,16 @@
           },
           "422": {
             "description": "My List holds as many titles that aren't here as it may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Put in, it isn't kept, and TMDB can't be asked now",
             "content": {
               "application/json": {
                 "schema": {

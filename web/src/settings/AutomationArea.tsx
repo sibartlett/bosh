@@ -6,7 +6,7 @@
 // the page without Add, removes it again; editing, Test and Save change it,
 // and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -465,26 +465,47 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [root, setRoot] = useState(setting(saved, "root_folder"));
   const [removing, setRemoving] = useState(false);
   const tested = found !== null && id !== "";
-  // A new one Test kept, until Add: taken back if the page is left without it.
+  // A new one Test kept, until Add: taken back if the page is left without
+  // it, or once a Test still asking when it was left answers.
   const unfinished = useRef("");
-  useEffect(() => {
-    if (saved) return;
-    const takeBack = (keepalive: boolean) => {
-      const made = unfinished.current;
-      if (!made) return;
-      unfinished.current = "";
+  const left = useRef(false);
+  const takeBack = useCallback(
+    (made: string, keepalive: boolean) =>
       void call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: made } }, keepalive }))
         .catch(() => undefined)
-        .finally(() => void client.invalidateQueries({ queryKey: connectionsQuery.queryKey }));
+        .finally(() => void client.invalidateQueries({ queryKey: connectionsQuery.queryKey })),
+    [client],
+  );
+  useEffect(() => {
+    if (saved) return;
+    left.current = false;
+    const leave = (keepalive: boolean) => {
+      const made = unfinished.current;
+      unfinished.current = "";
+      if (made) takeBack(made, keepalive);
+      return made;
     };
-    // Closing the tab or the browser too, as far as it lets the call go.
-    const hide = () => takeBack(true);
+    // Closing the tab or the browser too, as far as it lets the call go. A
+    // page kept to come Back to starts again from the Test.
+    let hidden = "";
+    const hide = () => {
+      hidden = leave(true);
+    };
+    const show = (event: PageTransitionEvent) => {
+      if (!event.persisted || !hidden) return;
+      hidden = "";
+      setId("");
+      setFound(null);
+    };
     window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     return () => {
       window.removeEventListener("pagehide", hide);
-      takeBack(false);
+      window.removeEventListener("pageshow", show);
+      left.current = true;
+      leave(false);
     };
-  }, [saved, client]);
+  }, [saved, takeBack]);
   const choices = useQuery(choicesQuery(id, tested));
   const back = "/settings/automation";
 
@@ -496,6 +517,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
     void client.invalidateQueries({ queryKey: [REQUESTS, "options"] });
     void client.invalidateQueries({ queryKey: ["settings", "fulfiller"] });
+    // Its webhook's address follows the route to the service's.
+    void client.invalidateQueries({ queryKey: ["settings", "webhook"] });
   };
   // Why Radarr or Sonarr refused, in words, or what else went wrong.
   const refused = (error: Error) => {
@@ -523,6 +546,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       setProblem(null);
     },
     onSuccess: (answer) => {
+      if (!saved && left.current) {
+        takeBack(answer.connection.id, false);
+        return;
+      }
       setId(answer.connection.id);
       if (!saved) unfinished.current = answer.connection.id;
       const facts = factsOf(answer);
@@ -542,14 +569,21 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
-      await call(
-        api.PATCH("/api/v1/connections/{id}", {
-          params: { path: { id } },
-          body: { name: named, settings: chosen },
-        }),
-      );
-      // Added: it stays when the page is left.
+      // Being added: it stays when the page is left, unless Add fails.
+      const made = unfinished.current;
       unfinished.current = "";
+      try {
+        await call(
+          api.PATCH("/api/v1/connections/{id}", {
+            params: { path: { id } },
+            body: { name: named, settings: chosen },
+          }),
+        );
+      } catch (error) {
+        if (made && !left.current) unfinished.current = made;
+        else if (made) takeBack(made, false);
+        throw error;
+      }
       // A new one takes the requests of each library of its kind that has nowhere to send them.
       if (!saved) await adoptLibraries(client, id, service);
     },

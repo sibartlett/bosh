@@ -109,8 +109,10 @@ async fn reached_by(state: &AppState, id: Uuid) -> Option<String> {
     let port = address.port_or_known_default()?;
     // A name that doesn't answer soon gives no address, not a wait.
     let found = tokio::time::timeout(std::time::Duration::from_secs(2), tokio::net::lookup_host((host, port)));
-    let service = found.await.ok()?.ok()?.next()?;
-    cast::Listening { address: listening, loopback: true }.toward_service(service)
+    let listening = cast::Listening { address: listening, loopback: true };
+    // `localhost` may give `::1` first, where a server listening on IPv4
+    // alone isn't: each address is tried.
+    found.await.ok()?.ok()?.find_map(|service| listening.toward_service(service))
 }
 
 /// The connection's webhook address, its key made if it has none.

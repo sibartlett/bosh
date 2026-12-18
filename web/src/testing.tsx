@@ -12,13 +12,15 @@ import { forgetListWait } from "./player/layer";
 import { forgetRemote } from "./remote/socket";
 import { forgetTakenUp } from "./signin/session";
 
-export type Handler = (
-  body: unknown,
-  url: URL,
-) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
+type Answer = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
+
+export type Handler = (body: unknown, url: URL) => Answer;
+
+/** A route's answer: at once, or once a promise settles (a slow server). */
+export type Route = Handler | ((body: unknown, url: URL) => Promise<Answer>);
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
-export function serve(routes: Record<string, Handler>) {
+export function serve(routes: Record<string, Route>) {
   const sent: { route: string; body: unknown; headers: Headers; url: URL }[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const route = `${request.method} ${new URL(request.url).pathname}`;
@@ -27,7 +29,7 @@ export function serve(routes: Record<string, Handler>) {
     const json = (request.headers.get("Content-Type") ?? "").includes("json") || !request.headers.get("Content-Type");
     const body = text ? (json ? JSON.parse(text) : text) : undefined;
     sent.push({ route, body, headers: request.headers, url: new URL(request.url) });
-    const answer = routes[route]?.(body, new URL(request.url)) ?? {
+    const answer = (await routes[route]?.(body, new URL(request.url))) ?? {
       status: 404,
       body: { code: "not_found", message: "There's nothing here." },
     };

@@ -43,18 +43,23 @@ impl Listening {
     }
 
     /// The address a service at `service` (Radarr, Sonarr) calls the server
-    /// at, as [`Self::base_url`] gives devices. In Docker's bridge network,
-    /// none for a service outside it: the server's own address there is
-    /// reached only from the same network, and from elsewhere the host's
-    /// port is, which the server can't know. A service at this computer's
-    /// own address may be in a container whose port is published here,
-    /// where that address is the container's own: it's given the server's
-    /// address on its network (on the way to a documentation address, which
-    /// nothing answers: no packet is sent, only the route is looked up),
-    /// which this computer's programs reach too. Only a server listening on
-    /// this computer alone is given this computer's address.
+    /// at, as [`Self::base_url`] gives devices: only for one on this
+    /// computer or its network. None in a container's bridge network, where
+    /// the server's own address changes when the container is made again,
+    /// and from elsewhere the host's port is called, which the server can't
+    /// know. A service at this computer's own address may be in a container
+    /// whose port is published here, where that address is the container's
+    /// own: it's given the server's address on its network (on the way to a
+    /// documentation address, which nothing answers: no packet is sent, only
+    /// the route is looked up), which this computer's programs reach too.
+    /// Only a server listening on this computer alone is given this
+    /// computer's address.
     pub fn toward_service(&self, service: SocketAddr) -> Option<String> {
-        if docker_bridge() && !in_bridge(service.ip()) {
+        self.toward_service_in(service, docker_bridge())
+    }
+
+    fn toward_service_in(&self, service: SocketAddr, bridge: bool) -> Option<String> {
+        if bridge || !local(service.ip(), true) {
             return None;
         }
         if service.ip().is_loopback() {
@@ -106,13 +111,7 @@ pub fn docker_bridge() -> bool {
 
 /// Whether `addresses` (not loopback) are all a bridge network's.
 fn bridged(addresses: &[Ipv4Addr]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|ip| in_bridge(IpAddr::V4(*ip)))
-}
-
-/// Whether `ip` is in the range Docker's bridge networks take
-/// (172.16.0.0/12).
-fn in_bridge(ip: IpAddr) -> bool {
-    matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 172 && (v4.octets()[1] & 0xf0) == 16)
+    !addresses.is_empty() && addresses.iter().all(|ip| ip.octets()[0] == 172 && (ip.octets()[1] & 0xf0) == 16)
 }
 
 /// This computer's IPv4 addresses, but loopback.
@@ -146,11 +145,17 @@ mod tests {
     }
 
     #[test]
-    fn a_service_on_this_computer_calls_a_server_listening_here_alone_here() {
+    fn services_call_the_server_only_from_this_computer_or_its_network() {
+        let here = "127.0.0.1:7878".parse().unwrap();
         let tests = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: true };
-        assert_eq!(tests.toward_service("127.0.0.1:7878".parse().unwrap()).as_deref(), Some("http://127.0.0.1:2674"));
+        assert_eq!(tests.toward_service_in(here, false).as_deref(), Some("http://127.0.0.1:2674"));
         let only_here = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: false };
-        assert_eq!(only_here.toward_service("127.0.0.1:7878".parse().unwrap()), None);
+        assert_eq!(only_here.toward_service_in(here, false), None);
+        // A seedbox's Radarr can't reach this network's address.
+        let everywhere = Listening { address: "0.0.0.0:2674".parse().unwrap(), loopback: true };
+        assert_eq!(everywhere.toward_service_in("93.184.216.34:7878".parse().unwrap(), false), None);
+        // In a bridge network, the server's address there changes.
+        assert_eq!(everywhere.toward_service_in("172.18.0.4:7878".parse().unwrap(), true), None);
     }
 
     #[test]

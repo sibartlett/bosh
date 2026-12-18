@@ -300,6 +300,8 @@ pub(crate) async fn poster(
 /// Puts a title that isn't here in the signed-in profile's My List, or
 /// takes it out. Once it's here, its work is in My List in its place,
 /// keeping when it was added. `409` naming the work when it's here already.
+/// Put in, it's fetched from TMDB first when it isn't kept, or is due, as
+/// its page would be.
 #[utoipa::path(
     put,
     path = "/not-here/{kind}/{tmdb}/my-list",
@@ -317,6 +319,7 @@ pub(crate) async fn poster(
         (status = 404, description = "There's no such title for the profile", body = ApiError),
         (status = 409, description = "It's here: `details.work` is its work", body = ApiError),
         (status = 422, description = "My List holds as many titles that aren't here as it may", body = ApiError),
+        (status = 503, description = "Put in, it isn't kept, and TMDB can't be asked now", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

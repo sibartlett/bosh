@@ -174,7 +174,8 @@ function Row({
             label={t("row.again")}
           />
         )}
-        {r.state !== "available" && (
+        {/* A ready one too where no more can be made, so the page can be emptied. */}
+        {(r.state !== "available" || !options?.may) && (
           <RemoveRequest
             request={r}
             title={r.title}

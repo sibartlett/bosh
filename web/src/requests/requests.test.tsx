@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { me, serve, start, type Handler } from "../testing";
+import { me, serve, start, type Route } from "../testing";
 import { goingOfWants, stateWords, whatAsked } from "./data";
 import { missingSeasons } from "./WorkRequest";
 
@@ -65,7 +65,7 @@ const asked = (state: string, more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -178,7 +178,13 @@ test("a member who may make no more requests keeps the Requests page while it ha
       }),
       "GET /api/v1/requests": () => ({
         status: 200,
-        body: { requests: [asked("downloading", { profile: "m", by: ["m"], names: ["Alex"] })] },
+        body: {
+          requests: [
+            asked("downloading", { profile: "m", by: ["m"], names: ["Alex"] }),
+            asked("failed", { id: "r2", work: "w2", title: "Tron", profile: "m", by: ["m"], names: ["Alex"] }),
+            asked("available", { id: "r3", work: "w3", title: "Ronin", profile: "m", by: ["m"], names: ["Alex"] }),
+          ],
+        },
       }),
       "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
     },
@@ -189,6 +195,10 @@ test("a member who may make no more requests keeps the Requests page while it ha
   expect(await screen.findByText("Heat")).toBeTruthy();
   expect(screen.getAllByRole("link", { name: "Requests" }).length).toBeGreaterThan(0);
   expect(screen.queryByText("Nothing here")).toBeNull();
+  // Asking again would be refused; what's ready can go, so the page can be emptied.
+  expect(screen.getByText("Tron")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Request Tron again" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove the request for Ronin" })).toBeTruthy();
 });
 
 test("Requests groups what couldn't be got, what's on its way and what's ready, and an administrator sees everyone's", async () => {
@@ -357,6 +367,43 @@ test("a connection Test kept goes when its page is left without Add, and a new o
   // A refused key in its own words.
   expect(await screen.findByText("Key refused")).toBeTruthy();
   expect(screen.queryByText("Can’t reach it")).toBeNull();
+});
+
+test("a Test still asking when its page is left takes back what it kept once it answers", async () => {
+  let answer: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/connections": async () => {
+      await asked;
+      return {
+        status: 201,
+        body: {
+          connection: {
+            id: "c1",
+            integration: "radarr",
+            name: "Radarr",
+            config: { address: "http://radarr:7878" },
+            roles: ["fulfiller"],
+            secret_endings: {},
+            secrets_set: ["api_key"],
+          },
+          facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
+        },
+      };
+    },
+    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
+  });
+  start("/settings/automation/new/radarr");
+  await userEvent.type(await screen.findByLabelText("Address"), "http://radarr:7878");
+  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/connections")).toBe(true));
+  await userEvent.click(screen.getAllByRole("link", { name: "Automation" })[0]!);
+  await screen.findByRole("heading", { level: 1, name: "Automation" });
+  expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(false);
+  answer();
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
 });
 
 test("a connection's page gives its webhook's address to copy, and makes a new one", async () => {

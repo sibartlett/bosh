@@ -37,9 +37,9 @@ arrives.
 </Steps>
 
 **Test** keeps the connection so you can choose its quality and root
-folder. If you leave the page without choosing **Add**, Bosh removes it
-again. A second Radarr or Sonarr gets a name of its own, such as
-`Radarr 2`, which you can change.
+folder. If you leave the page without choosing **Add Radarr** or
+**Add Sonarr**, Bosh removes it again. A second Radarr or Sonarr gets a name
+of its own, such as `Radarr 2`, which you can change.
 
 Your movies or TV shows libraries that had nowhere to send requests now
 send them to it. **Settings → Automation** lists each connection with its
@@ -77,8 +77,8 @@ or imported:
 
 Bosh gives the address Radarr or Sonarr can reach it at: its own address
 on their network, for example `http://192.168.1.10:2674/…`. Where it can’t
-tell, such as behind a reverse proxy or in Docker with Radarr outside it,
-the address starts with the one in your browser. Then check that Radarr or
+tell, such as behind a reverse proxy, in Docker, or with Radarr on another
+network, the address starts with the one in your browser. Then check that Radarr or
 Sonarr can reach that address, and change its start if it can’t.
 
 The address works without signing in, so keep it private. If it gets out,
