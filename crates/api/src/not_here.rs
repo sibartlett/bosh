@@ -66,10 +66,31 @@ pub(crate) fn card(title: TitleNotHere) -> NotHereCard {
 /// label limit of its own or its main profile's), that may request, once a
 /// library takes requests (a Radarr or Sonarr connection its import target).
 pub(crate) async fn shown(state: &AppState, viewer: &Viewer, access: &catalog::Access) -> Result<bool, Box<Response>> {
+    Ok(!shown_kinds(state, viewer, access).await?.is_empty())
+}
+
+/// The kinds of titles that aren't here (`movie`, `show`) `viewer` is
+/// shown, by [`shown`]'s rule: those a library it sees takes requests for;
+/// none when it isn't shown them.
+pub(crate) async fn shown_kinds(
+    state: &AppState,
+    viewer: &Viewer,
+    access: &catalog::Access,
+) -> Result<Vec<&'static str>, Box<Response>> {
     if !access.is_everything() || !crate::requests::may(state, viewer).await? {
-        return Ok(false);
+        return Ok(Vec::new());
     }
-    Ok(!crate::requests::places(state, viewer.profile, access).await?.is_empty())
+    let places = crate::requests::places(state, viewer.profile, access).await?;
+    let mut kinds: Vec<&str> = places
+        .iter()
+        .map(|p| match p.kind {
+            automation_api::Kind::Movies => "movie",
+            automation_api::Kind::Shows => "show",
+        })
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    Ok(kinds)
 }
 
 /// [`shown`], on a page that gives them beside what's here: what can't be

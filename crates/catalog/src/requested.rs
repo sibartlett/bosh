@@ -12,7 +12,7 @@
 //! are kept here too, for works already here, never made for them: a
 //! fulfiller's whole list would otherwise fill the catalog.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
@@ -199,7 +199,7 @@ pub struct RequestsFilter<'a> {
     /// `searching`, `downloading`, `importing`, `available` or `failed`.
     pub state: Option<&'a str>,
     /// Only those their profile hasn't watched all of
-    /// ([`Catalog::requests_watched_by`]).
+    /// ([`Catalog::requests_watched`], whose rule this is too).
     pub unwatched: bool,
 }
 
@@ -625,6 +625,7 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                 -- A request's state as the API's `going` has it: keep the two alike.
                  AND (?7 IS NULL OR (SELECT CASE WHEN count(*) = 0 THEN 'requested'
                                                  WHEN sum(d.state <> 'met') = 0 THEN 'available'
                                                  WHEN sum(d.state = 'failed') > 0 THEN 'failed'
@@ -1081,26 +1082,37 @@ impl Catalog {
         Ok(out)
     }
 
-    /// Of `profiles`, those that have watched all `request` asks for that
-    /// can be watched (`request_works`): its film, or every episode of the
-    /// seasons it asks for. Never any for a whole show or its coming
-    /// episodes, which have nothing to watch all of.
-    pub async fn requests_watched_by(&self, request: Uuid, profiles: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
-        if profiles.is_empty() {
-            return Ok(Vec::new());
+    /// Of `asked`, each a request and a profile, those where the profile
+    /// has watched all the request asks for that can be watched
+    /// (`request_works`): its film, or every episode of the seasons it asks
+    /// for. Never a whole show or its coming episodes, which have nothing
+    /// to watch all of. The same rule as [`RequestsFilter::unwatched`].
+    pub async fn requests_watched(&self, asked: &[(Uuid, Uuid)]) -> Result<HashSet<(Uuid, Uuid)>, CatalogError> {
+        if asked.is_empty() {
+            return Ok(HashSet::new());
         }
-        let ids = crate::ids_json(profiles);
-        let watched = sqlx::query_scalar!(
-            r#"SELECT p.id AS "id!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?2)) p
-               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = ?1)
-                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = ?1 AND NOT EXISTS (
-                       SELECT 1 FROM work_states s WHERE s.profile_id = p.id AND s.work_id = r.work_id AND s.watched))"#,
-            request,
-            ids
+        let pairs = serde_json::Value::Array(
+            asked
+                .iter()
+                .map(|(request, profile)| {
+                    serde_json::json!([request.simple().to_string(), profile.simple().to_string()])
+                })
+                .collect(),
+        )
+        .to_string();
+        let watched = sqlx::query!(
+            r#"WITH asked AS (SELECT unhex(json_extract(value, '$[0]')) AS request,
+                                     unhex(json_extract(value, '$[1]')) AS profile FROM json_each(?1))
+               SELECT a.request AS "request!: Uuid", a.profile AS "profile!: Uuid" FROM asked a
+               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request)
+                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request AND NOT EXISTS (
+                       SELECT 1 FROM work_states s
+                       WHERE s.profile_id = a.profile AND s.work_id = r.work_id AND s.watched))"#,
+            pairs
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(profiles.iter().copied().filter(|p| watched.contains(p)).collect())
+        Ok(watched.into_iter().map(|w| (w.request, w.profile)).collect())
     }
 
     /// Wants, newest first, as `filter` says; at most `filter.limit`.

@@ -87,8 +87,7 @@ pub struct RequestsRow {
     pub titles: Vec<RequestsRowTitle>,
 }
 
-/// A title a row may hold: `movie` or `show`, and TMDB's id; with its
-/// date, on Coming to cinemas.
+/// A title a row may hold: `movie` or `show`, and TMDB's id.
 type Key = (String, String);
 
 type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
@@ -153,17 +152,17 @@ impl Catalog {
 
     /// Keeps TMDB's lists for the day as `fetched` says, their titles kept
     /// as references, in the server's language.
-    pub async fn keep_tmdb_lists(&self, fetched: Fetched) -> Result<(), CatalogError> {
+    pub async fn keep_tmdb_lists(&self, fetched: &Fetched) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        match &fetched {
+        match fetched {
             Fetched::Lists(lists) => {
-                for titles in [&lists.trending, &lists.popular, &lists.upcoming] {
+                for (list, titles) in
+                    [("trending", &lists.trending), ("popular", &lists.popular), ("upcoming", &lists.upcoming)]
+                {
                     crate::not_here::keep(&mut tx, titles, now, Kept::Replaced).await?;
+                    write_list(&mut tx, list, titles).await?;
                 }
-                write_list(&mut tx, "trending", &lists.trending).await?;
-                write_list(&mut tx, "popular", &lists.popular).await?;
-                write_list(&mut tx, "upcoming", &lists.upcoming).await?;
                 sqlx::query!("UPDATE tmdb_lists SET fetched = ?1, asked = ?1 WHERE id = 0", now)
                     .execute(&mut *tx)
                     .await?;
@@ -235,11 +234,10 @@ impl Catalog {
         // Coming to cinemas keeps its order, soonest first.
         let mut led: HashSet<Key> = HashSet::new();
         let mut shown = Vec::new();
+        // Each list holds a title once (`write_list`, `in_turn`).
         for (kind, keys) in rows {
-            let mut once = HashSet::new();
             let mut kept: Vec<(Key, TitleNotHere)> = keys
                 .into_iter()
-                .filter(|key| once.insert(key.clone()))
                 .filter_map(|key| not_here.get(&key).cloned().map(|title| (key, title)))
                 .take(REQUESTS_ROW_AT_MOST)
                 .collect();

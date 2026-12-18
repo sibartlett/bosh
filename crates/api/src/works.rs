@@ -32,8 +32,6 @@ use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
 pub(crate) const CONTINUE_AT_MOST: u32 = 20;
-/// How many arrivals Home's carousel shows.
-const FEATURED_AT_MOST: u32 = catalog::CAROUSEL_AT_MOST;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
 const MY_LIST_ON_HOME: u32 = 20;
 /// How many works a row of a collection holds (catalog.md#pinned-rows).
@@ -64,7 +62,7 @@ struct HomeFeature {
 }
 
 /// A row of Home.
-#[derive(Serialize, ToSchema)]
+#[derive(Default, Serialize, ToSchema)]
 pub(crate) struct HomeRow {
     /// What the row is: a list that grows, and a client skips a kind it
     /// doesn't know.
@@ -116,12 +114,13 @@ pub(crate) struct ComingEpisodeCard {
 }
 
 /// The kinds of Home's rows.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Default)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RowKind {
     /// Movies and episodes part way through, and each show's next
     /// episode (its card's `episode.next`), the most recent first; an
     /// episode's card names its show.
+    #[default]
     ContinueWatching,
     /// What's here like the movie or show the profile finished last
     /// (`from`), that it hasn't watched; no whole list.
@@ -203,7 +202,7 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Acce
 }
 
 async fn home_features(state: &AppState, profile: Uuid, access: &Access) -> Result<Vec<HomeFeature>, CatalogError> {
-    let arrivals = state.catalog.home_arrivals(access, FEATURED_AT_MOST).await?;
+    let arrivals = state.catalog.home_arrivals(access, catalog::CAROUSEL_AT_MOST).await?;
     if arrivals.is_empty() {
         return Ok(Vec::new());
     }
@@ -232,27 +231,48 @@ async fn rows(
     libraries: Vec<catalog::Library>,
     beyond: bool,
 ) -> Result<Vec<HomeRow>, CatalogError> {
-    let mut rows = Vec::new();
+    // Each row reads on its own, so they're read together, then put in
+    // Home's order.
+    let (continuing, because, coming, listed, pinned) = tokio::try_join!(
+        continue_watching(state, language, profile, access),
+        because_you_watched(state, language, profile, access),
+        coming_soon(state, language, profile, access),
+        my_list(state, language, profile, access, beyond),
+        pinned_rows(state, language, profile, access, &libraries),
+    )?;
+    Ok([continuing, because, coming, listed].into_iter().flatten().chain(pinned).collect())
+}
+
+/// Continue Watching, none when nothing's part way through.
+async fn continue_watching(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+) -> Result<Option<HomeRow>, CatalogError> {
     let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
     let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
     let mut found = state.catalog.work_summaries(access, &ids).await?;
     let works = ids.iter().filter_map(|id| found.remove(id)).collect();
     let next: HashSet<Uuid> = continuing.iter().filter(|c| c.next).map(|c| c.work).collect();
     let items = cards_with(state, profile, access, works, true, &next).await?;
-    if !items.is_empty() {
-        rows.push(HomeRow {
-            kind: RowKind::ContinueWatching,
-            title: language.t("rows.continueWatching"),
-            library: None,
-            collection: None,
-            items,
-            not_here: Vec::new(),
-            from: None,
-            episodes: Vec::new(),
-        });
-    }
-    rows.extend(because_you_watched(state, language, profile, access).await?);
-    rows.extend(coming_soon(state, language, profile, access).await?);
+    Ok((!items.is_empty()).then(|| HomeRow {
+        kind: RowKind::ContinueWatching,
+        title: language.t("rows.continueWatching"),
+        items,
+        ..HomeRow::default()
+    }))
+}
+
+/// Home's My List: its newest works, then, for a profile shown them, its
+/// titles that aren't here; none when it's empty.
+async fn my_list(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    beyond: bool,
+) -> Result<Option<HomeRow>, CatalogError> {
     let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
     let items = cards(state, profile, access, listed.items, false).await?;
     let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
@@ -261,20 +281,13 @@ async fn rows(
     } else {
         Vec::new()
     };
-    if !items.is_empty() || !not_here.is_empty() {
-        rows.push(HomeRow {
-            kind: RowKind::MyList,
-            title: language.t("rows.myList"),
-            library: None,
-            collection: None,
-            items,
-            not_here,
-            from: None,
-            episodes: Vec::new(),
-        });
-    }
-    rows.extend(pinned_rows(state, language, profile, access, &libraries).await?);
-    Ok(rows)
+    Ok((!items.is_empty() || !not_here.is_empty()).then(|| HomeRow {
+        kind: RowKind::MyList,
+        title: language.t("rows.myList"),
+        items,
+        not_here,
+        ..HomeRow::default()
+    }))
 }
 
 /// Because you watched (catalog.md#because-you-watched-and-coming-soon):
@@ -291,12 +304,9 @@ async fn because_you_watched(
     Ok((!items.is_empty()).then(|| HomeRow {
         kind: RowKind::BecauseYouWatched,
         title: language.t_with("rows.becauseYouWatched", &[("title", &because.title)]),
-        library: None,
-        collection: None,
         items,
-        not_here: Vec::new(),
         from: Some(because.work),
-        episodes: Vec::new(),
+        ..HomeRow::default()
     }))
 }
 
@@ -313,19 +323,17 @@ async fn coming_soon(
     if coming.is_empty() {
         return Ok(None);
     }
-    let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect::<HashSet<_>>().into_iter().collect();
+    let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect();
     let shows: HashMap<Uuid, WorkInfo> =
         crate::collections::in_order(state, profile, access, &shows).await?.into_iter().map(|w| (w.id, w)).collect();
     let episodes: Vec<ComingEpisodeCard> = coming
         .into_iter()
         .filter_map(|c| {
-            #[expect(clippy::cast_possible_truncation, reason = "an episode's number, as a card shows it")]
-            let number = c.number.map(|n| n.floor() as i64);
             Some(ComingEpisodeCard {
                 id: c.episode,
                 show: shows.get(&c.show)?.clone(),
                 season: c.season,
-                number,
+                number: c.number,
                 title: c.title,
                 airs: c.airs,
             })
@@ -334,12 +342,8 @@ async fn coming_soon(
     Ok((!episodes.is_empty()).then(|| HomeRow {
         kind: RowKind::ComingSoon,
         title: language.t("rows.comingSoon"),
-        library: None,
-        collection: None,
-        items: Vec::new(),
-        not_here: Vec::new(),
-        from: None,
         episodes,
+        ..HomeRow::default()
     }))
 }
 
@@ -418,9 +422,7 @@ async fn pinned_rows(
                 library: (group.len() == 1).then_some(collection.library),
                 collection: Some(collection.id),
                 items,
-                not_here: Vec::new(),
-                from: None,
-                episodes: Vec::new(),
+                ..HomeRow::default()
             });
         }
     }
@@ -448,11 +450,8 @@ async fn recently_added(
                 kind: RowKind::RecentlyAdded,
                 title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
                 library: Some(library.id),
-                collection: None,
                 items,
-                not_here: Vec::new(),
-                from: None,
-                episodes: Vec::new(),
+                ..HomeRow::default()
             });
         }
     }
@@ -518,11 +517,8 @@ async fn library_rows(
                 kind: RowKind::ContinueWatching,
                 title: language.t("rows.continueWatching"),
                 library: Some(library.id),
-                collection: None,
                 items,
-                not_here: Vec::new(),
-                from: None,
-                episodes: Vec::new(),
+                ..HomeRow::default()
             });
         }
     }
@@ -538,9 +534,7 @@ async fn library_rows(
                 library: Some(library.id),
                 collection: Some(collection.id),
                 items,
-                not_here: Vec::new(),
-                from: None,
-                episodes: Vec::new(),
+                ..HomeRow::default()
             });
         }
     }

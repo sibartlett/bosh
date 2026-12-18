@@ -77,7 +77,11 @@ async fn a_seasons_request_is_watched_once_every_episode_it_asked_for_is() {
     let episodes = f.seasons().await;
     let first = f.asked(1, OTHER, "seasons", "[1]").await;
     let whole = f.asked(2, LIBRARY, "all", "[]").await;
-    let watched = |request| f.catalog.requests_watched_by(request, &[ALEX]);
+    let catalog = &f.catalog;
+    let watched = |request: Uuid| async move {
+        let watched = catalog.requests_watched(&[(request, ALEX)]).await?;
+        Ok::<_, catalog::CatalogError>(watched.into_iter().map(|(_, p)| p).collect::<Vec<_>>())
+    };
     assert!(watched(first).await.unwrap().is_empty());
     f.watched(episodes[0], f.now_ms()).await;
     assert!(watched(first).await.unwrap().is_empty(), "one of two");

@@ -86,7 +86,7 @@ pub use covers::{
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
-pub use home_rows::{BecauseYouWatched, CAROUSEL_AT_MOST, ComingEpisode, HOME_ROW_AT_MOST};
+pub use home_rows::{BecauseYouWatched, CAROUSEL_AT_MOST, ComingEpisode};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};

@@ -81,20 +81,9 @@ pub(crate) struct RowTitle {
 )]
 pub(crate) async fn rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
-    let none = || Json(RequestsRows { rows: Vec::new() }).into_response();
-    if !access.is_everything() || !take!(crate::requests::may(&state, &viewer).await) {
-        return none();
-    }
-    let places = take!(crate::requests::places(&state, viewer.profile, &access).await);
-    let kinds: Vec<&str> = places
-        .iter()
-        .map(|p| match p.kind {
-            automation_api::Kind::Movies => "movie",
-            automation_api::Kind::Shows => "show",
-        })
-        .collect();
+    let kinds = take!(crate::not_here::shown_kinds(&state, &viewer, &access).await);
     if kinds.is_empty() {
-        return none();
+        return Json(RequestsRows { rows: Vec::new() }).into_response();
     }
     match state.catalog.requests_rows(viewer.profile, &kinds).await {
         Ok(rows) => {

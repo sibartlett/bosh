@@ -358,9 +358,7 @@ pub(crate) async fn next_up(jellyfin: &Jellyfin, caller: &Caller, ask: NextUpAsk
     };
     let mut found: Vec<(i64, Listed)> = Vec::new();
     for show in shows {
-        if let Some(library) = ask.library
-            && !catalog.libraries_of(access, show).await?.iter().any(|l| l.id == library)
-        {
+        if !in_library(catalog, access, ask.library, show).await? {
             continue;
         }
         let Some(tree) = tree(jellyfin, caller, show).await? else { continue };
@@ -420,10 +418,7 @@ async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -
             Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
             None => None,
         },
-        library: match q.get("ParentId") {
-            Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
-            None => None,
-        },
+        library: parent_library(&q)?,
         cutoff: q.get("NextUpDateCutoff").and_then(parse_date),
         first_episode: q.flag("DisableFirstEpisode") != Some(true),
         resumable: q.flag("EnableResumable") != Some(false),
@@ -441,23 +436,34 @@ async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let library = match q.get("ParentId") {
-        Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
-        None => None,
-    };
+    let library = parent_library(&q)?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     let mut listed = Vec::new();
     for coming in catalog.coming_soon(access, caller.token.profile).await? {
-        if let Some(library) = library
-            && !catalog.libraries_of(access, coming.show).await?.iter().any(|l| l.id == library)
-        {
+        if !in_library(catalog, access, library, coming.show).await? {
             continue;
         }
         let Some(tree) = tree(&jellyfin, &caller, coming.show).await? else { continue };
         listed.extend(tree.episode_listed(coming.episode));
     }
     page(&jellyfin, &caller, listed, &q).await
+}
+
+/// The library `ParentId` names, if any.
+fn parent_library(q: &Q) -> JfResult<Option<Uuid>> {
+    q.get("ParentId").map(|id| parse(id).ok_or(JfError::NotFound)).transpose()
+}
+
+/// Whether `work` is in `library`, with `access`; any work is, with none.
+async fn in_library(
+    catalog: &catalog::Catalog,
+    access: &catalog::Access,
+    library: Option<Uuid>,
+    work: Uuid,
+) -> JfResult<bool> {
+    let Some(library) = library else { return Ok(true) };
+    Ok(catalog.libraries_of(access, work).await?.iter().any(|l| l.id == library))
 }
 
 /// A category of `/Movies/Recommendations`, as Jellyfin's apps read it.
@@ -487,10 +493,7 @@ async fn recommendations(
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let library = match q.get("ParentId") {
-        Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
-        None => None,
-    };
+    let library = parent_library(&q)?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     let Some(because) = catalog.because_you_watched(access, caller.token.profile).await? else {
@@ -503,9 +506,7 @@ async fn recommendations(
         if listed.len() >= at_most {
             break;
         }
-        if let Some(library) = library
-            && !catalog.libraries_of(access, *work).await?.iter().any(|l| l.id == library)
-        {
+        if !in_library(catalog, access, library, *work).await? {
             continue;
         }
         if let Some(summary) = summaries.remove(work) {

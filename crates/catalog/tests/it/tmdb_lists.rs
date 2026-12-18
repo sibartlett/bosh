@@ -215,7 +215,7 @@ async fn server() -> Fixture {
     let mut upcoming = titles("movie", 301..=306, "2026-12-20");
     upcoming.push(title("movie", 307, "2026-11-01"));
     let lists = TmdbLists { trending, popular: titles("movie", 201..=206, "2024-01-01"), upcoming };
-    f.catalog.keep_tmdb_lists(Fetched::Lists(lists)).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
     f
 }
 
@@ -297,13 +297,13 @@ async fn the_lists_are_fetched_daily_and_kept_while_tmdb_fails() {
     assert!(!f.catalog.tmdb_lists_due().await.unwrap());
     f.clock.advance(Duration::from_millis(u64::try_from(TMDB_LISTS_EVERY_MS).unwrap()));
     assert!(f.catalog.tmdb_lists_due().await.unwrap());
-    f.catalog.keep_tmdb_lists(Fetched::Failed).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Failed).await.unwrap();
     assert!(!f.catalog.tmdb_lists_due().await.unwrap(), "asked again in an hour");
     let rows = f.rows(BOTH).await;
     assert_eq!(shown(&rows[0])[0], "101", "yesterday's lists stay");
     f.clock.advance(Duration::from_secs(60 * 60));
     assert!(f.catalog.tmdb_lists_due().await.unwrap());
-    f.catalog.keep_tmdb_lists(Fetched::NoTmdb).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::NoTmdb).await.unwrap();
     assert!(f.rows(BOTH).await.is_empty(), "with no TMDB connection, the lists go");
 }
 
@@ -311,7 +311,7 @@ async fn the_lists_are_fetched_daily_and_kept_while_tmdb_fails() {
 async fn a_fresh_server_is_due() {
     let f = fixture().await;
     assert!(f.catalog.tmdb_lists_due().await.unwrap());
-    f.catalog.keep_tmdb_lists(Fetched::Failed).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Failed).await.unwrap();
     assert!(f.rows(BOTH).await.is_empty());
     assert!(!f.catalog.tmdb_lists_due().await.unwrap(), "TMDB is asked again in an hour");
 }
@@ -331,7 +331,7 @@ async fn a_title_leading_a_row_above_moves_to_the_end_of_the_rows_below() {
     let mut popular = titles("movie", [101, 102], "2026-01-01");
     popular.extend(titles("movie", 201..=206, "2024-01-01"));
     let lists = TmdbLists { trending, popular, upcoming: Vec::new() };
-    f.catalog.keep_tmdb_lists(Fetched::Lists(lists)).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
     let rows = f.rows(BOTH).await;
     let popular = rows.iter().find(|r| r.kind == RequestsRowKind::Popular).unwrap();
     assert_eq!(shown(popular), ids((201..=206).chain([101, 102])));
@@ -347,7 +347,7 @@ async fn coming_to_cinemas_stays_soonest_first_though_trending_led_with_its_film
         popular: titles("movie", 201..=206, "2024-01-01"),
         upcoming,
     };
-    f.catalog.keep_tmdb_lists(Fetched::Lists(lists)).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
     let rows = f.rows(BOTH).await;
     assert_eq!(kinds(&rows), [RequestsRowKind::Trending, RequestsRowKind::Popular, RequestsRowKind::Cinemas]);
     assert_eq!(shown(&rows[2]), ids(301..=306));
@@ -359,7 +359,7 @@ async fn coming_to_cinemas_counts_today_in_the_servers_time_zone() {
     // It's 11:06 on 2026-11-18 in UTC, and already the 19th on Kiritimati.
     let upcoming = titles("movie", 301..=306, "2026-11-18");
     let lists = TmdbLists { upcoming, ..TmdbLists::default() };
-    f.catalog.keep_tmdb_lists(Fetched::Lists(lists)).await.unwrap();
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
     assert_eq!(kinds(&f.rows(BOTH).await), [RequestsRowKind::Cinemas], "today, in UTC");
     f.context.set_zone(context::Zone::named("Pacific/Kiritimati").unwrap());
     assert!(f.rows(BOTH).await.is_empty(), "yesterday on Kiritimati");

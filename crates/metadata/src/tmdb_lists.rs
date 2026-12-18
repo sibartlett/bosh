@@ -76,7 +76,7 @@ pub async fn keep_when_due(catalog: &Catalog, connections: &Connections) -> Resu
         return Ok(None);
     }
     let fetched = fetch(catalog, connections).await?;
-    catalog.keep_tmdb_lists(fetched.clone()).await?;
+    catalog.keep_tmdb_lists(&fetched).await?;
     Ok(Some(fetched))
 }
 

@@ -702,28 +702,33 @@ async fn views(
             }
         }
     }
-    // Who asked for each, and who of them has watched all it asked for.
-    let mut asked_by: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    let mut watched: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    for row in &rows {
-        let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
-        let mut by: Vec<Uuid> = theirs.iter().flat_map(|w| w.by.iter().copied()).collect();
-        by.push(row.profile);
-        by.sort();
-        by.dedup();
-        let by = who_asked(by, viewer);
-        let asking: Vec<Uuid> = if viewer.admin && all { by.clone() } else { vec![row.profile] };
-        watched.insert(row.id, state.catalog.requests_watched_by(row.id, &asking).await.map_err(failed)?);
-        asked_by.insert(row.id, by);
-    }
+    // Who asked for each, and who of them has watched all it asked for
+    // (everyone who asked on Everyone's; otherwise the request's profile).
+    let asked_by: HashMap<Uuid, Vec<Uuid>> = rows
+        .iter()
+        .map(|row| {
+            let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
+            let mut by: Vec<Uuid> = theirs.iter().flat_map(|w| w.by.iter().copied()).collect();
+            by.push(row.profile);
+            by.sort();
+            by.dedup();
+            (row.id, who_asked(by, viewer))
+        })
+        .collect();
+    let asking: Vec<(Uuid, Uuid)> = if all {
+        asked_by.iter().flat_map(|(request, by)| by.iter().map(|p| (*request, *p))).collect()
+    } else {
+        rows.iter().map(|row| (row.id, row.profile)).collect()
+    };
+    let watched = state.catalog.requests_watched(&asking).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
             let work = works.get(&row.work);
             let (episodes, seasons) = asked_view(&row.asked);
-            let by = asked_by.remove(&row.id).unwrap_or_default();
-            let watched_by = watched.remove(&row.id).unwrap_or_default();
+            let by = asked_by.get(&row.id).cloned().unwrap_or_default();
+            let watched_by: Vec<Uuid> = by.iter().copied().filter(|p| watched.contains(&(row.id, *p))).collect();
             let going = going(theirs);
             RequestView {
                 id: row.id,
@@ -747,8 +752,8 @@ async fn views(
                 done_at: going.done_at,
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
                 here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
-                watched: watched_by.contains(&row.profile),
-                watched_by: (viewer.admin && all).then_some(watched_by),
+                watched: watched.contains(&(row.id, row.profile)),
+                watched_by: all.then_some(watched_by),
             }
         })
         .collect())
@@ -770,7 +775,8 @@ struct Going {
 }
 
 /// A request is available once every want is met; failed while one has
-/// failed; else as far as its furthest want has come.
+/// failed; else as far as its furthest want has come. The catalog's
+/// `requests_page` narrows to a state by the same rule: keep the two alike.
 fn going(wants: &[WantListed]) -> Going {
     let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {

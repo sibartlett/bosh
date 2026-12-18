@@ -124,7 +124,7 @@ async fn coming_soon_has_the_next_episode_of_each_show_followed() {
     let shown: Vec<(Uuid, Uuid, &str)> = coming.iter().map(|c| (c.show, c.episode, c.airs.as_str())).collect();
     // The soonest first, a show once; past 90 days, nothing.
     assert_eq!(shown, [(other, others[0], "2026-11-20"), (show, episodes[1], "2026-11-25")]);
-    assert_eq!((coming[1].season, coming[1].number), (None, Some(2.0)));
+    assert_eq!((coming[1].season, coming[1].number), (None, Some(2)));
     let movies_only = Access::new(Some(vec![LIBRARY]), Vec::new());
     assert!(f.catalog.coming_soon(&movies_only, ALEX).await.unwrap().is_empty(), "shows not seen");
 }

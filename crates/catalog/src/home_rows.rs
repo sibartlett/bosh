@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 
 /// The most titles either row holds.
-pub const HOME_ROW_AT_MOST: usize = 20;
+pub(crate) const HOME_ROW_AT_MOST: usize = 20;
 /// How lately a title was finished to be Because you watched's, and an
 /// episode watched to follow its show (automation.md#following): 60 days.
 const LATELY_MS: i64 = 60 * 24 * 60 * 60 * 1000;
@@ -38,7 +38,7 @@ pub struct BecauseYouWatched {
     pub title: String,
     /// What's here like it the profile sees and hasn't watched: TMDB's
     /// recommendations here, in TMDB's order, then the rest of what More
-    /// like this ranks, each once, at most [`HOME_ROW_AT_MOST`]; none
+    /// like this ranks, each once, at most 20; none
     /// Home's carousel of arrivals shows, or that can't play now.
     pub works: Vec<Uuid>,
 }
@@ -50,7 +50,7 @@ pub struct ComingEpisode {
     pub show: Uuid,
     /// Its season's number, and its number in it, as aired.
     pub season: Option<i64>,
-    pub number: Option<f64>,
+    pub number: Option<i64>,
     pub title: String,
     /// When it airs: `YYYY-MM-DD`.
     pub airs: String,
@@ -81,8 +81,8 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let (seen, here) = tokio::try_join!(self.sees_all(access, &finished), self.in_libraries(&finished))?;
-        let Some(work) = finished.into_iter().find(|w| seen.contains(w) && here.contains(w)) else { return Ok(None) };
+        let here = self.here_for(access, &finished).await?;
+        let Some(work) = finished.into_iter().find(|w| here.contains(w)) else { return Ok(None) };
         let Some(title) = sqlx::query_scalar!(
             r#"SELECT title AS "title!: String" FROM works WHERE id = ?1 AND kind IN ('movie', 'show')"#,
             work
@@ -127,7 +127,7 @@ impl Catalog {
     /// Coming soon for `profile`: the next episode of each show it follows
     /// (automation.md#following) that `access` sees, airing today or in
     /// the next 90 days by the server's time zone, the soonest first, a
-    /// show once, at most [`HOME_ROW_AT_MOST`].
+    /// show once, at most 20.
     pub async fn coming_soon(&self, access: &Access, profile: Uuid) -> Result<Vec<ComingEpisode>, CatalogError> {
         let now = self.context.now_ms();
         let today_days = self.context.zone().day_at(now);
@@ -155,7 +155,7 @@ impl Catalog {
                  WHERE e.date >= ?3 AND e.date <= ?4
                )
                SELECT show AS "show!: Uuid", episode AS "episode!: Uuid", title AS "title!: String",
-                      date AS "date!: String", season AS "season?: i64", number AS "number?: f64"
+                      date AS "date!: String", season AS "season?: i64", CAST(number AS INTEGER) AS "number?: i64"
                FROM coming WHERE nth = 1 ORDER BY date, show"#,
             profile,
             since,
@@ -165,10 +165,10 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         let shows: Vec<Uuid> = rows.iter().map(|r| r.show).collect();
-        let (seen, here) = tokio::try_join!(self.sees_all(access, &shows), self.in_libraries(&shows))?;
+        let here = self.here_for(access, &shows).await?;
         Ok(rows
             .into_iter()
-            .filter(|r| seen.contains(&r.show) && here.contains(&r.show))
+            .filter(|r| here.contains(&r.show))
             .take(HOME_ROW_AT_MOST)
             .map(|r| ComingEpisode {
                 episode: r.episode,
@@ -181,20 +181,14 @@ impl Catalog {
             .collect())
     }
 
-    /// Those of `works` with a place in a library.
-    pub(crate) async fn in_libraries(&self, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+    /// Those of `works` `access` sees with a copy here in a library it
+    /// sees.
+    async fn here_for(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let ids = crate::ids_json(works);
-        let here = sqlx::query_scalar!(
-            r#"SELECT DISTINCT v.work_id AS "id!: Uuid" FROM library_works v
-               WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
-            ids
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(here.into_iter().collect())
+        let summaries = self.work_summaries(access, works).await?;
+        Ok(summaries.into_iter().filter(|(_, s)| s.copies > 0).map(|(id, _)| id).collect())
     }
 
     /// Those of `works` `profile` has seen: a movie marked watched, a show
@@ -204,16 +198,8 @@ impl Catalog {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let ids = crate::ids_json(works);
-        let movies = sqlx::query_scalar!(
-            r#"SELECT s.work_id AS "id!: Uuid" FROM work_states s
-               WHERE s.profile_id = ?2 AND s.watched AND s.work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
-            ids,
-            profile
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        let shows = self.show_watch(access, profile, works).await?;
+        let (movies, shows) =
+            tokio::try_join!(self.watched_of(profile, works), self.show_watch(access, profile, works))?;
         let started = shows.into_iter().filter(|(_, w)| w.status() != WatchStatus::NotStarted).map(|(id, _)| id);
         Ok(movies.into_iter().chain(started).collect())
     }

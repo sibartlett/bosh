@@ -627,8 +627,15 @@ async fn requests_are_narrowed_to_a_state() {
                 .collect::<Vec<_>>()
         }
     };
-    let made = state("requested").await;
-    assert!(made.len() == 1 || state("searching").await.len() == 1, "{made:?}");
+    // Narrowed by the state each request is shown in: the one request is
+    // in exactly one.
+    let mut found = 0;
+    for each in ["requested", "searching", "downloading", "importing", "available", "failed"] {
+        let shown = state(each).await;
+        assert!(shown.iter().all(|s| s == each), "{each}: {shown:?}");
+        found += shown.len();
+    }
+    assert_eq!(found, 1);
     assert!(state("failed").await.is_empty());
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE wants SET state = 'failed'").execute(&mut *tx).await.unwrap();
