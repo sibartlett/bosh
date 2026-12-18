@@ -559,24 +559,22 @@ async fn coming_soon_stays_soonest_first_though_trending_led_with_its_films() {
 #[tokio::test]
 async fn genres_shared_are_counted_whatever_their_case() {
     let f = fixture().await;
-    // Ten comedies, eight of them family films, spelled two ways; six
+    // Sixteen comedies, eight of them family films spelled "family"; four
+    // more family films, spelled "Family", on either side of those, so
+    // the count of all family films comes back spelled "Family"; and six
     // horror films, sharing nothing.
-    for n in 1..=10 {
-        let genres: &[&str] = match n {
-            1..=4 => &["Comedy", "Family"],
-            5..=8 => &["comedy", "family"],
-            _ => &["Comedy"],
-        };
-        f.film_of(n, genres, None).await;
-    }
-    for n in 11..=16 {
-        f.film_of(n, &["Horror"], None).await;
-    }
-    // Seven family films more, so Family is more common than Horror.
-    for n in 17..=23 {
+    for n in [1, 2, 21, 22] {
         f.film_of(n, &["Family"], None).await;
     }
+    for n in 5..=12 {
+        f.film_of(n, &["Comedy", "family"], None).await;
+    }
+    for n in 13..=20 {
+        f.film_of(n, &["Comedy"], None).await;
+    }
+    for n in 30..=35 {
+        f.film_of(n, &["Horror"], None).await;
+    }
     f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
-    let genres: Vec<String> = f.genres().await.into_iter().map(|g| g.to_lowercase()).collect();
-    assert_eq!(genres, ["family", "horror"]);
+    assert_eq!(f.genres().await, ["Comedy", "Horror"]);
 }
