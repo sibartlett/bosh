@@ -10,15 +10,15 @@ their connection due a read; requests of works here, the wants they
 make, the reads that follow their progress, `fulfiller` wants, the
 wanted list and the Wanting limit (`crates/automation`,
 [As built](#as-built-requests)). Not yet: requests of titles that aren't
-here, the web client's screens for requests, Discover, following and
-the calendar.
+here, the web client's screens for requests, following and the
+calendar.
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 builds
 requests through Radarr and Sonarr, with no approval and before
-notifications; phase 8 adds approval for other members. Discover, the
-page for finding something to watch in the libraries and, with requests,
-beyond them, is in [catalog.md](catalog.md#discover) and comes with
-phase 7. The movie release
+notifications; phase 8 adds approval for other members. Requests is
+also where titles that aren't here are found, in rows to request
+([catalog.md](catalog.md#requests-rows)); they replaced Discover (RQ6)
+in RQ9, whose rows of what's here went to Home. The movie release
 calendar and a one-time import from Seerr follow separately. See the
 [automation requirements](overview.md#automation-auto).
 
@@ -135,9 +135,9 @@ AUTO-7. Nothing in the server depends on automation:
 - From phase 7, automation's settings and screens appear only once a
   Radarr or Sonarr connection is added. Until a library takes requests
   through one (its import target), nothing offers to request a title that
-  isn't here, and Discover
-  shows only the libraries' own titles ([catalog.md](catalog.md#discover));
-  no one's search looks beyond the libraries.
+  isn't here, Requests has no rows of them
+  ([catalog.md](catalog.md#requests-rows)), and no one's search looks
+  beyond the libraries.
 
 ## The API
 
@@ -153,9 +153,9 @@ AUTO-7. Nothing in the server depends on automation:
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
-| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so an administrator's indicator reads others' failures with `all=true&state=failed`. The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests it sees now (`requests`), whose page stays while it does, though it may make no more |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests it sees now (`requests`; from RQ10, only those it hasn't watched, or for an administrator anyone's), whose page stays while it does, though it may make no more |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none, and the whole address (`address`) by the server's own address on the way to the connection's (its address on the network Radarr or Sonarr is on, on the port it listens on), for a service on its own computer, its local network or a shared one (Tailscale's) only, or none where it can't be reached there by one (listening only on its own computer behind a reverse proxy, a service on another network, or in a container's bridge network, where its own address changes when the container is made again, told as [places](ops.md#places-for-addresses) tells it: Docker's default pools and Podman's networks); `POST` makes the key again, and the old address stops working |
@@ -202,8 +202,8 @@ approval (decided by the owner, #642 and its follow-up):
   places, and the other specs link here rather than list them: Search
   everywhere ([web.md](web.md#search)); a show's missing seasons (Request
   on a missing episode requests its season); a box set's films that
-  aren't here; a person's other work; More like this; Discover's rows
-  ([catalog.md](catalog.md#discover)); and a title that isn't here in My
+  aren't here; a person's other work; More like this; Requests' rows
+  ([catalog.md](catalog.md#requests-rows)); and a title that isn't here in My
   List (shown, like the others, only while the profile sees titles that
   aren't here: one narrowed later keeps the entry, hidden). Only once a
   library takes requests (its import target a Radarr or Sonarr connection;
@@ -255,8 +255,11 @@ approval (decided by the owner, #642 and its follow-up):
   days ([Limits](#limits); a whole show's request keeps them while it
   stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
-- **Discover** ([catalog.md](catalog.md#discover)) is part of this build,
-  after the request flow works (built in RQ6).
+- **Discover** was part of this build (built in RQ6) and is replaced in
+  RQ9 (to be built): its rows of titles that aren't here are Requests'
+  rows ([catalog.md](catalog.md#requests-rows)), its rows of what's here
+  Home's Because you watched and Coming soon
+  ([catalog.md](catalog.md#because-you-watched-and-coming-soon)).
 - **Tested** against fakes that answer as Radarr's and Sonarr's APIs do,
   and, for the phase's exit test, against real Radarr and Sonarr in
   Docker on a test machine, with a local fake Torznab indexer and a
@@ -366,8 +369,9 @@ whom:
   limited profile can't be shown them safely: the server can't tell
   whether a label limit would let through a title it doesn't have, and
   leaving out the titles it holds but hides would let the profile compare
-  with TMDB and see what's kept from it. A limited profile's Discover,
-  search and pages show only what it may see here. Limited profiles
+  with TMDB and see what's kept from it. A limited profile's search,
+  pages and Home show only what it may see here, and its Requests has
+  no rows. Limited profiles
   don't request titles that aren't here, in phase 7 or 8, and wait for a
   household that needs it (decided by the owner, #642): one whose only
   limit is an age limit could be checked against TMDB's certification
@@ -385,7 +389,7 @@ whom:
   further call. A person's other credits come in one call with the
   person's details when their page is first opened by a profile shown
   titles that aren't here (talk shows and the news left out, at most 300
-  titles). Search everywhere asks TMDB once per query sent; Discover's
+  titles). Search everywhere asks TMDB once per query sent; Requests'
   lists once a day for the server.
 - **Kept a week**: each reference (kind, TMDB id, title, first date and
   year, overview, poster, and a show's seasons) is fetched again only

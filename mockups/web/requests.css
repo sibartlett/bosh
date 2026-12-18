@@ -1,5 +1,5 @@
-/* Requests through Radarr and Sonarr, and Discover (requests.js;
-   DESIGN.md → Requests and Discover). */
+/* Requests through Radarr and Sonarr, and Requests' rows of titles that
+   aren't here (requests.js; DESIGN.md → Requests). */
 
 .rq-icon {
   width: 18px;
@@ -243,6 +243,18 @@
 }
 .movie-shelf .poster-row .rq-card .entry::after {
   display: none;
+}
+/* In a row, Request keeps to the foot of the card, so a title on two lines
+   doesn't push its pill below its neighbors'. */
+.movie-shelf .poster-row .rq-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+}
+.movie-shelf .poster-row .rq-card .entry {
+  flex: 1;
+  align-self: stretch;
 }
 .rq-small {
   display: inline-flex;
@@ -564,6 +576,29 @@
   list-style: none;
   border-top: 1px solid var(--color-line);
 }
+/* Requests' link to All requests when no row of the profile's own heads it:
+   a button, not a line of small text. */
+.rq-all-link {
+  flex: none;
+}
+/* A card that couldn't be got: its warning leads to its line on All requests. */
+a.rq-line.rq-why {
+  text-decoration: none;
+}
+/* A card's state line as tall as Play, so they sit on one line across the row. */
+.rq-yours .rq-card > .rq-line {
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .rq-yours .rq-card > .rq-line {
+    min-height: 44px;
+  }
+}
+a.rq-line.rq-why span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
 .rq-row {
   position: relative;
   display: grid;
@@ -616,6 +651,24 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  /* Room for Request again and Remove on every row, so the state column
+     lines up from group to group. */
+  min-width: 17rem;
+}
+/* Arrived at from a card or the indicator: the line is tinted a moment. */
+.rq-row.rq-arrived {
+  animation: rq-arrived 1.6s ease-out;
+}
+@keyframes rq-arrived {
+  from {
+    background: var(--color-well);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-row.rq-arrived {
+    animation: none;
+    background: var(--color-well);
+  }
 }
 @media (max-width: 860px) {
   .rq-row {
@@ -627,6 +680,7 @@
   }
   .rq-row-actions {
     justify-content: flex-start;
+    min-width: 0;
     margin-left: -12px;
   }
   .rq-row-actions:empty {

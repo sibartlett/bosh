@@ -1,21 +1,29 @@
-// Requests through Radarr and Sonarr, and Discover (phase 7; DESIGN.md →
-// Requests and Discover; specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
-// specs/catalog.md#discover). Loaded after the feature scripts; it adds:
+// Requests through Radarr and Sonarr (phase 7; DESIGN.md → Requests;
+// specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
+// specs/catalog.md#requests-rows). Loaded after the feature scripts; it adds:
 //
 // - the one Request control and its states, on a work's page, a show's
 //   missing seasons, a box set's films that aren't here, a person's other
 //   work, More like this, Search everywhere, and My List;
 // - the page of a title that isn't here (#tmdb/<id>), which becomes the
 //   work's page, with its progress, once it's requested;
-// - Requests (#requests), Discover (#discover), and Settings → Automation.
+// - Requests (#requests): the profile's requests as a row of cards, then rows
+//   of titles that aren't here to request (RQ9, in Discover's place);
+// - All requests (#requests/all, #requests/all/everyone), every request grouped;
+// - and Settings → Automation.
 //
 // The mockup's switches, in the address:
 //   ?rq=off       No Radarr or Sonarr connection: nothing offers Request,
-//                 Discover shows only what's here, Settings has no Automation.
+//                 and Settings has no Automation.
 //   ?rq=radarr    Only Radarr: films can be requested, shows can't.
 //   ?rq=trouble   Radarr can't be reached.
 //   ?rq=empty     Nobody has requested anything yet.
-//   ?discover=thin  Too little for Discover: it leaves the navigation.
+//   ?rq=done      Nothing in progress: Simon's requests are watched or followed.
+//   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
+//   ?lists=thin   Only one of Requests' rows has a line's worth.
+//   ?tmdb=off     No TMDB key: no rows and no titles that aren't here, apart
+//                 from the pages of those already requested; Connections says
+//                 TMDB has no key.
 //
 // Titles that aren't here have TMDB's posters; the mockup stands its stock
 // pictures in for them, lettered with the title. Air and release dates of
@@ -25,7 +33,11 @@
   const esc = escapeText;
   const params = new URLSearchParams(location.search);
   const rqMode = params.get("rq") || "";
-  const thin = params.get("discover") === "thin";
+  // TMDB's lists for Requests' rows: ?lists=none not fetched yet, ?lists=thin only one row long enough.
+  const lists = params.get("lists") || "";
+  // ?tmdb=off: no TMDB key. Settings → Connections (admin.js) holds the key, so adding or
+  // removing one there is seen here too.
+  const tmdbOff = () => (window.boshAdmin?.hasTmdbKey ? !window.boshAdmin.hasTmdbKey() : params.get("tmdb") === "off");
   const isTV = () => document.documentElement.classList.contains("tv");
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -33,7 +45,6 @@
   const P = {
     request: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 8v8 M8 12h8",
     ask: "M12 5v14 M5 12h14",
-    discover: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z",
     requests: "M5 4h14v16H5z M9 9h6 M9 13h6 M9 17h3",
     check: "M5 12.5l4.5 4.5L19 7.5",
     clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7.5V12l3 2",
@@ -136,8 +147,10 @@
   const wantingIds = new Set(["alex", "jamie"]);
   const wanting = () => mock.profile.admin || wantingIds.has(mock.profile.id);
   const mayRequest = () => connected() && wanting();
-  // Titles that aren't here: only with requests on, to a profile that may request and sees everything.
-  const beyond = () => mayRequest() && !limited();
+  // Titles that aren't here: only with requests on, to a profile that may request and sees everything,
+  // and while there's a TMDB key to find them with (?tmdb=off has none).
+  const mayBeyond = () => mayRequest() && !limited();
+  const beyond = () => mayBeyond() && !tmdbOff();
   const me = () => mock.profile.id;
   const nameOf = (id) => (id === me() ? "you" : (sampleProfiles[id] || moreProfiles?.[id])?.name || id);
 
@@ -293,6 +306,83 @@
       "forest.jpg",
       "A cyber-security engineer is recruited by a mysterious anarchist to join a group of hacktivists.",
     ],
+    "tm-blade-runner": [
+      "movie",
+      "Blade Runner 2049",
+      2017,
+      "city.jpg",
+      "A young blade runner's discovery of a long-buried secret leads him to track down a former blade runner who's been missing for thirty years.",
+    ],
+    "tm-sicario": [
+      "movie",
+      "Sicario",
+      2015,
+      "tide.jpg",
+      "An idealistic FBI agent is enlisted by a government task force to aid in the escalating war against drugs at the border.",
+    ],
+    "tm-annihilation": [
+      "movie",
+      "Annihilation",
+      2018,
+      "forest.jpg",
+      "A biologist signs up for a dangerous expedition into a mysterious zone where the laws of nature don't apply.",
+    ],
+    "tm-contact": [
+      "movie",
+      "Contact",
+      1997,
+      "night.jpg",
+      "A radio astronomer receives the first message from another world, and the plans for a machine.",
+    ],
+    // Films coming to cinemas: made up for the mockup, with made-up dates.
+    "tm-paper-moons": [
+      "movie",
+      "Paper Moons",
+      2026,
+      "night.jpg",
+      "Two rival astronomers share a telescope for one winter.",
+      "2026-12-04",
+    ],
+    "tm-glass-harbour": [
+      "movie",
+      "Glass Harbour",
+      2026,
+      "lake.jpg",
+      "A ferry captain finds the town she left has kept her secret.",
+      "2026-12-11",
+    ],
+    "tm-northbound": [
+      "movie",
+      "Northbound",
+      2027,
+      "north.jpg",
+      "A night train, a stolen painting, and nine stops to the border.",
+      "2027-01-08",
+    ],
+    "tm-low-tide": [
+      "movie",
+      "Low Tide",
+      2027,
+      "tide.jpg",
+      "A family returns to the island they swore they'd sold.",
+      "2027-01-22",
+    ],
+    "tm-quiet-hour": [
+      "movie",
+      "The Quiet Hour",
+      2027,
+      "forest.jpg",
+      "A forest ranger hears a radio call from a station closed for forty years.",
+      "2027-02-05",
+    ],
+    "tm-city-of-kites": [
+      "movie",
+      "City of Kites",
+      2027,
+      "city.jpg",
+      "A boy and his grandmother build a kite big enough to carry a letter.",
+      "2027-02-19",
+    ],
   };
   // A show's seasons, as TMDB lists them, for the season choice.
   const seasonsOf = {
@@ -338,7 +428,7 @@
               library: "library",
               by: ["simon"],
               state: "requested",
-              when: "3 days ago",
+              when: "yesterday",
             },
             {
               id: "r4",
@@ -347,7 +437,7 @@
               library: "shows",
               by: ["simon"],
               state: "searching",
-              when: "yesterday",
+              when: "2 days ago",
             },
             {
               id: "r5",
@@ -357,7 +447,7 @@
               state: "failed",
               why: "Radarr found no copy that fits its HD-1080p profile.",
               plain: "No copy turned up in the quality this server takes.",
-              when: "2 days ago",
+              when: "3 days ago",
             },
             {
               id: "r6",
@@ -367,6 +457,8 @@
               state: "available",
               when: "4 days ago",
               done: "yesterday",
+              // Simon has watched it: gone from Yours, still on Everyone's until it goes.
+              watched: ["simon"],
             },
             {
               id: "r7",
@@ -377,11 +469,123 @@
               state: "requested",
               when: "last week",
             },
+            // Following: a show's coming episodes, fetched as each airs.
+            {
+              id: "r8",
+              ref: "show-ted-lasso",
+              what: "Coming episodes",
+              library: "shows",
+              by: ["simon"],
+              state: "requested",
+              when: "last week",
+            },
+            {
+              id: "r9",
+              ref: "film-6821732138",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "5 days ago",
+              done: "4 days ago",
+            },
+            {
+              id: "r10",
+              ref: "film-6793590242",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "6 days ago",
+              done: "5 days ago",
+            },
+            {
+              id: "r11",
+              ref: "film-6808034868",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "last week",
+              done: "6 days ago",
+            },
+            {
+              id: "r12",
+              ref: "film-6791110621",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "last week",
+              done: "last week",
+            },
+            {
+              id: "r13",
+              ref: "film-6825120884",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "2 weeks ago",
+              done: "last week",
+            },
+            {
+              id: "r14",
+              ref: "film-1338530881",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "2 weeks ago",
+              done: "2 weeks ago",
+            },
+            {
+              id: "r15",
+              ref: "film-1886871755",
+              library: "library",
+              by: ["simon"],
+              state: "available",
+              when: "3 weeks ago",
+              done: "2 weeks ago",
+            },
+            {
+              id: "r18",
+              ref: "tm-mockingjay-1",
+              library: "library",
+              by: ["simon"],
+              state: "failed",
+              why: "Radarr's download client removed the download before it finished.",
+              plain: "The copy stopped before it finished.",
+              when: "last week",
+            },
+            // Robin's, made while Robin could request: Robin sees them, and makes no more.
+            {
+              id: "r16",
+              ref: "tm-paddington-2",
+              library: "library",
+              by: ["robin"],
+              state: "downloading",
+              pct: 70,
+              left: "about 10 min",
+              when: "2 weeks ago",
+            },
+            {
+              id: "r17",
+              ref: "film-6779829484",
+              library: "library",
+              by: ["robin"],
+              state: "available",
+              when: "3 weeks ago",
+              done: "2 weeks ago",
+            },
           ],
   };
+  // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
+  if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8"].includes(r.id));
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
   const mine = (r) => r.by.includes(me());
+  // Watched: the profile has watched all it asked for (the film, every episode
+  // of the seasons). The request stays as it was; it only leaves Yours.
+  const watchedBy = (r, who) => (r.watched || []).includes(who);
+  const onYours = (r) => mine(r) && !watchedBy(r, me());
+  // A whole show or its coming episodes: followed, never finished.
+  const follows = (r) =>
+    titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.
   const canRemove = (r) => mine(r) || mock.admin;
   // A show's request that covers season n.
@@ -449,8 +653,9 @@
 
   /* ---------- Asking: what's requested, and where to ---------- */
 
-  let seq = 10;
+  let seq = Math.max(0, ...R.list.map((r) => +r.id.slice(1)));
   function ask(ref, { library, what } = {}) {
+    if (location.hash.startsWith("#requests")) keptOnRows.add(ref);
     const kind = titleOf(ref).kind;
     const libs = targetsFor(kind);
     const lib = library || libs[0]?.id;
@@ -472,7 +677,10 @@
   function again(id) {
     const r = R.list.find((x) => x.id === id);
     if (!r || !canAgain(r)) return;
-    Object.assign(r, { state: "requested", why: "", plain: "" });
+    // Asked again, it's the newest: first in On the way.
+    Object.assign(r, { state: "requested", why: "", plain: "", when: "just now" });
+    R.list.splice(R.list.indexOf(r), 1);
+    R.list.unshift(r);
     if (!r.by.includes(me())) r.by.push(me());
     const many = targetsFor(titleOf(r.ref).kind).length > 1;
     say(`Requested ${titleOf(r.ref).title} again${many ? ` for ${libName(r.library)}` : ""}.`);
@@ -492,7 +700,7 @@
   // and, with more than one library to go to, which.
   let menuSeq = 0;
   // A button that opens the choice, followed by the choice: `button(id)` draws the button.
-  // A title can be met twice on one page (Discover's rows), so each menu has its own id.
+  // A title can be met twice on one page (Requests' rows), so each menu has its own id.
   const withMenu = (ref, opts, button) => {
     const id = `rq-menu-${ref}-${++menuSeq}`;
     return button(id) + choiceMenu(ref, opts, id);
@@ -618,16 +826,17 @@
     return `<span class="cover rq-cover ${cls}"><img src="${t[3]}" alt="" loading="lazy"><span class="rq-letter" aria-hidden="true">${esc(t[1])}</span>${extra}</span>`;
   };
   // A title that isn't here, as a card: its poster, title, year and "Not here", then Request.
-  function notHereCard(ref, part = "") {
+  // `plain` leaves out "Not here" where every card is a title that isn't here (Requests' rows).
+  function notHereCard(ref, part = "", plain = false) {
     const t = T[ref];
     if (!t) return "";
     const r = wantOf(ref);
-    const mark = r ? "" : " · Not here";
+    const mark = r || plain ? "" : " · Not here";
     const progress =
       r?.state === "downloading"
         ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
         : "";
-    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
+    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : plain ? "" : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
   }
 
   /* ---------- The page of a title that isn't here ---------- */
@@ -640,7 +849,7 @@
   };
   function tmdbPage([, ref]) {
     const t = T[ref];
-    if (!t || !beyond()) {
+    if (!t || !mayBeyond() || (!beyond() && !wantOf(ref))) {
       view.className = "library";
       view.innerHTML = emptyState(
         "search",
@@ -656,7 +865,7 @@
     // Once it's requested the work is placed in its library, so the page goes back there.
     const back = r
       ? [`#${r.library}`, libName(r.library)]
-      : [history.length > 1 ? "javascript:history.back()" : "#discover", "Back"];
+      : [history.length > 1 ? "javascript:history.back()" : "#requests", "Back"];
     const facts = [
       `<span class="media-meta">${year}</span>`,
       `<span>${kind === "show" ? `${plural(seasonsOf[ref]?.length || 1, "season")}` : "Film"}</span>`,
@@ -892,62 +1101,166 @@
   let reqView = "mine";
   // The Requests page and its entry: while the profile may request, or has
   // requests it made while it could.
-  const requestsShown = () => mayRequest() || R.list.some(mine);
-  function requestsPage([, sub]) {
-    if (!requestsShown()) {
-      view.className = "library";
-      view.innerHTML = emptyState(
-        "search",
-        "Nothing here",
-        "This page isn’t open to this profile.",
-        '<a class="empty-link" href="#home">Go to Home</a>',
-        "h1",
-      );
-      return;
-    }
-    reqView = mock.admin && sub === "everyone" ? "everyone" : "mine";
-    const shown = R.list.filter((r) => reqView === "everyone" || mine(r));
-    const order = ["failed", "downloading", "importing", "searching", "requested", "available"];
-    const groups = [
-      ["Couldn’t get", shown.filter((r) => r.state === "failed")],
-      [
-        "On the way",
-        shown
-          .filter((r) => ["requested", "searching", "downloading", "importing"].includes(r.state))
-          .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)),
-      ],
-      ["Ready to watch", shown.filter((r) => r.state === "available")],
-    ].filter(([, rows]) => rows.length);
-    const seg = mock.admin
-      ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(mine).length}</small></a><a href="#requests/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
-      : "";
+  // An administrator's page stays while anyone's request does, for Everyone's.
+  const requestsShown = () => mayRequest() || R.list.some(onYours) || (mock.admin && R.list.length > 0);
+  // Any requests for All requests to list: Yours, or for an administrator anyone's.
+  const anyToList = () => R.list.some(onYours) || (mock.admin && R.list.length > 0);
+  const notShown = () => {
+    view.className = "library";
+    view.innerHTML = emptyState(
+      "search",
+      "Nothing here",
+      "This page isn’t open to this profile.",
+      '<a class="empty-link" href="#home">Go to Home</a>',
+      "h1",
+    );
+  };
+  // A failed card, and the indicator, open All requests at the request's line
+  // (#requests/all/<id>, #requests/all/everyone/<id>): why, Request again and Remove are there.
+  function requestsPage([, sub, whose, id]) {
+    if (!requestsShown()) return notShown();
+    if (sub === "everyone") return location.replace("#requests/all/everyone");
+    if (sub === "all") return whose === "everyone" ? allRequestsPage("everyone", id) : allRequestsPage("mine", whose);
+    reqView = "mine";
+    // Your requests, as cards: what needs a decision, what's coming, what's
+    // ready and not yet watched. Following and watched ones stay on All requests.
+    const own = R.list.filter((r) => onYours(r) && (r.state === "failed" || !follows(r)));
+    const yours = [
+      ...own.filter((r) => r.state === "failed"),
+      ...own.filter((r) => r.state !== "failed" && r.state !== "available"),
+      ...own.filter((r) => r.state === "available"),
+    ];
+    const allLink = `<a class="btn secondary small rq-all-link" href="#requests/all">${ic("requests")}All requests</a>`;
+    // With no card to head, the link to All requests sits at the top while there are any.
+    const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${!yours.length && anyToList() ? allLink : ""}</div>`;
     view.className = "library rq-requests btn-set";
-    const head = `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div>${seg}</div>`;
-    if (!groups.length) {
-      view.innerHTML =
-        head +
-        emptyState(
-          P.requests,
-          reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
-          beyond()
-            ? "Request a film or show from its page, from Search, or from Discover."
-            : "Request a missing season from its show’s page.",
-          beyond() ? `<a class="empty-link" href="#discover">Go to Discover</a>` : "",
-        );
+    const mineRow = yours.length
+      ? `<section class="movie-shelf rq-shelf rq-yours"><div class="heading"><h2>Your requests</h2><a href="#requests/all">All requests</a>${shelfControls("Your requests")}</div><div class="poster-row">${yours.map(requestCard).join("")}</div></section>`
+      : "";
+    // Below, for a profile that may request titles that aren't here: rows of them to request.
+    const rows = beyond() ? findRows() : [];
+    const shelves = rows
+      .map(
+        ([name, cards]) =>
+          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+      )
+      .join("");
+    if (!mineRow && !shelves) {
+      view.innerHTML = anyToList()
+        ? // Requests, all followed, watched or another's, and nothing to request: only the way to them.
+          `<div class="library-head"><div class="library-name">${ic("requests", "")}<h1>Requests</h1></div></div>` +
+          emptyState(
+            P.requests,
+            "Nothing on its way",
+            "",
+            '<a class="empty-link" href="#requests/all">All requests</a>',
+          )
+        : head +
+          emptyState(
+            P.requests,
+            "Nothing requested yet",
+            // With no TMDB there's nothing beyond the libraries to search; an administrator is shown where to look.
+            beyond()
+              ? "Search for a film or show to request it."
+              : mayBeyond() && mock.admin
+                ? "Films and shows to request come from TMDB, which needs a key."
+                : targetsFor("show").length
+                  ? "Request a missing season from its show’s page."
+                  : "",
+            beyond()
+              ? `<a class="empty-link" href="#search">Search</a>`
+              : mayBeyond() && mock.admin
+                ? `<a class="empty-link" href="#settings/connections">Go to Connections</a>`
+                : "",
+          );
       return;
     }
     view.innerHTML =
-      head +
-      groups
-        .map(
-          ([label, rows]) =>
-            `<section class="rq-group" aria-labelledby="rq-g-${label.length}"><h2 id="rq-g-${label.length}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
-        )
-        .join("");
+      head + mineRow + (shelves ? `<div class="rq-find" role="region" aria-label="To request">${shelves}</div>` : "");
+    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
+  }
+  // A request as a card on Your requests: its state on the card, a bar while
+  // it's on its way, Play once ready, and a warning that leads to its line.
+  function requestCard(r) {
+    const t = titleOf(r.ref);
+    const s = stateText(r);
+    const href = t.here || `#tmdb/${r.ref}`;
+    const bar =
+      r.state === "downloading"
+        ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
+        : "";
+    const pic = t.poster
+      ? `<span class="cover"><img src="${t.poster}" alt="" loading="lazy">${bar}</span>`
+      : standIn(r.ref, "", bar);
+    const what = t.kind === "show" && r.what ? r.what : "";
+    const head = r.state === "importing" ? s.short : s.head;
+    const control =
+      r.state === "available"
+        ? `<a class="rq-small" href="${href}" aria-label="Play ${esc(t.title)}">${ic("play")}Play</a>`
+        : r.state === "failed"
+          ? `<a class="rq-line is-bad rq-why" href="#requests/all/${r.id}" aria-label="${esc(t.title)}: couldn’t get it. See why">${ic(s.icon)}<span>${esc(head)}</span></a>`
+          : `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
+    return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}" aria-label="${esc(t.title)}, ${t.year}${what ? `, ${esc(what)}` : ""}, ${esc(s.head)}">${pic}<strong>${esc(t.title)}</strong><small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}</small></a>${control}</div>`;
+  }
+  // All requests: every one, grouped, Yours and, for administrators, Everyone's.
+  function allRequestsPage(whose, openRow) {
+    reqView = mock.admin && whose === "everyone" ? "everyone" : "mine";
+    // Newest first in every group: Ready to watch by when each arrived (the
+    // sample's order), the rest by when asked.
+    const shown = R.list.filter((r) => reqView === "everyone" || onYours(r));
+    const groups = [
+      ["failed", "Couldn’t get", shown.filter((r) => r.state === "failed")],
+      ["way", "On the way", shown.filter((r) => r.state !== "failed" && r.state !== "available" && !follows(r))],
+      ["ready", "Ready to watch", shown.filter((r) => r.state === "available" && !follows(r))],
+      ["following", "Following", shown.filter((r) => r.state !== "failed" && follows(r))],
+    ].filter(([, , rows]) => rows.length);
+    const seg = mock.admin
+      ? `<nav class="section-links search-kinds rq-whose" aria-label="Whose requests"><a href="#requests/all"${reqView === "mine" ? ' aria-current="page"' : ""}>Yours<small>${R.list.filter(onYours).length}</small></a><a href="#requests/all/everyone"${reqView === "everyone" ? ' aria-current="page"' : ""}>Everyone’s<small>${R.list.length}</small></a></nav>`
+      : "";
+    view.className = "library rq-requests rq-all-page btn-set";
+    const head = `<a class="back" href="#requests">← Requests</a><div class="library-head"><div class="library-name"><h1>All requests</h1></div>${seg}</div>`;
+    view.innerHTML = groups.length
+      ? head +
+        groups
+          .map(
+            ([key, label, rows]) =>
+              `<section class="rq-group" aria-labelledby="rq-g-${key}"><h2 id="rq-g-${key}">${label} <span class="rq-count">${rows.length}</span></h2><ul class="rq-rows">${rows.map(requestRow).join("")}</ul></section>`,
+          )
+          .join("")
+      : head +
+        emptyState(
+          P.requests,
+          reqView === "everyone" ? "Nobody has requested anything" : "Nothing requested yet",
+          "",
+          '<a class="empty-link" href="#requests">Go to Requests</a>',
+        );
+    // Opened from a card that couldn't be got: its line, in view and focused.
+    // After the page is drawn, as the page's own focus comes first; the
+    // address then drops the request, so going back or redrawing doesn't jump.
+    if (openRow) {
+      const row = view.querySelector(`.rq-row[data-rq-id="${openRow}"]`);
+      history.replaceState(null, "", reqView === "everyone" ? "#requests/all/everyone" : "#requests/all");
+      if (row)
+        setTimeout(() => {
+          row.classList.add("rq-arrived");
+          setTimeout(() => row.classList.remove("rq-arrived"), 1600);
+          row.scrollIntoView({ block: "center" });
+          row.querySelector(".rq-row-title").focus({ preventScroll: true });
+        });
+    }
   }
   function requestRow(r) {
     const t = titleOf(r.ref);
     const s = stateText(r);
+    // On Everyone's, who has watched it: it stays there until it goes, as the household's ledger.
+    const saw = reqView === "everyone" ? r.by.filter((p) => watchedBy(r, p)) : [];
+    if (saw.length)
+      s.sub = [s.sub, r.by.length === 1 ? "Watched" : `Watched by ${saw.map(nameOf).join(" and ")}`]
+        .filter(Boolean)
+        .join(" · ");
+    // Under Ready to watch, "Ready to watch" on every row would repeat the heading: its line says since when.
+    const line = r.state === "available" && !follows(r) && s.sub ? s.sub : s.head;
+    const sub = line === s.sub ? "" : s.sub;
     const href = t.here || `#tmdb/${r.ref}`;
     const pic = t.poster
       ? `<span class="cover rq-thumb"><img src="${t.poster}" alt="" loading="lazy"></span>`
@@ -975,167 +1288,116 @@
     return `<li class="rq-row is-${s.tone}" data-rq-id="${r.id}">
       <a class="rq-row-art" href="${href}" tabindex="-1" aria-hidden="true">${pic}</a>
       <div class="rq-row-main"><a class="rq-row-title" href="${href}">${esc(t.title)} <span class="media-meta">${t.year}</span></a><span class="rq-row-what">${esc(what)}</span>${others}</div>
-      <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(s.head)}</span></p>${bar}${s.sub ? `<p class="rq-row-sub">${esc(s.sub)}</p>` : ""}</div>
+      <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(line)}</span></p>${bar}${sub ? `<p class="rq-row-sub">${esc(sub)}</p>` : ""}</div>
       <div class="rq-row-actions">${actions}</div>
     </li>`;
   }
 
-  /* ---------- Discover ---------- */
+  /* ---------- Requests' rows: titles that aren't here ---------- */
 
-  const filmById = (id) => films.find((f) => f[0] === id);
-  // Whether an item has a card here: a title that isn't here only for a profile that sees them.
-  const hasCard = (item) =>
-    T[item] ? beyond() : item.startsWith("show-") ? shows.some((x) => x.id === item) : !!filmById(item);
-  const card = (item) =>
-    !hasCard(item)
-      ? ""
-      : T[item]
-        ? notHereCard(item)
-        : item.startsWith("show-")
-          ? showEntry(shows.find((x) => x.id === item))
-          : entry(filmById(item));
-  // The rows, in order: what's new everywhere, then what's personal, then
-  // the libraries' own. With requests on, TMDB's lists hold what isn't here.
-  // Discover needs this many rows to be in the navigation.
-  const ENOUGH_ROWS = 3;
-  // The rows; `draw` makes each item's card (by default), or only says whether it has one.
-  function discoverRows(draw = card) {
-    const unwatched = films.filter((f) => formats[f[0]]?.[0] !== "Watched").map((f) => f[0]);
-    const onRows = [
-      [
-        "Trending this week",
-        [
-          "tm-dune-2",
-          "film-6821732138",
-          "tm-andor",
-          "film-1880810604",
-          "tm-oppenheimer",
-          "show-slow-horses",
-          "tm-past-lives",
-          "film-6793590242",
-          "tm-shogun",
-          "tm-knives-out",
-          "film-6808034868",
-        ],
-      ],
-      [
-        "Because you watched Tenet",
-        [
-          "tm-inception",
-          "film-6821732138",
-          "tm-interstellar",
-          "film-1896844187",
-          "tm-arrival",
-          "film-6830390267",
-          "tm-martian",
-          "film-6786409023",
-        ],
-      ],
-      [
-        "Coming soon",
-        [
-          "tm-dune-3",
-          "tm-sunrise",
-          "show-stick",
-          "tm-the-bear",
-          "film-6779829484",
-          "film-6791110621",
-          "show-ted-lasso",
-        ],
-      ],
-      // The libraries' own rows hold only what's here.
-      ["Highly rated, not seen yet", ["show-silo", ...unwatched.slice(0, 9)]],
-      [
-        "Popular",
-        [
-          "film-6808370288",
-          "tm-bad-sisters",
-          "film-6807575287",
-          "tm-knives-out",
-          "film-6801608783",
-          "show-dark-matter",
-          "tm-the-bear",
-          "film-6805025142",
-        ],
-      ],
-      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
-      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
-      [
-        "From Albion One",
-        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
-      ],
-    ];
-    const offRows = [
-      [
-        "Because you watched Tenet",
-        [
-          "film-6821732138",
-          "film-1896844187",
-          "film-6830390267",
-          "film-6786409023",
-          "film-1880810604",
-          "film-6788867495",
-        ],
-      ],
-      ["Highly rated, not seen yet", unwatched.slice(0, 10)],
-      ["Coming soon", ["show-stick", "show-ted-lasso"]], // new episodes of followed shows: too few, left out
-      ["Thrillers", films.filter((f) => f[3] === "Thriller").map((f) => f[0])],
-      ["Kids & Family", films.filter((f) => f[3] === "Kids & Family").map((f) => f[0])],
-      [
-        "From Albion One",
-        ["show-slow-horses", "show-shrinking", "show-dark-matter", "show-silo", "show-last-seen", "show-widows-bay"],
-      ],
-      ["Trending this week", ["film-6821732138", "film-1880810604", "film-6793590242"]], // TMDB's list cut to what's here: often nearly empty
-    ];
-    const rows = (beyond() ? onRows : offRows)
-      .map(([name, items]) => [name, items.map(draw).filter(Boolean)])
-      // A row with fewer than fill one line (6) is left out.
-      .filter(([, cards]) => cards.length >= 6);
-    return thin ? rows.slice(0, 2) : rows;
-  }
-  const discoverShown = () => discoverRows(hasCard).length >= ENOUGH_ROWS;
-  function discoverPage() {
-    const rows = discoverRows();
-    view.className = "library rq-discover";
-    const head = `<div class="library-head"><div class="library-name">${ic("discover", "")}<h1>Discover</h1></div></div>`;
-    if (rows.length < ENOUGH_ROWS) {
-      view.innerHTML =
-        head +
-        emptyState(
-          "movie",
-          "Not enough to discover yet",
-          "Discover fills in as the libraries grow.",
-          '<a class="empty-link" href="#home">Go to Home</a>',
-        );
-      return;
-    }
-    view.innerHTML =
-      head +
-      rows
-        .map(
-          ([name, cards]) =>
-            `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
-        )
-        .join("");
-    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
+  // TMDB's lists, fetched once a day for the server (specs/catalog.md#requests-rows),
+  // and TMDB's recommendations for what the profile requested lately.
+  const LISTS = {
+    trending: [
+      "tm-dune-2",
+      "tm-oppenheimer",
+      "tm-shogun",
+      "tm-knives-out",
+      "tm-bad-sisters",
+      "tm-interstellar",
+      "tm-mr-robot",
+      "tm-inception",
+      "tm-silver-linings",
+    ],
+    popular: [
+      "tm-oppenheimer",
+      "tm-shogun",
+      "tm-paddington-2",
+      "tm-martian",
+      "tm-knives-out",
+      "tm-the-bear",
+      "tm-home-alone-3",
+      "tm-silver-linings",
+      "tm-bad-sisters",
+      "tm-sicario",
+    ],
+    cinemas: [
+      "tm-paper-moons",
+      "tm-glass-harbour",
+      "tm-dune-3",
+      "tm-northbound",
+      "tm-low-tide",
+      "tm-quiet-hour",
+      "tm-city-of-kites",
+    ],
+    // From Dune: Part Two and Dune: Part Three, Simon's latest.
+    like: [
+      "tm-arrival",
+      "tm-blade-runner",
+      "tm-annihilation",
+      "tm-sicario",
+      "tm-contact",
+      "tm-catching-fire",
+      "tm-interstellar",
+      "tm-martian",
+    ],
+  };
+  // A row needs this many cards (one line) to show.
+  const LINE = 6;
+  // Titles requested from the rows on this visit keep their card, with its
+  // state, until the page is opened again; then they're only in the list above.
+  const keptOnRows = new Set();
+  addEventListener("hashchange", () => {
+    if (location.hash !== "#requests") keptOnRows.clear();
+  });
+  const outDate = (ref) => (T[ref]?.[5] > today ? `Out ${dateLabel(T[ref][5])}` : "");
+  function findRows() {
+    if (tmdbOff() || lists === "none") return [];
+    const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
+    // Only titles of a kind some library takes requests for: with only Radarr, no shows.
+    const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
+    const named = [
+      ["Trending this week", LISTS.trending],
+      ["Popular", LISTS.popular],
+      ["Coming to cinemas", LISTS.cinemas, outDate],
+      ["More like what you requested", R.list.some(mine) ? LISTS.like : []],
+    ].map(([name, refs, part]) => [name, refs.filter(requestable), part]);
+    // A row with fewer than a line is left out (the mock's ?lists=thin keeps only the first),
+    // before working out what leads: a row not shown pushes nothing down.
+    const kept = named.filter(([, refs]) => refs.length >= LINE);
+    const shown = lists === "thin" ? kept.slice(0, 1) : kept;
+    // Each row leads with its own: a title in the first line of a row above goes to the end.
+    // Coming to cinemas keeps its order, soonest first, though its first line counts below.
+    const led = new Set();
+    return shown.map(([name, refs, part]) => {
+      const order = part ? refs : [...refs.filter((ref) => !led.has(ref)), ...refs.filter((ref) => led.has(ref))];
+      order.slice(0, LINE).forEach((ref) => led.add(ref));
+      return [name, order.map((ref) => notHereCard(ref, part?.(ref) || "", true))];
+    });
   }
 
   /* ---------- The navigation ---------- */
 
-  window.boshDiscoverNav = () =>
-    mock.state === "empty" || !discoverShown()
-      ? ""
-      : `<a href="#discover" data-destination="discover"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.discover}"/></svg><span class="rail-name">Discover</span></a>`;
   window.boshRequestsNav = () =>
     mock.state === "empty" || !requestsShown()
       ? ""
       : `<a href="#requests" data-destination="requests"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.requests}"/></svg><span class="rail-name">Requests</span></a>`;
   paintDestinations();
 
-  extraPages.discover = { title: () => "Discover", active: "discover", render: discoverPage };
-  extraPages.requests = { title: () => "Requests", active: "requests", render: requestsPage };
+  // Discover went in RQ9: its old address opens Requests, where its titles to
+  // request went, for a profile with rows to request; Home for everyone else.
+  extraPages.discover = {
+    title: () => "Home",
+    active: "home",
+    render: () => location.replace(beyond() && findRows().length ? "#requests" : "#home"),
+  };
+  extraPages.requests = {
+    title: (parts) => (parts[1] === "all" ? "All requests" : "Requests"),
+    active: "requests",
+    render: requestsPage,
+  };
   extraPages.tmdb = {
-    title: (parts) => (beyond() && T[parts[1]]?.[1]) || "Nothing here",
+    title: (parts) => ((beyond() || (mayBeyond() && wantOf(parts[1]))) && T[parts[1]]?.[1]) || "Nothing here",
     active: "",
     render: tmdbPage,
   };
@@ -1320,8 +1582,9 @@
     may: (id) => wantingIds.has(id),
     setMay: (id, on) => (on ? wantingIds.add(id) : wantingIds.delete(id)),
     // What needs an administrator (the toolbar's indicator, admin.js).
-    attention: () =>
-      RQ.connections
+    // Other people's requests that couldn't be got, too: Everyone's is only on All requests.
+    attention: () => [
+      ...RQ.connections
         .filter((c) => c.health === "unreachable" || c.health === "refused")
         .map((c) => ({
           kind: "problem",
@@ -1330,6 +1593,16 @@
           sub: `Requests for ${forWhat(c.kind)} wait until it answers`,
           href: `#settings/automation/${c.id}`,
         })),
+      ...R.list
+        .filter((r) => r.state === "failed" && !mine(r))
+        .map((r) => ({
+          kind: "trouble",
+          icon: "alert",
+          text: `Couldn’t get ${esc(titleOf(r.ref).title)}`,
+          sub: `${esc(whoAsked(r))}, ${esc(r.when)}`,
+          href: `#requests/all/everyone/${r.id}`,
+        })),
+    ],
   };
 
   /* ---------- Presses ---------- */
@@ -1342,14 +1615,14 @@
   function spot(el) {
     const card = el.closest(".rq-card");
     if (card) {
+      // Among the cards of the same part of the page: Your requests' cards share the rows' links.
+      const among = card.closest(".rq-yours") ? ".rq-yours .rq-card" : ".rq-card:not(.rq-yours .rq-card)";
       const href = card.querySelector("a.entry").getAttribute("href");
-      const nth = [...view.querySelectorAll(".rq-card")]
+      const nth = [...view.querySelectorAll(among)]
         .filter((c) => c.querySelector(`a.entry[href="${href}"]`))
         .indexOf(card);
       return () => {
-        const found = [...view.querySelectorAll(".rq-card")].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[
-          nth
-        ];
+        const found = [...view.querySelectorAll(among)].filter((c) => c.querySelector(`a.entry[href="${href}"]`))[nth];
         return found && [...found.querySelectorAll(FOCUSABLE)].at(-1);
       };
     }
@@ -1385,14 +1658,23 @@
     return h;
   };
   // Redraw in place: the window's and each poster row's scroll kept, focus where it was.
+  // A request made on Requests' rows joins the list above them: the window
+  // scrolls by as much, so the card pressed stays under the pointer.
   const redraw = (from) => {
     const y = scrollY;
-    const rows = [...view.querySelectorAll(".poster-row")].map((r) => r.scrollLeft);
+    // Each row's sideways scroll by its heading, as Your requests can appear above the rest.
+    const nameOfRow = (r) => r.closest("section")?.querySelector("h2")?.textContent;
+    const rows = new Map([...view.querySelectorAll(".poster-row")].map((r) => [nameOfRow(r), r.scrollLeft]));
     const find = from && spot(from);
+    const card = from?.closest(".rq-find .rq-card");
+    const before = card?.getBoundingClientRect().top;
     route();
     scrollTo(0, y);
-    view.querySelectorAll(".poster-row").forEach((r, i) => (r.scrollLeft = rows[i] || 0));
-    find?.()?.focus({ preventScroll: true });
+    view.querySelectorAll(".poster-row").forEach((r) => (r.scrollLeft = rows.get(nameOfRow(r)) || 0));
+    const found = find?.();
+    const after = card && found?.closest(".rq-card")?.getBoundingClientRect().top;
+    if (after !== undefined && before !== undefined) scrollBy(0, after - before);
+    found?.focus({ preventScroll: true });
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(
@@ -1684,11 +1966,18 @@
     .map(([v, l]) => `<option value="${v}"${(wantOf("tm-dune-2")?.state || "") === v ? " selected" : ""}>${l}</option>`)
     .join("")}</select></label>`;
   const group = addMock(
-    "Requests and Discover (RQ1)",
+    "Requests (RQ1, RQ9)",
     `
-    <a href="${go("", "#discover")}">Discover: here and not here, mixed</a>
-    <a href="${go("rq=off", "#discover")}">Discover with requests off: only what’s here</a>
-    <a href="${go("discover=thin", "#home")}">Too little to discover: not in the navigation</a>
+    <a href="${go("", "#requests")}">Requests: your requests as a row, then titles to request</a>
+    <a href="${go("rq=done", "#requests")}">Requests: nothing in progress, All requests at the top</a>
+    <a href="${go("", "#requests/all")}">All requests: yours (Following, a watched one gone)</a>
+    <a href="${go("rq=empty", "#requests")}">Requests: none yet, only the rows</a>
+    <a href="${go("lists=thin", "#requests")}">Requests: one row long enough</a>
+    <a href="${go("lists=none", "#requests")}">Requests: lists not fetched yet</a>
+    <a href="${go("rq=empty&lists=none", "#requests")}">Requests: none yet, lists not fetched yet</a>
+    <a href="${go("rq=empty&tmdb=off", "#requests")}">Requests: none yet, no TMDB</a>
+    <a href="${go("", "#requests/all/everyone")}">All requests: everyone’s, for administrators, the watched one still there</a>
+    <a href="${go("", "#home")}">Home: Because you watched, Coming soon, Top Unwatched</a>
     <a href="${go("", "#tmdb/tm-dune-2")}">A film that isn’t here, requested and on its way</a>
     <a href="${go("", "#tmdb/tm-arrival")}">A film that isn’t here: Request, choosing a library</a>
     <a href="${go("", "#tmdb/tm-shogun")}">A show that isn’t here: which seasons</a>
@@ -1705,9 +1994,6 @@
     <a href="${go("", "#search/hunger/everywhere")}">Search everywhere: titles that aren’t here</a>
     <a href="${go("", "#search/dune/everywhere")}">Search everywhere with nothing here</a>
     <a href="${go("", "#my-list")}">My List with titles that aren’t here</a>
-    <a href="${go("", "#requests")}">Requests: yours</a>
-    <a href="${go("", "#requests/everyone")}">Requests: everyone’s, for administrators</a>
-    <a href="${go("rq=empty", "#requests")}">Requests: none yet</a>
     <a href="${go("", "#settings/automation")}">Settings → Automation</a>
     <a href="${go("rq=trouble", "#settings/automation")}">Automation: Radarr can’t be reached</a>
     <a href="${go("rq=refused", "#settings/automation")}">Automation: Radarr refused the key</a>
@@ -1715,7 +2001,7 @@
     <a href="${go("", "#settings/automation/radarr")}">Edit Radarr</a>
     <a href="${go("rq=off", "#settings/connections")}">No connection yet: Connections offers the first</a>
     <a href="${go("rq=off", "#settings/automation/new/radarr")}">Adding the first: Radarr</a>
-    <p class="mock-note">Alex may request (only their own requests); Robin and Kids have limits, so they meet nothing that isn’t here.</p>
+    <p class="mock-note">Alex may request (only their own requests); Robin and Kids have limits, so they meet nothing that isn’t here, and Requests has no rows for them.</p>
     <button type="button" data-as="alex">See it as Alex</button>
     <button type="button" data-as="kids">See it as Kids</button>
     <button type="button" data-as="simon">See it as Simon</button>

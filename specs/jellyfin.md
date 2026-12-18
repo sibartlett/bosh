@@ -47,7 +47,7 @@ Contents: [Shape](#shape) · [Reaching it](#reaching-it) · [Signing
 in](#signing-in) · [Quick Connect](#quick-connect) · [Profiles and
 users](#profiles-and-users) · [Profiles on the sign-in
 screen](#profiles-on-the-sign-in-screen) · [Ids](#ids) · [What maps to
-what](#what-maps-to-what) · [Shows](#shows) · [Playing](#playing) · [Live TV](#live-tv) ·
+what](#what-maps-to-what) · [Shows](#shows) · [Home's rows](#homes-rows) · [Playing](#playing) · [Live TV](#live-tv) ·
 [Watch state](#watch-state) · [Sessions and remote
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
 [Collections, playlists and editing](#collections-playlists-and-editing) ·
@@ -298,7 +298,8 @@ to pick. The server can list profiles there, Plex-style:
 | My List | Favorites (`IsFavorite`) |
 | Rating (1 to 10) | `UserData.Likes`: a like is 10, a dislike 2; a rating from the web client reads as a like at 7 and above |
 | Continue Watching, Next Up | `/UserItems/Resume`, `/Shows/NextUp` |
-| The calendar's coming episodes | `/Shows/Upcoming` ([automation.md](automation.md#the-calendar)) |
+| Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
+| Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
 | A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
@@ -375,8 +376,35 @@ same limits as the server's own API: an episode is seen where its show is.
   has. Marking a file of two episodes marks both. A show's counts are
   the catalog's (`catalog::show_counts`), a double episode's file once.
 - **Not yet**: missing episodes shown among the others (Jellyfin's
-  `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with the
-  calendar), and a show taken off Continue Watching leaving Next up.
+  `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with
+  Coming soon, [Home's rows](#homes-rows)), and a show taken off
+  Continue Watching leaving Next up.
+
+## Home's rows
+
+Jellyfin apps draw their own home screens from fixed sections (Continue
+Watching, Next Up, Latest in each library), not from the server's rows,
+so Home's rows ([catalog.md](catalog.md#home-and-rows)) reach them where
+Jellyfin has a place for each. Works only: a title that isn't here, a
+Requests row or a request never does ([Not offered](#not-offered)).
+Replaced in RQ9, to be built.
+
+- **Because you watched**: `/Movies/Recommendations` (jellyfin-web's
+  Suggestions tab) answers it as one category, `RecommendationType`
+  `SimilarToRecentlyPlayed`, its `BaselineItemName` the title it's from
+  and its `Items` the row's works the profile may see, movies and shows
+  as the row holds them (`ParentId` narrows them to a library,
+  `ItemLimit` caps them); none when the row has none. Jellyfin's other
+  categories (Has director from recently played and the like) aren't
+  answered.
+- **Coming soon**: `/Shows/Upcoming` answers its episodes, soonest
+  first, by the same rule (followed shows, today to 90 days by the
+  server's time zone), `ParentId` a library, `StartIndex` and `Limit`
+  paging them, each with `PremiereDate` and `LocationType` `Virtual`
+  until it's here. The calendar's other coming episodes join it when
+  the calendar is built.
+- **Top Unwatched** is a collection, a `BoxSet` in the Collections view
+  as every collection is, wherever administrators put it on Home.
 
 ## Browsing
 
@@ -1477,7 +1505,7 @@ join the other's.
 - Jellyfin's grouping of libraries into views.
 - Titles that aren't here, and requests
   ([automation.md](automation.md#titles-that-arent-here)): no TMDB
-  reference, Discover row or request reaches Jellyfin's apps, which have
+  reference, Requests row or request reaches Jellyfin's apps, which have
   nothing to show them with. A work with no copy here (wanted, or asked
   for) isn't listed either, apart from a show's missing and to-air
   episodes, given only with `IsMissing=true` ([Shows](#shows)); Similar

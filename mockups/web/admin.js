@@ -104,7 +104,12 @@
     // Settings → Server: what setup's Your server step asks, and can skip.
     server: { language: "English", country: "United States", history: "1 year", refetch: [], saved: {} },
     // Settings → Connections: TMDB's key is built into this copy, the owner's own, or missing.
-    tmdb: { key: "built-in", last: "", checked: "2026-11-24T06:00", saved: false },
+    tmdb: {
+      key: new URLSearchParams(location.search).get("tmdb") === "off" ? "none" : "built-in",
+      last: "",
+      checked: "2026-11-24T06:00",
+      saved: false,
+    },
     // Background work: the first build (seek previews alone), quiet hours (Settings →
     // Server), kinds off per library, what was removed, and Tenet's 1080p copy's
     // previews. How the work is going is Activity → Tasks's (activity.js).
@@ -348,6 +353,8 @@
     return found;
   }
   window.boshAdmin = {
+    // Whether the server has a TMDB key (Connections): Requests' rows and titles that aren't here need one.
+    hasTmdbKey: () => S.tmdb.key !== "none",
     // Quiet hours as Settings → Server has them, for Activity → Tasks.
     quietHours: () => ({ from: qFrom(), to: qTo(), learned: S.bg.hours === "learned" }),
     candidateList,
@@ -460,7 +467,8 @@
     items.push(...(window.boshMovingIn?.attention() || []));
     // Forwarded requests from a proxy not on the list, for the owner (proxies.js).
     items.push(...(window.boshProxies?.attention() || []));
-    // A Radarr or Sonarr connection that can't be reached (requests.js).
+    // A Radarr or Sonarr connection that can't be reached, and other people's
+    // requests that couldn't be got (requests.js).
     items.push(...(window.boshRequests?.attention() || []));
     return items;
   }
@@ -2916,8 +2924,10 @@
   };
   group.querySelector("#mock-tmdb-key").onchange = (e) => {
     Object.assign(S.tmdb, { key: e.target.value, last: e.target.value === "yours" ? "7c1e" : "", saved: false });
-    if (location.hash.startsWith("#settings")) route();
+    // Requests' rows and titles that aren't here need a key too (requests.js), so every page is drawn again.
+    route();
   };
+  group.querySelector("#mock-tmdb-key").value = S.tmdb.key;
   const bgRedraw = () => {
     if (location.hash.startsWith("#settings/libraries") || location.hash.startsWith("#title/")) route();
   };

@@ -432,8 +432,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
   sticky, `sunken`. The logo; Home; My List; Downloads and Live TV where
-  the profile has them ([Downloads](#downloads)); Discover and Requests
-  where they show ([Requests and Discover](#requests-and-discover));
+  the profile has them ([Downloads](#downloads)); Requests where it
+  shows ([Requests](#requests));
   Libraries, listing the profile's libraries and Playlists; at the foot
   Activity, for
   administrators, then Settings, each marked like the rest when current
@@ -503,12 +503,12 @@ and balance; numbers that change in place (times, counts) are tabular.
   match's work in the libraries, as posters with their part ("With
   Christopher Nolan"), leaving out titles already found by name. A search is kept among
   the recent ones when it's sent or one of its results is opened. Search
-  everywhere follows the results ([Requests and Discover](#requests-and-discover)).
+  everywhere follows the results ([Requests](#requests)).
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   above the safe area. Home, Libraries, My List, Downloads and Live TV have
   equally spaced icons and labels. Libraries opens a sheet with the
-  profile's libraries and Playlists (Discover and Requests at its head,
-  above a hairline, where they show), and stays highlighted within those
+  profile's libraries and Playlists (Requests at its head, above a
+  hairline, where it shows), and stays highlighted within those
   pages. Live TV appears when the profile has a lineup it can watch, and
   Downloads by the same kind of rule: when this device can keep downloads
   ([Downloads](#downloads)). With all five on a phone narrower than 375px,
@@ -646,7 +646,23 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   library tabs enters the first playable row and Up returns to the selected tab,
   by way of the row's own link (All, View collection) from the card under it.
 - Home opens with **Continue Watching** with Undo, then recent arrivals,
-  **My List**, and the rows administrators pin. Empty rows are left out.
+  **Because you watched** and **Coming soon** (RQ9, below), **My List**,
+  and the rows administrators pin, Top Unwatched among them. Empty rows
+  are left out.
+- **Because you watched Primetime** (RQ9) is a shelf of the library's own
+  poster cards, works here only, with no "All" link: it's a choice made
+  for the person, not a list to open. **Coming soon** (RQ9) is a row of
+  episode cards in Continue Watching's 16:9 shape: the still (the show's
+  backdrop when the episode has none yet), the show's name, the code and
+  title ("S6 E7 · Old Ghosts"), and when it airs in the line Continue
+  Watching gives to time left ("Airs today", "Airs tomorrow", "Airs
+  Friday", "Airs December 3", as a season's episodes to come say it:
+  airs, not arrives, which on a server with requests reads as a copy
+  landing; RQ9 changes the season's words to match), in `muted` with no play mark,
+  since nothing plays yet; a card opens its season. No × and no menu:
+  following is changed from the show's More. One card shows on its own
+  (no arrows). The mock's Home has both
+  (`#home`; `?fresh` has no Because you watched).
   Home's `h1` is for screen readers. Shelf posters reserve one caption
   block for up to two title lines and two lines of facts. Continue
   Watching reserves two title lines, one episode or year line and one
@@ -808,7 +824,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   progress, the bar and "“Missiles” · 14 min left"; not started, or its
   next episode not begun, the episode and its length, "“Circus” · 44 min",
   with no bar. Only when there's nothing next does a line sit after the
-  playback line instead: "You're caught up. S2 E5, “Go Time!”, arrives
+  playback line instead: "You're caught up. S2 E5, “Go Time!”, airs
   tomorrow." or "You've watched every episode." On a TV, a show part
   way through an episode gets From the start after Play, as a film does.
   A show's facts keep **Watched** ("27 of 36 episodes") in every
@@ -1127,7 +1143,7 @@ person's work in this house, the posters leading:
   job in the facts line is in the choice.
 - Nobody by that name: "Nobody by that name here", with a link to
   Search. Their works outside the libraries come with requests
-  ([Requests and Discover](#requests-and-discover)).
+  ([Requests](#requests)).
 - Phones: the photo at 96px, the name at `heading`, the biography and
   the jobs across the width, the posters two up as in a library (not a
   shelf). TV: the same page at the TV's sizes.
@@ -1168,7 +1184,7 @@ The row's states:
 |---|---|---|---|
 | Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
 | Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
-| To come | Grayed, not a button | "Nov 25, 2026 · Arrives tomorrow" in `accent` | None |
+| To come | Grayed, not a button | "Nov 25, 2026 · Airs tomorrow" in `accent` | None |
 | Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
 | Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
 
@@ -1508,7 +1524,7 @@ foot and "Arrange the rows on Movies’ home" at Recommended's. A page at
 `heading` size with what it means ("The same for everyone, in this order.
 A row shows its first 30 titles that the person looking may watch, and a
 row left empty for someone isn’t shown to them."), then the list:
-Continue Watching, My List and Live TV now first, on `well` with a lock,
+Continue Watching, Because you watched, Coming soon, My List and Live TV now first, on `well` with a lock,
 "Each person’s own" (the lede says once that these rows follow them); then each collection's row with its
 cover, its name as it shows on Home ("Recently Added in Movies" for a
 built-in one untouched), its library and kind, Move up, Move down and
@@ -1853,21 +1869,27 @@ set with none answers **Nothing here** at its address.
 - **TV**: the page at the TV's sizes, Play first with focus; the films
   not here aren't focusable; no Edit, and the Hidden shelf isn't drawn.
 
-### Requests and Discover
+### Requests
 
 Asking for a film or show that isn't here, following it until it's ready,
-and Discover's rows, here and not here mixed
+and, under the profile's requests, rows of titles that aren't here to
+request
 ([automation.md](specs/automation.md#phase-7-requests-through-radarr-and-sonarr),
-[catalog.md](specs/catalog.md#discover)). Designed in RQ1, built in phase 7;
-no approvals, which come in phase 8. Script `requests.js`, styles
-`requests.css`. The mock's **Requests and Discover (RQ1)** group links every
-state below, sets Dune: Part Two's request to each state, and has See it as
-Alex (may request, sees only their own requests), Kids (limited) and Simon.
-`?rq=off` is a server with no Radarr or Sonarr, `?rq=radarr` one with only
-Radarr, `?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one
-with no requests; `?discover=thin` a library too small for Discover. Posters
-of titles that aren't here are the mockup's stock pictures, lettered with
-the title.
+[catalog.md](specs/catalog.md#requests-rows)). Designed in RQ1, built in
+phase 7; Discover, designed in RQ1 and built in RQ6, was split in RQ9:
+its rows of titles that aren't here became Requests' rows, its rows of
+what's here Home's Because you watched and Coming soon
+([Shelf and grid](#shelf-and-grid)), and the rest went. No approvals,
+which come in phase 8. Script `requests.js`, styles `requests.css`. The
+mock's **Requests (RQ1, RQ9)** group links every state below, sets Dune:
+Part Two's request to each state, and has See it as Alex (may request,
+sees only their own requests), Kids (limited) and Simon. `?rq=off` is a
+server with no Radarr or Sonarr, `?rq=radarr` one with only Radarr,
+`?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one with no
+requests; `?lists=none` TMDB's lists not fetched yet, `?lists=thin` only
+one row with a line's worth, `?tmdb=off` no TMDB connection. Posters of
+titles that aren't here are the mockup's stock pictures, lettered with
+the title; Coming to cinemas' films and their dates are made up.
 
 Who meets what: requesting needs a Radarr or Sonarr connection and a profile
 whose Wanting limit lets it request; titles that aren't here are only for a
@@ -1959,7 +1981,7 @@ request sees its Request.
   - *My List* (`#my-list`): a title that isn't here keeps its card, marked
     and with Request, until it arrives and becomes the work.
   - *Search*: [below](#search-everywhere).
-  - *Discover*: [below](#discover).
+  - *Requests' rows*: [below](#requests).
   Plain posters mean here; "Not here" and Request mark the rest. Cards
   that aren't here open the title's page, never a library's.
 - **Search everywhere** (`#search/hunger`, `#search/hunger/everywhere`,
@@ -1971,18 +1993,57 @@ request sees its Request.
   count line reads "None here · 2 elsewhere", and with nothing elsewhere
   either, one line says so. With no match here, the empty state leads
   with **Search everywhere** (primary) and Edit search follows. Only for a profile that sees titles that aren't here.
-- **Requests** (`#requests`, `#requests/everyone`, `?rq=empty`): the page
-  icon and title, then, for administrators, a segmented **Yours ·
-  Everyone's** with counts. Three groups, each a `subheading` with its
-  count: Couldn't get, On the way, Ready to watch. A row is a 56px poster,
+- **Requests** (`#requests`, `?rq=done`, `?rq=empty`): the page icon and
+  title, then (RQ9) **Your requests**, the profile's own as one row of
+  cards in the shape of the rows to request under it, its heading's
+  **All requests** link as Home's "All of My List". Couldn't get first,
+  then on the way, then ready and not yet watched; Following and watched
+  requests stay off it, though a Following one that couldn't be got is on it. Each card's state sits at its foot: a 4px bar
+  in `spring` along the poster's foot and "On its way · 42%" while it
+  comes, "Requested" or "Looking for a copy" (`clock`, `search`), a
+  small outlined **Play** once ready, and "Couldn't get it" in `danger`
+  with `alert`, underlined, which opens All requests at its line
+  (`#requests/all/<id>`): the line in view, focused, tinted `well` for a
+  moment (held still under reduced motion). The state line is as tall as
+  Play, so a row's states sit on one line. Then the rows to request (below). With
+  nothing in progress (`?rq=done`) the row goes, the page opens on
+  Trending this week, and a small secondary **All requests** button
+  (the page's icon and words) sits at the right of the head while
+  there are any requests to list. A member who may not request (in the
+  mockup, Robin) sees the row and its link only; with nothing on it,
+  "Nothing on its way" and **All requests**. Empty, with no rows under
+  it either: "Nothing requested yet", "Search for a film or show to
+  request it." and **Search**; with no TMDB connection
+  (`?rq=empty&tmdb=off`), an administrator gets "Films and shows to
+  request come from TMDB, which needs a key." and Go to Connections, a
+  member the line about missing seasons (none with no Sonarr). RQ1 and
+  RQ7 led to Discover. A profile that may not request gets Nothing here,
+  unless it has requests it made while it could: the page and its entry
+  stay while it does.
+- **All requests** (`#requests/all`, `#requests/all/everyone`; RQ9, what
+  Requests held before): "← Requests", the title "All requests" (no
+  icon: it's a page under Requests, which stays highlighted in the
+  navigation), then, for administrators, a segmented **Yours ·
+  Everyone's** with counts. Groups, each a `subheading` with its count:
+  Couldn't get, On the way, Ready to watch and Following, a whole show
+  or its coming episodes; each newest first, every request shown. A
+  request the profile has watched leaves Yours (in the mockup, Project
+  Hail Mary); on Everyone's it stays, its line ending "· Watched"
+  ("Watched by you" when more than one asked). A row is a 56px poster,
   the title and year, what and where ("Season 2 · For TV Shows"), who and
   when ("Requested by Simon and you, 2 hours ago"), the state with its
-  bar, and the actions (Play once ready, Request again when it failed,
-  Remove). The whole row opens the title; on touch screens its buttons
-  are 44px. Remove is immediate, announced, with no confirmation: asking
-  again undoes it. Under 860px the row stacks: poster and words, then the
-  state, then the actions. Empty: "Nothing requested yet" (Everyone's:
-  "Nobody has requested anything"), with Go to Discover (Go to Search while Discover isn't in the navigation). A profile that may not request gets Nothing here, unless it has requests it made while it could: the page and its entry stay while it does.
+  bar (under Ready to watch, only since when, "Since 4 days ago", as the
+  heading says the rest), and the actions (Play once ready, Request again
+  when it failed, Remove), in a column wide enough for Request again and
+  Remove so the states line up from group to group. The whole row opens
+  the title; on touch screens its buttons are 44px. Remove is immediate,
+  announced, with no confirmation: asking again undoes it. Under 860px
+  the row stacks: poster and words, then the state, then the actions.
+  Empty: "Nothing requested yet" (Everyone's:
+  "Nobody has requested anything") and Go to Requests. Other people's
+  requests that couldn't be got are in [the administrator's
+  indicator](#the-administrators-indicator), "Couldn't get Past Lives"
+  (`alert`) with who asked and when, opening Everyone's at its line.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":
@@ -2036,29 +2097,43 @@ request sees its Request.
     **Radarr and Sonarr** section, "Let people request films and shows
     that aren't here.", with Add Radarr and Add Sonarr; once one exists it
     links to Automation instead.
-- **Discover** (`#discover`, `?rq=off#discover`, `?discover=thin`): the
-  page icon and title, no lede and no hero, then rows as Home's shelves:
-  Trending this week, Because you watched Tenet, Coming soon, Highly
-  rated, not seen yet, Popular, two genres (Thrillers, Kids & Family), a
-  network (From Albion One) and a studio's films (From A24, where the
-  libraries have enough). TMDB's rows (Trending, Because you watched,
-  Coming soon's films, Popular) mix titles here and not here in TMDB's
-  order; Highly rated and the genre, network and studio rows are the
-  libraries' own, so hold only what's here. The ones here are the
-  library's own cards (progress, badges), the rest are marked as above.
-  With requests off, or for a profile that doesn't see titles that aren't
-  here, the rows hold only what's here, the libraries' rows lead and
-  Trending and Popular, cut to what's here, come last. A row needs six
-  cards to show (Coming soon's few followed shows often don't). With
-  fewer than three rows Discover leaves the navigation, and its address
-  answers "Not enough to discover yet", with Go to Home. It sits beside
-  each library's Recommended, which stays the library's own.
-- **In the navigation**: Discover and Requests after Live TV, compass and
-  list icons; on phones, at the head of the Libraries sheet, which stays
-  highlighted on their pages ([The shell](#the-shell)).
+- **Requests' rows** (`#requests`, `?rq=empty#requests`,
+  `?lists=thin#requests`, `?lists=none#requests`; RQ9), under Your
+  requests, for a profile that may request titles that aren't here:
+  Trending this week, Popular, Coming to cinemas and More like what you
+  requested, as Home's shelves (a `subheading`, the arrows, a row that
+  scrolls), with no "All" link. Every card is a title that isn't here,
+  the "not here" card above with Request but without its "Not here",
+  which every card on the page would repeat: the poster, the title and
+  the year, or, on Coming to cinemas, the year and the date it's out
+  ("2026 · Out December 4"). Request keeps to the card's foot, so a
+  title on two lines doesn't push its pill below its neighbors'. The
+  page's own stay at the top: Your requests first, as they need a
+  decision or a look, then the rows. No heading over the rows and no lede:
+  each row's title says what it is, and the rows are a region named "To
+  request" for screen readers.
+  A title requested from a row keeps its card, its Request turned to
+  the state, until the page is opened again; the request joins Your requests
+  above at once (the row appearing if it wasn't there, and the page
+  scrolling by as much, so the card stays under the pointer). Only titles of a kind a library takes requests
+  for: with only Radarr (`?rq=radarr#requests`) the rows hold no shows. With
+  nothing in progress the page leads with the rows; with a short day only the rows with six cards show
+  (`?lists=thin`); with none (lists not fetched yet, `?lists=none`) the
+  page is Your requests alone, or its empty state. Never for a limited profile or one that may not request: as Alex,
+  Requests has rows; as Kids, no Requests at all.
+- **Discover** (built in RQ6) goes: its page, its compass in the
+  sidebar and its place at the head of the phones' Libraries sheet;
+  `#discover` opens Requests for a profile with rows to request, else
+  Home. Genre, network and studio rows are an
+  administrator's smart collections, put on Home like any other.
+- **In the navigation**: Requests after Live TV, the list icon; on
+  phones, at the head of the Libraries sheet, which stays highlighted on
+  its pages ([The shell](#the-shell)). Shown while the profile may
+  request or has requests, as before.
 - **TV**: the same pages at the TV's sizes. Request, Request season and
   each card's Request are reached by the arrows (a card's from its
-  poster, down); the choice opens as a centered panel, its radios moving
+  poster, down; on Requests, Down from the last request's row enters the
+  first row of titles); the choice opens as a centered panel, its radios moving
   with up and down; Requests' row actions sit to the right of the state.
 
 ### Buttons
@@ -5425,7 +5500,8 @@ a provider, a recording rule) changes nothing until its Save
 
 A drawn alert icon with a count in the top bar, for administrators only,
 when something needs them: offline locations, copies waiting for a match,
-files with problems. It opens a list linking to each. Nothing shows when
+files with problems, and (RQ9) other people's requests that couldn't
+be got, which open All requests' Everyone's. It opens a list linking to each. Nothing shows when
 there's nothing to do. An item only the owner can act on (a proxy to
 trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
 
@@ -5771,12 +5847,9 @@ What the mockup uses, and the rules for the client:
   (`?wide=columns`).
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.
-- **Requests and Discover** ([Requests and Discover](#requests-and-discover)),
-  each drawn as recommended:
-  - *Discover beside Recommended*: Discover is the whole server's, across
-    libraries and beyond them; a library's Recommended stays its own
-    (recommended), rather than Discover replacing it.
-  - *On phones*, Discover and Requests at the head of the Libraries sheet
+- **Requests** ([Requests](#requests)), RQ1's, each drawn as recommended
+  (Discover's own went with it in RQ9):
+  - *On phones*, Requests at the head of the Libraries sheet
     (recommended), rather than a sixth item in the bottom bar, which would
     crowd it to 11px labels on every phone.
   - *"On its way"* for downloading (recommended), so it isn't taken for
@@ -5787,9 +5860,7 @@ What the mockup uses, and the rules for the client:
   - *The not-here page* leads with the poster over a blur of itself
     (recommended), as a work without a backdrop does; TMDB's backdrop
     would mean fetching another picture per title.
-  - *Discover has no hero* and leads with Trending (recommended); a hero
-    would push the rows down for one title.
-  - *Requests grouped* Couldn't get, On the way, Ready to watch
+  - *Requests grouped* Couldn't get, On the way, Ready to watch (and Following from RQ9)
     (recommended), what needs a decision first; not one list by date.
   - *Automation in Media* (recommended), beside Libraries and Live TV,
     since it fills the libraries; [web.md](specs/web.md#administration) had it in
@@ -5801,5 +5872,66 @@ What the mockup uses, and the rules for the client:
     More like this would cost a call per title opened; they could follow.
   - *Failed, in words for the watcher*: Radarr's or Sonarr's own words only
     for administrators (recommended), a plain line for everyone else.
-  - *A filter on Discover* (Everything, Here, To request) isn't drawn:
-    worth adding if the rows feel too mixed (recommended: not yet).
+- **Discover split** (RQ9; [Requests](#requests), [Shelf and grid](#shelf-and-grid)),
+  each drawn as recommended:
+  - *Requested titles leave the rows*: a title with a request, anyone's,
+    isn't offered again, as it's in the list above or on its way; one
+    requested from a row keeps its card with its state until the page is
+    opened again (recommended), rather than vanishing under the pointer
+    or every row showing states.
+  - *No heading over the rows*: a section's space after the last
+    group's closing line, and each row's own title (recommended); a
+    "To request" heading or a hairline of its own doubled the line the
+    groups already end with.
+  - *No "Not here" on Requests' rows* (recommended, from the
+    critique): every card there is one, so it only repeated the page;
+    Coming to cinemas shows the date it's out instead ("2026 · Out
+    December 4"). "Not here" stays where here and not here mix.
+  - *Coming soon as episode cards*, Continue Watching's 16:9 shape with
+    when it airs (recommended), rather than show posters, which can't
+    say which episode or when.
+  - *Because you watched and Coming soon are each person's own*, fixed
+    after Continue Watching and before My List and locked on Arrange
+    Home's rows (recommended), rather than rows administrators place.
+  - *No least count on Home's new rows*: a single Coming soon card
+    shows (recommended), as Home's rows do; Discover's six-card floor
+    would hide the one show airing tomorrow.
+  - *Top Unwatched on servers from before*: put on Home once, after
+    Recently Added (recommended), rather than only on new libraries.
+  - *Requests stays in the Libraries sheet on phones* (recommended), not
+    the bottom bar, though it's now where titles are found: a sixth
+    item crowds the labels.
+  - *The empty state leads to Search* (recommended); its rows, when
+    there are any, stand in for it.
+  - *`#discover` opens Requests* for a profile with rows to request,
+    where Discover's titles to request went, else Home (recommended);
+    Home for everyone is the other choice.
+  - *The job becomes `tmdb.lists`* (recommended), as it fetches only
+    TMDB's lists now; keeping `discover.lists` spares a rename.
+  - *The failed card opens All requests at its line* (recommended):
+    why, Request again and Remove are there, with the household's other
+    failures; the title's own page would show only its state, and a
+    film that's here has no place for why.
+  - *Your requests in card shape*, the rows' own (recommended), so the
+    page reads as one set of shelves; the full list's rows are for
+    reading states side by side, on All requests.
+  - *All requests has no icon* and a back link (recommended): it's a
+    page under Requests, as a collection is under its library.
+  - *The All requests button only when the row is gone* (recommended):
+    with the row there, its heading's link is enough; two links to one
+    page would be noise.
+  - *Your requests' order*: couldn't get, on the way, then ready
+    (as asked, recommended); ready before on the way, the one card a
+    watcher can act on now, is the other choice (from the critique).
+  - *Other people's failures in the indicator* (recommended), since
+    Everyone's is a page further in; a red count on Requests'
+    navigation entry is the other choice.
+  - *Watched requests stay on Everyone's* until they go, marked
+    "Watched" (recommended): it's the household's record of what was
+    asked for; leaving them out would hide who asked for what.
+  - *Following after Ready to watch* (recommended), last, as it's
+    standing rather than news; a failed one stays in Couldn't get, which
+    needs a decision.
+  - *Newest first in every group* (recommended), On the way included,
+    rather than by how near each is; Ready to watch by when each
+    arrived.

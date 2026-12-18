@@ -187,7 +187,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Navigation**: Home, My List, Downloads (where this device keeps them:
   [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
-  group; administrators too, who set it up from Settings → Live TV), Discover (after My List and Live TV, where they show, once it has enough to show: [catalog.md](catalog.md#discover)), Requests (where it may request, from phase 7), and Search; the
+  group; administrators too, who set it up from Settings → Live TV), Requests (after My List and Live TV, where it may request or has requests, from phase 7; Discover stood beside it from RQ6 until RQ9), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
   menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
@@ -202,7 +202,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
   the same list from the bottom bar and is highlighted on library and detail
   pages. Home, My List, Downloads and Live TV are direct destinations;
-  Discover and Requests sit at the head of the Libraries sheet.
+  Requests sits at the head of the Libraries sheet.
   On desk widths the sidebar collapses to its icons using the control by
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
@@ -816,10 +816,19 @@ time left on the end's status.
 - **Rows** as the server composes them
   ([api.md](api.md#screens-the-server-composes)): in
   [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
-  next episodes, Continue Listening, My List, Live TV now, then the
-  administrators' rows), and others the server adds; a row type the web
+  next episodes, Continue Listening, Because you watched, Coming soon,
+  My List, Live TV now, then the administrators' rows, Top Unwatched
+  among them from RQ9), and others the server adds; a row type the web
   client doesn't know is skipped.
-- Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
+- **Because you watched** and **Coming soon** (RQ9, to be built): the
+  first as a shelf of the library's own poster cards, titled "Because
+  you watched Primetime"; the second as a row of episode cards in Continue
+  Watching's shape (the still, the show, the code and title, and "Airs
+  today", "Airs tomorrow", "Airs Friday" or "Airs December 3"
+  in place of the time left, with no play mark), each opening its
+  season. Neither has a whole list to open
+  ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
+- Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
   started or should know of, in one slim strip, never stacked: a move from
@@ -1608,7 +1617,7 @@ version 1.
   A title that isn't here has a page of its own (title, year, poster and
   overview from TMDB) with Request; a card that isn't here says so, and
   opens it. A downloading request reads "On its way", not to be taken
-  for offline downloads ([DESIGN.md](../DESIGN.md#requests-and-discover)).
+  for offline downloads ([DESIGN.md](../DESIGN.md#requests)).
   Built: on a film's or show's page the button gives way to the request's
   state, with a bar while it downloads, who asked and Remove request; a
   missing season says how many episodes aren't here, with Request season
@@ -1633,21 +1642,72 @@ version 1.
   a member's page and its navigation entry stay while it has requests,
   though it may make no more (Wanting turned off, or no library it sees
   taking them); empty, it says "Nothing requested yet" and leads to
-  Discover while Discover is in the navigation, else to Search; its
+  Discover while Discover is in the navigation, else to Search (from
+  RQ9, to be built: to Search, or to the rows below in its place); its
   requests are read 200 a page, every page, as cards elsewhere show a
   request's state by them;
   it's read again every 15 seconds while one is moving, besides the
-  event stream.
-- **Discover** (with phase 7): rows for finding something to watch, in
-  the libraries and, with requests, beyond them
-  ([catalog.md](catalog.md#discover)); in the navigation only when it has
-  enough to show. It sits beside a library's Recommended, which stays
-  the library's own. Built: the page icon and title, then the server's
-  rows as Home's shelves, the library's own cards for what's here and
-  cards marked "Not here" with Request for the rest; with too little to
-  show, "Not enough to discover yet" and Go to Home. In the sidebar after
-  Live TV, and at the head of the phones' Libraries sheet, which stays
-  highlighted on it.
+  event stream. From RQ9 (to be built in RQ11, the flag in RQ10), the
+  page is in two:
+  - **Requests** (`#requests`) leads with one row, **Your requests**,
+    the profile's own as cards in the shape of the rows below it, each
+    with its state on the card: a bar on the poster and "On its way ·
+    42%" while it comes, Requested or Looking for a copy, Play once
+    ready, and, when it couldn't be got, "Couldn't get it" with the
+    warning mark, which opens All requests at its line (`#requests/all/<id>`; why,
+    Request again and Remove are there, in the words the page already uses;
+    the title's own page would hold only its state). Couldn't get
+    first, then on the way, then ready and not yet watched, each newest
+    first; Following (unless it couldn't be got) and watched requests stay off it. Its heading's
+    link, **All requests**, is Home's "All of My List" link. With none
+    of these the row is left out and the page opens on the rows to
+    request, an **All requests** button (secondary, small) in its head
+    while there are any requests to list (Yours, or anyone's for an
+    administrator). A profile that may not request but has requests
+    sees the row and the link only; with nothing on the row, "Nothing
+    on its way" and All requests. Everyone's isn't on Requests.
+  - **All requests** (`#requests/all`, and Everyone's at
+    `#requests/all/everyone` for administrators; `#requests/everyone`
+    opens it) is the list the page held: "← Requests", then Yours ·
+    Everyone's, the groups, each request's row, and Play, Request again
+    and Remove. It's under Requests in the navigation, which stays
+    highlighted. Four groups: couldn't get, on the way, ready to watch
+    and **Following**, a request for a whole show or its coming
+    episodes, which never finishes; it shows its state as the others do
+    (Requested, "As each one airs", On its way for an episode). Failed,
+    it's in couldn't get with the rest. Every group is newest first
+    (ready to watch by when each arrived, the rest by when asked, a
+    request asked again counting as new) and shows every request.
+  - A **watched** request leaves Yours (the row and All requests): a
+    film once the profile it's Yours for has watched it, seasons once
+    it has watched every episode it asked for. The request itself stays
+    as it was (kept as long, the state on the work's page, Remove);
+    only its place on the profile's own pages changes. On Everyone's it
+    stays until it goes, as the household's record, its line saying so
+    ("Since yesterday · Watched", or "Watched by Alex" when more than
+    one asked). Yours counts what Yours shows; a member's page and its
+    entry stay while Yours has requests, an administrator's while
+    anyone's do.
+  - Administrators learn of other people's requests that couldn't be
+    got from [the indicator](../DESIGN.md#the-administrators-indicator) ("Couldn't
+    get Past Lives", who asked and when), which opens Everyone's at its
+    line.
+- **Rows to request** (RQ9, to be built, in Discover's place): under
+  Your requests, for a profile that may request titles that aren't
+  here, rows of them only, each a card with Request, the year under its
+  title and no "Not here", which every card on the page would repeat:
+  Trending this week, Popular, Coming to cinemas (each card with its
+  date, "Out December 4") and More like what you requested
+  ([catalog.md](catalog.md#requests-rows)), as Home's shelves. With no
+  requests in progress the page leads with the rows,
+  with no empty state; with neither, "Nothing requested yet" and
+  Search, or, with no TMDB connection, an administrator's Go to
+  Connections and a member's line about missing seasons. A title
+  requested from a row keeps its card, with its state, until the page
+  is opened again. Discover (built in RQ6: rows of what's here and not
+  here, in the sidebar after Live TV and at the head of the phones'
+  Libraries sheet) goes; its old address opens Requests for a profile
+  with rows to request, else Home.
 - **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the
