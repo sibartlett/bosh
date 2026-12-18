@@ -72,6 +72,11 @@ try {
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
   for (const [query, guide] of [
+    ["buffering", "troubleshooting/playback"],
+    ["mismatched", "troubleshooting/missing-media"],
+    ["request id", "troubleshooting/logs"],
+    ["Quick Connect", "reference/devices"],
+    ["keyboard shortcuts", "reference/keyboard-shortcuts"],
     ["sidecar", "managing-your-server/https"],
     ["remote access", "managing-your-server/https"],
     ["reverse proxies", "managing-your-server/https"],
@@ -101,6 +106,10 @@ try {
   await page.getByText(/No guides found/).waitFor();
   await input.press("Escape");
   await page.locator("#search-docs:focus").waitFor();
+  await page.click(".sl-menu-button");
+  await page.click('.sidebar a[href="/docs/reference/keyboard-shortcuts/"]');
+  await page.waitForURL("**/docs/reference/keyboard-shortcuts/");
+  await page.locator("main table").first().waitFor();
   await page.click(".sl-menu-button");
   await page.click('.sidebar a[href="/docs/"]');
   await page.waitForURL(origin + "/docs/");

@@ -224,12 +224,13 @@ html:has(.guide-index) h1 {
   color: var(--sl-color-accent);
 }
 @media (min-width: 50rem) {
-  .paths section:nth-child(n + 3) {
+  /* The server guides span both columns between two pairs of shorter lists. */
+  .paths section:nth-child(3) {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
   }
-  .paths section:nth-child(n + 3) h2 {
+  .paths section:nth-child(3) h2 {
     grid-column: 1 / -1;
   }
   body:has(.guide-index) .sidebar {

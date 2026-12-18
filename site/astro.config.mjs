@@ -30,6 +30,8 @@ export default defineConfig({
           label: "Managing your server",
           items: [{ autogenerate: { directory: "docs/managing-your-server" } }],
         },
+        { label: "Troubleshooting", items: [{ autogenerate: { directory: "docs/troubleshooting" } }] },
+        { label: "Reference", items: [{ autogenerate: { directory: "docs/reference" } }] },
       ],
     }),
   ],

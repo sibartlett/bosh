@@ -13,7 +13,8 @@ mode, **From the start** has its own button.
 
 During playback, tap the screen or move the pointer to show the controls.
 Drag along the timeline to jump to a scene, or use **Back 10 seconds** to
-catch a line you missed.
+catch a line you missed. On a keyboard, press `?` to see the
+[player shortcuts](/docs/reference/keyboard-shortcuts/#movies-and-episodes).
 
 [Try starting _Sintel_ over in the demo](/demo/works/sintel). The movie
 plays in your browser, which also keeps your place.
@@ -41,5 +42,7 @@ For your usual languages, select your profile picture and go to
 If the picture keeps pausing to load, open **Settings → Quality** in the
 player and try a lower resolution. Choose **Automatic** to let Bosh adjust
 as your connection changes.
+
+If the picture still pauses, [check what’s slowing playback down](/docs/troubleshooting/playback/#the-picture-keeps-buffering).
 
 If you’ll be without a connection, [download the movie before you leave](/docs/using-bosh/watch-offline/).
