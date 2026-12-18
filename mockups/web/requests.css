@@ -376,10 +376,10 @@
   overflow: hidden;
 }
 @media (max-width: 680px) {
+  /* The poster stands in the frame, the title under it: beside it, a long title was cut short. */
   .title .film-banner.b-lead.b-lead.rq-banner {
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
-    align-items: end;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     min-height: 0;
     padding: 64px 16px 18px;
@@ -389,14 +389,15 @@
     inset: auto;
     grid-column: 1;
     grid-row: 1;
+    justify-items: center;
   }
   .rq-poster .rq-poster-art {
-    width: 92px;
+    width: 106px;
     border-radius: var(--radius-sm);
   }
   .rq-banner .b-copy {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 1;
+    grid-row: 2;
     width: auto;
     max-width: none;
     margin: 0;
@@ -489,6 +490,32 @@
 }
 .rq-season.is-bad > .rq-icon {
   color: var(--color-danger);
+}
+.rq-season > p :is(progress, .rq-busy) {
+  max-width: 320px;
+  margin-block: 6px 2px;
+}
+.rq-season progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.rq-season progress::-webkit-progress-bar {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.rq-season progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+}
+.rq-season progress::-moz-progress-bar {
+  background: var(--color-primary);
+}
+.rq-season .rq-busy:after {
+  background: var(--color-primary);
 }
 
 /* ---- Search everywhere ---- */
@@ -686,6 +713,25 @@
 .rq-target .rq-target-wait {
   color: var(--color-danger);
 }
+.rq-hook {
+  max-width: 44rem;
+  margin-top: var(--space-section);
+}
+.rq-hook-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.rq-hook-address {
+  flex: 1 1 22rem;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
 .rq-conn-form {
   display: grid;
   gap: 18px;
@@ -768,4 +814,10 @@
   min-height: 42px;
   font: 500 var(--text-sm) / normal var(--font-sans);
   text-decoration: none;
+}
+
+/* A form's primary held back (Add before Test): faded, as the web client's buttons are when disabled. */
+.rq-conn-form .btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

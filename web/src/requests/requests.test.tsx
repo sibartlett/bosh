@@ -1,0 +1,331 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { me, serve, start, type Handler } from "../testing";
+import { goingOfWants, stateWords, whatAsked } from "./data";
+import { missingSeasons } from "./WorkRequest";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const member = { ...me, profile: { id: "m", name: "Alex", role: "member" } };
+
+const heat = {
+  id: "w1",
+  kind: "movie",
+  title: "Heat",
+  year: 1995,
+  genres: [],
+  origin: "provider",
+  available: false,
+  watched: false,
+  library: movies,
+  ids: [],
+  credits: [],
+  copies: [],
+  in_my_list: false,
+  listable: true,
+  rating: null,
+};
+
+const options = {
+  may: true,
+  not_here: true,
+  libraries: [{ library: "l1", name: "Movies", kind: "movies" }],
+};
+
+/** A request of Heat, as the server lists it. */
+const asked = (state: string, more: Record<string, unknown> = {}) => ({
+  id: "r1",
+  work: "w1",
+  kind: "movie",
+  title: "Heat",
+  year: 1995,
+  library: "l1",
+  episodes: "all",
+  seasons: [],
+  profile: "p",
+  by: ["p"],
+  names: ["Sam"],
+  made: Date.now() - 60_000,
+  state,
+  wanted: 1,
+  here: 0,
+  ...more,
+});
+
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/requests/options": () => ({ status: 200, body: options }),
+    ...routes,
+  });
+}
+
+test("a request's state reads in the design's words", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const base = { episodes: "all", library: "l1" };
+  expect(stateWords({ ...base, state: "requested" }, { admin: false, now }).sub).toBe("Waiting for a copy");
+  expect(stateWords({ ...base, state: "requested" }, { admin: false, now, date: "2027-03-01" }).sub).toBe(
+    "Out March 1, 2027",
+  );
+  const going = stateWords(
+    { ...base, state: "downloading", progress: 0.42, done_at: now + 25 * 60_000 },
+    { admin: false, now },
+  );
+  expect([going.head, going.sub, going.tone]).toEqual(["On its way · 42\u00a0%", "About 25 min left", "go"]);
+  expect(stateWords({ ...base, state: "importing" }, { admin: false, library: "Movies", now }).head).toBe(
+    "Adding to Movies",
+  );
+  // A file Bosh hasn't found: an administrator is told where to look.
+  const lost = { ...base, state: "importing", note: "not_found" };
+  expect(stateWords(lost, { admin: true, now }).sub).toMatch(/root folder/);
+  expect(stateWords(lost, { admin: false, now }).sub).toBe("Taking longer than it should.");
+  const failed = { ...base, state: "failed", failure: "import_blocked" };
+  expect(stateWords(failed, { admin: true, now }).sub).toMatch(/queue says why/);
+  expect(stateWords(failed, { admin: false, now }).sub).toBe("The copy found couldn’t be added.");
+  expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [2, 3] })).toBe("Seasons 2 and 3");
+  expect(whatAsked({ kind: "movie", episodes: "all", seasons: [] })).toBeNull();
+});
+
+test("a work's wants read as a request only where someone asked", () => {
+  const want = { reason: "request", state: "searching", progress: null, done_at: null, failure: null, note: null };
+  const wants = (w: Partial<typeof want>[]) => w.map((x) => ({ ...want, ...x })) as Parameters<typeof goingOfWants>[0];
+  expect(goingOfWants(wants([{}]))?.state).toBe("searching");
+  // Radarr's own monitoring, or a recording, isn't a request: Request stays.
+  expect(goingOfWants(wants([{ reason: "fulfiller" }, { reason: "recording" }]))).toBeNull();
+  // Importing with no library named says "Almost ready" once.
+  expect(stateWords({ episodes: "all", library: "l1", state: "importing" }, { admin: false }).sub).toBe("");
+});
+
+test("a season with nothing here is whole, though episodes are still to air", () => {
+  const season = (number: number, copied: number, missing: number) => ({ number, copied, missing, episodes: 8 });
+  const show = { seasons: [season(1, 8, 0), season(2, 2, 3), season(3, 0, 3)] } as Parameters<typeof missingSeasons>[0];
+  expect(missingSeasons(show)).toEqual([
+    { number: 2, missing: 3, all: false },
+    { number: 3, missing: 3, all: true },
+  ]);
+});
+
+test("a film that isn't here is requested from its page, and the request removed", async () => {
+  let requests: unknown[] = [];
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+    "POST /api/v1/requests": () => {
+      requests = [asked("requested")];
+      return { status: 201, body: requests[0] };
+    },
+    "DELETE /api/v1/requests/r1": () => {
+      requests = [];
+      return { status: 204 };
+    },
+  });
+  start("/works/w1");
+  await userEvent.click(await screen.findByRole("button", { name: "Request" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({ work: "w1", library: "l1" }),
+  );
+  // Its state in Request's place, and Remove request beside My List.
+  expect(await screen.findByText("Requested")).toBeTruthy();
+  expect(screen.getByText(/Waiting for a copy/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Remove request" }));
+  expect(await screen.findByRole("button", { name: "Request" })).toBeTruthy();
+  expect(sent.some((s) => s.route === "DELETE /api/v1/requests/r1")).toBe(true);
+});
+
+test("a profile that may not request sees no Request, and no Requests page", async () => {
+  signedIn(
+    {
+      "GET /api/v1/requests/options": () => ({ status: 200, body: { may: false, not_here: false, libraries: [] } }),
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    },
+    member,
+  );
+  start("/works/w1");
+  expect(await screen.findByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Requests" })).toBeNull();
+  cleanup();
+  start("/requests");
+  expect(await screen.findByText("Nothing here")).toBeTruthy();
+});
+
+test("Requests groups what couldn't be got, what's on its way and what's ready, and an administrator sees everyone's", async () => {
+  const others = asked("available", { id: "r3", work: "w3", title: "Ronin", profile: "m", by: ["m"], names: ["Alex"] });
+  signedIn({
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: {
+        requests: [
+          asked("downloading", { progress: 0.5 }),
+          asked("failed", { id: "r2", work: "w2", title: "Tron", failure: "download_failed" }),
+          others,
+        ],
+      },
+    }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("heading", { level: 1, name: "Requests" })).toBeTruthy();
+  await screen.findByRole("heading", { level: 2, name: /Couldn’t get/ });
+  const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(groups).toEqual(["Couldn’t get1", "On the way1"]);
+  expect(screen.getByText("The download failed.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Request Tron again" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Everyone’s/ })).toBeTruthy();
+  await userEvent.click(screen.getByRole("link", { name: /Everyone’s/ }));
+  const ready = await screen.findByRole("heading", { level: 2, name: /Ready to watch/ });
+  const row = within(ready.closest("section")!);
+  expect(row.getByText(/Alex,/)).toBeTruthy();
+  expect(row.getByRole("link", { name: "Play" })).toBeTruthy();
+});
+
+test("Search everywhere leads when nothing here matches, and a title found is requested by its TMDB id", async () => {
+  const sent = signedIn({
+    "GET /api/v1/search": () => ({ status: 200, body: { titles: [], people: [] } }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/search/everywhere": () => ({
+      status: 200,
+      body: { items: [{ kind: "movie", tmdb: "501", title: "Ronin", year: 1998 }] },
+    }),
+    "POST /api/v1/requests": () => ({
+      status: 201,
+      body: asked("requested", { work: "w5", title: "Ronin" }),
+    }),
+  });
+  start("/search?q=ronin");
+  const everywhere = await screen.findByRole("link", { name: "Search everywhere" });
+  expect(sent.some((s) => s.route === "GET /api/v1/search/everywhere")).toBe(false);
+  await userEvent.click(everywhere);
+  expect(await screen.findByRole("heading", { level: 2, name: /Not here/ })).toBeTruthy();
+  expect(screen.getByText("None here · 1 elsewhere")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Ronin, 1998, not here" }).getAttribute("href")).toBe("/not-here/movie/501");
+  await userEvent.click(screen.getByRole("button", { name: "Request Ronin" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
+      tmdb: "501",
+      kind: "movie",
+      library: "l1",
+    }),
+  );
+  // Once asked, the card opens its work, and says so.
+  expect(await screen.findByRole("link", { name: "Ronin, 1998, Requested" })).toBeTruthy();
+});
+
+test("adding Radarr tests it first, says why a test failed, and Cancel takes back what Test kept", async () => {
+  let attempt = 0;
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/connections": () => {
+      attempt += 1;
+      if (attempt === 1)
+        return {
+          status: 422,
+          body: {
+            code: "invalid",
+            message: "It didn't open.",
+            details: { reason: "fulfiller.key_refused" },
+          },
+        };
+      return {
+        status: 201,
+        body: {
+          connection: {
+            id: "c1",
+            integration: "radarr",
+            name: "Radarr",
+            config: { address: "http://radarr:7878" },
+            roles: ["fulfiller"],
+            secret_endings: {},
+            secrets_set: ["api_key"],
+          },
+          facts: [
+            { key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } },
+            { key: "fulfiller.root_folder", values: { path: "/movies" } },
+            { key: "fulfiller.quality_profile", values: { name: "HD-1080p" } },
+          ],
+        },
+      };
+    },
+    "GET /api/v1/connections/c1/fulfiller": () => ({
+      status: 200,
+      body: {
+        root_folders: [{ path: "/movies", accessible: true, free_bytes: 4_200_000_000_000 }],
+        quality_profiles: [
+          { id: 1, name: "Any" },
+          { id: 4, name: "HD-1080p" },
+        ],
+      },
+    }),
+    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
+  });
+  start("/settings/automation/new/radarr");
+  await userEvent.type(await screen.findByLabelText("Address"), "http://radarr:7878");
+  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
+  expect((screen.getByRole("button", { name: "Add Radarr" }) as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText(/refused the key/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText("Radarr 5.14 answered.")).toBeTruthy();
+  const quality = (await screen.findByLabelText("Quality")) as HTMLSelectElement;
+  await waitFor(() => expect(quality.value).toBe("4"));
+  expect((screen.getByLabelText("Root folder") as HTMLSelectElement).value).toBe("/movies");
+  expect(screen.getByRole("option", { name: /^\/movies · 4\.2.TB free$/ })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
+});
+
+test("a connection's page gives its webhook's address to copy, and makes a new one", async () => {
+  const radarr = {
+    id: "c1",
+    integration: "radarr",
+    name: "Radarr",
+    config: { address: "http://radarr:7878", root_folder: "/movies", quality_profile: 4 },
+    roles: ["fulfiller"],
+    secret_endings: {},
+    secrets_set: ["api_key"],
+  };
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [radarr] } }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({
+      status: 200,
+      body: { root_folders: [{ path: "/movies", accessible: true }], quality_profiles: [{ id: 4, name: "HD-1080p" }] },
+    }),
+    "GET /api/v1/connections/c1/webhook": () => ({
+      status: 200,
+      body: { path: "/api/v1/automation/hooks/c1/old" },
+    }),
+    "POST /api/v1/connections/c1/webhook": () => ({
+      status: 200,
+      body: { path: "/api/v1/automation/hooks/c1/new" },
+    }),
+  });
+  start("/settings/automation/c1");
+  expect(await screen.findByText(/\/api\/v1\/automation\/hooks\/c1\/old$/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/api/v1/automation/hooks/c1/old`);
+  await userEvent.click(screen.getByRole("button", { name: "Make a new address" }));
+  expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(false);
+  const ask = await screen.findByRole("dialog", { name: "Make a new webhook address?" });
+  await userEvent.click(within(ask).getByRole("button", { name: "Make a new address" }));
+  expect(await screen.findByText(/\/api\/v1\/automation\/hooks\/c1\/new$/)).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(true);
+});

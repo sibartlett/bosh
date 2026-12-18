@@ -21136,6 +21136,38 @@
         "x-access": "session"
       }
     },
+    "/api/v1/requests/options": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Whether the profile may request, and the libraries its requests can go\nto.",
+        "operationId": "get_request_options",
+        "responses": {
+          "200": {
+            "description": "What it may request, and where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/requests/{id}": {
       "delete": {
         "tags": [
@@ -33496,6 +33528,13 @@
             "format": "uuid",
             "description": "The library whose works it holds, for a library's row: its whole\nlist is that library."
           },
+          "not_here": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotHereCard"
+            },
+            "description": "My List's titles that aren't here, after its works, the latest\nadded first, for a profile shown them\n(automation.md#titles-that-arent-here)."
+          },
           "title": {
             "type": "string",
             "description": "Its title, in the request's language."
@@ -35893,6 +35932,13 @@
         "properties": {
           "title": {
             "type": "string"
+          },
+          "tmdb": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TMDB's id for it: what a request names, and its page's address\n(automation.md#titles-that-arent-here). None from another provider."
           },
           "year": {
             "type": [
@@ -42168,6 +42214,55 @@
           }
         }
       },
+      "RequestOptions": {
+        "type": "object",
+        "description": "What the profile may request, and where requests go\n(automation.md#the-api): what the web client draws Request by.",
+        "required": [
+          "may",
+          "not_here",
+          "libraries"
+        ],
+        "properties": {
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestPlace"
+            },
+            "description": "The libraries it sees that take requests, movies' first; none when\nit may not request, but for an administrator."
+          },
+          "may": {
+            "type": "boolean",
+            "description": "Whether it may request: its Wanting limit lets it, and a library it\nsees takes requests."
+          },
+          "not_here": {
+            "type": "boolean",
+            "description": "Whether it's shown titles that aren't here, to request\n(automation.md#titles-that-arent-here)."
+          }
+        }
+      },
+      "RequestPlace": {
+        "type": "object",
+        "description": "A library that takes requests.",
+        "required": [
+          "library",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`movies` or `shows`."
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The library's name."
+          }
+        }
+      },
       "RequestView": {
         "type": "object",
         "description": "A request, with how it's going.",
@@ -42181,6 +42276,7 @@
           "seasons",
           "profile",
           "by",
+          "names",
           "made",
           "state",
           "wanted",
@@ -42236,6 +42332,31 @@
             "format": "int64",
             "description": "When it was made, in milliseconds since 1970."
           },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their names, in `by`'s order (\"Requested by Simon and you\"); empty\nfor a profile that's gone."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While importing, `not_found` once Radarr or Sonarr has had the file a\nwhile and the library's scans haven't found it in its folders (its\nroot folder isn't one of them)."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its poster, where it has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile": {
             "type": "string",
             "format": "uuid",
@@ -42264,6 +42385,13 @@
           },
           "title": {
             "type": "string"
+          },
+          "tmdb": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TMDB's id for it, where it's known: how a box set's film that\nisn't here knows it's been asked for."
           },
           "wanted": {
             "type": "integer",
@@ -46746,6 +46874,13 @@
           "library": {
             "type": "string",
             "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While importing, `not_found`, as a request's `note` says."
           },
           "number": {
             "type": [

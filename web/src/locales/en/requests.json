@@ -1,0 +1,138 @@
+{
+  "request": "Request",
+  "requestTitle": "Request {{title}}",
+  "requestSeason": "Request season {{number}}",
+  "requestAgain": "Request again",
+  "remove": "Remove request",
+  "requestedSaid": "Requested {{title}}.",
+  "requestedFor": "Requested {{title}} for {{library}}.",
+  "removedSaid": "Removed the request for {{title}}.",
+  "addService": "Add {{service}}",
+  "choice": {
+    "which": "Which episodes",
+    "all": "All of it",
+    "allLine": "Every season, and new ones as they come",
+    "coming": "Only what’s still to come",
+    "comingLine": "From the next episode on",
+    "some": "Some seasons",
+    "seasons": "Seasons",
+    "season": "Season {{number}}",
+    "everyEpisode": "Every episode",
+    "missingEpisodes_one": "Its episode that isn’t here",
+    "missingEpisodes_other": "Its {{count}} episodes that aren’t here",
+    "everything": "Everything that isn’t here",
+    "where": "Add it to",
+    "send": "Request",
+    "sending": "Requesting…",
+    "cancel": "Cancel",
+    "pickSeason": "Choose a season."
+  },
+  "state": {
+    "requested": "Requested",
+    "searching": "Looking for a copy",
+    "downloading": "On its way · {{percent}}",
+    "importing": "Adding to {{library}}",
+    "almost": "Almost ready",
+    "ready": "Ready to watch",
+    "failed": "Couldn’t get it",
+    "out": "Out {{date}}",
+    "asEach": "As each one airs",
+    "waiting": "Waiting for a copy",
+    "minutesLeft_one": "About a minute left",
+    "minutesLeft_other": "About {{count}} min left",
+    "hoursLeft_one": "About an hour left",
+    "hoursLeft_other": "About {{count}} hours left",
+    "notFound": "Taking longer than it should.",
+    "notFoundAdmin": "Bosh hasn’t found the file in the library’s folders. Check that the root folder requests go to is one of them."
+  },
+  "failure": {
+    "admin": {
+      "download_failed": "The download failed.",
+      "import_blocked": "The file was downloaded, but couldn’t be added. Its queue says why.",
+      "ignored": "The copy found was ignored, and no other turned up.",
+      "removed": "It was taken out of Radarr or Sonarr.",
+      "other": "It stopped before the file arrived."
+    },
+    "plain": {
+      "download_failed": "The copy found couldn’t be fetched.",
+      "import_blocked": "The copy found couldn’t be added.",
+      "ignored": "No copy turned up in the quality this server takes.",
+      "removed": "It’s no longer being looked for.",
+      "other": "It stopped before it arrived."
+    }
+  },
+  "asked": {
+    "all": "Every season",
+    "coming": "Coming episodes",
+    "season": "Season {{number}}",
+    "seasons": "Seasons {{numbers}}"
+  },
+  "you": "you",
+  "requested": "Requested",
+  "requestedBy": "Requested by {{names}}",
+  "whoWhen": "{{who}}, {{when}}",
+  "forLibrary": "For {{library}}",
+  "notHere": "Not here",
+  "partlyHere": "Partly here",
+  "missingEpisodes_one": "1 episode isn’t here",
+  "missingEpisodes_other": "{{count}} episodes aren’t here",
+  "card": {
+    "label": "{{title}}, {{year}}, not here",
+    "labelNoYear": "{{title}}, not here",
+    "labelState": "{{title}}, {{year}}, {{state}}",
+    "labelStateNoYear": "{{title}}, {{state}}",
+    "part": "{{title}}, {{year}}, {{part}}, not here",
+    "partNoYear": "{{title}}, {{part}}, not here"
+  },
+  "page": {
+    "film": "Film",
+    "show": "Show",
+    "seasons_one": "1 season",
+    "seasons_other": "{{count}} seasons",
+    "back": "Back"
+  },
+  "list": {
+    "inMyList": "In My List",
+    "myList": "My List",
+    "added": "Added {{title}} to My List.",
+    "removed": "Took {{title}} off My List."
+  },
+  "everywhere": {
+    "button": "Search everywhere",
+    "line": "Films and shows that aren’t here, to request",
+    "heading": "Not here",
+    "count_one": "1 title",
+    "count_other": "{{count}} titles",
+    "noneHere": "None here · {{elsewhere}}",
+    "elsewhere_one": "1 elsewhere",
+    "elsewhere_other": "{{count}} elsewhere",
+    "none": "Nothing elsewhere matches “{{query}}” either.",
+    "looking": "Looking beyond the libraries…"
+  },
+  "pageTitle": "Requests",
+  "whose": "Whose requests",
+  "yours": "Yours",
+  "everyone": "Everyone’s",
+  "groups": {
+    "failed": "Couldn’t get",
+    "going": "On the way",
+    "ready": "Ready to watch"
+  },
+  "row": {
+    "where": "For {{library}}",
+    "requestedWhen": "Requested {{when}}",
+    "barLabel": "{{title}}: on its way",
+    "play": "Play",
+    "remove": "Remove",
+    "removeLabel": "Remove the request for {{title}}",
+    "again": "Request again",
+    "againLabel": "Request {{title}} again"
+  },
+  "empty": {
+    "title": "Nothing requested yet",
+    "everyone": "Nobody has requested anything",
+    "line": "Request a film or show from its page, or from Search.",
+    "lineSeasons": "Request a missing season from its show’s page.",
+    "search": "Go to Search"
+  }
+}

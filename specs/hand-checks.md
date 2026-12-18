@@ -898,6 +898,29 @@ client's downloads are built)
 - Covers: [accounts.md: Tailscale](accounts.md#tailscale),
   [ops.md: configuration](ops.md#configuration).
 
+**SVC-4 · Requests through real Radarr and Sonarr** (phase 7's exit test)
+- Set up: Radarr and Sonarr in Docker, with a local fake Torznab indexer
+  and a fake qBittorrent that serve a small test file, each download its
+  own bytes, so nothing real is fetched; their root folders the folders of
+  Bosh's Movies and TV Shows libraries, seen by another path inside the
+  containers. Bosh built from the commit under test, with TMDB. Add Radarr
+  and Sonarr in Settings → Automation, and their webhooks.
+- Do: Search everywhere for a film that isn't here and request it; request
+  a missing season of a show that is; watch both on Requests while they
+  download (a download of several minutes, so a read finds it). Fail one
+  download in Sonarr (remove it from the queue, blocklisted). Point a
+  film's import at a folder outside the library. Restart Bosh while a want
+  is on its way.
+- Pass: each request is in Radarr or Sonarr within seconds, shows "On its
+  way" with its progress and time left, then "Adding to", then "Ready to
+  watch", and plays; the season joins the show already there, though
+  Sonarr names its folder its own way. The failed one reads "Couldn't get
+  it" with Request again. The film outside the library is noted for
+  administrators 30 minutes after its file is there. After the restart,
+  the connections are read as soon as they open.
+- Covers: [automation.md: phase 7](automation.md#phase-7-requests-through-radarr-and-sonarr),
+  [web.md: requests and the calendar](web.md#requests-and-the-calendar).
+
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
 - Set up: on Plex, a movie and a show library; a Home of three (a managed
@@ -1109,6 +1132,9 @@ built:
 - **Arrows on a remote and a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
+- **Requests through Radarr and Sonarr**: SVC-4, run once on a Mac with
+  both in Docker (2026-12-18, `bench-results/2026-12-18-mac.md`); again on
+  the reference machines before a release.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 - **Before the web client's downloads are built** (under consideration):
   CLI-22 and CLI-23.

@@ -132,7 +132,9 @@
   const limited = () => ["kids", "theo", "robin"].includes(mock.profile.id);
   // The Wanting limit: an administrator's main profile always may; the
   // mockup lets Alex and Jamie request, the others not.
-  const wanting = () => mock.profile.admin || ["alex", "jamie"].includes(mock.profile.id);
+  // Whose Wanting limit lets them request (Can do → Requests); an administrator always may.
+  const wantingIds = new Set(["alex", "jamie"]);
+  const wanting = () => mock.profile.admin || wantingIds.has(mock.profile.id);
   const mayRequest = () => connected() && wanting();
   // Titles that aren't here: only with requests on, to a profile that may request and sees everything.
   const beyond = () => mayRequest() && !limited();
@@ -868,9 +870,17 @@
     });
     if (!missing.includes(n)) return;
     const st = r && stateText(r);
+    // As on a page: its state, its bar, the sub-line and who asked; Request again once it failed.
+    const bar =
+      r?.state === "downloading"
+        ? `<progress max="100" value="${r.pct}" aria-label="${esc(st.head)}"></progress>`
+        : r?.state === "importing" || r?.state === "searching"
+          ? `<span class="rq-busy" aria-hidden="true"></span>`
+          : "";
+    const count = missingCount(show, n);
     const html = r
-      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong><span>${esc(whoAsked(r))}</span></p>${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">Remove request</button>` : ""}</div>`
-      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${allMissing(show, n) ? "This season isn’t here" : `${missingCount(show, n)} episodes aren’t here`}</strong></p><button type="button" class="btn secondary small" data-rq-season="${id}/${n}">Request season ${n}</button></div>`;
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
+      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}Request season ${n}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
   }
 
@@ -953,7 +963,7 @@
         ? `<button type="button" class="btn secondary small" data-rq-again="${r.id}">${ic("again")}Request again</button>`
         : "",
       canRemove(r) && r.state !== "available"
-        ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">Remove</button>`
+        ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">${ic("remove")}Remove</button>`
         : "",
     ].join("");
     return `<li class="rq-row is-${s.tone}" data-rq-id="${r.id}">
@@ -1144,12 +1154,10 @@
   const A = () => window.boshAdmin;
   const healthPill = (c) =>
     c.health === "ok"
-      ? '<span class="pill ok">Working</span>'
+      ? '<span class="pill ok">Connected</span>'
       : c.health === "warning"
-        ? `<span class="pill caution-pill">Working, with a problem</span>`
-        : c.health === "refused"
-          ? '<span class="pill bad">Key refused</span>'
-          : '<span class="pill bad">Can’t reach it</span>';
+        ? `<span class="pill caution-pill">Needs a look</span>`
+        : '<span class="pill bad">Can’t reach it</span>';
   const kindName = (k) => (k === "radarr" ? "Radarr" : "Sonarr");
   const forWhat = (k) => (k === "radarr" ? "films" : "shows");
   function automationPage(parts) {
@@ -1166,10 +1174,10 @@
             (c) => `<li class="rq-conn">
             <span class="rq-conn-mark">${ic(c.kind === "radarr" ? "film" : "tv")}</span>
             <div class="rq-conn-main"><p class="rq-conn-name"><strong>${esc(c.name)}</strong>${healthPill(c)}</p>
-            <p class="rq-conn-line"><span class="mono">${esc(c.address)}</span> · ${esc(c.profile)} · <span class="mono">${esc(c.root)}</span></p>
-            ${c.health === "unreachable" ? `<p class="rq-conn-why bad">Bosh couldn’t reach it at ${esc(c.address)}: the connection was refused. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
-            ${c.health === "warning" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} says: ${esc(c.message)}</p>` : ""}
-            <p class="rq-conn-checked">Checked ${esc(c.checked)}</p></div>
+            <p class="rq-conn-line"><span class="mono">${esc(c.address)}</span> · <span class="mono">${esc(c.root)}</span></p>
+            ${c.health === "unreachable" ? `<p class="rq-conn-why bad">Nothing answered at that address. Check the address and port, and that ${esc(kindName(c.kind))} is running. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
+            ${c.health === "refused" ? `<p class="rq-conn-why bad">${esc(kindName(c.kind))} answered, but refused the key. Copy it again from ${esc(kindName(c.kind))}’s Settings → General. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
+            ${c.health === "warning" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} reports a problem. Its System → Status says what.</p>` : ""}</div>
             <a class="btn secondary small" href="#settings/automation/${c.id}" aria-label="Edit ${esc(c.name)}">Edit</a>
           </li>`,
           )
@@ -1209,6 +1217,19 @@
     for (let n = 2; conn(id); n++) id = `${kind}-${n}`;
     return id;
   };
+  // A webhook's key: what makes its address one only that connection knows.
+  const hookKey = () => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+  const hookAddress = (c) => `${location.origin}/api/v1/automation/hooks/${c.id}/${(c.hook ||= hookKey())}`;
+  // On a connection's page, after its form: the address Radarr or Sonarr
+  // calls when something is grabbed or imported, so Bosh hears at once.
+  function webhookSection(c) {
+    const name = kindName(c.kind);
+    return `<section class="pb-section rq-hook" aria-labelledby="rq-hook-h">
+      <div class="pb-head"><h2 id="rq-hook-h">Webhook</h2></div>
+      <p class="area-sub">Add this address in ${name}’s Settings → Connect as a webhook, so Bosh hears at once when something is grabbed or imported.</p>
+      <div class="rq-hook-row"><code class="rq-hook-address">${esc(hookAddress(c))}</code><button type="button" class="btn secondary small" data-rq-hook-copy="${c.id}">Copy</button><button type="button" class="btn quiet small" data-rq-hook-renew="${c.id}">Make a new address</button></div>
+    </section>`;
+  }
   function connectionForm(c, kind) {
     kind = c?.kind || (kind === "sonarr" ? "sonarr" : "radarr");
     const name = kindName(kind);
@@ -1231,8 +1252,8 @@
     return `${A().areaHead("automation", { title: c ? `Edit ${c.name}` : `Add ${name}`, back: ["#settings/automation", "Automation"] })}
       <form class="rq-conn-form" data-rq-conn="${form}" novalidate>
         <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(draft.name ?? c?.name ?? name)}" autocomplete="off"></div>
-        <div class="field"><label for="rq-address">Address</label><input id="rq-address" class="mono" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="mono has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
+        <div class="field"><label for="rq-address">Address</label><input id="rq-address" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
+        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
         <div class="row-actions"><button type="button" class="btn secondary" data-rq-test="${kind}">Test</button></div>
         ${testLine}
         ${
@@ -1241,8 +1262,9 @@
         <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (draft.root || c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
             : ""
         }
-        <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><a class="btn quiet" href="${connected() ? "#settings/automation" : "#settings/connections"}">Cancel</a>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
-      </form>`;
+        <div class="row-actions rq-form-end"><button class="btn primary"${tested ? "" : " disabled"}>${c ? "Save" : `Add ${name}`}</button><button type="button" class="btn quiet" data-rq-cancel="${form}">Cancel</button>${c ? `<button type="button" class="btn quiet danger" data-rq-drop="${c.id}">Remove ${esc(c.name)}…</button>` : ""}</div>
+      </form>
+      ${c ? webhookSection(c) : ""}`;
   }
   // Automation is listed once a connection exists, or while the first is added.
   const automationListed = () => connected() || !!RQ.adding?.form.startsWith("new-");
@@ -1289,6 +1311,10 @@
     );
   }
   window.boshRequests = {
+    // For Can do → Requests (household.js): shown once a library takes requests.
+    takes: () => Object.values(RQ.targets).some((t) => conn(t.connection)),
+    may: (id) => wantingIds.has(id),
+    setMay: (id, on) => (on ? wantingIds.add(id) : wantingIds.delete(id)),
     // What needs an administrator (the toolbar's indicator, admin.js).
     attention: () =>
       RQ.connections
@@ -1366,7 +1392,7 @@
   };
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.(
-      "[data-rq-ask], [data-rq-again], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target]",
+      "[data-rq-ask], [data-rq-again], [data-rq-remove], [data-rq-season], [data-rq-list], [data-rq-test], [data-rq-drop], [data-rq-target], [data-rq-cancel], [data-rq-hook-copy], [data-rq-hook-renew]",
     );
     if (!t) return;
     e.preventDefault();
@@ -1401,18 +1427,71 @@
         profile: view.querySelector("#rq-profile")?.value ?? RQ.adding?.profile,
         root: view.querySelector("#rq-root")?.value ?? RQ.adding?.root,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
+        made: RQ.adding?.made,
       };
+      // Test keeps a new connection, as it's what answers for its folders and
+      // profiles; Cancel takes it back.
+      const form = RQ.adding.form;
+      if (RQ.adding.made) Object.assign(conn(RQ.adding.made) || {}, { address, key: key.slice(-4) });
+      if (form.startsWith("new-") && RQ.adding.test === "ok" && !RQ.adding.made) {
+        const kind = form.slice(4);
+        const id = freeId(kind);
+        RQ.connections.push({
+          id,
+          kind,
+          name: RQ.adding.name || kindName(kind),
+          address,
+          key: key.slice(-4),
+          root: rootsOf(kind)[0][0],
+          roots: rootsOf(kind),
+          profile: "HD-1080p",
+          profiles: PROFILES,
+          version: "5.14",
+          health: "ok",
+          hook: hookKey(),
+        });
+        RQ.adding.made = id;
+      }
       redraw();
       view.querySelector("[data-rq-test]")?.focus({ preventScroll: true });
+    } else if (t.dataset.rqCancel) {
+      // A new connection that Test kept goes again.
+      const made = RQ.adding?.made && conn(RQ.adding.made);
+      if (made) RQ.connections.splice(RQ.connections.indexOf(made), 1);
+      RQ.adding = null;
+      listArea();
+      location.hash = connected() ? "#settings/automation" : "#settings/connections";
+    } else if (t.dataset.rqHookCopy) {
+      const c = conn(t.dataset.rqHookCopy);
+      if (!navigator.clipboard) say("It couldn’t be copied.");
+      else
+        navigator.clipboard.writeText(hookAddress(c)).then(
+          () => say("Copied."),
+          () => say("It couldn’t be copied."),
+        );
+    } else if (t.dataset.rqHookRenew) {
+      const c = conn(t.dataset.rqHookRenew);
+      A().askFirst?.({
+        title: "Make a new webhook address?",
+        body: `The old address stops working at once, so ${kindName(c.kind)} hears nothing until it has the new one.`,
+        confirm: "Make a new address",
+        onConfirm: () => {
+          c.hook = hookKey();
+          route();
+          say("A new address is made.");
+        },
+      });
     } else if (t.dataset.rqDrop) {
       const c = conn(t.dataset.rqDrop);
       A().askFirst?.({
         title: `Remove ${c.name}?`,
-        body: `Requests for ${forWhat(c.kind)} stop being followed, and nothing new can be requested from it. What ${c.name} already has stays there, and files stay in your libraries.`,
-        confirm: `Remove ${c.name}`,
+        body: `Requests for ${forWhat(c.kind)} sent to it stay there; new ones can’t be made until another takes its place.`,
+        confirm: "Remove",
         onConfirm: () => {
           RQ.connections.splice(RQ.connections.indexOf(c), 1);
-          RQ.saved = `${c.name} removed.`;
+          // Its libraries take no requests until another takes its place.
+          for (const [lib, t] of Object.entries(RQ.targets)) if (t.connection === c.id) delete RQ.targets[lib];
+          RQ.saved = `Removed ${c.name}.`;
           listArea();
           paintDestinations();
           location.hash = connected() ? "#settings/automation" : "#settings/connections";
@@ -1476,23 +1555,19 @@
       const name = view.querySelector("#rq-name").value.trim();
       if (id.startsWith("new-")) {
         const kind = id.slice(4);
-        RQ.connections.push({
-          // A second Radarr or Sonarr needs an id of its own.
-          id: freeId(kind),
-          kind,
+        const c = conn(RQ.adding.made);
+        Object.assign(c, {
           name: name || kindName(kind),
           address: view.querySelector("#rq-address").value.trim(),
-          key: "e91b",
           root: view.querySelector("#rq-root").value,
-          roots: rootsOf(kind),
           profile: view.querySelector("#rq-profile").value,
-          profiles: PROFILES,
-          version: "5.14",
-          health: "ok",
-          checked: "just now",
         });
+        // It takes the requests of each library of its kind that has nowhere to send them.
+        serverSample.libraries
+          .filter((l) => l.kind === (kind === "sonarr" ? "shows" : "movies") && !RQ.targets[l.id])
+          .forEach((l) => (RQ.targets[l.id] = { connection: c.id, root: c.root }));
         RQ.adding = null;
-        RQ.saved = `${name || kindName(kind)} added. Choose which libraries its requests go to.`;
+        RQ.saved = `Added ${c.name}.`;
       } else {
         const c = conn(id);
         Object.assign(c, {
@@ -1505,7 +1580,7 @@
           root: view.querySelector("#rq-root").value,
           profile: view.querySelector("#rq-profile").value,
         });
-        RQ.saved = `${c.name} saved.`;
+        RQ.saved = `Saved ${c.name}.`;
       }
       listArea();
       paintDestinations();
@@ -1516,14 +1591,25 @@
     const lib = serverSample.libraries.find((l) => l.id === libId);
     const choices = RQ.connections.filter((x) => x.kind === (lib.kind === "shows" ? "sonarr" : "radarr"));
     const t = RQ.targets[libId] || {};
+    // The root folders are the chosen connection's, drawn again as another is chosen.
+    const rootOptions = (c, root) =>
+      c
+        ? `<option value="">The connection’s own (${esc(c.root)})</option>${c.roots.map(([p, free]) => `<option value="${esc(p)}"${p === root ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}`
+        : "";
     A().openDialog?.(
       `${A().closeX?.() || ""}<h2 id="adm-dialog-title">Where ${esc(lib.name)}’s requests go</h2>
       <div class="rq-target-form" data-lib="${libId}">
-      <div class="field"><label for="rq-t-conn">Sent to</label><select id="rq-t-conn"><option value="">Nowhere: ${esc(lib.name)} takes no requests</option>${choices.map((c) => `<option value="${c.id}"${c.id === t.connection ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-      <div class="field"><label for="rq-t-root">Root folder</label><select id="rq-t-root">${(choices[0]?.roots || []).map(([p, free]) => `<option value="${esc(p)}"${p === t.root ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint" id="rq-t-root-hint">The folder ${choices[0] ? esc(choices[0].name) : "it"} imports into, which must be one of ${esc(lib.name)}’s.</p></div></div>
+      <div class="field"><label for="rq-t-conn">Send requests to</label><select id="rq-t-conn"><option value="">Takes no requests</option>${choices.map((c) => `<option value="${c.id}"${c.id === t.connection ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="rq-t-root">Root folder</label><select id="rq-t-root">${rootOptions(conn(t.connection) || choices[0], t.root)}</select><p class="hint" id="rq-t-root-hint">Choose the folder that is one of the library’s, whatever Radarr or Sonarr calls it, so what arrives is found.</p></div></div>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-rq-tsave="${libId}">Save</button></div>`,
       false,
     );
+    const pick = document.querySelector("#rq-t-conn");
+    pick?.addEventListener("change", () => {
+      const root = document.querySelector("#rq-t-root");
+      root.innerHTML = rootOptions(conn(pick.value), "");
+      root.closest(".field").hidden = !pick.value;
+    });
   }
   document.addEventListener("click", (e) => {
     const save = e.target.closest?.("[data-rq-tsave]");
@@ -1531,9 +1617,10 @@
     const libId = save.dataset.rqTsave,
       box = save.closest("dialog");
     const c = box.querySelector("#rq-t-conn").value;
-    if (c) RQ.targets[libId] = { connection: c, root: box.querySelector("#rq-t-root").value };
+    // No root folder chosen: the connection's own.
+    if (c) RQ.targets[libId] = { connection: c, root: box.querySelector("#rq-t-root").value || conn(c).root };
     else delete RQ.targets[libId];
-    RQ.saved = `${serverSample.libraries.find((l) => l.id === libId).name} saved.`;
+    RQ.saved = `Saved where ${serverSample.libraries.find((l) => l.id === libId).name}’s requests go.`;
     A().closeDialog?.();
     route();
   });
@@ -1553,7 +1640,8 @@
     if (r0 === "search") searchEverywhere(parts);
     if (r0 === "settings" && id === "connections") connectionsExtra();
     // Leaving Automation's forms drops an unsaved draft; Settings' list is drawn
-    // again without it (the first connection's Automation goes with it).
+    // again without it (the first connection's Automation goes with it). A
+    // connection Test kept stays, as the web client's does; only Cancel takes it back.
     if (RQ.adding && !(r0 === "settings" && id === "automation")) {
       const was = automationListed();
       RQ.adding = null;

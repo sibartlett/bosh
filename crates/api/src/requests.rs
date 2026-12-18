@@ -59,6 +59,13 @@ pub(crate) struct RequestView {
     kind: String,
     title: String,
     year: Option<i64>,
+    /// Its poster, where it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<crate::artwork::PictureInfo>,
+    /// TMDB's id for it, where it's known: how a box set's film that
+    /// isn't here knows it's been asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tmdb: Option<String>,
     library: Uuid,
     /// `all` (a movie, or the whole show), `coming`, or `seasons`.
     episodes: &'static str,
@@ -69,6 +76,9 @@ pub(crate) struct RequestView {
     /// Everyone who asked for what it wants, for administrators; a
     /// member, only itself.
     by: Vec<Uuid>,
+    /// Their names, in `by`'s order ("Requested by Simon and you"); empty
+    /// for a profile that's gone.
+    names: Vec<String>,
     /// When it was made, in milliseconds since 1970.
     made: i64,
     /// `requested` (which covers a title not yet out or not yet found),
@@ -77,6 +87,10 @@ pub(crate) struct RequestView {
     /// Why it failed: `download_failed`, `import_blocked`, `ignored`,
     /// `removed` (taken out of Radarr or Sonarr).
     failure: Option<String>,
+    /// While importing, `not_found` once Radarr or Sonarr has had the file a
+    /// while and the library's scans haven't found it in its folders (its
+    /// root folder isn't one of them).
+    note: Option<String>,
     /// While downloading, how much is done, 0 to 1.
     progress: Option<f64>,
     /// While downloading, when it's expected done, in milliseconds since
@@ -118,6 +132,8 @@ pub(crate) struct WantView {
     state: String,
     /// Why it was missed or failed.
     failure: Option<String>,
+    /// While importing, `not_found`, as a request's `note` says.
+    note: Option<String>,
     progress: Option<f64>,
     done_at: Option<i64>,
     /// When it was made, and when it stops being wanted, in milliseconds
@@ -178,6 +194,18 @@ pub(crate) async fn may(state: &AppState, viewer: &Viewer) -> Result<bool, Box<R
     let who = limits::Who { admin: viewer.admin, ..who };
     let own = state.seer.limits().of(viewer.profile).await.map_err(unreadable)?;
     Ok(limits::may_request(&who, &own))
+}
+
+/// Where a profile with `access` can send requests
+/// ([`::automation::Automation::places`]): nowhere without automation.
+pub(crate) async fn places(
+    state: &AppState,
+    profile: Uuid,
+    access: &catalog::Access,
+) -> Result<Vec<::automation::Place>, Box<Response>> {
+    let Some(automation) = state.automation.get() else { return Ok(Vec::new()) };
+    let asker = ::automation::Asker { profile, access: access.clone() };
+    automation.places(&asker).await.map_err(|err| Box::new(refused(err)))
 }
 
 fn automation(state: &AppState) -> Result<&::automation::Automation, Box<Response>> {
@@ -334,8 +362,14 @@ async fn request_title(
         Ok(library) => library,
         Err(err) => return Ok(Err(err)),
     };
+    // Kept, or fetched now: a box set's missing film is named by TMDB's id
+    // alone, with no reference kept for it.
+    match metadata::not_here::fetch_title(&state.catalog, &state.connections, kind, &title.tmdb).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => return Err(Box::new(crate::not_here::provider_failed(&err))),
+    }
     let made = state.catalog.work_for_title(kind, &title.tmdb, library).await.map_err(|err| failed(&err))?;
-    // Not kept: its page, or the card that named it, keeps it first.
     let Some((work, made)) = made else { return Err(Box::new(ApiError::not_found().into_response())) };
     let take_back = || async {
         if made && let Err(err) = automation.take_back_title(work, kind, &title.tmdb).await {
@@ -361,6 +395,66 @@ async fn request_title(
         take_back().await;
     }
     Ok(requested)
+}
+
+/// What the profile may request, and where requests go
+/// (automation.md#the-api): what the web client draws Request by.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestOptions {
+    /// Whether it may request: its Wanting limit lets it, and a library it
+    /// sees takes requests.
+    may: bool,
+    /// Whether it's shown titles that aren't here, to request
+    /// (automation.md#titles-that-arent-here).
+    not_here: bool,
+    /// The libraries it sees that take requests, movies' first; none when
+    /// it may not request, but for an administrator.
+    libraries: Vec<RequestPlace>,
+}
+
+/// A library that takes requests.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestPlace {
+    library: Uuid,
+    /// The library's name.
+    name: String,
+    /// `movies` or `shows`.
+    kind: &'static str,
+}
+
+/// Whether the profile may request, and the libraries its requests can go
+/// to.
+#[utoipa::path(
+    get,
+    path = "/requests/options",
+    operation_id = "get_request_options",
+    tag = "automation",
+    responses(
+        (status = 200, description = "What it may request, and where", body = RequestOptions),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
+    let may = take!(may(&state, &viewer).await);
+    // An administrator is told where requests go whether or not it may
+    // make them: it lets others.
+    let libraries: Vec<RequestPlace> = if may || viewer.admin {
+        take!(places(&state, viewer.profile, &access).await)
+            .into_iter()
+            .map(|p| RequestPlace {
+                library: p.library,
+                name: p.library_name,
+                kind: ::automation::library_kind(p.kind),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let may = may && !libraries.is_empty();
+    // As not_here::shown tells it, from what's known.
+    Json(RequestOptions { may, not_here: may && access.is_everything(), libraries }).into_response()
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`).
@@ -493,6 +587,8 @@ fn who_asked(by: Vec<Uuid>, viewer: &Viewer) -> Vec<Uuid> {
 }
 
 fn want_view(want: WantListed, viewer: &Viewer) -> WantView {
+    let importing = want.state == "importing";
+    let (failure, note) = if importing { (None, want.note) } else { (want.note, None) };
     WantView {
         id: want.id,
         work: want.work,
@@ -505,7 +601,8 @@ fn want_view(want: WantListed, viewer: &Viewer) -> WantView {
         library: want.library,
         reason: want.reason,
         state: want.state,
-        failure: want.note,
+        failure,
+        note,
         progress: want.progress,
         done_at: want.done_at,
         since: want.since,
@@ -528,6 +625,25 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
             works.insert(row.work, work);
         }
     }
+    let shown: Vec<Uuid> = works.keys().copied().collect();
+    let posters: HashMap<Uuid, crate::artwork::PictureInfo> = state
+        .catalog
+        .chosen_pictures(&shown, "poster")
+        .await
+        .map_err(failed)?
+        .into_iter()
+        .map(|(work, poster)| (work, crate::artwork::PictureInfo::new(work, poster)))
+        .collect();
+    // Who asked, by name: each profile read once.
+    let mut names: HashMap<Uuid, String> = HashMap::new();
+    for row in &rows {
+        let asked = wants.get(&row.id).into_iter().flatten().flat_map(|w| w.by.iter().copied());
+        for profile in who_asked(asked.chain([row.profile]).collect(), viewer) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = names.entry(profile) {
+                slot.insert(state.accounts.profile_name(profile).await.ok().flatten().unwrap_or_default());
+            }
+        }
+    }
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -538,6 +654,7 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
             by.push(row.profile);
             by.sort();
             by.dedup();
+            let by = who_asked(by, viewer);
             let going = going(theirs);
             RequestView {
                 id: row.id,
@@ -545,14 +662,18 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
                 kind: work.map(|w| w.kind.clone()).unwrap_or_default(),
                 title: work.map(|w| w.title.clone()).unwrap_or_default(),
                 year: work.and_then(|w| w.year),
+                poster: posters.get(&row.work).cloned(),
+                tmdb: work.and_then(|w| w.tmdb).map(|id| id.to_string()),
                 library: row.library,
                 episodes,
                 seasons,
                 profile: row.profile,
-                by: who_asked(by, viewer),
+                names: by.iter().map(|p| names.get(p).cloned().unwrap_or_default()).collect(),
+                by,
                 made: row.made,
                 state: going.state,
                 failure: going.failure,
+                note: going.note,
                 progress: going.progress,
                 done_at: going.done_at,
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
@@ -568,9 +689,11 @@ fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
 }
 
 /// How a request is going, by its wants.
+#[derive(Default)]
 struct Going {
     state: &'static str,
     failure: Option<String>,
+    note: Option<String>,
     progress: Option<f64>,
     done_at: Option<i64>,
 }
@@ -578,7 +701,7 @@ struct Going {
 /// A request is available once every want is met; failed while one has
 /// failed; else as far as its furthest want has come.
 fn going(wants: &[WantListed]) -> Going {
-    let plain = |state| Going { state, failure: None, progress: None, done_at: None };
+    let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {
         return plain("requested");
     }
@@ -586,17 +709,18 @@ fn going(wants: &[WantListed]) -> Going {
         return plain("available");
     }
     if let Some(failed) = wants.iter().find(|w| w.state == "failed") {
-        return Going { state: "failed", failure: failed.note.clone(), progress: None, done_at: None };
+        return Going { failure: failed.note.clone(), ..plain("failed") };
     }
     if wants.iter().any(|w| w.state == "importing") {
-        return plain("importing");
+        let note = wants.iter().filter(|w| w.state == "importing").find_map(|w| w.note.clone());
+        return Going { note, ..plain("importing") };
     }
     let downloading: Vec<&WantListed> = wants.iter().filter(|w| w.state == "downloading").collect();
     if !downloading.is_empty() {
         #[expect(clippy::cast_precision_loss, reason = "a fraction, shown as a percentage")]
         let progress = downloading.iter().map(|w| w.progress.unwrap_or(0.0)).sum::<f64>() / downloading.len() as f64;
         let done_at = downloading.iter().filter_map(|w| w.done_at).max();
-        return Going { state: "downloading", failure: None, progress: Some(progress), done_at };
+        return Going { progress: Some(progress), done_at, ..plain("downloading") };
     }
     if wants.iter().any(|w| w.state == "searching") {
         return plain("searching");

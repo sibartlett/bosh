@@ -14,7 +14,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::TitleNotHere;
-use integrations::Role;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -65,17 +64,12 @@ pub(crate) fn card(title: TitleNotHere) -> NotHereCard {
 /// Whether `viewer`, with `access`, is shown titles that aren't here: a
 /// profile whose access is the whole server (every library, and no age or
 /// label limit of its own or its main profile's), that may request, once a
-/// Radarr or Sonarr connection is added.
+/// library takes requests (a Radarr or Sonarr connection its import target).
 pub(crate) async fn shown(state: &AppState, viewer: &Viewer, access: &catalog::Access) -> Result<bool, Box<Response>> {
     if !access.is_everything() || !crate::requests::may(state, viewer).await? {
         return Ok(false);
     }
-    state
-        .connections
-        .store()
-        .any_with_role(Role::Fulfiller)
-        .await
-        .map_err(|err| Box::new(crate::connections::unreadable(&err)))
+    Ok(!crate::requests::places(state, viewer.profile, access).await?.is_empty())
 }
 
 /// [`shown`], on a page that gives them beside what's here: what can't be
@@ -129,7 +123,7 @@ async fn here(state: &AppState, viewer: &Viewer, kind: &str, tmdb: &str) -> Resu
 }
 
 /// What asking TMDB came to, as an answer.
-fn provider_failed(err: &metadata::not_here::NotHereError) -> Response {
+pub(crate) fn provider_failed(err: &metadata::not_here::NotHereError) -> Response {
     use metadata::not_here::NotHereError;
     match err {
         NotHereError::NoProvider => ApiError::new(ErrorCode::Unavailable, "notHere.noTmdb").into_response(),

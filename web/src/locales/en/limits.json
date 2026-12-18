@@ -144,7 +144,8 @@
       "labels": "Labels",
       "playing": "Playing",
       "downloads": "Downloads",
-      "live": "Live TV"
+      "live": "Live TV",
+      "requests": "Requests"
     },
     "of_one": "of {{of}} work",
     "of_other": "of {{of}} works",
@@ -196,5 +197,11 @@
       "sends": "{{where}}, and starts them from another device.",
       "manages": "Manages everyone’s downloads."
     }
+  },
+  "requests": {
+    "title": "Requests",
+    "may": "Request films and shows",
+    "on": "{{name}} can ask for what isn’t here, and it’s fetched straight away.",
+    "off": "{{name}} can’t ask for what isn’t here."
   }
 }

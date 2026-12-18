@@ -44,6 +44,7 @@ import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
 import { downloadsHome } from "../downloads/data";
+import { useRequestOptions } from "../requests/data";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -94,6 +95,8 @@ const browsingPaths = [
   "/",
   "/my-list",
   "/search",
+  "/not-here/*",
+  "/requests/*",
   "/libraries/:id",
   "/libraries/:id/recommended",
   "/libraries/:id/collections",
@@ -109,6 +112,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const pageLibrary = useState<string | null>(null);
   const libraries = useQuery(librariesQuery);
   const live = useLiveEntry();
+  // Requests, for a profile that may make them.
+  const requests = !!useRequestOptions()?.may;
   // Downloads, where this device keeps them: in the navigation, and
   // collected while Bosh is open (downloads/collector.ts), even where the
   // profile may no longer download: its check-in says what to remove.
@@ -231,6 +236,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <Sidebar
           libraries={items}
           live={live}
+          requests={requests}
           downloads={downloads}
           admin={isAdmin(me)}
           collapsed={collapsed}
@@ -261,7 +267,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             {children}
           </main>
         </div>
-        <BottomBar libraries={items} live={live} downloads={downloads} />
+        <BottomBar libraries={items} live={live} requests={requests} downloads={downloads} />
       </div>
     </PageLibrary.Provider>
   );
@@ -294,13 +300,14 @@ type Tip = { name: string; key: boolean; top: number; left?: number; right?: num
 function Sidebar(props: {
   libraries: Library[];
   live: boolean;
+  requests: boolean;
   downloads: boolean;
   admin: boolean;
   collapsed: boolean;
   moving: boolean;
   onToggle: () => void;
 }) {
-  const { libraries, live, downloads, admin, collapsed, moving, onToggle } = props;
+  const { libraries, live, requests, downloads, admin, collapsed, moving, onToggle } = props;
   // What the server is doing is an administrator's to watch.
   // Not on phones, where the sidebar isn't drawn.
   const onPhone = useMediaQuery(PHONE);
@@ -386,6 +393,12 @@ function Sidebar(props: {
           <NavLink to="/live" className={navItem}>
             <Icon name="antenna" className="size-5" />
             <span className="rail-name">{t("liveTv")}</span>
+          </NavLink>
+        )}
+        {requests && (
+          <NavLink to="/requests" className={navItem}>
+            <Icon name="requests" className="size-5" />
+            <span className="rail-name">{t("requests")}</span>
           </NavLink>
         )}
         {libraries.length > 0 && <p className="rail-label mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
@@ -663,7 +676,17 @@ function DownloadsLink({ className, children }: { className: string; children: R
 }
 
 /** On phones, primary destinations are one tap away. Libraries opens its own picker. */
-function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live: boolean; downloads: boolean }) {
+function BottomBar({
+  libraries,
+  live,
+  requests,
+  downloads,
+}: {
+  libraries: Library[];
+  live: boolean;
+  requests: boolean;
+  downloads: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
@@ -684,7 +707,11 @@ function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live:
         ref={trigger}
         type="button"
         aria-expanded={open}
-        aria-current={playlists || libraries.some((library) => library.id === currentId) ? "location" : undefined}
+        aria-current={
+          playlists || pathname.startsWith("/requests") || libraries.some((library) => library.id === currentId)
+            ? "location"
+            : undefined
+        }
         onClick={() => setOpen(!open)}
         className={`${tabItem} aria-expanded:bg-well`}
       >
@@ -715,6 +742,17 @@ function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live:
         trigger={trigger}
         className="library-picker"
       >
+        {requests && (
+          <Link
+            to="/requests"
+            aria-current={pathname.startsWith("/requests") ? "location" : undefined}
+            className={menuItemClass}
+            onClick={() => setOpen(false)}
+          >
+            <Icon name="requests" className="size-5" />
+            {t("requests")}
+          </Link>
+        )}
         {libraries.length === 0 && <p className="px-3 py-2 text-muted">{t("noLibraries")}</p>}
         {libraries.map((library) => (
           <Link

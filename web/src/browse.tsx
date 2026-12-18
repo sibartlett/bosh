@@ -6,6 +6,8 @@ import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { isAdmin, type Me, type WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
+import { stateWords, useOpenRequest } from "./requests/data";
+import { CardBar, RequestLine } from "./requests/Request";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
 import { Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
@@ -132,17 +134,22 @@ export function PosterCard({
   // it's begun, or watched once every one is (DESIGN.md#poster).
   const left = work.kind === "show" ? (work.left ?? 0) : 0;
   const watched = !!work.watched;
+  // Requested and not here yet: its state under the title, not Unavailable.
+  const asked = useOpenRequest(work.id, me);
+  const unavailable = !work.available && !asked;
   const begun = left > 0 && (work.watched_episodes ?? 0) > 0;
   const states = [
     watched ? t("poster.watched") : null,
     begun ? t("poster.left", { count: left }) : null,
-    work.available ? null : t("poster.unavailable"),
+    unavailable ? t("poster.unavailable") : null,
     said && t(`poster.states.${said}`),
   ].filter(Boolean);
   const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
-  const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
+  const label = [work.title, work.year, seasons, ...states, asked ? stateWords(asked, { admin }).head : null]
+    .filter((part) => part != null)
+    .join(", ");
   const place = share(work.resume);
-  const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
+  const look = ["entry", unavailable ? "unavailable" : null, arriving ? "arriving" : null].filter(Boolean).join(" ");
   const card = (handlers: CardHandlers = {}) => (
     <Link
       className={look}
@@ -168,14 +175,14 @@ export function PosterCard({
             {t("poster.leftShort", { count: left })}
           </span>
         )}
-        {(watched || !work.available) && (
+        {(watched || unavailable) && (
           <span className="badges">
             {watched && (
               <span className="badge watched" title={t("poster.watched")}>
                 <Icon name="check" />
               </span>
             )}
-            {!work.available && <span className="badge state">{t("poster.unavailable")}</span>}
+            {unavailable && <span className="badge state">{t("poster.unavailable")}</span>}
           </span>
         )}
         {place !== null && (
@@ -183,6 +190,7 @@ export function PosterCard({
             <span style={{ width: `${place * 100}%` }} />
           </span>
         )}
+        <CardBar request={asked} />
       </span>
       <strong>
         <bdi>{work.title}</bdi>
@@ -190,6 +198,7 @@ export function PosterCard({
       {(work.year != null || note || seasons) && (
         <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>
       )}
+      {asked && <RequestLine request={asked} />}
     </Link>
   );
   // The ⋯ beside its caption, but for a card just found, which has no page to act on yet.

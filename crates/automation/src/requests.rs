@@ -80,6 +80,14 @@ pub struct Requested {
     pub library: Uuid,
 }
 
+/// A library a profile's requests can go to ([`Automation::places`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub library: Uuid,
+    pub library_name: String,
+    pub kind: Kind,
+}
+
 /// What a request's work is, as asked.
 struct Target {
     /// The movie or show.
@@ -175,6 +183,9 @@ impl Automation {
         let displaced: Vec<(Uuid, Uuid)> = saved.displaced;
         self.tell_removed(&displaced, library, Vec::new());
         self.tell(&saved.changed).await;
+        // Read back at once, so its search shows and the connection is read
+        // as one with a want on its way, not at its idle pace.
+        self.inner.hooks.prompt(connection);
         Ok(Requested { request: saved.request, library })
     }
 
@@ -267,17 +278,39 @@ impl Automation {
     /// The libraries the profile sees of `kind`'s library kind, whose
     /// import target is a connection for it.
     async fn libraries_taking(&self, asker: &Asker, kind: Kind) -> Result<Vec<(Uuid, ImportTarget)>, RequestError> {
-        let library_kind = crate::library_kind(kind);
+        Ok(self.taking(asker).await?.into_iter().filter(|(_, _, k)| *k == kind).map(|(l, i, _)| (l.id, i)).collect())
+    }
+
+    /// Each library the profile sees whose import target is a connection
+    /// for its kind (Radarr for movies, Sonarr for shows), with the target
+    /// and that kind.
+    async fn taking(&self, asker: &Asker) -> Result<Vec<(catalog::Library, ImportTarget, Kind)>, RequestError> {
         let mut can = Vec::new();
         for (library, import) in self.inner.catalog.import_targets().await? {
-            if library.kind == library_kind
-                && asker.access.sees_library(library.id)
-                && self.kind_of(import.connection).await == Some(kind)
+            if !asker.access.sees_library(library.id) {
+                continue;
+            }
+            if let Some(kind) = self.kind_of(import.connection).await
+                && library.kind == crate::library_kind(kind)
             {
-                can.push((library.id, import));
+                can.push((library, import, kind));
             }
         }
         Ok(can)
+    }
+
+    /// Where the asker's requests can go: each library it sees that takes
+    /// requests (its import target a Radarr connection for a movies library
+    /// or Sonarr for shows), movies' first.
+    pub async fn places(&self, asker: &Asker) -> Result<Vec<Place>, RequestError> {
+        let mut places: Vec<Place> = self
+            .taking(asker)
+            .await?
+            .into_iter()
+            .map(|(library, _, kind)| Place { library: library.id, library_name: library.name, kind })
+            .collect();
+        places.sort_by_key(|p| p.kind == Kind::Shows);
+        Ok(places)
     }
 
     /// What a Radarr or Sonarr connection gets, open or not.

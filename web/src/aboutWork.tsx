@@ -14,6 +14,7 @@ import { andList, channels, compact, decimal, isHdr, resolution } from "./format
 import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
 import { NothingHere } from "./nothingHere";
+import { NotHereCardView } from "./requests/NotHere";
 import type { components } from "./schema";
 import { useSetCurrentLibrary } from "./shell";
 import { showQuery } from "./shows/progress";
@@ -564,11 +565,15 @@ export function MoreLikeThis({ work }: { work: Pick<WorkDetail, "id"> }) {
   const { t } = useTranslation("work");
   const related = useQuery(relatedQuery(work.id));
   const items = related.data?.items ?? [];
-  if (items.length === 0) return null;
+  const elsewhere = related.data?.not_here ?? [];
+  if (items.length === 0 && elsewhere.length === 0) return null;
   return (
     <Shelf title={t("about.likeThis")}>
       {items.map((item) => (
         <PosterCard key={item.id} work={item} />
+      ))}
+      {elsewhere.map((card) => (
+        <NotHereCardView key={`${card.kind}:${card.tmdb}`} card={card} />
       ))}
     </Shelf>
   );

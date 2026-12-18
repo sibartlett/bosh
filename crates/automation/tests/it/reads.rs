@@ -33,6 +33,44 @@ async fn a_want_moves_from_searching_to_downloading_to_importing() {
 }
 
 #[tokio::test]
+async fn a_file_the_library_never_finds_is_noted_and_the_library_scanned_again() {
+    let mut setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    let movie = setup.fake.movies()[0]["id"].as_i64().unwrap();
+    setup.fake.finish_commands();
+    setup.fake.give_movie_file(movie);
+    setup.automation.read(setup.connection, false).await.unwrap();
+    let want = setup.want_of(HEAT).await;
+    assert_eq!((want.state.as_str(), want.note.as_deref()), ("importing", None));
+
+    // A while on, still not found: Radarr's root folder isn't one of the library's folders.
+    setup.clock.advance(std::time::Duration::from_secs(29 * 60));
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert_eq!(setup.want_of(HEAT).await.note, None, "not yet");
+    setup.clock.advance(std::time::Duration::from_secs(60));
+    setup.automation.read(setup.connection, false).await.unwrap();
+    let want = setup.want_of(HEAT).await;
+    assert_eq!((want.state.as_str(), want.note.as_deref()), ("importing", Some("not_found")));
+
+    // A restart forgets when it was filed, but not that it's unfound.
+    setup.restarted();
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert_eq!(setup.want_of(HEAT).await.note.as_deref(), Some("not_found"), "still noted");
+}
+
+#[tokio::test]
+async fn a_request_just_made_keeps_its_connection_read_often_for_an_hour() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    setup.fake.finish_commands();
+    let active = setup.automation.read(setup.connection, false).await.unwrap();
+    assert_eq!(setup.want_of(HEAT).await.state, "wanted");
+    assert!(active, "its download may not be listed yet");
+    setup.clock.advance(std::time::Duration::from_secs(61 * 60));
+    assert!(!setup.automation.read(setup.connection, false).await.unwrap(), "an hour on, read hourly");
+}
+
+#[tokio::test]
 async fn a_failed_download_fails_the_want_and_asking_again_sends_it_again() {
     let setup = movies().await;
     setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
@@ -125,4 +163,26 @@ async fn a_request_down_is_refused_not_lost() {
     ));
     assert!(setup.wants().await.is_empty());
     assert!(setup.automation.read(setup.connection, false).await.is_err());
+}
+
+#[tokio::test]
+async fn a_connection_opening_after_the_reads_start_is_read_as_it_opens() {
+    let setup = movies().await;
+    setup.connections.close(setup.connection).await;
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(setup.automation.clone().run(stopping));
+    let queue_reads = || setup.fake.requests().iter().filter(|r| r.contains("queue")).count();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(queue_reads(), 0, "not read while it's closed");
+
+    setup.connections.open(setup.connection).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while queue_reads() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("read once it opens, not an hour on");
+    stop.send(true).unwrap();
+    running.await.unwrap();
 }

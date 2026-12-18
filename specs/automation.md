@@ -133,8 +133,9 @@ AUTO-7. Nothing in the server depends on automation:
 - The calendar still shows the episodes of shows the library has, and
   following still works: they come from metadata, not from wants.
 - From phase 7, automation's settings and screens appear only once a
-  Radarr or Sonarr connection is added. Until then nothing offers to
-  request a title that isn't here, and Discover
+  Radarr or Sonarr connection is added. Until a library takes requests
+  through one (its import target), nothing offers to request a title that
+  isn't here, and Discover
   shows only the libraries' own titles ([catalog.md](catalog.md#discover));
   no one's search looks beyond the libraries.
 
@@ -154,13 +155,14 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may) |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
 | `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
 
-- A person's page (`not_here`), More like this (`not_here`) and My List
-  (`not_here`) give titles that aren't here as cards marked by `kind`
+- A person's page (`not_here`), More like this (`not_here`), My List
+  (`not_here`) and Home's My List row (`not_here`) give titles that aren't here as cards marked by `kind`
   and `tmdb`, after what's here, only for a profile shown them; the
   `/not-here/…` routes answer 404 to any other, as if there were none,
   and Search everywhere 403.
@@ -170,7 +172,11 @@ AUTO-7. Nothing in the server depends on automation:
   names it, and `failure` (`download_failed`, `import_blocked`,
   `ignored`, or `removed` when the title was taken out of Radarr or
   Sonarr), `progress` (0 to 1) and `done_at` while downloading, and how
-  many of its works are `wanted` and how many are `here`. A want carries
+  many of its works are `wanted` and how many are `here`; with the
+  names of who asked (`names`, as [Who else asked](#security) allows),
+  the work's poster and TMDB id, and `note`: `not_found`, for
+  administrators, when the file is there but the library's scans haven't
+  found it ([As built](#as-built-requests)). A want carries
   the same `state` as the catalog's, with `failure`, `progress` and
   `done_at`.
 - Events: `want_changed` for the profile's wants (and everyone's for
@@ -200,8 +206,8 @@ approval (decided by the owner, #642 and its follow-up):
   ([catalog.md](catalog.md#discover)); and a title that isn't here in My
   List (shown, like the others, only while the profile sees titles that
   aren't here: one narrowed later keeps the entry, hidden). Only once a
-  Radarr or Sonarr connection is added
-  ([Automation off](#automation-off)), and only for a profile that may
+  library takes requests (its import target a Radarr or Sonarr connection;
+  [Automation off](#automation-off)), and only for a profile that may
   request. A missing season is of a show the profile already sees, whose
   own limits cover it, so any such profile may request one; the other
   places are only for a profile that sees titles that aren't here
@@ -290,6 +296,13 @@ What building phase 7's requests settled, beyond the above:
   `failed` when the download failed, the import is blocked or the
   release was ignored, or the title was taken out there. A library whose
   wants reach `importing` is scanned.
+- **Finding the import**: the scan finds the file by the library's own
+  folders, never by the path Radarr or Sonarr reports, so a service that
+  sees the folders by another path (one in Docker) needs nothing set.
+  One whose file the scans still haven't found 30 minutes after it's
+  there (the service's root folder isn't one of the library's folders)
+  is noted `not_found`, which the web client words for administrators,
+  and the library is scanned once more.
 - **`fulfiller` wants** are made at most hourly, for monitored titles
   without a file that are works here and that no request touched, into a
   library holding the work (else the first library sending to that
@@ -479,9 +492,12 @@ so the design leaves room:
   client's own header isn't asked of it, and its body is never read.
   A webhook's body is never believed: it only prompts a read of that
   connection's API, at most once a second, with prompts in between
-  gathered into one read after it. The server also reads each connection
-  every 5 minutes while one of its wants is searching, downloading or
-  importing, and hourly otherwise.
+  gathered into one read after it. A request prompts a read the same
+  way, and a connection is read as soon as it opens. The server also
+  reads each connection every 5 minutes while one of its wants is
+  searching, downloading or importing, or was requested within the hour
+  (the read a request or a grab prompts can come before the service's
+  queue lists the download), and hourly otherwise.
 - **Who else asked**: a want's `by` and the request listings show a
   member only its own request; administrators see everyone who asked.
 - Nobody sees another profile's recordings or follows, except

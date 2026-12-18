@@ -1,0 +1,763 @@
+// Settings → Automation (specs/web.md#administration, DESIGN.md#requests-and-discover):
+// the Radarr and Sonarr connections, each with its health and why, to add,
+// test and edit; and where each movies or shows library's requests go.
+// Test opens the connection with what's typed: adding, the first Test
+// keeps it (the server keeps only one that opens), and Cancel removes it
+// again; editing, Test and Save change it, and one that doesn't open goes
+// back to what it had.
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
+import { api, call, Failure, type Library } from "../api";
+import { size } from "../format";
+import { t } from "../i18n";
+import { REQUESTS } from "../requests/data";
+import { librariesQuery } from "../shell";
+import {
+  AskFirst,
+  Badge,
+  Button,
+  buttonClass,
+  controlClass,
+  Dialog,
+  DialogCancel,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+} from "../ui";
+import { AreaHead, Section, useFlash, useSay } from "./common";
+import { connectionsQuery, type Connection } from "./tmdb";
+
+/** The services, by their integrations' ids. */
+export type Service = "radarr" | "sonarr";
+export const SERVICES: Service[] = ["radarr", "sonarr"];
+export const SERVICE_NAME: Record<Service, string> = { radarr: "Radarr", sonarr: "Sonarr" };
+/** The library kind each service fills. */
+const LIBRARY_KIND: Record<Service, string> = { radarr: "movies", sonarr: "shows" };
+/** The service that fills a library kind. */
+const serviceFor = (kind: string): Service => (kind === LIBRARY_KIND.sonarr ? "sonarr" : "radarr");
+
+export function isService(id: string | undefined): id is Service {
+  return id === "radarr" || id === "sonarr";
+}
+
+/** The connections to Radarr and Sonarr, in the order they're listed. */
+export function fulfillers(connections: Connection[] | undefined): Connection[] {
+  return (connections ?? []).filter((c) => isService(c.integration));
+}
+
+/** A connection's setting that isn't secret, as text. */
+function setting(c: Connection | undefined, key: string): string {
+  const value = (c?.config as Record<string, unknown> | undefined)?.[key];
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** What opening a connection found or why it didn't, in a fact's or reason's key and values. */
+type Said = { key: string; values: Record<string, string> };
+
+/** The facts an answer gave. */
+function factsOf(answer: { facts: unknown[] }): Said[] {
+  return answer.facts.flatMap((fact) => {
+    const f = fact as { key?: unknown; values?: unknown };
+    return typeof f.key === "string" ? [{ key: f.key, values: (f.values ?? {}) as Record<string, string> }] : [];
+  });
+}
+
+/** Why a connection didn't open, from a failure's details. */
+function whyNot(error: unknown): Said | null {
+  if (!(error instanceof Failure) || !error.reason) return null;
+  const values = error.details.reason_values;
+  return { key: error.reason, values: (values && typeof values === "object" ? values : {}) as Record<string, string> };
+}
+
+/** A reason's words: a health's, or why a test failed. */
+export function useReasonWords() {
+  const { t } = useTranslation("settings");
+  return (said: Said, service: Service) => {
+    const name = SERVICE_NAME[service];
+    const known = [
+      "settings_invalid",
+      "cant_connect",
+      "fulfiller.address_not_web",
+      "fulfiller.key_refused",
+      "fulfiller.not_the_service",
+      "fulfiller.no_root_folders",
+      "fulfiller.no_quality_profiles",
+      "fulfiller.root_folder_gone",
+      "fulfiller.quality_profile_gone",
+      "fulfiller.errors",
+    ];
+    const key = known.includes(said.key) ? said.key : "other";
+    return t(`automation.reasons.${key.replace("fulfiller.", "") as "other"}`, {
+      ...said.values,
+      name,
+      count: Number(said.values.count ?? 0),
+    });
+  };
+}
+
+export function AutomationArea() {
+  return (
+    <Routes>
+      <Route index element={<Overview />} />
+      <Route path="new/:service" element={<NewConnection />} />
+      <Route path=":id" element={<EditConnection />} />
+      <Route path="*" element={<Navigate to="/settings/automation" replace />} />
+    </Routes>
+  );
+}
+
+function Overview() {
+  const { t } = useTranslation("settings");
+  const flash = useFlash();
+  const connections = useQuery(connectionsQuery);
+  const libraries = useQuery(librariesQuery);
+  const error = connections.error ?? libraries.error;
+  const list = fulfillers(connections.data?.items);
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="automation" />
+      {flash && <Notice tone="good" title={flash} />}
+      {error && (
+        <Problem
+          error={error}
+          retry={() => {
+            void connections.refetch();
+            void libraries.refetch();
+          }}
+        />
+      )}
+      {!connections.data && !error && <Skeleton className="h-56 w-full max-w-[44rem]" />}
+      {connections.data && (
+        <Section id="automation-services" title={t("automation.services")}>
+          {list.length > 0 && (
+            <ul className="flex flex-col divide-y divide-line border-y border-line">
+              {list.map((c) => (
+                <ConnectionRow key={c.id} connection={c} />
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-3">
+            {SERVICES.map((service) => (
+              <Link
+                key={service}
+                className={buttonClass(list.some((c) => c.integration === service) ? "quiet" : "secondary")}
+                to={`/settings/automation/new/${service}`}
+              >
+                <Icon name="plus" />
+                {t("automation.add", { name: SERVICE_NAME[service] })}
+              </Link>
+            ))}
+          </div>
+        </Section>
+      )}
+      {connections.data && libraries.data && <Targets connections={list} libraries={libraries.data.items} />}
+    </div>
+  );
+}
+
+/** A connection's health, as a pill. */
+function HealthPill({ connection }: { connection: Connection }) {
+  const { t } = useTranslation("settings");
+  const state = connection.health?.state ?? "online";
+  if (state === "online") return <Badge tone="ok">{t("automation.health.online")}</Badge>;
+  if (state === "degraded") return <Badge tone="caution">{t("automation.health.degraded")}</Badge>;
+  return <Badge tone="bad">{t("automation.health.offline")}</Badge>;
+}
+
+function ConnectionRow({ connection: c }: { connection: Connection }) {
+  const { t } = useTranslation("settings");
+  const words = useReasonWords();
+  const service = c.integration as Service;
+  const health = c.health;
+  const why =
+    health && health.state !== "online" && health.reason
+      ? words({ key: health.reason, values: health.reason_values ?? {} }, service)
+      : null;
+  const root = setting(c, "root_folder");
+  return (
+    <li className="flex flex-wrap items-start gap-4 py-4">
+      <span className="grid size-10 place-items-center rounded-md bg-well text-ink-soft">
+        <Icon name={service === "radarr" ? "movie" : "tv"} className="size-5" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="flex flex-wrap items-center gap-2">
+          <strong className="font-semibold">{c.name}</strong>
+          <HealthPill connection={c} />
+        </p>
+        <p className="text-sm break-all text-ink-soft">
+          <span className="font-mono">{setting(c, "address")}</span>
+          {root && (
+            <>
+              {" · "}
+              <span className="font-mono">{root}</span>
+            </>
+          )}
+        </p>
+        {why && (
+          <p className={health?.state === "offline" ? "text-sm text-danger" : "text-sm text-caution"}>
+            {health?.state === "offline"
+              ? t("automation.waiting", { why, what: t(`automation.what.${service}`) })
+              : why}
+          </p>
+        )}
+      </div>
+      <Link
+        className={buttonClass("secondary", "min-h-9 px-3")}
+        to={`/settings/automation/${c.id}`}
+        aria-label={t("automation.editLabel", { name: c.name })}
+      >
+        {t("automation.edit")}
+      </Link>
+    </li>
+  );
+}
+
+/** A library's import target, as the server has it. */
+type Target = { connection: string; root_folder?: string | null } | null;
+
+function targetQuery(library: string) {
+  return {
+    queryKey: ["settings", "import-target", library],
+    queryFn: async (): Promise<Target> =>
+      (await call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id: library } } })))
+        .import_target ?? null,
+  };
+}
+
+/** Where requests go: each movies and shows library, its connection and root folder, and Change. */
+function Targets({ connections, libraries }: { connections: Connection[]; libraries: Library[] }) {
+  const { t } = useTranslation("settings");
+  const taking = libraries.filter((l) => l.kind === "movies" || l.kind === "shows");
+  const targets = useQueries({ queries: taking.map((l) => targetQuery(l.id)) });
+  const [changing, setChanging] = useState<Library | null>(null);
+  if (taking.length === 0) return null;
+  return (
+    <Section id="automation-targets" title={t("automation.targets")}>
+      <ul className="flex flex-col divide-y divide-line border-y border-line">
+        {taking.map((library, i) => {
+          const target = targets[i]?.data;
+          const service = serviceFor(library.kind);
+          const choices = connections.filter((c) => c.integration === service);
+          const to = target ? connections.find((c) => c.id === target.connection) : undefined;
+          const root = target?.root_folder ?? setting(to, "root_folder");
+          const down = to?.health?.state === "offline";
+          return (
+            <li key={library.id} className="flex flex-wrap items-center gap-4 py-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <strong className="font-semibold">{library.name}</strong>
+                <span className="text-sm text-ink-soft">
+                  {targets[i]?.isPending ? (
+                    "…"
+                  ) : to ? (
+                    <>
+                      {to.name}
+                      {root && (
+                        <>
+                          {" · "}
+                          <span className="font-mono">{root}</span>
+                        </>
+                      )}
+                    </>
+                  ) : choices.length > 0 ? (
+                    t("automation.noRequests")
+                  ) : (
+                    t("automation.needs", { name: SERVICE_NAME[service] })
+                  )}
+                </span>
+                {down && <span className="text-sm text-danger">{t("automation.targetWaits", { name: to.name })}</span>}
+              </div>
+              {choices.length > 0 && (
+                <Button
+                  kind="quiet"
+                  className="min-h-9 px-3"
+                  aria-label={t("automation.changeLabel", { library: library.name })}
+                  onClick={() => setChanging(library)}
+                >
+                  {t("automation.change")}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {changing && (
+        <ChangeTarget
+          library={changing}
+          target={targets[taking.indexOf(changing)]?.data ?? null}
+          choices={connections.filter((c) => c.integration === serviceFor(changing.kind))}
+          onClose={() => setChanging(null)}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** The root folders and quality profiles a connection's service has. */
+function choicesQuery(connection: string, enabled = true) {
+  return {
+    queryKey: ["settings", "fulfiller", connection],
+    queryFn: () => call(api.GET("/api/v1/connections/{id}/fulfiller", { params: { path: { id: connection } } })),
+    enabled: enabled && connection !== "",
+    retry: false,
+  };
+}
+
+/** "/movies · 4.2 TB free". */
+function folderLabel(folder: { path: string; free_bytes?: number | null; accessible: boolean }): string {
+  if (!folder.accessible) return `${folder.path} · ${t("settings:automation.unreachableFolder")}`;
+  if (folder.free_bytes == null) return folder.path;
+  return `${folder.path} · ${t("settings:automation.free", { size: size(folder.free_bytes) })}`;
+}
+
+function ChangeTarget({
+  library,
+  target,
+  choices,
+  onClose,
+}: {
+  library: Library;
+  target: Target;
+  choices: Connection[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const [connection, setConnection] = useState(target?.connection ?? "");
+  const [root, setRoot] = useState(target?.root_folder ?? "");
+  const folders = useQuery(choicesQuery(connection));
+  const save = useMutation({
+    mutationFn: async () => {
+      if (connection === "")
+        return call(api.DELETE("/api/v1/libraries/{id}/import-target", { params: { path: { id: library.id } } }));
+      return call(
+        api.PUT("/api/v1/libraries/{id}/import-target", {
+          params: { path: { id: library.id } },
+          body: { connection, ...(root ? { root_folder: root } : {}) },
+        }),
+      );
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["settings", "import-target", library.id] });
+      void client.invalidateQueries({ queryKey: [REQUESTS] });
+      say(t("automation.targetSaved", { library: library.name }));
+      onClose();
+    },
+  });
+  const formId = `target-${library.id}`;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog
+      open
+      narrow
+      onClose={onClose}
+      title={t("automation.changeTitle", { library: library.name })}
+      actions={
+        <>
+          <DialogCancel kind="secondary">{t("automation.cancel")}</DialogCancel>
+          <Button type="submit" form={formId} kind="primary" busy={save.isPending && t("automation.saving")}>
+            {t("automation.save")}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Field label={t("automation.sendTo")}>
+          {(control) => (
+            <select
+              {...control}
+              value={connection}
+              onChange={(event) => {
+                setConnection(event.target.value);
+                setRoot("");
+              }}
+            >
+              <option value="">{t("automation.noRequests")}</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {connection !== "" && (
+          <Field label={t("automation.rootFolder")} hint={t("automation.rootFolderTargetHint")}>
+            {(control) => (
+              <select {...control} value={root} onChange={(event) => setRoot(event.target.value)}>
+                <option value="">
+                  {t("automation.connectionsOwn", {
+                    path: setting(
+                      choices.find((c) => c.id === connection),
+                      "root_folder",
+                    ),
+                  })}
+                </option>
+                {(folders.data?.root_folders ?? []).map((f) => (
+                  <option key={f.path} value={f.path} disabled={!f.accessible}>
+                    {folderLabel(f)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        {save.error && <Notice tone="problem" alert title={save.error.message} />}
+      </form>
+    </Dialog>
+  );
+}
+
+function NewConnection() {
+  const { service } = useParams();
+  if (!isService(service)) return <Navigate to="/settings/automation" replace />;
+  return <ConnectionForm key={service} service={service} />;
+}
+
+function EditConnection() {
+  const { id } = useParams();
+  const connections = useQuery(connectionsQuery);
+  if (connections.error && !connections.data)
+    return <Problem error={connections.error} retry={() => void connections.refetch()} />;
+  if (!connections.data) return <Skeleton className="h-96 w-full max-w-[44rem]" />;
+  const found = fulfillers(connections.data.items).find((c) => c.id === id);
+  if (!found) return <Navigate to="/settings/automation" replace />;
+  return <ConnectionForm key={found.id} service={found.integration as Service} saved={found} />;
+}
+
+/**
+ * Adding or editing a connection: its name, address and key, Test, and
+ * once it answers, its quality profile and root folder.
+ */
+function ConnectionForm({ service, saved }: { service: Service; saved?: Connection }) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const words = useReasonWords();
+  const name = SERVICE_NAME[service];
+  const [label, setLabel] = useState(saved?.name ?? name);
+  const [address, setAddress] = useState(setting(saved, "address"));
+  const [key, setKey] = useState("");
+  // The connection this form made or edits, once one is kept.
+  const [id, setId] = useState(saved?.id ?? "");
+  // What the last Test found: what answered, or why it didn't.
+  const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
+  const [failed, setFailed] = useState<Said | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [profile, setProfile] = useState(setting(saved, "quality_profile"));
+  const [root, setRoot] = useState(setting(saved, "root_folder"));
+  const [removing, setRemoving] = useState(false);
+  const tested = found !== null && id !== "";
+  const choices = useQuery(choicesQuery(id, tested));
+  const back = "/settings/automation";
+
+  const settings = () => ({
+    address: address.trim(),
+    ...(key.trim() ? { api_key: key.trim() } : {}),
+  });
+  const afterChange = () => {
+    void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
+    void client.invalidateQueries({ queryKey: [REQUESTS, "options"] });
+    void client.invalidateQueries({ queryKey: ["settings", "fulfiller"] });
+  };
+  // Why Radarr or Sonarr refused, in words, or what else went wrong.
+  const refused = (error: Error) => {
+    const why = whyNot(error);
+    if (why) setFailed(why);
+    else setProblem(error.message);
+  };
+  const test = useMutation({
+    mutationFn: async () => {
+      if (id === "")
+        return call(
+          api.POST("/api/v1/connections", {
+            body: { integration: service, name: label.trim() || name, settings: settings() },
+          }),
+        );
+      return call(
+        api.PATCH("/api/v1/connections/{id}", {
+          params: { path: { id } },
+          body: { name: label.trim() || name, settings: settings() },
+        }),
+      );
+    },
+    onMutate: () => {
+      setFailed(null);
+      setProblem(null);
+    },
+    onSuccess: (answer) => {
+      setId(answer.connection.id);
+      const facts = factsOf(answer);
+      setFound(facts);
+      // What it chose for itself, until another is picked.
+      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
+      if (!root && folder) setRoot(folder);
+      setKey("");
+      afterChange();
+    },
+    onError: refused,
+  });
+  const save = useMutation({
+    mutationFn: async () => {
+      const chosen = {
+        ...settings(),
+        ...(root ? { root_folder: root } : {}),
+        ...(profile ? { quality_profile: Number(profile) } : {}),
+      };
+      await call(
+        api.PATCH("/api/v1/connections/{id}", {
+          params: { path: { id } },
+          body: { name: label.trim() || name, settings: chosen },
+        }),
+      );
+      // A new one takes the requests of each library of its kind that has nowhere to send them.
+      if (!saved) await adoptLibraries(client, id, service);
+    },
+    onSuccess: () => {
+      afterChange();
+      navigate(back, {
+        state: { flash: saved ? t("automation.saved", { name: label }) : t("automation.added", { name: label }) },
+      });
+    },
+    onError: refused,
+  });
+  const drop = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
+    onSuccess: () => {
+      afterChange();
+      void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
+    },
+  });
+  const cancel = async () => {
+    // A new one kept by Test goes again.
+    if (!saved && id !== "") await drop.mutateAsync().catch(() => undefined);
+    navigate(back);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!tested) test.mutate();
+    else save.mutate();
+  };
+  const version = found?.find((f) => f.key === "fulfiller.found")?.values;
+  const profiles = choices.data?.quality_profiles ?? [];
+  // A profile it chose for itself, by name, until one is picked.
+  const profileName = found?.find((f) => f.key === "fulfiller.quality_profile")?.values.name;
+  const shownProfile = profile || String(profiles.find((p) => p.name === profileName)?.id ?? profiles[0]?.id ?? "");
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead
+        area="automation"
+        title={saved ? t("automation.editTitle", { name: saved.name }) : t("automation.add", { name })}
+        back={{ to: back, label: t("automation.back") }}
+      />
+      <form onSubmit={submit} noValidate className="flex max-w-[36rem] flex-col gap-5">
+        <Field
+          label={t("automation.name")}
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          autoComplete="off"
+        />
+        <Field
+          label={t("automation.address")}
+          value={address}
+          onChange={(e) => {
+            setAddress(e.target.value);
+            if (!saved) setFound(null);
+          }}
+          placeholder={t("automation.addressExample", { port: service === "radarr" ? 7878 : 8989 })}
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="none"
+        />
+        <Field
+          label={t("automation.key")}
+          type="password"
+          value={key}
+          required={!saved}
+          placeholder={saved?.secrets_set.includes("api_key") ? t("automation.keyKept") : undefined}
+          hint={t("automation.keyHint", { name })}
+          onChange={(e) => {
+            setKey(e.target.value);
+            if (!saved) setFound(null);
+          }}
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="none"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            kind="secondary"
+            busy={test.isPending && t("automation.testing")}
+            disabled={address.trim() === "" || (!saved && id === "" && key.trim() === "")}
+            onClick={() => test.mutate()}
+          >
+            {t("automation.test")}
+          </Button>
+        </div>
+        <div role="status">
+          {failed ? (
+            <Notice tone="problem" live={false} title={words(failed, service)} />
+          ) : found && version && test.isSuccess ? (
+            <Notice
+              tone="good"
+              live={false}
+              title={t("automation.answered", { name: version.service ?? name, version: version.version ?? "" })}
+            />
+          ) : null}
+        </div>
+        {tested && (
+          <>
+            <Field label={t("automation.quality")} hint={t("automation.qualityHint", { name })}>
+              {(control) => (
+                <select
+                  {...control}
+                  className={controlClass}
+                  value={shownProfile}
+                  onChange={(e) => setProfile(e.target.value)}
+                >
+                  {profiles.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label={t("automation.rootFolder")} hint={t("automation.rootFolderHint", { name })}>
+              {(control) => (
+                <select {...control} className={controlClass} value={root} onChange={(e) => setRoot(e.target.value)}>
+                  {root && !(choices.data?.root_folders ?? []).some((f) => f.path === root) && (
+                    <option value={root}>{root}</option>
+                  )}
+                  {(choices.data?.root_folders ?? []).map((f) => (
+                    <option key={f.path} value={f.path} disabled={!f.accessible}>
+                      {folderLabel(f)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </>
+        )}
+        {problem && <Notice tone="problem" alert title={problem} />}
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
+          <Button type="submit" kind="primary" disabled={!tested} busy={save.isPending && t("automation.saving")}>
+            {saved ? t("automation.save") : t("automation.add", { name })}
+          </Button>
+          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending}>
+            {t("automation.cancel")}
+          </Button>
+          {saved && (
+            <Button kind="quiet" className="text-danger" onClick={() => setRemoving(true)}>
+              {t("automation.remove", { name: saved.name })}
+            </Button>
+          )}
+        </div>
+      </form>
+      {saved && <Webhook connection={saved.id} name={name} />}
+      {removing && saved && (
+        <AskFirst
+          title={t("automation.removeTitle", { name: saved.name })}
+          confirm={t("automation.removeConfirm")}
+          busy={drop.isPending && t("automation.removing")}
+          error={drop.error}
+          onConfirm={() =>
+            drop.mutate(undefined, {
+              onSuccess: () => navigate(back, { state: { flash: t("automation.removed", { name: saved.name }) } }),
+            })
+          }
+          onCancel={() => setRemoving(false)}
+        >
+          {t("automation.removeLine", { what: t(`automation.what.${service}`) })}
+        </AskFirst>
+      )}
+    </div>
+  );
+}
+
+/** The address Radarr or Sonarr calls when something changes, so it's read at once, not at its next turn. */
+function Webhook({ connection, name }: { connection: string; name: string }) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const key = ["settings", "webhook", connection];
+  const hook = useQuery({
+    queryKey: key,
+    queryFn: () => call(api.GET("/api/v1/connections/{id}/webhook", { params: { path: { id: connection } } })),
+  });
+  const [asking, setAsking] = useState(false);
+  const renew = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/connections/{id}/webhook", { params: { path: { id: connection } } })),
+    onSuccess: (made) => {
+      client.setQueryData(key, made);
+      setAsking(false);
+      say(t("automation.webhookRenewed"));
+    },
+  });
+  const address = hook.data ? new URL(hook.data.path, window.location.origin).href : "";
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      say(t("automation.webhookCopied"));
+    } catch {
+      say(t("automation.webhookCopyFailed"));
+    }
+  };
+  return (
+    <div className="mt-10">
+      <Section id="automation-webhook" title={t("automation.webhook")}>
+        <p className="text-sm text-muted">{t("automation.webhookLine", { name })}</p>
+        {hook.isError ? (
+          <Problem error={hook.error} />
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <code className="min-w-0 flex-1 rounded-md bg-well px-3 py-2 font-mono text-sm break-all">
+              {address || "\u00a0"}
+            </code>
+            <Button kind="secondary" disabled={!address} onClick={() => void copy()}>
+              {t("automation.webhookCopy")}
+            </Button>
+            <Button kind="quiet" onClick={() => setAsking(true)}>
+              {t("automation.webhookRenew")}
+            </Button>
+          </div>
+        )}
+      </Section>
+      {asking && (
+        <AskFirst
+          title={t("automation.webhookRenewTitle")}
+          confirm={t("automation.webhookRenew")}
+          busy={renew.isPending && t("automation.webhookRenewing")}
+          error={renew.error}
+          onConfirm={() => renew.mutate()}
+          onCancel={() => setAsking(false)}
+        >
+          {t("automation.webhookRenewLine", { name })}
+        </AskFirst>
+      )}
+    </div>
+  );
+}
+
+/** Each library of the service's kind with nowhere to send requests sends them to `connection`. */
+async function adoptLibraries(client: ReturnType<typeof useQueryClient>, connection: string, service: Service) {
+  const libraries = await client.fetchQuery(librariesQuery);
+  for (const library of libraries.items.filter((l) => l.kind === LIBRARY_KIND[service])) {
+    const target = await client.fetchQuery({ ...targetQuery(library.id), staleTime: 0 });
+    if (target) continue;
+    await call(
+      api.PUT("/api/v1/libraries/{id}/import-target", {
+        params: { path: { id: library.id } },
+        body: { connection },
+      }),
+    );
+    void client.invalidateQueries({ queryKey: ["settings", "import-target", library.id] });
+  }
+}

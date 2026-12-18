@@ -7,6 +7,7 @@ export type AreaId =
   | "moving-in"
   | "playback"
   | "live-tv"
+  | "automation"
   | "users"
   | "server"
   | "network"
@@ -21,6 +22,7 @@ const areas = new Set<AreaId>([
   "moving-in",
   "playback",
   "live-tv",
+  "automation",
   "users",
   "server",
   "network",
@@ -46,7 +48,7 @@ type GroupId = "media" | "people" | "server" | "upkeep";
  * who watches, the server itself, and keeping it going. Their names are
  * `settings:groups.<id>`. */
 export const groups: { id: GroupId; areas: AreaId[] }[] = [
-  { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv"] },
+  { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv", "automation"] },
   { id: "people", areas: ["users"] },
   { id: "server", areas: ["server", "network", "connections", "other-apps"] },
   { id: "upkeep", areas: ["backups", "logs"] },

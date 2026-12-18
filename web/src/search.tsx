@@ -20,6 +20,7 @@ import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { Portrait } from "./aboutWork";
 import { knownAs } from "./person";
+import { Elsewhere, SearchEverywhereLink, useBeyond, useElsewhereCount } from "./requests/Everywhere";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale, usePageTitle } from "./ui";
 import { libraryHome } from "./libraryHome";
 
@@ -67,10 +68,13 @@ function useRecent(profile: string) {
 
 export function SearchPage({ me }: { me: Me }) {
   const { t } = useTranslation("search");
+  const { t: tr } = useTranslation("requests");
   const [params] = useSearchParams();
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
   const asked = params.get("kind");
+  const beyond = useBeyond();
+  const everywhere = beyond && params.get("everywhere") === "1";
   const tabs = useActiveTab();
   usePageTitle(typed === "" ? t("title") : t("window", { query: typed }));
   // Sent once typing pauses, the first letters too.
@@ -107,6 +111,7 @@ export function SearchPage({ me }: { me: Me }) {
         }))
       : [],
   });
+  const elsewhere = useElsewhereCount(query, everywhere && query === typed);
   if (typed === "") return <Start recent={recent} />;
   if (found.error && !found.data) return <Problem error={found.error} retry={() => void found.refetch()} />;
   if (!found.data || query !== typed) {
@@ -146,6 +151,28 @@ export function SearchPage({ me }: { me: Me }) {
   const stale = (
     <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />
   );
+  const searchFrom = location.pathname + location.search;
+  if (total === 0 && everywhere) {
+    // Nothing in the libraries: what's elsewhere is the page.
+    return (
+      <div className="search">
+        {stale}
+        <div className="search-head">
+          <div className="search-line">
+            <h1>
+              <Trans t={t} i18nKey="results" components={{ query: <bdi>{query}</bdi> }} />
+            </h1>
+            {elsewhere !== undefined && (
+              <p className="result-count" role="status">
+                {tr("everywhere.noneHere", { elsewhere: tr("everywhere.elsewhere", { count: elsewhere }) })}
+              </p>
+            )}
+          </div>
+        </div>
+        <Elsewhere query={query} searchFrom={searchFrom} />
+      </div>
+    );
+  }
   if (total === 0) {
     return (
       <>
@@ -155,12 +182,22 @@ export function SearchPage({ me }: { me: Me }) {
           title={t("noMatches.title", { query })}
           level={1}
           action={
-            <span className="flex flex-wrap items-center gap-4">
-              <Button kind="secondary" onClick={editSearch}>
-                {t("noMatches.edit")}
-              </Button>
-              <Link to="/">{t("noMatches.home")}</Link>
-            </span>
+            beyond ? (
+              // Looking beyond the libraries is the way on: it leads, and Edit search follows.
+              <span className="flex flex-wrap items-center gap-4">
+                <SearchEverywhereLink query={query} alone />
+                <button type="button" className="link-button" onClick={editSearch}>
+                  {t("noMatches.edit")}
+                </button>
+              </span>
+            ) : (
+              <span className="flex flex-wrap items-center gap-4">
+                <Button kind="secondary" onClick={editSearch}>
+                  {t("noMatches.edit")}
+                </Button>
+                <Link to="/">{t("noMatches.home")}</Link>
+              </span>
+            )
           }
         >
           {t("noMatches.hint")}
@@ -188,8 +225,7 @@ export function SearchPage({ me }: { me: Me }) {
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
   const shows = (key: string) => kind === "all" || kind === key;
   const shown = kind === "all" ? total : (kinds.find(([key]) => key === kind)?.[2] ?? total);
-  const searchFrom = location.pathname + location.search;
-  const base = `/search?q=${encodeURIComponent(query)}`;
+  const base = `/search?q=${encodeURIComponent(query)}${everywhere ? "&everywhere=1" : ""}`;
   const matches = (n: number) => t("matches", { count: n, shown: count(n) });
   return (
     <div className="search">
@@ -332,6 +368,8 @@ export function SearchPage({ me }: { me: Me }) {
         </section>
       )}
       {problem?.error && <Stale error={problem.error} retry={retryExtras} />}
+      {beyond &&
+        (everywhere ? <Elsewhere query={query} searchFrom={searchFrom} /> : <SearchEverywhereLink query={query} />)}
     </div>
   );
 }

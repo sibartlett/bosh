@@ -12,6 +12,7 @@ import { api, call, Failure, type Library } from "../api";
 import { count, date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
+import { useRequestOptions } from "../requests/data";
 import { cx, Notice, NumberStepper, Problem, Skeleton, Switch, Segmented } from "../ui";
 import {
   AGE_AT_MOST,
@@ -49,7 +50,7 @@ type EditorTab = Exclude<LimitsTab, "profile">;
 import { countryName } from "../names";
 
 /** The editor's parts, which What … sees leads to. */
-export type Part = "libraries" | "age" | "labels" | "playing" | "downloads" | "live";
+export type Part = "libraries" | "age" | "labels" | "playing" | "downloads" | "live" | "requests";
 
 /** The id of a part's heading, which What … sees leads to. */
 export function partId(profile: string, part: Part): string {
@@ -76,6 +77,7 @@ const partOf: Record<string, Part> = {
   offline_days: "downloads",
   live_groups: "live",
   live_tv: "live",
+  wanting: "requests",
 };
 
 /**
@@ -337,9 +339,48 @@ function Editor(props: {
               if (words) say(words);
             }}
           />
+          {props.admin && (
+            <RequestsPart
+              id={ids("requests")}
+              limits={limits}
+              name={name}
+              saved={saved === "requests"}
+              error={errorIn("requests")}
+              onChange={(next) => change("requests", next)}
+            />
+          )}
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Whether the profile may request titles (the Wanting limit): only an
+ * administrator sets it, and only once a library takes requests, or while
+ * it's on.
+ */
+function RequestsPart(props: {
+  id: string;
+  limits: Limits;
+  name: string;
+  saved: boolean;
+  error?: string;
+  onChange: (next: Limits) => void;
+}) {
+  const { t } = useTranslation("limits");
+  const options = useRequestOptions();
+  if (!options?.libraries.length && !props.limits.wanting) return null;
+  return (
+    <Section id={props.id} title={t("requests.title")} saved={props.saved}>
+      <Switch
+        label={t("requests.may")}
+        checked={props.limits.wanting}
+        hint={props.limits.wanting ? t("requests.on", { name: props.name }) : t("requests.off", { name: props.name })}
+        onChange={(on) => props.onChange({ ...props.limits, wanting: on })}
+      />
+      <FieldProblem error={props.error} />
+    </Section>
   );
 }
 

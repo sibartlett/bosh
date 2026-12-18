@@ -26,6 +26,7 @@
   "activityPlaying_other": "{{count, number}} playing",
   "settings": "Settings",
   "liveTv": "Live TV",
+  "requests": "Requests",
   "mainNavigationPhones": "Main navigation on phones",
   "noLibraries": "No libraries yet.",
   "searchEverything": "Search",

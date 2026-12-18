@@ -582,3 +582,28 @@ test("the main profile's lines sit in their groups: what it sees with Sees, what
   // Not changed here: plain, not links.
   expect(within(panel).queryByRole("link", { name: /Only copies/ })).toBeNull();
 });
+
+test("only an administrator lets a profile request, once a library takes requests", async () => {
+  const server = limitsServer(KIDS, {});
+  const takes = {
+    may: true,
+    not_here: true,
+    libraries: [{ library: "l1", name: "Movies", kind: "movies", connection: "Radarr", reachable: true }],
+  };
+  const sent = signedIn({ ...server.routes, "GET /api/v1/requests/options": () => ({ status: 200, body: takes }) });
+  start(`${kidsPage}/can-do`);
+  const part = await screen.findByRole("region", { name: "Requests" });
+  const may = within(part).getByRole("switch", { name: /Request films and shows/ });
+  expect(may.getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(may);
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ wanting: true }));
+});
+
+test("with no library taking requests, there's nothing to let a profile request", async () => {
+  const server = limitsServer(KIDS, {});
+  const none = { may: true, not_here: false, libraries: [] };
+  signedIn({ ...server.routes, "GET /api/v1/requests/options": () => ({ status: 200, body: none }) });
+  start(`${kidsPage}/can-do`);
+  await screen.findByRole("region", { name: "Downloads" });
+  expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
+});

@@ -17,7 +17,8 @@ import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
-import { Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { SeasonRequest, useSeasonMarks } from "../requests/WorkRequest";
 import {
   airDate,
   arrives,
@@ -49,6 +50,7 @@ export function Episodes({
   admin: boolean;
 }) {
   const { t } = useTranslation("shows");
+  const marked = useSeasonMarks(show);
   const navigate = useNavigate();
   const { state } = useLocation();
   const heading = useId();
@@ -100,28 +102,33 @@ export function Episodes({
           ref={tabs}
           onKeyDown={move}
         >
-          {seasons.map((s) => (
-            <button
-              key={s.number}
-              type="button"
-              role="tab"
-              id={`${ids}-tab-${s.number}`}
-              aria-selected={s.number === season}
-              aria-controls={`${ids}-panel`}
-              tabIndex={s.number === season ? 0 : -1}
-              onClick={() => choose(s.number)}
-            >
-              {tiles && s.poster && (
-                <Picture
-                  src={s.poster.address}
-                  width={s.poster.width}
-                  height={s.poster.height}
-                  sizes="(max-width: 680px) 88px, 116px"
-                />
-              )}
-              {seasonName(s.number)}
-            </button>
-          ))}
+          {seasons.map((s) => {
+            const mark = marked.get(s.number);
+            return (
+              <button
+                key={s.number}
+                type="button"
+                className={cx(mark?.absent && !mark.asked && "rq-tab-absent")}
+                role="tab"
+                id={`${ids}-tab-${s.number}`}
+                aria-selected={s.number === season}
+                aria-controls={`${ids}-panel`}
+                tabIndex={s.number === season ? 0 : -1}
+                onClick={() => choose(s.number)}
+              >
+                {tiles && s.poster && (
+                  <Picture
+                    src={s.poster.address}
+                    width={s.poster.width}
+                    height={s.poster.height}
+                    sizes="(max-width: 680px) 88px, 116px"
+                  />
+                )}
+                {seasonName(s.number)}
+                {mark && <span className={cx("rq-tab-mark", mark.asked && "is-asked")}>{mark.text}</span>}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <p className="season-single">{seasonName(season)}</p>
@@ -260,6 +267,7 @@ function Season({
         <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
       </div>
+      <SeasonRequest show={show} number={number} />
       <ol className="episode-list">
         {rows.map((row) => (
           <EpisodeRow

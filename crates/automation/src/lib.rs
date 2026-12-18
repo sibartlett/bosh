@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 pub use hooks::{HookError, Hooks, KEY_LENGTH};
 pub use reads::Timings;
-pub use requests::{Ask, Asker, EpisodesAsked, RequestError, Requested, SEASONS_AT_MOST};
+pub use requests::{Ask, Asker, EpisodesAsked, Place, RequestError, Requested, SEASONS_AT_MOST};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AutomationError {
@@ -87,9 +87,10 @@ struct Inner {
     changes: broadcast::Sender<WantChange>,
     pacer: Mutex<reads::Pacer>,
     /// By connection, wants whose file was seen there and their library's
-    /// scan asked for since: one asked for before the file moved in is
-    /// asked for again.
-    filed: Mutex<std::collections::HashMap<Uuid, std::collections::HashSet<Uuid>>>,
+    /// scan asked for since, with when the file was first seen: one asked
+    /// for before the file moved in is asked for again, and one the scans
+    /// haven't found a while after is noted (`not_found`).
+    filed: Mutex<std::collections::HashMap<Uuid, std::collections::HashMap<Uuid, i64>>>,
     /// By work, held while a request of it is made or removed: each counts
     /// the others before it changes Radarr or Sonarr.
     asking: Mutex<std::collections::HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
@@ -167,7 +168,7 @@ impl Automation {
 }
 
 /// The kind of library a fulfiller's titles go to.
-pub(crate) fn library_kind(kind: automation_api::Kind) -> &'static str {
+pub fn library_kind(kind: automation_api::Kind) -> &'static str {
     match kind {
         automation_api::Kind::Movies => "movies",
         automation_api::Kind::Shows => "shows",

@@ -6,7 +6,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { AskFirst, Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
+import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Link } from "react-router";
+import { andList } from "../format";
+import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { AreaHead, asError, Section, useSay } from "./common";
 import {
   connectionsQuery,
@@ -40,7 +43,39 @@ export function ConnectionsArea() {
       )}
       {loading && !error && <Skeleton className="h-56 w-full max-w-[44rem]" />}
       {integrations.data && connections.data && <Tmdb builtIn={builtIn} connection={tmdb} />}
+      {connections.data && <Fulfillers connections={fulfillers(connections.data.items)} />}
     </div>
+  );
+}
+
+/** Radarr and Sonarr: the first is added here; once there, they're in Automation. */
+function Fulfillers({ connections }: { connections: Connection[] }) {
+  const { t } = useTranslation("settings");
+  return (
+    <Section id="connections-fulfillers" title={t("automation.services")}>
+      {connections.length > 0 ? (
+        <p className="text-base text-ink-soft">
+          <Trans
+            t={t}
+            i18nKey="automation.inAutomation"
+            values={{ names: andList(connections.map((c) => c.name)) }}
+            components={{ link: <Link to="/settings/automation" /> }}
+          />
+        </p>
+      ) : (
+        <>
+          <p className="max-w-[44rem] text-base text-ink-soft">{t("automation.first")}</p>
+          <div className="flex flex-wrap gap-3">
+            {SERVICES.map((service) => (
+              <Link key={service} className={buttonClass("secondary")} to={`/settings/automation/new/${service}`}>
+                <Icon name="plus" />
+                {t("automation.add", { name: SERVICE_NAME[service] })}
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+    </Section>
   );
 }
 

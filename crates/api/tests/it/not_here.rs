@@ -183,10 +183,12 @@ async fn server() -> Server {
 }
 
 impl Server {
-    /// Radarr added, as somewhere requested titles go.
+    /// Radarr added, as somewhere requested titles go: the movies
+    /// library's import target.
     async fn add_radarr(&self) {
         let radarr = self.connections.registry().get("radarr").unwrap().clone();
-        self.connections
+        let added = self
+            .connections
             .store()
             .create(
                 radarr.as_ref(),
@@ -196,6 +198,10 @@ impl Server {
             )
             .await
             .unwrap();
+        let library =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM libraries").fetch_one(self.db.read()).await.unwrap();
+        let target = catalog::ImportTarget { connection: added.id, root_folder: None };
+        assert!(self.catalog.set_import_target(library, Some(&target)).await.unwrap());
     }
 
     /// Radarr added by the owner, knowing `movies`, and the movies
@@ -345,6 +351,11 @@ async fn my_list_holds_a_title_that_isnt_here() {
     let list = s.ok("owner", Method::GET, "/api/v1/my-list", None).await;
     assert_eq!(titles(&list["not_here"]), ["Heat Wave"]);
     assert_eq!(list["items"].as_array().unwrap().len(), 1, "Heat, apart");
+    // Home's My List row too, after its works.
+    let home = s.ok("owner", Method::GET, "/api/v1/home", None).await;
+    let row = home["rows"].as_array().unwrap().iter().find(|r| r["kind"] == "my_list").unwrap();
+    assert_eq!(titles(&row["not_here"]), ["Heat Wave"], "{row}");
+    assert_eq!(row["items"].as_array().unwrap().len(), 1);
 
     assert_eq!(s.status("owner", Method::PUT, uri, Some(json!({ "on": 1 }))).await, StatusCode::BAD_REQUEST);
     let here = "/api/v1/not-here/movie/949/my-list";

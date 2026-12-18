@@ -140,7 +140,7 @@ async fn the_whole_server_sees_every_part_in_release_order() {
         view.parts,
         vec![
             BoxSetPart::Here(first),
-            BoxSetPart::Missing { title: "Second".into(), year: Some(2005) },
+            BoxSetPart::Missing { id: "102".into(), title: "Second".into(), year: Some(2005) },
             BoxSetPart::Here(third),
             BoxSetPart::Here(fourth),
         ]

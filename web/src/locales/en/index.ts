@@ -25,6 +25,7 @@ import person from "./person.json";
 import profiles from "./profiles.json";
 import queue from "./queue.json";
 import remote from "./remote.json";
+import requests from "./requests.json";
 import search from "./search.json";
 import shell from "./shell.json";
 import shows from "./shows.json";
@@ -56,6 +57,7 @@ export const en = {
   confirm,
   queue,
   downloads,
+  requests,
 };
 
 /** The words that come with the pages loaded on demand (only their types are read here). */

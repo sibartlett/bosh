@@ -38,6 +38,7 @@ import { arrives, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIAL
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
 import { ListButton, RatingButton } from "../myList/actions";
+import { ShowRequest } from "../requests/WorkRequest";
 import "./shows.css";
 
 export function ShowPage({ work, season, episode }: { work: WorkDetail; season?: string; episode?: string }) {
@@ -242,6 +243,7 @@ function Loaded({
           />
         )}
         <RowBreak />
+        <ShowRequest show={show} />
         <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
         <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
         <MoreMenu
