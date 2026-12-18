@@ -53,7 +53,11 @@
       "jellyfin_app": "Jellyfin app"
     },
     "player": "Player",
-    "anotherTab": "Another tab of this browser",
+    "anotherTab": "Playing in another tab",
+    "used": "Used {{when}}",
+    "more": "More",
+    "moreLine_one": "{{count, number}} browser not used today",
+    "moreLine_other": "{{count, number}} browsers not used today",
     "playing": "Playing",
     "playingTitle": "Playing {{title}}",
     "paused": "Paused",

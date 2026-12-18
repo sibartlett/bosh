@@ -782,8 +782,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   own words where it has no code). A player's name and reasons are worded
   by the server in each reader's language (a name from codes comes with
   them, so a client may word it itself); one with no browser it knows is
-  "A browser". A player's id is made from its account, device and tab, so
-  it's the same each time the tab connects. A socket of the same tab
+  "A browser". A tab's own id is made from its account, device and tab, so it's the
+  same each time the tab connects. A socket of the same tab
   still announced is pinged: one that answers within 2 seconds is a live
   tab's, so the newcomer is a duplicated tab's copy and is closed (4409)
   to connect again with a tab id of its own; one that doesn't is one the
@@ -807,7 +807,21 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   most 32 players open; a client may send 20 messages a second (bursts of
   40), up to 64 KiB each. A refused command is answered by its `id`;
   other refusals only the first of a run. A client is closed (1008) at
-  100 refusals, five a second forgiven with time.
+  100 refusals, five a second forgiven with time. The 32 count each tab.
+- **A browser's tabs** are one player: every tab of a browser (a device
+  id) is listed as one target, by an id made from its account and device
+  (`announced` gives it), so it's the same whichever tab connects. Its
+  state is its tab's that plays, else the one focused or shown last's;
+  a command for it goes to that tab. A tab says when it's focused or shown
+  (`focus`), and its `hello` says when the browser was last used
+  (`used_at`, as it kept it: focused, shown or playing); the browser's
+  `used_at` is the latest its tabs said, moved by focus and play. A
+  browser's name is the one the account gave it under Account, kept by
+  the server per account and device (`PUT /api/v1/account/browsers/{id}`,
+  `{name}`, 1 to 64 characters, null or empty for its own; 64 named
+  browsers at most, `too_many_browser_names`; `GET` reads it), and
+  listed at once wherever it's open; else its browser and system. A
+  tab's own id is never listed or reached.
 - **Switching profile**: when the socket's session switches profile (seen
   at the next check, or at once when the client sends `check`), the
   socket switches in place: it's sent `profile` with the new profile,
@@ -815,7 +829,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   under the same id as the new profile's, its state idle until it
   reports again and its commands waiting dropped.
 - **Another profile's player**: a command reaches a player on the
-  sender's own profile only. Another profile's player of the same account
+  sender's own profile only (a browser's tab on it, where it has one). Another profile's player of the same account
   is listed (`reachable: false`, its name only: its state is shown idle)
   and its commands answer `other_profile` (403), until switching a
   player to the sender's profile ([casting.md](casting.md#who-may-cast))

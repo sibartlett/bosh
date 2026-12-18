@@ -6,6 +6,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { at, lineBefore, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
+import { deviceId } from "../profile";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const SIMON = "p0000000-0000-4000-8000-000000000001";
@@ -1095,4 +1096,28 @@ test("Account → Sign-in off the tailnet says where to open Bosh to link Tailsc
   start("/account/sign-in");
   expect(await screen.findByLabelText("Current password")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Tailscale" })).toBeNull();
+});
+
+test("this browser is named under Apps and devices, and emptied has its own name again", async () => {
+  const browser = `/api/v1/account/browsers/${deviceId()}`;
+  let name: string | null = null;
+  const sent = signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [] } }),
+    [`GET ${browser}`]: () => ({ status: 200, body: { name } }),
+    [`PUT ${browser}`]: (body) => {
+      name = (body as { name: string | null }).name;
+      return { status: 200, body: { name } };
+    },
+  });
+  start("/account/apps");
+  const section = await screen.findByRole("region", { name: "This browser" });
+  const field = within(section).getByLabelText<HTMLInputElement>("Name");
+  await waitFor(() => expect(field.disabled).toBe(false));
+  expect(field.placeholder).toMatch(/ on |A browser/);
+  await userEvent.type(field, "Studio Mac{Enter}");
+  await waitFor(() => expect(sentTo(sent, `PUT ${browser}`)[0]?.body).toEqual({ name: "Studio Mac" }));
+  await userEvent.clear(field);
+  await userEvent.tab();
+  await waitFor(() => expect(sentTo(sent, `PUT ${browser}`)[1]?.body).toEqual({ name: null }));
+  expect(field.value).toBe("");
 });

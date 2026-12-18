@@ -785,7 +785,15 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   **Now playing** when anything casts, then **Play and Resume go to**, which sets
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
-  playing on it beside its kind. Choosing one makes every Play and Resume
+  playing on it beside its kind. A browser is one row however many tabs
+  it has; one with no name of its own says when it was last used in
+  place of its kind ("Used 2 days ago"). What plays and the browsers used
+  in the last day come first, then Cast and AirPlay devices, then a
+  **More** row (a chevron, "2 browsers not used today", `aria-expanded`)
+  that unfolds the idle browsers beneath it. While another tab of this
+  browser plays, "Playing in another tab" sits under This browser,
+  indented to its name, with what plays and round Pause and Stop
+  buttons, as in Now playing. Choosing one makes every Play and Resume
   say so ("Resume on Kitchen TV") and play there,
   and moves what plays in this browser there; choosing This browser, or
   the device again, only changes where Play goes, and stops nothing.

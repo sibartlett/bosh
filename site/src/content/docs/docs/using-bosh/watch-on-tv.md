@@ -38,6 +38,21 @@ If the TV has a browser, you can control Bosh there without casting.
 To play your next movie on your phone, choose **This browser** under
 **Play and Resume go to**. The TV keeps playing until you stop it.
 
+## Find the right browser
+
+Each browser with Bosh open is listed once, however many tabs it has.
+Browsers you used in the last day come first. Others are under **More**.
+
+If several look alike, such as two **Safari on Mac**, the line under each
+says when it was last used. To give one a name of its own, open Bosh in
+that browser, then select your profile picture, choose **Account**, open
+**Apps and devices** and type a name under **This browser**. Your other
+devices list it by that name.
+
+If Bosh plays in another tab of the browser you’re using, **Casting and
+remote control** shows **Playing in another tab** under **This browser**,
+with **Pause** and **Stop**.
+
 ## Use the TV remote
 
 On the TV, select your profile picture and choose **TV mode** if it isn’t

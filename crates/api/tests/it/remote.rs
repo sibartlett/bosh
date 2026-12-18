@@ -178,9 +178,14 @@ async fn say(socket: &mut Socket, message: Value) {
     socket.send(Message::Text(message.to_string().into())).await.unwrap();
 }
 
-/// Announces a player named `name`, and gives its id.
+/// A browser's own id, one for each name.
+fn device_of(name: &str) -> Uuid {
+    Uuid::from_u128(name.bytes().fold(99u128, |n, b| n.wrapping_mul(31).wrapping_add(u128::from(b))))
+}
+
+/// Announces a player named `name`, of a browser of its own, and gives its id.
 async fn hello(socket: &mut Socket, name: &str) -> String {
-    say(socket, json!({ "type": "hello", "device": Uuid::from_u128(99), "name": name, "can": ["play", "pause", "seek", "stop", "volume"] })).await;
+    say(socket, json!({ "type": "hello", "device": device_of(name), "name": name, "can": ["play", "pause", "seek", "stop", "volume"] })).await;
     let announced = next_of(socket, "announced").await;
     announced["id"].as_str().unwrap().to_owned()
 }
@@ -418,12 +423,87 @@ async fn a_tabs_player_keeps_its_id_and_its_last_socket_is_replaced() {
     say(&mut second, json!({ "type": "answer", "id": told["id"], "ok": true })).await;
     assert_eq!(next_of(&mut phone, "done").await["id"], 2);
 
-    // Another tab of the device is another player.
+    // Another tab of the device is the same player: its browser.
     let mut other = connect(&server, "sam-too").await;
     next(&mut other).await;
     say(&mut other, json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": Uuid::from_u128(501), "can": [] }))
         .await;
-    assert_ne!(next_of(&mut other, "announced").await["id"], id);
+    assert_eq!(next_of(&mut other, "announced").await["id"], id);
+}
+
+/// Announces a tab `tab` of the browser `device`, used when `used_at` says,
+/// and gives the browser's id.
+async fn tab_hello(socket: &mut Socket, device: u128, tab: u128, used_at: &str) -> String {
+    next(socket).await;
+    say(socket, json!({ "type": "hello", "device": Uuid::from_u128(device), "tab": Uuid::from_u128(tab), "browser": "safari", "system": "mac", "can": ["play", "pause"], "used_at": used_at })).await;
+    next_of(socket, "announced").await["id"].as_str().unwrap().to_owned()
+}
+
+/// The command a tab is sent next, answered as carried out.
+async fn obeys(socket: &mut Socket) -> Value {
+    let told = next_of(socket, "command").await;
+    say(socket, json!({ "type": "answer", "id": told["id"], "ok": true })).await;
+    told["command"].clone()
+}
+
+#[tokio::test]
+async fn a_browsers_tabs_are_one_player_that_its_tab_playing_or_focused_last_obeys() {
+    let server = server().await;
+    let mut phone = connect(&server, "sam").await;
+    next(&mut phone).await;
+    let mut first = connect(&server, "sam-too").await;
+    let mut second = connect(&server, "sam-too").await;
+    let id = tab_hello(&mut first, 77, 1, "2026-11-01T10:00:00Z").await;
+    assert_eq!(tab_hello(&mut second, 77, 2, "2026-11-15T10:00:00Z").await, id, "one id for the browser");
+    // A browser with its tab beside.
+    let mut elsewhere = connect(&server, "sam-too").await;
+    let other = tab_hello(&mut elsewhere, 78, 3, "2099-01-01T00:00:00Z").await;
+    assert_ne!(other, id);
+
+    drain(&mut phone).await;
+    let mut listing = connect(&server, "sam").await;
+    let listed = next(&mut listing).await["targets"].as_array().unwrap().clone();
+    assert_eq!(listed.len(), 2, "one row for each browser: {listed:?}");
+    let row = |id: &str| listed.iter().find(|t| t["id"] == id).unwrap().clone();
+    assert_eq!(row(&id)["used_at"], "2026-11-15T10:00:00Z", "the latest its tabs said");
+    assert_eq!(row(&other)["used_at"], "2026-11-18T11:06:40Z", "one to come: the server's now");
+
+    // Nothing plays, nothing focused: the tab that came last.
+    say(&mut phone, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
+    assert_eq!(obeys(&mut second).await, json!({ "type": "pause" }));
+    assert_eq!(next_of(&mut phone, "done").await["id"], 1);
+    // The first focused: it obeys.
+    server.clock.advance(Duration::from_secs(120));
+    say(&mut first, json!({ "type": "focus" })).await;
+    let moved = next_of(&mut phone, "target").await;
+    assert_eq!(moved["target"]["used_at"], "2026-11-18T11:08:40Z", "focus is use");
+    say(&mut phone, json!({ "type": "command", "id": 2, "target": id, "command": { "type": "pause" } })).await;
+    assert_eq!(obeys(&mut first).await, json!({ "type": "pause" }));
+    assert_eq!(next_of(&mut phone, "done").await["id"], 2);
+    // The second plays: it obeys, focused or not.
+    say(
+        &mut second,
+        json!({ "type": "state", "state": { "playing": "playing", "work": Uuid::from_u128(7), "title": "Heat" } }),
+    )
+    .await;
+    let playing = next_of(&mut phone, "target").await;
+    assert_eq!(
+        (playing["target"]["id"].as_str(), playing["target"]["state"]["title"].as_str()),
+        (Some(id.as_str()), Some("Heat"))
+    );
+    say(&mut phone, json!({ "type": "command", "id": 3, "target": id, "command": { "type": "pause" } })).await;
+    assert_eq!(obeys(&mut second).await, json!({ "type": "pause" }));
+    assert_eq!(next_of(&mut phone, "done").await["id"], 3);
+
+    // A tab going leaves the browser; its last takes it away.
+    drop(second);
+    let left = next_of(&mut phone, "target").await;
+    assert_eq!(
+        (left["target"]["id"].as_str(), &left["target"]["state"]),
+        (Some(id.as_str()), &json!({ "playing": "idle" }))
+    );
+    drop(first);
+    assert_eq!(next_of(&mut phone, "target_gone").await["id"], id.as_str());
 }
 
 #[tokio::test]

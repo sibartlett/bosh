@@ -459,3 +459,14 @@ addMock(
   } catch {}
   location.reload();
 };
+// The cast menu's browsers (index.html's devices): another tab of this browser playing.
+{
+  const group = addMock(
+    "Casting",
+    `<label><input type="checkbox" id="mock-other-tab"> Another tab of this browser plays</label>`,
+  );
+  group.querySelector("#mock-other-tab").onchange = (e) => {
+    otherTab = e.target.checked ? { title: "The Odyssey", paused: false } : null;
+    updateDevices();
+  };
+}

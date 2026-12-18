@@ -1511,6 +1511,7 @@ pub(crate) async fn session_list(
             description: targets::Target::describe(&*app),
             state: TargetState::default(),
             reachable: false,
+            used: None,
         };
         let user = user_of(&listed, who);
         let user_name = match user {

@@ -551,3 +551,80 @@ test("a Jellyfin app is listed by its device, with its app's name, and paused fr
   await user.click(menu.getByRole("button", { name: "Pause Heat on Sam's iPhone" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-phone", command: { type: "pause" } });
 });
+
+test("one row a browser: this one's other tabs aren't listed but the one playing, and idle browsers fold under More", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  const user = userEvent.setup();
+  start("/works/w1");
+  const now = Date.now();
+  const hours = (n: number) => new Date(now - n * 3_600_000).toISOString();
+  const named = { ...laptop, id: "t-studio", name: "Studio", state: { playing: "idle" }, used_at: hours(1) };
+  const recent = {
+    ...laptop,
+    id: "t-recent",
+    name: "Safari on Mac",
+    browser: "safari",
+    system: "mac",
+    state: { playing: "idle" },
+    used_at: hours(50),
+  };
+  const idle = { ...recent, id: "t-idle", used_at: hours(30) };
+  const lately = { ...recent, id: "t-lately", used_at: hours(2) };
+  const tv = {
+    id: "t-cast",
+    name: "Kitchen",
+    kind: "airplay",
+    can: ["play"],
+    reachable: true,
+    state: { playing: "idle" },
+  };
+  const socket = await connected(sockets, [named, recent, idle, lately, tv]);
+  await screen.findByRole("heading", { name: "Heat" });
+  expect(socket.sent.find((m) => m.type === "hello")).not.toHaveProperty("used_at");
+
+  await user.click(screen.getByRole("button", { name: "Casting and remote control" }));
+  const menu = within(screen.getByRole("dialog", { name: "Casting and remote control" }));
+  const rows = () =>
+    [...screen.getByRole("dialog").querySelectorAll("#device-list > button")].map((b) => b.textContent ?? "");
+  // Used lately first, latest first, above the household's devices; the rest under More.
+  expect(rows().map((r) => r.slice(0, 12))).toEqual([
+    "This browser",
+    "StudioBosh p",
+    "Safari on Ma",
+    "KitchenAirPl",
+    "More2 browse",
+  ]);
+  expect(rows()[2]).toContain("Used 2 hours ago");
+  expect(menu.queryByText(/Another tab/)).toBeNull();
+  const more = menu.getByRole("button", { name: /More/ });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  await user.click(more);
+  expect(rows().slice(5)).toEqual([
+    expect.stringContaining("Used yesterday"),
+    expect.stringContaining("Used 2 days ago"),
+  ]);
+
+  // Another tab of this browser plays: under This browser, with its controls.
+  socket.say({
+    type: "target",
+    target: { ...laptop, id: "t-self", name: "This one", state: { playing: "playing", work: "w1", title: "Heat" } },
+  });
+  expect(await menu.findByText("Playing in another tab")).toBeTruthy();
+  await user.click(menu.getByRole("button", { name: "Pause Heat on Playing in another tab" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-self", command: { type: "pause" } });
+});
+
+test("a tab in front says so, and says when the browser was last used as it connects", async () => {
+  localStorage.setItem("bosh.used", "2026-12-01T10:00:00.000Z");
+  const sockets = remoteSockets();
+  signedIn();
+  start("/works/w1");
+  const socket = await connected(sockets);
+  await screen.findByRole("heading", { name: "Heat" });
+  expect(socket.sent.find((m) => m.type === "hello")).toMatchObject({ used_at: "2026-12-01T10:00:00.000Z" });
+  expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(1);
+  act(() => void globalThis.dispatchEvent(new Event("focus")));
+  expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(2);
+  expect(Date.parse(localStorage.getItem("bosh.used")!)).toBeGreaterThan(Date.parse("2026-12-02"));
+});

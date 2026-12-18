@@ -566,6 +566,10 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     "too_many_app_passwords",
                     Text::new("apps.tooManyAppPasswords").with("most", accounts::app_passwords::APP_PASSWORDS_AT_MOST),
                 ),
+                Clash::TooManyBrowserNames => (
+                    "too_many_browser_names",
+                    Text::new("apps.tooManyBrowserNames").with("most", accounts::browser_names::BROWSER_NAMES_AT_MOST),
+                ),
                 Clash::AlreadyLinked => ("already_linked", Text::new("signIn.alreadyLinked")),
                 Clash::NotLinked => ("not_linked", Text::new("signIn.notLinked")),
                 Clash::LinkedElsewhere => ("linked_elsewhere", Text::new("signIn.linkedElsewhere")),

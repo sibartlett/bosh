@@ -22,25 +22,32 @@
 //! stops. The messages are listed in the OpenAPI document under
 //! `x-websockets`.
 //!
-//! A player's id is the same each time its tab connects (made from the
-//! account, its device and its tab), so a remote's choice survives a
-//! reconnect; its name is codes for its browser and system, worded by the
-//! server in each reader's language, as are the reasons a player gives for
-//! refusing a command.
+//! A browser's tabs are listed as one player, by an id made from the
+//! account and its device ([`browser_id`]), so a remote's choice is the
+//! browser's, whichever of its tabs is open; its commands go to its tab
+//! that plays, else the one focused last (`focus`). Each tab has an id of
+//! its own besides, the same each time it connects (made from the
+//! account, its device and its tab), which a duplicated tab is told from
+//! by. A browser's name is the one the account gave it
+//! (`/account/browsers/{id}`), else codes for its browser and system,
+//! worded by the server in each reader's language, as are the reasons a
+//! player gives for refusing a command.
 //!
 //! Watching together's messages join here (playback.md#watching-together),
 //! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
 //! listed and controlled here like any other.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::http::{HeaderMap, header};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
 use serde::{Deserialize, Serialize};
@@ -106,6 +113,9 @@ const CLOSE_SENT_WITHIN: Duration = Duration::from_secs(10);
 /// client can lose what it hadn't read yet: the last messages, and the
 /// close's code.
 const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
+/// How far when a browser was last used moves, in milliseconds, before
+/// remotes are told: a minute.
+const USED_TOLD_EVERY: i64 = 60_000;
 /// The longest code a client may give for its browser or system, or a
 /// reason: longer ones aren't read.
 const CODE_AT_MOST: usize = 32;
@@ -172,7 +182,15 @@ pub(crate) enum RemoteIn {
         system: Option<String>,
         /// What it can be told to do.
         can: Vec<Capability>,
+        /// When the browser was last used (a tab of it focused, shown or
+        /// playing), as it kept it: RFC 3339. One to come is taken as now.
+        #[serde(default)]
+        used_at: Option<String>,
     },
+    /// The player's tab was focused or shown, after `hello`: of its
+    /// browser's tabs, the one focused last that doesn't play is sent the
+    /// browser's commands while none plays.
+    Focus,
     /// The player's state, after `hello`: whenever it changes, and every
     /// few seconds while it plays.
     State { state: TargetState },
@@ -233,6 +251,10 @@ pub(crate) struct TargetInfo {
     /// ("Swiftfin 1.3"); its `name` is its device's.
     #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<String>,
+    /// When a player was last used: a tab of its browser focused, shown or
+    /// playing. RFC 3339.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    used_at: Option<String>,
     /// Whether this profile's commands reach it. A player on another
     /// profile of the account is listed, without what it plays, but can't
     /// be controlled until switching profile lands (phase 1b).
@@ -278,6 +300,7 @@ impl TargetInfo {
             can: description.can,
             device: description.device,
             app: description.app,
+            used_at: listed.used.map(context::time::rfc3339),
             reachable: listed.reachable,
             state: listed.state,
             problem,
@@ -312,7 +335,8 @@ pub(crate) enum RemoteOut {
     Target { target: Box<TargetInfo> },
     /// A target that went.
     TargetGone { id: Uuid },
-    /// This client is listed as the player `id`: its `hello` was taken.
+    /// This client is listed as the player `id`, its browser's (the same
+    /// for each of the browser's tabs): its `hello` was taken.
     Announced {
         id: Uuid,
         /// The server's clock, as for `command`.
@@ -456,6 +480,13 @@ struct SocketPlayer {
     answer_within: Duration,
     /// The server's playback, where it has it: its session's queue.
     playback: Option<playback::Playback>,
+    /// The browser it's a tab of ([`browser_id`]).
+    browser: Uuid,
+    /// When its tab was last focused or shown, on the server's clock in
+    /// milliseconds since it started.
+    focused: AtomicU64,
+    /// When its browser was last used, in milliseconds since 1970.
+    used: AtomicI64,
 }
 
 impl SocketPlayer {
@@ -512,6 +543,21 @@ impl SocketPlayer {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
 
+    /// Its tab was focused or shown now; whether when its browser was
+    /// last used moved enough to say ([`USED_TOLD_EVERY`]).
+    fn focus(&self) -> bool {
+        let now = u64::try_from(self.context.clock().elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.focused.store(now, Ordering::Relaxed);
+        self.use_now()
+    }
+
+    /// Its browser was used now; whether that moved enough to say.
+    fn use_now(&self) -> bool {
+        let now = context::unix_ms(self.context.clock().now());
+        let was = self.used.swap(now, Ordering::Relaxed);
+        now - was >= USED_TOLD_EVERY
+    }
+
     /// The player answered command `id`.
     fn answered(&self, id: u64, answer: Result<(), TargetError>) {
         if let Some(wait) = self.waiting().remove(&id) {
@@ -531,6 +577,18 @@ impl Target for SocketPlayer {
 
     fn reach(&self, who: &Who) -> Reach {
         targets::player_reach(self.owned().owner, who)
+    }
+
+    fn browser(&self) -> Option<Uuid> {
+        Some(self.browser)
+    }
+
+    fn focused(&self) -> u64 {
+        self.focused.load(Ordering::Relaxed)
+    }
+
+    fn used(&self) -> Option<i64> {
+        Some(self.used.load(Ordering::Relaxed)).filter(|&used| used > 0)
     }
 
     fn session(&self) -> Option<Uuid> {
@@ -1135,21 +1193,44 @@ impl Remote {
             None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
-            RemoteIn::Hello { device, tab, name, browser, system, can } => match self.still_signed_in(true).await {
-                Next::Carry => {
-                    let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
-                    let hello = Hello {
-                        device,
-                        tab,
-                        name: name.unwrap_or_default(),
-                        browser: code(browser).as_deref().and_then(Browser::of),
-                        system: code(system).as_deref().and_then(System::of),
-                        can,
-                    };
-                    self.hello(hello, commands)
+            RemoteIn::Hello { device, tab, name, browser, system, can, used_at } => {
+                match self.still_signed_in(true).await {
+                    Next::Carry => {
+                        let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
+                        let now = context::unix_ms(self.state.context.clock().now());
+                        let used = used_at
+                            .filter(|at| at.len() <= CODE_AT_MOST)
+                            .and_then(|at| at.parse::<context::jiff::Timestamp>().ok())
+                            .map_or(0, |at| at.as_millisecond().min(now));
+                        let hello = Hello {
+                            device,
+                            tab,
+                            name: name.unwrap_or_default(),
+                            browser: code(browser).as_deref().and_then(Browser::of),
+                            system: code(system).as_deref().and_then(System::of),
+                            can,
+                            used,
+                            named: if self.player.is_none() { self.browser_name(device).await } else { None },
+                        };
+                        self.hello(hello, commands)
+                    }
+                    close => close,
                 }
-                close => close,
-            },
+            }
+            RemoteIn::Focus => {
+                let Some((registration, player)) = &self.player else {
+                    return Next::say(RemoteOut::error(
+                        self.language,
+                        None,
+                        ErrorCode::BadRequest,
+                        "remote.helloFirst",
+                    ));
+                };
+                if player.focus() {
+                    registration.changed();
+                }
+                Next::Carry
+            }
             RemoteIn::State { state } => self.report(state),
             RemoteIn::Check => self.still_signed_in(false).await,
             RemoteIn::Answer { id, ok, reason, message } => {
@@ -1200,6 +1281,18 @@ impl Remote {
         }
     }
 
+    /// The name the account gave `device`'s browser, if it gave one; one
+    /// that can't be read now leaves its own.
+    async fn browser_name(&self, device: Uuid) -> Option<String> {
+        self.state
+            .accounts
+            .browser_name(self.who.account, device)
+            .await
+            .inspect_err(|err| tracing::warn!("a browser's name can't be read: {err}"))
+            .ok()
+            .flatten()
+    }
+
     fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
         if self.player.is_some() {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::Conflict, "remote.alreadyAnnounced"));
@@ -1228,9 +1321,7 @@ impl Remote {
         replacing: bool,
         commands: &mpsc::Sender<(u64, Command)>,
     ) -> Next {
-        let players =
-            self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
-        if players >= PLAYERS_AT_MOST && !replacing {
+        if self.state.targets.players(&self.who) >= PLAYERS_AT_MOST && !replacing {
             return Next::say(RemoteOut::error(
                 self.language,
                 None,
@@ -1269,6 +1360,9 @@ impl Remote {
             context: self.state.context.clone(),
             answer_within: self.state.answer_within(),
             playback: self.state.playback.get().cloned(),
+            browser: browser_id(self.who.account, hello.device),
+            focused: AtomicU64::new(0),
+            used: AtomicI64::new(hello.used),
         });
         let targets = &self.state.targets;
         let registration = if hello.tab.is_some() {
@@ -1278,7 +1372,10 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        let id = registration.id();
+        if hello.named.is_some() {
+            targets.name_browser(player.browser, hello.named);
+        }
+        let id = player.browser;
         self.player = Some((registration, player));
         Next::say(RemoteOut::Announced { id, at_ms: self.at_ms() })
     }
@@ -1288,6 +1385,9 @@ impl Remote {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.helloFirst"));
         };
         let state = state.bounded();
+        if state.playing != targets::Playing::Idle {
+            player.use_now();
+        }
         let mut held = player.state.lock().unwrap_or_else(PoisonError::into_inner);
         if *held != state {
             *held = state;
@@ -1310,6 +1410,90 @@ impl Drop for Remote {
     }
 }
 
+/// A browser's name, as the account gave it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BrowserNameView {
+    /// The name given; null while it has its own, its browser and system
+    /// ("Safari on Mac").
+    name: Option<String>,
+}
+
+/// A browser's new name.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserNameBody {
+    /// 1 to 64 characters, trimmed; null or empty gives it back its own.
+    name: Option<String>,
+}
+
+/// The name the account gave one of its browsers, by the browser's own id
+/// (the device id it plays with).
+#[utoipa::path(
+    get,
+    path = "/account/browsers/{id}",
+    operation_id = "get_browser_name",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The browser's own id")),
+    responses(
+        (status = 200, description = "Its name", body = BrowserNameView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "Not a browser's id", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn browser_name(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    match state.accounts.browser_name(viewer.account, id).await {
+        Ok(name) => Json(BrowserNameView { name }).into_response(),
+        Err(err) => crate::auth::error(err),
+    }
+}
+
+/// Names one of the account's browsers, by its own id: its players are
+/// listed by that name to the account's devices from now on, in place of
+/// its browser and system. Any of the account's profiles may.
+#[utoipa::path(
+    put,
+    path = "/account/browsers/{id}",
+    operation_id = "name_browser",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The browser's own id")),
+    request_body = BrowserNameBody,
+    responses(
+        (status = 200, description = "Named: its name now", body = BrowserNameView),
+        (status = 400, description = "The body isn't a name", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "Not a browser's id", body = ApiError),
+        (status = 409, description = "`too_many_browser_names`: the account named 64 browsers already", body = ApiError),
+        (status = 422, description = "The name is over 64 characters, or has unprintable ones", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn name_browser(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<BrowserNameBody>, JsonRejection>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "remote.notABrowserName").into_response();
+    };
+    match state.accounts.name_browser(viewer.account, id, body.name.as_deref()).await {
+        Ok(name) => {
+            state.targets.name_browser(browser_id(viewer.account, id), name.clone());
+            (StatusCode::OK, Json(BrowserNameView { name })).into_response()
+        }
+        Err(err) => crate::auth::error(err),
+    }
+}
+
 /// What a `hello` says, read.
 struct Hello {
     device: Uuid,
@@ -1318,6 +1502,22 @@ struct Hello {
     browser: Option<Browser>,
     system: Option<System>,
     can: Vec<Capability>,
+    /// When its browser was last used, in milliseconds since 1970; 0 for
+    /// unknown.
+    used: i64,
+    /// The name the account gave its browser, if it gave one.
+    named: Option<String>,
+}
+
+/// A browser's id, which its tabs are listed and reached by: the same for
+/// the same account and device, and never a tab's, another account's or a
+/// cast device's.
+pub(crate) fn browser_id(account: Uuid, device: Uuid) -> Uuid {
+    let digest =
+        Sha256::new().chain_update(b"bosh browser\0").chain_update(account.as_bytes()).chain_update(device.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.finalize()[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
 }
 
 /// A player's id: the same for the same account, device and tab, and never
@@ -1367,6 +1567,7 @@ mod tests {
             },
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
             reachable: true,
+            used: None,
         };
         let info = serde_json::to_value(TargetInfo::new(Lang("en"), listed)).unwrap();
         assert_eq!(info["problem"], "That device doesn't play this.");
@@ -1515,6 +1716,9 @@ mod tests {
             context,
             answer_within: ANSWER_WITHIN,
             playback: None,
+            browser: Uuid::from_u128(9),
+            focused: AtomicU64::new(0),
+            used: AtomicI64::new(0),
         };
         (Arc::new(player), for_me, clock)
     }

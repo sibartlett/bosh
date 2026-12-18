@@ -1704,11 +1704,27 @@ the device name and playback protocol.
   remote's Play opens the player at the work as this browser's own Play
   would, with this browser's session, so the place is kept as for any
   play ([playback.md](playback.md#sessions)).
-- **The one chosen** is kept for the tab, by its device as well as its
-  id. A player's id stays the same as its tab reconnects (the tab keeps
-  its own id for that), so a player that reconnects is still it; a tab
-  that was duplicated gets an id of its own as its copy connects. A
-  switch of profile keeps the socket, as the new profile. While it isn't open, Play
+- **One row a browser**: a browser's tabs are one player, listed once,
+  by the browser's id ([api.md](api.md#remote-control)); what it's sent
+  goes to its tab that plays, else the one focused or shown last (each tab
+  says when it comes to the front). This browser's other tabs aren't
+  listed; while one of them plays and this one doesn't, "Playing in
+  another tab" shows under This browser, with what plays and Pause or
+  Resume and Stop, which reach that tab. A browser is listed by the name
+  given it under Account → Apps and devices, else by its browser and
+  system ("Safari on Mac"), with when it was last used under it ("Used 2
+  days ago") to tell browsers of the same kind apart (Safari profiles, a
+  private window, a web app, another Mac).
+- **The order**: This browser; then what plays and the browsers used in
+  the last day (and the one chosen), what plays first, then the latest
+  used; then the household's Cast and AirPlay devices and Jellyfin apps,
+  by name; then More, folding the browsers not used for over a day
+  ("2 browsers not used today"), which lists them, latest used first.
+- **The one chosen** is kept for the tab, by its browser: the same
+  whichever of that browser's tabs is open, and as its tabs reconnect (a
+  tab keeps its own id for that; a tab that was duplicated gets one of its
+  own as its copy connects). A switch of profile keeps the socket, as the
+  new profile. While it isn't open, Play
   and Resume say so and wait for it rather than playing here; This
   browser, or "Play here" under ▾, plays here.
 
@@ -1760,9 +1776,13 @@ Under the profile's picture → Account:
   ([below](#administration)).
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
-- **Apps and devices**: app grants, Jellyfin tokens, app passwords (new:
-  named, shown once, with what it's for), tool tokens for administrators;
-  each ended on its own ([accounts.md](accounts.md#apps-and-devices)).
+- **Apps and devices**: This browser's name, which the account's other
+  devices list it by in the cast menu (empty for its own, its browser and
+  system; saved as it's left, by any of the account's profiles;
+  [below](#casting-and-remote-control)); app grants, Jellyfin tokens, app
+  passwords (new: named, shown once, with what it's for), tool tokens for
+  administrators; each ended on its own
+  ([accounts.md](accounts.md#apps-and-devices)).
 - **Quick Connect**: enter a code, for every profile
   ([above](#signing-in)).
 
