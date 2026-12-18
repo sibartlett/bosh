@@ -304,7 +304,10 @@ impl Automation {
             // there, if the first came before the file moved in.
             let filed = progress.state == "importing"
                 && title.and_then(|t| seen.titles.get(&t)).is_some_and(|t| has_file(want, t, &seen));
-            let since = filed.then(|| filed_before.get(&want.id).copied().unwrap_or(now));
+            // One already noted unfound (before a restart, which forgets
+            // when each was filed) stays so.
+            let first_seen = if want.note.as_deref() == Some(NOT_FOUND) { now - UNFOUND_AFTER_MS } else { now };
+            let since = filed.then(|| filed_before.get(&want.id).copied().unwrap_or(first_seen));
             if let Some(since) = since {
                 filed_now.insert(want.id, since);
             }

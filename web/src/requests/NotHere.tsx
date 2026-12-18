@@ -50,13 +50,12 @@ export function NotHereCardView({ card, part, searchFrom }: { card: Card; part?:
   // Asked for from this card: its state, until the list it's in is asked for again.
   const [made, setMade] = useState<RequestView | null>(null);
   const year = card.year ?? null;
+  const said = { title: card.title, year: year ?? "", state: t("state.requested"), part };
   const label = made
-    ? t("card.labelState", { title: card.title, year: year ?? "", state: t("state.requested") })
+    ? t(year != null ? "card.labelState" : "card.labelStateNoYear", said)
     : part
-      ? t("card.part", { title: card.title, year: year ?? "", part })
-      : year != null
-        ? t("card.label", { title: card.title, year })
-        : t("card.labelNoYear", { title: card.title });
+      ? t(year != null ? "card.part" : "card.partNoYear", said)
+      : t(year != null ? "card.label" : "card.labelNoYear", said);
   const to = made ? `/works/${made.work}` : notHerePath(card);
   return (
     <div className="rq-card">

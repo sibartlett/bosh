@@ -34,7 +34,7 @@ async fn a_want_moves_from_searching_to_downloading_to_importing() {
 
 #[tokio::test]
 async fn a_file_the_library_never_finds_is_noted_and_the_library_scanned_again() {
-    let setup = movies().await;
+    let mut setup = movies().await;
     setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
     let movie = setup.fake.movies()[0]["id"].as_i64().unwrap();
     setup.fake.finish_commands();
@@ -51,6 +51,11 @@ async fn a_file_the_library_never_finds_is_noted_and_the_library_scanned_again()
     setup.automation.read(setup.connection, false).await.unwrap();
     let want = setup.want_of(HEAT).await;
     assert_eq!((want.state.as_str(), want.note.as_deref()), ("importing", Some("not_found")));
+
+    // A restart forgets when it was filed, but not that it's unfound.
+    setup.restarted();
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert_eq!(setup.want_of(HEAT).await.note.as_deref(), Some("not_found"), "still noted");
 }
 
 #[tokio::test]

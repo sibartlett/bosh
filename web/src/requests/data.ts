@@ -20,6 +20,15 @@ export type NotHerePage = components["schemas"]["NotHerePage"];
 /** What every query of requests starts its key with. */
 export const REQUESTS = "requests";
 
+/**
+ * A query of requests that a request or want changing makes stale: all but
+ * Search everywhere's, which are TMDB's answers, and whose cards take their
+ * state from the requests.
+ */
+export function isRequestsQuery(key: readonly unknown[]): boolean {
+  return key[0] === REQUESTS && key[1] !== "everywhere";
+}
+
 export const optionsQuery = {
   queryKey: [REQUESTS, "options"],
   queryFn: () => call(api.GET("/api/v1/requests/options")),
@@ -128,7 +137,7 @@ export function removeRequest(id: string): Promise<void> {
  * everywhere) keep the card in place, its state now where Request was.
  */
 export function afterRequest(client: QueryClient) {
-  void client.invalidateQueries({ queryKey: [REQUESTS] });
+  void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
   void client.invalidateQueries({ queryKey: ["work"] });
   void client.invalidateQueries({ queryKey: ["show"] });
   void client.invalidateQueries({ queryKey: ["season"] });
@@ -182,7 +191,9 @@ export function stateWords(
         ? opts.admin
           ? t("requests:state.notFoundAdmin")
           : t("requests:state.notFound")
-        : t("requests:state.almost");
+        : opts.library
+          ? t("requests:state.almost")
+          : "";
       return { head, short: t("requests:state.almost"), sub, tone: "go", icon: "arrive" };
     }
     case "available":
@@ -257,7 +268,8 @@ export function whoAndWhen(r: Pick<RequestView, "by" | "names" | "made">, me: Me
 export function goingOfWants(
   wants: WantView[],
 ): Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note"> | null {
-  const open = wants.filter((w) => w.reason !== "recording" && !["met", "missed"].includes(w.state));
+  // Asked for by someone: not what a recording or Radarr's and Sonarr's own monitoring wants.
+  const open = wants.filter((w) => w.reason === "request" && !["met", "missed"].includes(w.state));
   if (open.length === 0) return null;
   const failed = open.find((w) => w.state === "failed");
   if (failed) return { state: "failed", failure: failed.failure ?? null, progress: null, done_at: null, note: null };

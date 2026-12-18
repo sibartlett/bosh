@@ -196,6 +196,18 @@ pub(crate) async fn may(state: &AppState, viewer: &Viewer) -> Result<bool, Box<R
     Ok(limits::may_request(&who, &own))
 }
 
+/// Where a profile with `access` can send requests
+/// ([`::automation::Automation::places`]): nowhere without automation.
+pub(crate) async fn places(
+    state: &AppState,
+    profile: Uuid,
+    access: &catalog::Access,
+) -> Result<Vec<::automation::Place>, Box<Response>> {
+    let Some(automation) = state.automation.get() else { return Ok(Vec::new()) };
+    let asker = ::automation::Asker { profile, access: access.clone() };
+    automation.places(&asker).await.map_err(|err| Box::new(refused(err)))
+}
+
 fn automation(state: &AppState) -> Result<&::automation::Automation, Box<Response>> {
     state
         .automation
@@ -396,7 +408,7 @@ pub(crate) struct RequestOptions {
     /// (automation.md#titles-that-arent-here).
     not_here: bool,
     /// The libraries it sees that take requests, movies' first; none when
-    /// it may not request.
+    /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
 }
 
@@ -425,25 +437,24 @@ pub(crate) struct RequestPlace {
 )]
 pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
-    let none = || Json(RequestOptions { may: false, not_here: false, libraries: Vec::new() }).into_response();
-    let Some(automation) = state.automation.get() else { return none() };
-    if !take!(may(&state, &viewer).await) {
-        return none();
-    }
-    // Shown titles that aren't here (not_here::shown) when it sees
-    // everything; that it may, and that a connection fetches, are known.
-    let everything = access.is_everything();
-    let asker = ::automation::Asker { profile: viewer.profile, access };
-    let places = match automation.places(&asker).await {
-        Ok(places) => places,
-        Err(err) => return refused(err),
+    let may = take!(may(&state, &viewer).await);
+    // An administrator is told where requests go whether or not it may
+    // make them: it lets others.
+    let libraries: Vec<RequestPlace> = if may || viewer.admin {
+        take!(places(&state, viewer.profile, &access).await)
+            .into_iter()
+            .map(|p| RequestPlace {
+                library: p.library,
+                name: p.library_name,
+                kind: ::automation::library_kind(p.kind),
+            })
+            .collect()
+    } else {
+        Vec::new()
     };
-    let libraries: Vec<RequestPlace> = places
-        .into_iter()
-        .map(|p| RequestPlace { library: p.library, name: p.library_name, kind: ::automation::library_kind(p.kind) })
-        .collect();
-    Json(RequestOptions { may: !libraries.is_empty(), not_here: everything && !libraries.is_empty(), libraries })
-        .into_response()
+    let may = may && !libraries.is_empty();
+    // As not_here::shown tells it, from what's known.
+    Json(RequestOptions { may, not_here: may && access.is_everything(), libraries }).into_response()
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`).

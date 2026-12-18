@@ -183,10 +183,12 @@ async fn server() -> Server {
 }
 
 impl Server {
-    /// Radarr added, as somewhere requested titles go.
+    /// Radarr added, as somewhere requested titles go: the movies
+    /// library's import target.
     async fn add_radarr(&self) {
         let radarr = self.connections.registry().get("radarr").unwrap().clone();
-        self.connections
+        let added = self
+            .connections
             .store()
             .create(
                 radarr.as_ref(),
@@ -196,6 +198,10 @@ impl Server {
             )
             .await
             .unwrap();
+        let library =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM libraries").fetch_one(self.db.read()).await.unwrap();
+        let target = catalog::ImportTarget { connection: added.id, root_folder: None };
+        assert!(self.catalog.set_import_target(library, Some(&target)).await.unwrap());
     }
 
     /// Radarr added by the owner, knowing `movies`, and the movies

@@ -154,7 +154,7 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind |
+| `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may) |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
@@ -205,8 +205,8 @@ approval (decided by the owner, #642 and its follow-up):
   ([catalog.md](catalog.md#discover)); and a title that isn't here in My
   List (shown, like the others, only while the profile sees titles that
   aren't here: one narrowed later keeps the entry, hidden). Only once a
-  Radarr or Sonarr connection is added
-  ([Automation off](#automation-off)), and only for a profile that may
+  library takes requests (its import target a Radarr or Sonarr connection;
+  [Automation off](#automation-off)), and only for a profile that may
   request. A missing season is of a show the profile already sees, whose
   own limits cover it, so any such profile may request one; the other
   places are only for a profile that sees titles that aren't here

@@ -80,7 +80,9 @@
     "label": "{{title}}, {{year}}, not here",
     "labelNoYear": "{{title}}, not here",
     "labelState": "{{title}}, {{year}}, {{state}}",
-    "part": "{{title}}, {{year}}, {{part}}, not here"
+    "labelStateNoYear": "{{title}}, {{state}}",
+    "part": "{{title}}, {{year}}, {{part}}, not here",
+    "partNoYear": "{{title}}, {{part}}, not here"
   },
   "page": {
     "film": "Film",

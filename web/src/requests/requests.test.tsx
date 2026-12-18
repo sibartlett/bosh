@@ -2,7 +2,8 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { me, serve, start, type Handler } from "../testing";
-import { stateWords, whatAsked } from "./data";
+import { goingOfWants, stateWords, whatAsked } from "./data";
+import { missingSeasons } from "./WorkRequest";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -97,6 +98,25 @@ test("a request's state reads in the design's words", () => {
   expect(stateWords(failed, { admin: false, now }).sub).toBe("The copy found couldn’t be added.");
   expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [2, 3] })).toBe("Seasons 2 and 3");
   expect(whatAsked({ kind: "movie", episodes: "all", seasons: [] })).toBeNull();
+});
+
+test("a work's wants read as a request only where someone asked", () => {
+  const want = { reason: "request", state: "searching", progress: null, done_at: null, failure: null, note: null };
+  const wants = (w: Partial<typeof want>[]) => w.map((x) => ({ ...want, ...x })) as Parameters<typeof goingOfWants>[0];
+  expect(goingOfWants(wants([{}]))?.state).toBe("searching");
+  // Radarr's own monitoring, or a recording, isn't a request: Request stays.
+  expect(goingOfWants(wants([{ reason: "fulfiller" }, { reason: "recording" }]))).toBeNull();
+  // Importing with no library named says "Almost ready" once.
+  expect(stateWords({ episodes: "all", library: "l1", state: "importing" }, { admin: false }).sub).toBe("");
+});
+
+test("a season with nothing here is whole, though episodes are still to air", () => {
+  const season = (number: number, copied: number, missing: number) => ({ number, copied, missing, episodes: 8 });
+  const show = { seasons: [season(1, 8, 0), season(2, 2, 3), season(3, 0, 3)] } as Parameters<typeof missingSeasons>[0];
+  expect(missingSeasons(show)).toEqual([
+    { number: 2, missing: 3, all: false },
+    { number: 3, missing: 3, all: true },
+  ]);
 });
 
 test("a film that isn't here is requested from its page, and the request removed", async () => {

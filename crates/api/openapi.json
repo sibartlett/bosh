@@ -42228,7 +42228,7 @@
             "items": {
               "$ref": "#/components/schemas/RequestPlace"
             },
-            "description": "The libraries it sees that take requests, movies' first; none when\nit may not request."
+            "description": "The libraries it sees that take requests, movies' first; none when\nit may not request, but for an administrator."
           },
           "may": {
             "type": "boolean",

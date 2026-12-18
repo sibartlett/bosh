@@ -1178,8 +1178,8 @@ value when it showed.
 - People are matched from the start of any word of their name, and
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
-- **Search everywhere** (phase 7, once a Radarr or Sonarr connection is
-  added, for a profile that sees titles that aren't here and may request): an
+- **Search everywhere** (phase 7, once a library takes requests through a
+  Radarr or Sonarr connection, for a profile that sees titles that aren't here and may request): an
   action below the results looks beyond the libraries, and leads the page
   when nothing here matches. Only then does the query go to TMDB; titles
   that aren't here follow the libraries' results under Not here, each with

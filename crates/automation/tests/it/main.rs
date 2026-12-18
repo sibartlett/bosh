@@ -236,6 +236,20 @@ pub(crate) fn ask(work: Uuid) -> Ask {
 }
 
 impl Setup {
+    /// The automation as the server makes it again on starting: what it
+    /// kept in memory gone, the database as it was.
+    pub(crate) fn restarted(&mut self) {
+        self.automation = Automation::new(
+            Context::new(self.clock.clone(), Arc::new(SeededRandom::new(6))),
+            self.db.clone(),
+            self.catalog.clone(),
+            self.connections.clone(),
+            None,
+            Hooks::new(Context::new(self.clock.clone(), Arc::new(SeededRandom::new(7))), self.db.clone()),
+            Timings::default(),
+        );
+    }
+
     /// Every want, newest first.
     pub(crate) async fn wants(&self) -> Vec<WantListed> {
         let filter = WantsFilter {

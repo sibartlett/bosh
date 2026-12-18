@@ -45,9 +45,10 @@ export interface WorkRequestParts {
 export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkRequestParts {
   const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: work.library?.id };
   const requests = useShownRequests(me);
+  const film = work.kind === "movie";
   const options = useRequestOptions();
   const own = openRequestsOf(requests, work.id, me)[0];
-  const absent = work.copies.length === 0;
+  const absent = film && work.copies.length === 0;
   const wants = useQuery({ ...wantedQuery(work.id), enabled: absent && !own && options !== undefined });
   const going = own ? null : goingOfWants(wants.data?.wants ?? []);
   const can = useCanRequest(subject);
@@ -81,7 +82,7 @@ export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkReques
 export function missingSeasons(show: ShowDetail): { number: number; missing: number; all: boolean }[] {
   return show.seasons
     .filter((s) => s.number !== SPECIALS && s.missing > 0)
-    .map((s) => ({ number: s.number, missing: s.missing, all: s.missing >= s.episodes }));
+    .map((s) => ({ number: s.number, missing: s.missing, all: s.copied === 0 }));
 }
 
 /** The request of the profile's (or anyone's, for an administrator) that asks for season `number`. */
@@ -89,9 +90,11 @@ function requestForSeason(requests: RequestView[], number: number): RequestView 
   return requests.find((r) => r.episodes === "all" || r.seasons.includes(number));
 }
 
-/** The quiet Request in a show's hero: its choice lists the seasons with episodes missing. */
+/** The quiet Request in a show's hero: its choice lists the seasons with episodes missing, not yet asked for. */
 export function ShowRequest({ show }: { show: ShowDetail }) {
-  const missing = missingSeasons(show);
+  const me = useMe();
+  const requests = openRequestsOf(useShownRequests(me), show.id, me);
+  const missing = missingSeasons(show).filter((s) => !requestForSeason(requests, s.number));
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   if (missing.length === 0) return null;
   return <RequestButton subject={subject} size="quiet" show={{ missing }} />;
@@ -107,7 +110,7 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
   const marks = new Map<number, { text: string; asked: boolean; absent: boolean }>();
   for (const s of show.seasons) {
     if (s.number === SPECIALS || s.missing === 0) continue;
-    const absent = s.missing >= s.episodes;
+    const absent = s.copied === 0;
     const asked = requestForSeason(requests, s.number);
     // Marked where it can be requested, or once it is.
     if (!asked && !can) continue;
@@ -155,7 +158,7 @@ export function SeasonRequest({ show, number }: { show: ShowDetail; number: numb
             subject={subject}
             size="page"
             label={t("requestSeason", { number })}
-            show={{ missing: [{ number, missing: season.missing, all: season.missing >= season.episodes }] }}
+            show={{ missing: [{ number, missing: season.missing, all: season.copied === 0 }] }}
             direct={{ seasons: [number] }}
           />
         </>
