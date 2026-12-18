@@ -86,6 +86,12 @@ struct Inner {
     timings: Timings,
     changes: broadcast::Sender<WantChange>,
     pacer: Mutex<reads::Pacer>,
+    /// Wants whose file was seen there and their library's scan asked for
+    /// since: one asked for before the file moved in is asked for again.
+    filed: Mutex<std::collections::HashSet<Uuid>>,
+    /// Held while a request is made or removed: each counts the others
+    /// before it changes Radarr or Sonarr.
+    asking: tokio::sync::Mutex<()>,
 }
 
 impl Automation {
@@ -112,6 +118,8 @@ impl Automation {
                 timings,
                 changes,
                 pacer: Mutex::new(reads::Pacer::default()),
+                filed: Mutex::new(std::collections::HashSet::new()),
+                asking: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -130,13 +138,14 @@ impl Automation {
         self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
     }
 
-    /// Tells the event stream `wants` are gone, for `profiles`: of `work`
-    /// in `library`, or nil for a fulfiller's wants, which no one asked for.
-    pub(crate) fn tell_removed(&self, wants: &[Uuid], work: Uuid, library: Uuid, profiles: Vec<Uuid>) {
-        for want in wants {
+    /// Tells the event stream `wants` (each with its work) in `library` are
+    /// gone for `profiles`; a fulfiller's wants, which no one asked for, to
+    /// administrators alone.
+    pub(crate) fn tell_removed(&self, wants: &[(Uuid, Uuid)], library: Uuid, profiles: Vec<Uuid>) {
+        for (want, work) in wants {
             let _ = self.inner.changes.send(WantChange {
                 want: *want,
-                work,
+                work: *work,
                 library,
                 state: "removed".into(),
                 profiles: profiles.clone(),

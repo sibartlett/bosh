@@ -150,6 +150,8 @@ pub struct RequestRow {
     /// The movie or show.
     pub work: Uuid,
     pub library: Uuid,
+    /// The Radarr or Sonarr connection it was sent to.
+    pub connection: Uuid,
     pub asked: Asked,
     pub made: i64,
 }
@@ -175,6 +177,8 @@ pub struct SavedRequest {
     pub request: Uuid,
     /// Its wants that changed: made, joined, or failed and wanted again.
     pub changed: Vec<Uuid>,
+    /// The `fulfiller` wants its wants took the place of, and their works.
+    pub displaced: Vec<(Uuid, Uuid)>,
 }
 
 /// A want, as automation follows it.
@@ -412,7 +416,7 @@ impl Catalog {
     pub async fn request(&self, id: Uuid) -> Result<Option<RequestRow>, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
-                      library_id AS "library!: Uuid", episodes, seasons, made
+                      library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made
                FROM requests WHERE id = ?1"#,
             id
         )
@@ -423,6 +427,7 @@ impl Catalog {
             profile: r.profile,
             work: r.work,
             library: r.library,
+            connection: r.connection,
             asked: Asked::read(&r.episodes, r.seasons.as_deref()),
             made: r.made,
         }))
@@ -454,7 +459,7 @@ impl Catalog {
     pub async fn requests(&self, profile: Option<Uuid>, work: Option<Uuid>) -> Result<Vec<RequestRow>, CatalogError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
-                      library_id AS "library!: Uuid", episodes, seasons, made
+                      library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made
                FROM requests WHERE (?1 IS NULL OR profile_id = ?1) AND (?2 IS NULL OR work_id = ?2)
                ORDER BY made DESC, id"#,
             profile,
@@ -469,6 +474,7 @@ impl Catalog {
                 profile: r.profile,
                 work: r.work,
                 library: r.library,
+                connection: r.connection,
                 asked: Asked::read(&r.episodes, r.seasons.as_deref()),
                 made: r.made,
             })
@@ -498,14 +504,15 @@ impl Catalog {
         };
         let (episodes, seasons) = asked.stored();
         sqlx::query!(
-            "INSERT INTO requests (id, profile_id, work_id, library_id, episodes, seasons, made, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (id) DO UPDATE SET episodes = excluded.episodes, seasons = excluded.seasons,
-                                            seq = excluded.seq",
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (id) DO UPDATE SET connection_id = excluded.connection_id, episodes = excluded.episodes,
+                                            seasons = excluded.seasons, seq = excluded.seq",
             request,
             new.profile,
             new.work,
             new.library,
+            new.connection,
             episodes,
             seasons,
             now,
@@ -513,23 +520,24 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        let changed =
+        let (changed, displaced) =
             want_for(&mut tx, &self.context, request, new.library, &new.wants, new.connection, now, seq).await?;
         place(&mut tx, new.work, new.library).await?;
         tx.commit().await?;
-        Ok(SavedRequest { request, changed })
+        Ok(SavedRequest { request, changed, displaced })
     }
 
     /// Wants `works` for a request already made: its show's episodes that
-    /// came since. The wants made or joined.
+    /// came since. The wants made or joined, and those they displaced.
     pub async fn add_request_wants(
         &self,
         request: Uuid,
         works: &[Uuid],
         connection: Uuid,
-    ) -> Result<Vec<Uuid>, CatalogError> {
+    ) -> Result<SavedRequest, CatalogError> {
+        let none = SavedRequest { request, changed: Vec::new(), displaced: Vec::new() };
         if works.is_empty() {
-            return Ok(Vec::new());
+            return Ok(none);
         }
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -538,12 +546,13 @@ impl Catalog {
                 .fetch_optional(&mut *tx)
                 .await?
         else {
-            return Ok(Vec::new());
+            return Ok(none);
         };
         let seq = next_seq(&mut tx).await?;
-        let changed = want_for(&mut tx, &self.context, request, library, works, connection, now, seq).await?;
+        let (changed, displaced) =
+            want_for(&mut tx, &self.context, request, library, works, connection, now, seq).await?;
         tx.commit().await?;
-        Ok(changed)
+        Ok(SavedRequest { request, changed, displaced })
     }
 
     /// The works a request wants: those of its wants, met ones included.
@@ -562,7 +571,10 @@ impl Catalog {
     /// history). The work leaves the library if nothing else keeps it
     /// there. The wants that went, and those that stay with fewer who
     /// asked; `None` when there's no such request.
-    pub async fn remove_request(&self, id: Uuid) -> Result<Option<(Vec<Uuid>, Vec<Uuid>)>, CatalogError> {
+    pub async fn remove_request(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<(Vec<(Uuid, Uuid)>, Vec<(Uuid, Uuid)>)>, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(row) = sqlx::query!(
@@ -574,26 +586,26 @@ impl Catalog {
         else {
             return Ok(None);
         };
-        let wants = sqlx::query_scalar!(r#"SELECT want_id AS "w!: Uuid" FROM want_requests WHERE request_id = ?1"#, id)
-            .fetch_all(&mut *tx)
-            .await?;
+        // Those no other request has, and not met, go with it
+        // (`requests_wants_go`); the others stay, for whoever else asked.
+        let wants = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.work_id AS "work!: Uuid",
+                      (w.state NOT IN ('met', 'missed') AND NOT EXISTS (
+                          SELECT 1 FROM want_requests o WHERE o.want_id = w.id AND o.request_id != ?1)) AS "goes!: bool"
+               FROM want_requests wr JOIN wants w ON w.id = wr.want_id WHERE wr.request_id = ?1"#,
+            id
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("DELETE FROM requests WHERE id = ?1", id).execute(&mut *tx).await?;
         let (mut gone, mut kept) = (Vec::new(), Vec::new());
         for want in wants {
-            let deleted = sqlx::query!(
-                "DELETE FROM wants WHERE id = ?1 AND reason = 'request' AND state != 'met'
-                   AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = ?1)",
-                want
-            )
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if deleted > 0 {
-                gone.push(want);
+            if want.goes {
+                gone.push((want.id, want.work));
             } else {
-                sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut *tx).await?;
-                kept.push(want);
+                sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want.id, seq).execute(&mut *tx).await?;
+                kept.push((want.id, want.work));
             }
         }
         // Its row there goes, unless a copy or another request keeps it.
@@ -603,8 +615,8 @@ impl Catalog {
     }
 
     /// Requests with nothing left to follow, made before `before`: a
-    /// movie's, or some seasons', whose wants have all gone (met or
-    /// failed, and kept their 30 days). A whole show's, or its coming
+    /// movie's, or some seasons', whose wants have all gone (met, and kept
+    /// their 30 days). A whole show's, or its coming
     /// episodes', stay for the episodes still to come.
     pub async fn forget_requests(&self, before: i64) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
@@ -624,6 +636,20 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(works.len() as u64)
+    }
+
+    /// Requests every want of which failed before `before`, and wasn't
+    /// asked for again: to remove, as their wants have been kept 30 days.
+    pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT r.id AS "id!: Uuid" FROM requests r
+               WHERE EXISTS (SELECT 1 FROM want_requests WHERE request_id = r.id)
+                 AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+                                 WHERE wr.request_id = r.id AND NOT (w.state = 'failed' AND w.ended < ?1))"#,
+            before
+        )
+        .fetch_all(self.db.read())
+        .await?)
     }
 
     /// The open wants Radarr or Sonarr `connection` is getting: requests'
@@ -674,8 +700,14 @@ impl Catalog {
 
     /// Writes a want's state as automation read it. A failed want ends
     /// now, to be kept 30 days; one leaving `failed` is open again. One met
-    /// meanwhile, or gone, is left. Whether it changed.
-    pub async fn set_want_progress(&self, want: Uuid, progress: &WantProgress) -> Result<bool, CatalogError> {
+    /// meanwhile, gone, or made again since `since` (asked for again), is
+    /// left. Whether it changed.
+    pub async fn set_want_progress(
+        &self,
+        want: Uuid,
+        since: i64,
+        progress: &WantProgress,
+    ) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -684,7 +716,7 @@ impl Catalog {
                                 ended = CASE WHEN ?2 = 'failed' THEN COALESCE(CASE WHEN state = 'failed' THEN ended END, ?6)
                                         END,
                                 seq = ?7
-               WHERE id = ?1 AND state NOT IN ('met', 'missed')
+               WHERE id = ?1 AND since = ?8 AND state NOT IN ('met', 'missed')
                  AND (state IS NOT ?2 OR note IS NOT ?3 OR progress IS NOT ?4 OR done_at IS NOT ?5)"#,
             want,
             progress.state,
@@ -692,7 +724,8 @@ impl Catalog {
             progress.progress,
             progress.done_at,
             now,
-            seq
+            seq,
+            since
         )
         .execute(&mut *tx)
         .await?
@@ -908,8 +941,8 @@ async fn want_for(
     connection: Uuid,
     now: i64,
     seq: i64,
-) -> Result<Vec<Uuid>, CatalogError> {
-    let mut changed = Vec::new();
+) -> Result<(Vec<Uuid>, Vec<(Uuid, Uuid)>), CatalogError> {
+    let (mut changed, mut displaced) = (Vec::new(), Vec::new());
     for work in works {
         let open = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", state FROM wants
@@ -952,12 +985,14 @@ async fn want_for(
                 .execute(&mut **tx)
                 .await?;
                 // A fulfiller's want of the work steps aside for it.
-                sqlx::query!(
-                    "DELETE FROM wants WHERE work_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')",
+                let gone = sqlx::query_scalar!(
+                    r#"DELETE FROM wants WHERE work_id = ?1 AND reason = 'fulfiller' AND state NOT IN ('met', 'missed')
+                       RETURNING id AS "id!: Uuid""#,
                     work
                 )
-                .execute(&mut **tx)
+                .fetch_all(&mut **tx)
                 .await?;
+                displaced.extend(gone.into_iter().map(|id| (id, *work)));
                 id
             }
         };
@@ -969,7 +1004,7 @@ async fn want_for(
             changed.push(want);
         }
     }
-    Ok(changed)
+    Ok((changed, displaced))
 }
 
 /// Puts `work` (a movie or a show) in `library`, if it isn't there: a row

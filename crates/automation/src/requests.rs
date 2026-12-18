@@ -93,6 +93,7 @@ impl Automation {
     /// library), sends it to Radarr or Sonarr, and wants what it asks for
     /// that isn't here. A failed want asked for again is sent again.
     pub async fn request(&self, asker: &Asker, ask: &Ask) -> Result<Requested, RequestError> {
+        let _asking = self.inner.asking.lock().await;
         let target = self.target(asker, ask).await?;
         let (library, import) = self.library_for(asker, &target, ask.library).await?;
         let today = self.today();
@@ -105,6 +106,9 @@ impl Automation {
             }
             Kind::Shows => {
                 let episodes = self.inner.catalog.episodes_to_request(target.work.id).await?;
+                if target.asked.seasons.iter().any(|n| !episodes.iter().any(|e| e.season == *n)) {
+                    return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
+                }
                 let missing: Vec<Uuid> = episodes
                     .iter()
                     .filter(|e| !e.here && target.asked.asks_for(e.season, e.date.as_deref(), &today))
@@ -119,7 +123,8 @@ impl Automation {
                 missing
             }
         };
-        if let Some(own) = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?
+        let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
+        if let Some(own) = &own
             && own.asked.covers(&target.asked)
         {
             let theirs = self.inner.catalog.requests_wants(&[own.id]).await?;
@@ -127,24 +132,48 @@ impl Automation {
                 return Err(RequestError::AlreadyHere);
             }
         }
-        let fulfiller = self.fulfiller(import.connection).await?;
+        // Asked again, it goes where it went, while that connection is
+        // there: the library's import target may have changed since.
+        let connection = match &own {
+            Some(own) if self.kind_of(own.connection).await == Some(target.kind) => own.connection,
+            _ => import.connection,
+        };
+        let root_folder = (connection == import.connection).then_some(import.root_folder).flatten();
+        let fulfiller = self.fulfiller(connection).await?;
         let ids = title_ids(&target.work);
         if ids.tmdb.is_none() && (target.kind == Kind::Movies || ids.tvdb.is_none()) {
             return Err(RequestError::Invalid { field: "work", why: "requests.invalid.unidentified" });
         }
-        self.send(import.connection, fulfiller.as_ref(), &ids, &target.asked, import.root_folder.clone()).await?;
-        let saved = self
-            .inner
-            .catalog
-            .save_request(&NewRequest {
-                profile: asker.profile,
-                work: target.work.id,
-                library,
-                asked: target.asked.clone(),
-                wants,
-                connection: import.connection,
-            })
-            .await?;
+        let sent = self.send(connection, fulfiller.as_ref(), &ids, &target.asked, root_folder).await;
+        let saved = match sent {
+            Ok(title) => {
+                let saved = self
+                    .inner
+                    .catalog
+                    .save_request(&NewRequest {
+                        profile: asker.profile,
+                        work: target.work.id,
+                        library,
+                        asked: target.asked.clone(),
+                        wants,
+                        connection,
+                    })
+                    .await;
+                match saved {
+                    Ok(saved) => saved,
+                    Err(err) => {
+                        self.undo(connection, fulfiller.as_ref(), target.work.id, Some(title)).await;
+                        return Err(err.into());
+                    }
+                }
+            }
+            Err((err, title)) => {
+                self.undo(connection, fulfiller.as_ref(), target.work.id, title).await;
+                return Err(err);
+            }
+        };
+        let displaced: Vec<(Uuid, Uuid)> = saved.displaced;
+        self.tell_removed(&displaced, library, Vec::new());
         self.tell(&saved.changed).await;
         Ok(Requested { request: saved.request, library })
     }
@@ -285,7 +314,8 @@ impl Automation {
 
     /// Sends a request to its fulfiller: adds the title, monitoring and
     /// looking for what's asked, or, for one it has, monitors and looks for
-    /// that too, keeping first what it monitored before any request.
+    /// that too, keeping first what it monitored before any request. The
+    /// title; on failure, the title it touched, if any, to undo.
     async fn send(
         &self,
         connection: Uuid,
@@ -293,38 +323,73 @@ impl Automation {
         ids: &TitleIds,
         asked: &Asked,
         root_folder: Option<String>,
-    ) -> Result<(), RequestError> {
+    ) -> Result<TitleId, (RequestError, Option<TitleId>)> {
         let parts = parts_of(asked);
-        let title = match self.there(connection, fulfiller.title(ids).await).await? {
+        let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
+        let title = match found {
             Some(title) => title,
             None => {
                 let first = parts.first().cloned().unwrap_or(Part::Whole);
                 let add = Add { ids: ids.clone(), part: first, search: true, root_folder };
                 match fulfiller.add(&add).await {
                     Ok(added) => {
-                        crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default()).await?;
+                        crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default())
+                            .await
+                            .map_err(|e| (e.into(), Some(added.id)))?;
                         for part in parts.iter().skip(1) {
-                            self.monitor(connection, fulfiller, added.id, part).await?;
+                            self.monitor(connection, fulfiller, added.id, part)
+                                .await
+                                .map_err(|e| (e, Some(added.id)))?;
                         }
-                        return Ok(());
+                        return Ok(added.id);
                     }
                     // Added meanwhile, by someone else: monitored as one it had.
                     Err(FulfillerError::Exists(_)) => {
                         let found = fulfiller.title(ids).await.and_then(|t| t.ok_or(FulfillerError::NotFound));
-                        self.there(connection, found).await?
+                        self.there(connection, found).await.map_err(|e| (e, None))?
                     }
-                    Err(err) => return Err(self.refused(connection, err).await),
+                    Err(err) => return Err((self.refused(connection, err).await, None)),
                 }
             }
         };
-        crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title)).await?;
+        let touched = |e| (e, Some(title.id));
+        crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
+            .await
+            .map_err(|e| touched(e.into()))?;
         for part in &parts {
-            self.monitor(connection, fulfiller, title.id, part).await?;
+            self.monitor(connection, fulfiller, title.id, part).await.map_err(touched)?;
         }
         for part in &parts {
-            self.there(connection, fulfiller.search(title.id, part).await).await?;
+            self.there(connection, fulfiller.search(title.id, part).await).await.map_err(touched)?;
         }
-        Ok(())
+        Ok(title.id)
+    }
+
+    /// After a request failed part-way: a title it added is taken out
+    /// again, and what it kept of one is forgotten, unless another request
+    /// through the connection is for the work. At best: what can't be undone
+    /// now stays, and the hourly mirror reads it as Radarr's or Sonarr's own.
+    async fn undo(&self, connection: Uuid, fulfiller: &dyn Fulfiller, work: Uuid, title: Option<TitleId>) {
+        let Some(title) = title else { return };
+        let others = match self.inner.catalog.requests(None, Some(work)).await {
+            Ok(others) => others.iter().any(|r| r.connection == connection),
+            Err(err) => {
+                tracing::warn!(%connection, "a failed request can't be undone: {err}");
+                return;
+            }
+        };
+        if others {
+            return;
+        }
+        if let Ok(Some(touched)) = crate::titles::get(&self.inner.db, connection, title).await
+            && touched.added
+            && let Err(err) = fulfiller.remove(title).await
+        {
+            tracing::warn!(%connection, "a title a failed request added can't be taken out: {err}");
+        }
+        if let Err(err) = crate::titles::forget(&self.inner.db, connection, title).await {
+            tracing::warn!(%connection, "a failed request's title can't be forgotten: {err}");
+        }
     }
 
     /// Monitors `part` of a title. Episodes Sonarr doesn't list yet are
@@ -357,22 +422,25 @@ impl Automation {
     /// request added, with no file yet, is taken out with the last of them.
     /// Files are never deleted. With the service down, nothing changes.
     pub async fn remove_request(&self, asker: Uuid, admin: bool, id: Uuid) -> Result<(), RequestError> {
+        let _asking = self.inner.asking.lock().await;
         let catalog = &self.inner.catalog;
         let Some(request) = catalog.request(id).await? else { return Err(RequestError::NotFound) };
         if !admin && request.profile != asker {
             return Err(RequestError::NotFound);
         }
-        if let Some(import) = catalog.import_target(request.library).await? {
-            self.release(&request, import.connection).await?;
-        }
+        self.release(&request).await?;
         let Some((gone, kept)) = catalog.remove_request(id).await? else { return Err(RequestError::NotFound) };
-        self.tell_removed(&gone, request.work, request.library, vec![request.profile]);
-        self.tell(&kept).await;
+        // Gone for its profile, whether or not others still ask.
+        self.tell_removed(&gone, request.library, vec![request.profile]);
+        self.tell_removed(&kept, request.library, vec![request.profile]);
+        self.tell(&kept.iter().map(|(want, _)| *want).collect::<Vec<_>>()).await;
         Ok(())
     }
 
-    /// Undoes in Radarr or Sonarr what `request` alone asked of a title.
-    async fn release(&self, request: &RequestRow, connection: Uuid) -> Result<(), RequestError> {
+    /// Undoes in Radarr or Sonarr, through the connection it was sent to,
+    /// what `request` alone asked of a title.
+    async fn release(&self, request: &RequestRow) -> Result<(), RequestError> {
+        let connection = request.connection;
         let Some(kind) = self.kind_of(connection).await else { return Ok(()) };
         // A connection taken away: nothing there to undo.
         if self.inner.connections.store().get(connection).await.map_err(AutomationError::from)?.is_none() {
@@ -392,13 +460,14 @@ impl Automation {
             if other.id == request.id {
                 continue;
             }
-            let goes = self.inner.catalog.import_target(other.library).await?;
-            if goes.is_some_and(|g| g.connection == connection) {
+            if other.connection == connection {
                 still = still.with(&other.asked);
                 others = true;
             }
         }
-        if !others && record.as_ref().is_some_and(|r| r.added) && !title.has_file {
+        // A show has a file once any of its episodes has.
+        let no_file = !title.has_file && title.seasons.iter().all(|s| s.files == 0);
+        if !others && record.as_ref().is_some_and(|r| r.added) && no_file {
             match fulfiller.remove(title.id).await {
                 Ok(()) | Err(FulfillerError::NotFound) => {}
                 Err(err) => return Err(self.refused(connection, err).await),

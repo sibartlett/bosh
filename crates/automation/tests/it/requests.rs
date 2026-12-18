@@ -190,3 +190,47 @@ async fn removing_one_season_of_two_unmonitors_only_that_one() {
     assert_eq!(left.len(), 2);
     assert!(!left.contains(&episode(1, 2)));
 }
+
+#[tokio::test]
+async fn a_request_is_undone_where_it_went_after_the_library_s_target_changes() {
+    let setup = movies().await;
+    let made = setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    setup.catalog.set_import_target(FILMS, None).await.unwrap();
+    setup.automation.remove_request(SAM, false, made.request).await.unwrap();
+    assert!(setup.fake.movies().is_empty(), "taken out of the Radarr it was sent to");
+}
+
+#[tokio::test]
+async fn a_show_with_some_files_is_never_taken_out() {
+    let setup = shows().await;
+    let made = setup.automation.request(&asker(SAM), &ask(SHOW)).await.unwrap();
+    let series = setup.fake.series()[0]["id"].as_i64().unwrap();
+    setup.fake.give_episode_file(series, 1, 2);
+    setup.automation.remove_request(SAM, false, made.request).await.unwrap();
+    assert_eq!(setup.fake.series().len(), 1, "it has a file: left, unmonitored");
+}
+
+#[tokio::test]
+async fn a_season_the_show_doesn_t_have_is_refused() {
+    let setup = shows().await;
+    let ninth = automation::Ask { seasons: Some(vec![9]), ..ask(SHOW) };
+    assert!(matches!(
+        setup.automation.request(&asker(SAM), &ninth).await,
+        Err(RequestError::Invalid { field: "seasons", .. })
+    ));
+    assert!(setup.fake.series().is_empty());
+}
+
+#[tokio::test]
+async fn a_profile_removed_takes_the_wants_only_it_asked_for() {
+    let setup = shows().await;
+    setup.automation.request(&asker(ALEX), &ask(season_of(1))).await.unwrap();
+    setup.automation.request(&asker(ALEX), &ask(season_of(2))).await.unwrap();
+    setup.automation.request(&asker(SAM), &ask(season_of(2))).await.unwrap();
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("DELETE FROM profiles WHERE id = ?1").bind(ALEX).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut left: Vec<_> = setup.wants().await.into_iter().map(|w| (w.work, w.by)).collect();
+    left.sort();
+    assert_eq!(left, [(episode(2, 1), vec![SAM]), (episode(2, 2), vec![SAM])]);
+}

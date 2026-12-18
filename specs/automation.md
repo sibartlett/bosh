@@ -149,7 +149,7 @@ AUTO-7. Nothing in the server depends on automation:
 | `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
-| `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared, the library takes no more requests; those made stay, and follow it once it has one again |
+| `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
 | `GET`, `POST` | `/api/v1/connections/{id}/webhook` | For administrators: a Radarr or Sonarr connection's webhook address (`path`), its key made if it has none; `POST` makes the key again, and the old address stops working |
 | `GET` | `/api/v1/connections/{id}/fulfiller` | For administrators: the root folders and quality profiles the connection's service has, to choose its `root_folder` and `quality_profile` from |
@@ -285,9 +285,22 @@ What building phase 7's requests settled, beyond the above:
   connection); a request of the same work takes the want's place.
 - **Removing** with the service down answers `connection_down` and
   changes nothing. If the connection was deleted, the request is removed
-  in Bosh only.
-- **Kept**: failed wants 30 days after they failed; a request with no
-  wants left (all met and gone), 30 days after it was made.
+  in Bosh only. A request is undone through the connection it was sent
+  to, as asking again widens it there. A request that fails part-way
+  (the service refuses a season after adding the show) takes out again
+  what it added, unless another request is for the title. Requests are
+  made and removed one at a time, so each counts the others before it
+  changes Radarr or Sonarr.
+- **Kept**: a request whose every want failed is removed 30 days after,
+  and undone there as if its profile removed it; a request with no
+  wants left (all met and gone), 30 days after it was made. A request
+  that goes with its profile or library takes its wants that no one
+  else asked for, but leaves Radarr and Sonarr as they are.
+- **A work merged** into another takes its requests with it, placed in
+  their libraries; a profile's request meeting its own of the other work
+  joins it.
+- **Events**: removing a request tells its profile each of its wants is
+  `removed`, and the others who asked of the want as it is now.
 
 ### Titles that aren't here
 
@@ -372,7 +385,7 @@ so the design leaves room:
 | Code | Status | When |
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see |
-| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons or seasons over 1,000, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
+| `invalid` | 422 | A range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season the show doesn't have, an `episodes` other than `all` or `coming`, or a `tmdb` without `kind`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
 | `forbidden` | 403 | `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
 | `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here answers with that work's id, to request by it |

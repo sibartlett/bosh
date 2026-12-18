@@ -223,10 +223,16 @@ impl Catalog {
     /// they're kept 30 days for the calendar and the work's history.
     pub async fn forget_wants(&self, before: i64) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        let done = sqlx::query!("DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1", before)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+        // A failed want a request is for goes with its request, which is
+        // taken back in Radarr or Sonarr first.
+        let done = sqlx::query!(
+            "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1
+               AND NOT (state = 'failed' AND EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id))",
+            before
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         tx.commit().await?;
         Ok(done)
     }

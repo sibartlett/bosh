@@ -121,6 +121,9 @@ struct Seen {
     events: Vec<Event>,
     /// Shows' episodes, read for those with wants.
     episodes: HashMap<TitleId, Vec<EpisodeState>>,
+    /// Where the next read's history starts, kept once this read's wants
+    /// are written.
+    history_next: i64,
 }
 
 impl Automation {
@@ -140,7 +143,8 @@ impl Automation {
             self.pacer().forget_others(&connections);
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
             for connection in &connections {
-                if !self.pacer().due(*connection, self.elapsed(), &timings) {
+                // The upkeep reads every connection, due or not.
+                if !upkeep && !self.pacer().due(*connection, self.elapsed(), &timings) {
                     continue;
                 }
                 let active = match self.read(*connection, upkeep).await {
@@ -188,6 +192,18 @@ impl Automation {
     /// Wants and requests past keeping go.
     async fn forget(&self) {
         let before = self.inner.context.now_ms() - KEPT_MS;
+        // Requests whose every want failed 30 days ago are removed, and
+        // taken back in Radarr or Sonarr; one whose service is down, later.
+        match self.inner.catalog.requests_failed_before(before).await {
+            Ok(failed) => {
+                for request in failed {
+                    if let Err(err) = self.remove_request(Uuid::nil(), true, request).await {
+                        tracing::info!(%request, "a request that failed long ago can't be removed yet: {err}");
+                    }
+                }
+            }
+            Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
+        }
         if let Err(err) = self.inner.catalog.forget_wants(before).await {
             tracing::warn!("old wants can't be forgotten: {err}");
         }
@@ -245,20 +261,34 @@ impl Automation {
             let title = ids.get(&want.root).copied().flatten();
             let Some(progress) = progress_of(want, title, &seen) else { continue };
             active |= matches!(progress.state, "searching" | "downloading" | "importing");
-            if progress.state == "importing" && want.state != "importing" {
+            // A scan when it starts importing, and again once the file is
+            // there, if the first came before the file moved in.
+            let filed = title.and_then(|t| seen.titles.get(&t)).is_some_and(|t| has_file(want, t, &seen));
+            let newly_filed = {
+                let mut seen_filed = self.inner.filed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if progress.state == "importing" {
+                    filed && seen_filed.insert(want.id)
+                } else {
+                    seen_filed.remove(&want.id);
+                    false
+                }
+            };
+            if progress.state == "importing" && (want.state != "importing" || newly_filed) {
                 importing.insert(want.library);
             }
             let unchanged = progress.state == want.state
                 && progress.note == want.note
                 && progress.progress == want.progress
                 && progress.done_at == want.done_at;
-            if !unchanged && self.inner.catalog.set_want_progress(want.id, &progress).await? {
+            if !unchanged && self.inner.catalog.set_want_progress(want.id, want.since, &progress).await? {
                 changed.push(want.id);
             }
         }
         for library in importing {
             self.scan(library).await;
         }
+        // Past these events only once what they say is written.
+        crate::titles::set_history_since(&self.inner.db, connection, seen.history_next).await?;
         self.tell(&changed).await;
         Ok(active)
     }
@@ -276,14 +306,14 @@ impl Automation {
         let events = fulfiller.history(since).await?;
         // The next read starts at the last event read: it may read that
         // one again, which changes nothing.
-        let next = events.iter().map(|e| e.at).max().unwrap_or(since).max(since);
-        crate::titles::set_history_since(&self.inner.db, connection, next).await?;
+        let history_next = events.iter().map(|e| e.at).max().unwrap_or(since).max(since);
         Ok(Seen {
             titles: titles.into_iter().map(|t| (t.id, t)).collect(),
             queue,
             searching,
             events,
             episodes: HashMap::new(),
+            history_next,
         })
     }
 
@@ -335,21 +365,15 @@ impl Automation {
         if kind != Kind::Shows {
             return Ok(());
         }
-        let today = self.today();
         let catalog = &self.inner.catalog;
-        let targets: Vec<Uuid> = catalog
-            .import_targets()
-            .await?
-            .into_iter()
-            .filter(|(_, t)| t.connection == connection)
-            .map(|(l, _)| l.id)
-            .collect();
         for request in catalog.requests(None, None).await? {
-            if !targets.contains(&request.library) {
+            if request.connection != connection {
                 continue;
             }
             let made = self.inner.context.zone().date_at(request.made).to_string();
             let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
+            // Only those dated on or after the day it was made: for
+            // `coming`, each was still to come then, whenever it's listed.
             let new: Vec<Uuid> = catalog
                 .episodes_to_request(request.work)
                 .await?
@@ -358,12 +382,13 @@ impl Automation {
                     !e.here
                         && !wanted.contains(&e.id)
                         && e.date.as_deref().is_none_or(|d| *d >= *made)
-                        && request.asked.asks_for(e.season, e.date.as_deref(), &today)
+                        && request.asked.asks_for(e.season, None, &made)
                 })
                 .map(|e| e.id)
                 .collect();
-            let changed = catalog.add_request_wants(request.id, &new, connection).await?;
-            self.tell(&changed).await;
+            let saved = catalog.add_request_wants(request.id, &new, connection).await?;
+            self.tell_removed(&saved.displaced, request.library, Vec::new());
+            self.tell(&saved.changed).await;
         }
         Ok(())
     }
@@ -439,7 +464,8 @@ impl Automation {
             }
         }
         let mirrored = catalog.mirror_fulfiller(connection, &wanted).await?;
-        self.tell_removed(&mirrored.gone, Uuid::nil(), Uuid::nil(), Vec::new());
+        let gone: Vec<(Uuid, Uuid)> = mirrored.gone.iter().map(|want| (*want, Uuid::nil())).collect();
+        self.tell_removed(&gone, Uuid::nil(), Vec::new());
         self.tell(&mirrored.made).await;
         Ok(())
     }
@@ -464,6 +490,18 @@ impl Automation {
 /// What `want` is now, by what was `seen` of its title (`title`, the
 /// fulfiller's id for its movie or show); `None` to leave it as it is (a
 /// fulfiller's want whose title went, which mirroring takes away).
+/// Whether the want's file is there: the movie's, or the episode's.
+fn has_file(want: &WantOn, title: &Title, seen: &Seen) -> bool {
+    match want.episode {
+        None => title.has_file,
+        Some((s, n)) => seen
+            .episodes
+            .get(&title.id)
+            .and_then(|episodes| episodes.iter().find(|e| (e.season, e.number) == (s, n)))
+            .is_some_and(|e| e.has_file),
+    }
+}
+
 fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<WantProgress> {
     let failed =
         |why: &str| WantProgress { state: "failed", note: Some(why.to_owned()), progress: None, done_at: None };
@@ -473,12 +511,8 @@ fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<Wan
     };
     let episode = want.episode;
     let listed = episode
-        .and_then(|(s, n)| seen.episodes.get(&title.id)?.iter().find(|e| (e.season, e.number) == (s, n)).cloned());
-    let has_file = match episode {
-        None => title.has_file,
-        Some(_) => listed.as_ref().is_some_and(|e| e.has_file),
-    };
-    if has_file {
+        .and_then(|(s, n)| seen.episodes.get(&title.id)?.iter().find(|e| (e.season, e.number) == (s, n)));
+    if has_file(want, title, seen) {
         return Some(plain("importing"));
     }
     if let Some(queued) = seen.queue.iter().find(|q| q.title == title.id && q.episode == episode) {
@@ -562,6 +596,7 @@ mod tests {
             searching: Vec::new(),
             events: Vec::new(),
             episodes: HashMap::new(),
+            history_next: 0,
         }
     }
 
