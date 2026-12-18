@@ -23,6 +23,8 @@ const detail = (background: Record<string, unknown> | undefined, library = movie
       files: 10,
       watched: true,
       walk_every_hours: 24,
+      missing: 0,
+      holding: false,
       last_scanned: null,
     },
   ],

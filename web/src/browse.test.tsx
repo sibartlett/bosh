@@ -1005,6 +1005,8 @@ test("an administrator sees each copy's HDR and audio, its size and its folder",
     last_scanned: null,
     offline_since: null,
     walk_every_hours: 24,
+    missing: 0,
+    holding: false,
     watched: true,
   });
   signedIn({

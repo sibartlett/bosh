@@ -57,6 +57,7 @@ import {
   size,
   timeLeft,
 } from "./format";
+import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Announcer, useSay } from "./settings/common";
 import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
@@ -583,17 +584,39 @@ function plainNote(copy: CopyInfo): string | null {
 }
 
 /**
- * Offline copies in the playback line: "4K offline", "4K, 1080p and 720p
- * offline", "another copy offline"; with their editions where they differ.
+ * Copies that can't play in the playback line: "4K offline", "4K, 1080p
+ * and 720p offline", "another copy offline", "1080p missing"; with their
+ * editions where they differ. Those offline, then those missing.
  */
 function offlineList(copies: CopyInfo[], editions: boolean): string | null {
+  const words = [
+    unplayableWords(
+      copies.filter((c) => c.unavailable !== "missing"),
+      editions,
+      "work:copies.othersOffline",
+      "work:copies.offline",
+    ),
+    unplayableWords(
+      copies.filter((c) => c.unavailable === "missing"),
+      editions,
+      "work:copies.othersMissing",
+      "work:copies.missing",
+    ),
+  ].filter(Boolean);
+  return words.length > 0 ? words.join("; ") : null;
+}
+
+function unplayableWords(
+  copies: CopyInfo[],
+  editions: boolean,
+  others: "work:copies.othersOffline" | "work:copies.othersMissing",
+  named: "work:copies.offline" | "work:copies.missing",
+): string | null {
   if (copies.length === 0) return null;
-  if (copies.some((c) => resolution(c.width, c.height) === null)) {
-    return t("work:copies.othersOffline", { count: copies.length });
-  }
+  if (copies.some((c) => resolution(c.width, c.height) === null)) return t(others, { count: copies.length });
   // Two copies named alike are named once.
   const names = [...new Set(copies.map((c) => copyName(c, editions)))];
-  return t("work:copies.offline", { copies: andList(names) });
+  return t(named, { copies: andList(names) });
 }
 
 /** A line under a copy in How it plays; `off` says it's offline. */
@@ -618,7 +641,9 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
     const plain = plainNote(copy);
     return [
       ...(plain ? [{ text: plain }] : []),
-      ...(copy.available ? [] : [{ text: t("work:copies.unreachable"), off: true }]),
+      ...(copy.available
+        ? []
+        : [{ text: copy.unavailable === "missing" ? t("work:copies.gone") : t("work:copies.unreachable"), off: true }]),
     ];
   }
   const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
@@ -644,7 +669,9 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
           {!copy.available && (
             <>
               {place && " · "}
-              <b className="off">{t("work:copies.offlineMark")}</b>
+              <b className="off">
+                {copy.unavailable === "missing" ? t("work:copies.missingMark") : t("work:copies.offlineMark")}
+              </b>
             </>
           )}
         </>
@@ -702,9 +729,13 @@ export function PlaybackLine(props: {
   const offlineWords = !admin
     ? null
     : work.copies.length > 1 && work.copies.every((c) => !c.available)
-      ? t("plays.everyCopyOffline")
+      ? work.copies.every((c) => c.unavailable === "missing")
+        ? t("plays.everyCopyMissing")
+        : work.copies.every((c) => c.unavailable !== "missing")
+          ? t("plays.everyCopyOffline")
+          : t("plays.noCopyPlays")
       : !copy.available
-        ? [t("plays.offline"), others].filter(Boolean).join("; ")
+        ? [copy.unavailable === "missing" ? t("plays.missing") : t("plays.offline"), others].filter(Boolean).join("; ")
         : others;
   const line: ReactNode[] = [
     quality || offlineWords ? (
@@ -944,7 +975,11 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
                         </small>
                       </span>
                       <span className={copy.available ? "pill ok" : "pill bad"}>
-                        {copy.available ? t("files.online") : t("files.offline")}
+                        {copy.available
+                          ? t("files.online")
+                          : copy.unavailable === "missing"
+                            ? t("files.missing")
+                            : t("files.offline")}
                       </span>
                     </summary>
                     <dl className="probe">
@@ -955,7 +990,8 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
                             <dt>{files.length > 1 ? t("files.part", { n: i + 1 }) : t("files.file")}</dt>
                             <dd className="path">
                               {file.path}
-                              {!file.available && ` ${t("files.unreachable")}`}
+                              {!file.available &&
+                                ` ${file.unavailable === "missing" ? t("files.gone") : t("files.unreachable")}`}
                             </dd>
                           </div>
                           <div>
@@ -1313,6 +1349,10 @@ export function MoreMenu(props: {
   const target = useQueueTarget();
   const queueable = target && (work.kind === "movie" || work.kind === "episode") && work.available;
   const lists = useWorkListItems({ work, admin: props.admin, trigger, menuOpen: open });
+  // Its files that can't play, a show's episodes' too: an administrator may forget them.
+  const unplayable = useUnplayable(work.id, props.admin);
+  const cantPlay = unplayable.missing + unplayable.offline;
+  const [forgetting, setForgetting] = useState(false);
   return (
     <div className="more-group">
       <MenuButton
@@ -1390,11 +1430,40 @@ export function MoreMenu(props: {
                 scan.mutate();
               }}
             />
+            {cantPlay > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setForgetting(true);
+                }}
+              >
+                <Icon name="erase" />
+                <span>
+                  {t("more.forget")}
+                  <small>{t("forget.files", { count: cantPlay, shown: count(cantPlay) })}</small>
+                </span>
+              </button>
+            )}
           </>
         )}
       </MenuButton>
       {lists.pickers}
       <WorkManageDialog work={work} which={dialog} onClose={close} onDone={onDone} />
+      {forgetting && (
+        <ForgetFiles
+          work={work.id}
+          title={work.title}
+          onClose={() => {
+            setForgetting(false);
+            setTimeout(() => trigger.current?.focus(), 0);
+          }}
+          onDone={(said) => {
+            setForgetting(false);
+            onDone({ tone: "good", title: said });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -775,6 +775,8 @@ const tvLibrary = (roots: string[]) => ({
       files: 1,
       watched: true,
       walk_every_hours: 24,
+      missing: 0,
+      holding: false,
       last_scanned: null,
       offline_since: null,
     })),

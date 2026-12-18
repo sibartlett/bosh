@@ -1449,6 +1449,8 @@ const location = (id: string, root: string, more: Record<string, unknown> = {}) 
   files: 1,
   watched: true,
   walk_every_hours: 24,
+  missing: 0,
+  holding: false,
   last_scanned: null,
   offline_since: null,
   ...more,
@@ -1566,6 +1568,155 @@ test("a watcher is told who runs the server by name, where the server says", asy
       "Its files are in a folder the server can't reach right now. Simon, who runs this server, can bring it back. Nothing has been removed: it plays again when the folder is back.",
     ),
   ).toBeTruthy();
+});
+
+/** Tenet with its only copy's file missing from a folder that's there, holding what's missing. */
+const missingTenet = {
+  ...tenet,
+  available: false,
+  copies: [
+    {
+      ...tenetCopy,
+      available: false,
+      unavailable: "missing",
+      files: tenetCopy!.files.map((f) => ({
+        ...f,
+        path: "/media/Movies/Tenet (2020)/Tenet.mkv",
+        available: false,
+        unavailable: "missing",
+      })),
+    },
+  ],
+};
+
+test("a work whose files are missing says so, not that a folder is out of reach, and an administrator can forget them", async () => {
+  let forgotten = false;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: forgotten ? { ...tenet, available: false, copies: [] } : missingTenet,
+    }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o1", "/media/Movies", { missing: 1, holding: true })]),
+    "GET /api/v1/works/w1/unplayable": () => ({ status: 200, body: { missing: 1, offline: 0, playable: 0 } }),
+    "POST /api/v1/works/w1/forget": () => {
+      forgotten = true;
+      return { status: 200, body: { files: 1 } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const why = await screen.findByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are missing from \/media\/Movies\./));
+  expect(why.textContent).toBe(
+    "Its files are missing from /media/Movies. Nothing has been removed: it plays again if they're put back.",
+  );
+  expect(why.textContent).not.toMatch(/folder is back|can't reach/);
+  // The playback line says the copy is missing, not offline.
+  expect(screen.getByText("(missing)")).toBeTruthy();
+  expect(screen.queryByText("(offline)")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "The files are gone…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 1 file of Tenet that can't play?" });
+  expect(within(dialog).getByText("Nothing on disk is touched: Bosh only reads.")).toBeTruthy();
+  expect(
+    within(dialog).getByText("Tenet leaves its library. If its files come back, they're scanned as new."),
+  ).toBeTruthy();
+  expect(within(dialog).queryByText(/gone for good/)).toBeNull();
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/works/w1/forget")).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a watcher is told a work's files are missing, with no Forget", async () => {
+  const sent = signedIn(
+    {
+      "GET /api/v1/works/w1": () => ({
+        status: 200,
+        body: { ...missingTenet, copies: [{ ...missingTenet.copies[0], files: [] }] },
+      }),
+    },
+    member,
+  );
+  start("/works/w1");
+  expect(
+    await screen.findByText(
+      "Its files are missing. The person who runs this server can bring it back. Nothing has been removed: it plays again if they're put back.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "The files are gone…" })).toBeNull();
+  expect(sent.some((s) => s.route.endsWith("/unplayable"))).toBe(false);
+});
+
+test("a work with some files missing and others offline says the folder's, and its Forget warns of the offline ones", async () => {
+  const offline = {
+    ...tenetCopy!,
+    id: "c2",
+    available: false,
+    unavailable: "offline",
+    files: tenetCopy!.files.map((f) => ({
+      ...f,
+      path: "/media/Old/Tenet.mkv",
+      available: false,
+      unavailable: "offline",
+    })),
+  };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...missingTenet, copies: [...missingTenet.copies, offline] },
+    }),
+    "GET /api/v1/libraries/l1": () =>
+      libraryWith([
+        location("o1", "/media/Movies", { missing: 1, holding: true }),
+        location("o3", "/media/Old", { reachable: false }),
+      ]),
+    "GET /api/v1/works/w1/unplayable": () => ({ status: 200, body: { missing: 1, offline: 1, playable: 0 } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const why = await screen.findByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in \/media\/Old/));
+  expect(why.textContent).toBe(
+    "Its files are in /media/Old, which the server can't reach right now. Its other files are missing. Nothing has been removed: it plays again when the folder is back.",
+  );
+  expect(screen.getByText("(no copy plays)")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "The files are gone…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 2 files of Tenet that can't play?" });
+  expect(
+    within(dialog).getByText("1 file is in a folder the server can't reach: forget it only if it's gone for good."),
+  ).toBeTruthy();
+});
+
+test("More offers an administrator Forget for a work that plays with a copy missing", async () => {
+  const second = { ...missingTenet.copies[0]!, id: "c2", width: 1920, height: 800 };
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [...tenet.copies, second] } }),
+    "GET /api/v1/works/w1/unplayable": () => ({ status: 200, body: { missing: 1, offline: 0, playable: 1 } }),
+    "POST /api/v1/works/w1/forget": () => ({ status: 200, body: { files: 1 } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  // Tenet plays: no notice, and its line names the copy missing.
+  await screen.findByRole("heading", { level: 1, name: "Tenet" });
+  expect(screen.queryByText("Can't play right now.")).toBeNull();
+  expect(await screen.findByText("(1080p missing)")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Forget files that can't play/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 1 file of Tenet that can't play?" });
+  expect(within(dialog).getByText("The files that play stay, and Tenet with them.")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
+  expect(await screen.findByText("Forgot 1 file.")).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/works/w1/forget")).toHaveLength(1);
+});
+
+test("a member's More has no Forget, and nothing is asked of what can't play", async () => {
+  const sent = signedIn({}, member);
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  expect(screen.queryByRole("button", { name: /Forget files/ })).toBeNull();
+  expect(sent.some((s) => s.route.endsWith("/unplayable"))).toBe(false);
 });
 
 test("a screen reader reads a film's title and story before its details", async () => {

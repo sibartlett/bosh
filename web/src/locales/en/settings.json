@@ -403,6 +403,13 @@
       "forgetting": "Forgetting…",
       "more": "The files Bosh knew in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as new."
     },
+    "held": {
+      "title": "{{files}} missing.",
+      "body": "So many went at once that Bosh is keeping them, in case they come back.",
+      "forgetTitle": "Forget the {{files}} missing from {{name}}?",
+      "more": "The files missing from <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The files there now stay.",
+      "said": "Forgot {{files}}."
+    },
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",
     "back": "Libraries",
     "noSuch": "No such library",

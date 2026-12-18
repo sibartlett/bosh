@@ -24,6 +24,8 @@ const detail = (library: typeof movies, root: string) => ({
       files: 1342,
       watched: true,
       walk_every_hours: 24,
+      missing: 0,
+      holding: false,
       last_scanned: "2026-11-24T09:31:00Z",
     },
   ],

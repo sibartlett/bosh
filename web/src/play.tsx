@@ -26,6 +26,7 @@ import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
+import { ForgetFiles } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -93,6 +94,7 @@ export function usePlayWhere(props: {
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
   useTranslation("player");
+  const client = useQueryClient();
   const play = usePlay(props.work);
   const remote = useRemote();
   const on = playsOn(remote);
@@ -133,11 +135,23 @@ export function usePlayWhere(props: {
     if (way !== from) here = true;
     if (!props.available) {
       if (props.sayWhy) {
-        // Said afresh each press, so it's read out again.
+        // Said afresh each press, so it's read out again; why, from its
+        // copies (offline unless they say so).
         setSaid(null);
-        requestAnimationFrame(() =>
-          setSaid(sentence((t) => `${t("player:unavailable.title")} ${t("player:unavailable.inAFolder")}`)),
-        );
+        void client
+          .fetchQuery(workQuery(props.work))
+          .then(
+            (detail) => whyNot(detail.copies),
+            () => "offline" as const,
+          )
+          .then((why) =>
+            setSaid(
+              sentence(
+                (t) =>
+                  `${t("player:unavailable.title")} ${why === "missing" ? t("player:unavailable.missing") : t("player:unavailable.inAFolder")}`,
+              ),
+            ),
+          );
       }
       return;
     }
@@ -236,6 +250,8 @@ export function PlayButton(props: {
    * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
    */
   note?: ReactNode;
+  /** What an administrator's Forget takes when it can't play: a show, for its next episode's Play; else the work. */
+  forgets?: { work: string; title: string };
 }) {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
@@ -364,7 +380,7 @@ export function PlayButton(props: {
       ) : null}
       {props.note && <p className="play-note">{props.note}</p>}
       {status}
-      {!plays && <Unavailable work={props.work} />}
+      {!plays && <Unavailable work={props.work} forgets={props.forgets ?? { work: props.work, title: props.title }} />}
     </div>
   );
 }
@@ -436,6 +452,31 @@ export function offlineFolders(copies: readonly CopyInfo[], folders: readonly Fo
   return [...found.values()];
 }
 
+/** The folders that a work's missing files were in, each once. */
+export function missingFolders(copies: readonly CopyInfo[], folders: readonly Folder[]): Folder[] {
+  const found = new Map<string, Folder>();
+  for (const copy of copies) {
+    for (const file of copy.files ?? []) {
+      if (file.unavailable !== "missing") continue;
+      const folder = folderOf(file.path, folders);
+      if (folder) found.set(folder.id, folder);
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Why none of a work's copies plays: `missing` when each one's files are
+ * missing (it won't play when a folder is back), else `offline` (one may
+ * play when its folder is back; any missing besides are `mixed`).
+ */
+export function whyNot(copies: readonly CopyInfo[]): "missing" | "offline" | "mixed" {
+  const unplayable = copies.filter((c) => !c.available);
+  const missing = unplayable.filter((c) => c.unavailable === "missing").length;
+  if (missing > 0 && missing === unplayable.length) return "missing";
+  return missing > 0 ? "mixed" : "offline";
+}
+
 /** "/volume1/media/Movies, which the server hasn't been able to reach since today at 9:41 PM" */
 function OutOfReach({ folder }: { folder: Folder }) {
   const { t } = useTranslation("player");
@@ -453,29 +494,33 @@ function OutOfReach({ folder }: { folder: Folder }) {
 }
 
 /**
- * Why Play does nothing: no copy can be reached. Nothing has been removed,
- * and Try again asks the server again. An administrator is also told which
- * folder can't be reached and since when, matching the copies' files to
- * the library's folders, with the way to them in Settings.
+ * Why Play does nothing: no copy can be reached. Its files are missing (a
+ * scan found them gone, and holds them while so many are missing at once),
+ * or in a folder that's offline; either way nothing has been removed, and
+ * Try again asks the server again. An administrator is also told which
+ * folder, and since when it's been offline, matching the copies' files to
+ * the library's folders, with the way to them in Settings, and can forget
+ * the files if they're gone for good.
  */
-function Unavailable({ work }: { work: string }) {
-  const { t } = useTranslation(["player", "common"]);
+function Unavailable({ work, forgets }: { work: string; forgets: { work: string; title: string } }) {
+  const { t } = useTranslation(["player", "common", "work"]);
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
   // The work's page has its copies already, and isn't asked again for
   // them; elsewhere they're asked for.
-  const detail = useQuery({
-    ...workQuery(work),
-    enabled: admin,
-    staleTime: 30_000,
-  });
+  const detail = useQuery({ ...workQuery(work), staleTime: 30_000 });
   // Which folder is offline now, not a minute ago.
   const folders = useFolders(admin, true);
-  const offline = admin ? offlineFolders(detail.data?.copies ?? [], folders) : [];
+  const copies = detail.data?.copies ?? [];
+  const why = whyNot(copies);
+  const offline = admin ? offlineFolders(copies, folders) : [];
+  const missing = admin ? missingFolders(copies, folders) : [];
   const [trying, setTrying] = useState(false);
   // Asked again and still unavailable (else this is gone): it's said.
   const [still, setStill] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
+  const [forgot, setForgot] = useState("");
   const retry = async () => {
     setTrying(true);
     setStill(false);
@@ -488,6 +533,46 @@ function Unavailable({ work }: { work: string }) {
     setTrying(false);
     setStill(true);
   };
+  const folderWords =
+    why === "missing" ? (
+      missing.length === 1 ? (
+        <Trans
+          t={t}
+          i18nKey="unavailable.missingFrom"
+          components={{ root: <span className="font-mono break-all">{missing[0]!.root}</span> }}
+        />
+      ) : (
+        t("unavailable.missing")
+      )
+    ) : offline.length === 0 ? (
+      t("unavailable.inAFolder")
+    ) : offline.length === 1 ? (
+      <Trans t={t} i18nKey="unavailable.inFolder" components={{ folder: <OutOfReach folder={offline[0]!} /> }} />
+    ) : (
+      <>
+        {t("unavailable.inFolders")}{" "}
+        {offline.map((folder, i) => (
+          <Fragment key={folder.id}>
+            {i > 0 && (i === offline.length - 1 ? t("andLast") : t("common:list.separator"))}
+            <span className="font-mono break-all">{folder.root}</span>
+            {folder.offline_since && ` ${t("unavailable.since", { when: when(folder.offline_since) })}`}
+          </Fragment>
+        ))}
+        .
+      </>
+    );
+  const nothingRemoved =
+    why === "missing"
+      ? t("unavailable.nothingRemovedMissing")
+      : offline.length > 1
+        ? t("unavailable.nothingRemovedFolders")
+        : t("unavailable.nothingRemovedFolder");
+  const stillWords =
+    why === "missing"
+      ? t("unavailable.stillMissing")
+      : offline.length > 1
+        ? t("unavailable.stillFolders")
+        : t("unavailable.stillFolder");
   return (
     <Notice
       tone="trouble"
@@ -501,39 +586,39 @@ function Unavailable({ work }: { work: string }) {
             {t("unavailable.tryAgain")}
           </Button>
           {admin && (
+            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
+              {t("work:forget.open")}
+            </Button>
+          )}
+          {admin && (
             <Link to="/settings/libraries">
-              {offline.length === 1 ? t("unavailable.seeLocation") : t("unavailable.seeLocations")}
+              {offline.length + missing.length === 1 ? t("unavailable.seeLocation") : t("unavailable.seeLocations")}
             </Link>
           )}
         </span>
       }
     >
       <p id={`${work}-unavailable`}>
-        {offline.length === 0 ? (
-          t("unavailable.inAFolder")
-        ) : offline.length === 1 ? (
-          <Trans t={t} i18nKey="unavailable.inFolder" components={{ folder: <OutOfReach folder={offline[0]!} /> }} />
-        ) : (
-          <>
-            {t("unavailable.inFolders")}{" "}
-            {offline.map((folder, i) => (
-              <Fragment key={folder.id}>
-                {i > 0 && (i === offline.length - 1 ? t("andLast") : t("common:list.separator"))}
-                <span className="font-mono break-all">{folder.root}</span>
-                {folder.offline_since && ` ${t("unavailable.since", { when: when(folder.offline_since) })}`}
-              </Fragment>
-            ))}
-            .
-          </>
-        )}{" "}
+        {folderWords} {why === "mixed" && `${t("unavailable.othersMissing")} `}
         {/* Who can bring it back: an administrator is shown where, above. */}
         {!admin &&
           `${me?.server?.owner ? t("unavailable.whoBringsNamed", { owner: me.server.owner }) : t("unavailable.whoBrings")} `}
-        {offline.length > 1 ? t("unavailable.nothingRemovedFolders") : t("unavailable.nothingRemovedFolder")}
+        {nothingRemoved}
       </p>
       <p role="status" className="text-sm">
-        {still && !trying ? (offline.length > 1 ? t("unavailable.stillFolders") : t("unavailable.stillFolder")) : ""}
+        {forgot || (still && !trying ? stillWords : "")}
       </p>
+      {forgetting && (
+        <ForgetFiles
+          work={forgets.work}
+          title={forgets.title}
+          onClose={() => setForgetting(false)}
+          onDone={(said) => {
+            setForgetting(false);
+            setForgot(said);
+          }}
+        />
+      )}
     </Notice>
   );
 }

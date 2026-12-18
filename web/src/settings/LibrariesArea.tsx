@@ -336,6 +336,8 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const client = useQueryClient();
   const say = useSay();
   const [forgetting, setForgetting] = useState(false);
+  const [forgettingMissing, setForgettingMissing] = useState(false);
+  const missing = t("libraries.files", { count: folder.missing, shown: count(folder.missing) });
   const finds = folder.watched
     ? t("libraries.watching")
     : t("libraries.checksEvery", { count: folder.walk_every_hours });
@@ -368,6 +370,19 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           files: t("libraries.files", { count: answer.files, shown: count(answer.files) }),
           name: library.name,
         }),
+      );
+    },
+  });
+  const forgetMissing = useMutation({
+    mutationFn: () =>
+      call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
+    onSuccess: (answer) => {
+      setForgettingMissing(false);
+      refresh();
+      void client.invalidateQueries({ queryKey: ["home"] });
+      void client.invalidateQueries({ queryKey: ["work"] });
+      say(
+        t("libraries.held.said", { files: t("libraries.files", { count: answer.files, shown: count(answer.files) }) }),
       );
     },
   });
@@ -416,6 +431,42 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           <p className="text-ink-soft">{t("libraries.checkDisk")}</p>
           {check.error && <Problem error={asError(check.error)} />}
         </Notice>
+      )}
+      {folder.reachable && folder.holding && folder.missing > 0 && (
+        <Notice
+          tone="trouble"
+          live={false}
+          title={t("libraries.held.title", { files: missing })}
+          action={
+            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgettingMissing(true)}>
+              {t("libraries.gone")}
+            </Button>
+          }
+        >
+          <p>{t("libraries.held.body")}</p>
+        </Notice>
+      )}
+      {forgettingMissing && (
+        <AskFirst
+          title={t("libraries.held.forgetTitle", { files: missing, name: library.name })}
+          confirm={t("libraries.forget.confirm", { files: missing })}
+          busy={forgetMissing.isPending && t("libraries.forget.forgetting")}
+          error={forgetMissing.error}
+          onConfirm={() => forgetMissing.mutate()}
+          onCancel={() => {
+            setForgettingMissing(false);
+            forgetMissing.reset();
+          }}
+        >
+          <p>{t("libraries.onlyReads")}</p>
+          <p>
+            <Trans
+              t={t}
+              i18nKey="libraries.held.more"
+              components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
+            />
+          </p>
+        </AskFirst>
       )}
       {forgetting && (
         <AskFirst
