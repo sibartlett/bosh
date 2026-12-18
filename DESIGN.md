@@ -760,8 +760,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
   administrators; a copy that's offline adds "(4K unavailable)" in
-  `caution`, for administrators: a watcher can't fix it, and finds why in
-  How it plays). It opens **How it plays**, always below its line (the
+  `caution`, for administrators, and one whose files are gone "(1080p
+  missing)": a watcher can't fix it, and finds why in How it plays). It opens **How it plays**, always below its line (the
   page moves up to make room, never over the top bar), its groups side
   by side from 900px (Copy | Audio | Subtitles) so it fits without
   scrolling; a sheet on phones, with Done. Copy shows only when there are
@@ -5718,6 +5718,14 @@ What the mockup uses, and the rules for the client:
   dialog.
 - **Unavailable is trouble**, not a problem: `well` and the offline icon;
   danger stays for real failures.
+- **Missing is not offline**: a work whose files are gone says "Its files
+  are missing from /media/Movies" and that it plays again if they're put
+  back; one whose folder can't be reached says the folder. An
+  administrator gets a quiet danger "The files are gone…" under it (and
+  "Forget files that can't play" in More), asking "Forget the 2 files of
+  Heat that can't play?" with what happens to the title. A folder whose
+  missing files Bosh is keeping, as so many went at once, says "120 files
+  missing." on its row in Settings → Libraries, with The files are gone….
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
 - **The limits editor in three tabs** (Sees, Can do, Profile), each line

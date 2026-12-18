@@ -20,6 +20,7 @@ see the new files before you add them.
 If you’ve added files to a folder Bosh already watches, choose **Scan now**
 to find them right away. If a file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
 If the whole folder is **Offline**, reconnect the drive and choose **Check again**.
+If you deleted files and their titles still show, [forget the files](/docs/troubleshooting/missing-media/#when-a-title-says-it-cant-play).
 
 ## Connect to TMDB
 

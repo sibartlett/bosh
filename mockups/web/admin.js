@@ -96,6 +96,8 @@
     matched: {},
     problemsChecked: {},
     goneConfirmed: {},
+    // Locations whose held missing files were forgotten.
+    missingForgotten: {},
     copyChoice: {},
     meta: {},
     art: {},
@@ -648,7 +650,10 @@
           ? `<div class="notice trouble loc-notice">${svg("offline")}<div><p><strong>Offline since ${when(loc.offlineSince)}.</strong> Bosh can't read this folder. Its ${num(loc.files)} files show as unavailable, and nothing has been removed: when the folder comes back, they return as they were.</p>
         <p class="loc-why">Check that the NAS is on and the share is mounted. If the files are gone for good, say so and Bosh tidies up.</p>
         <div class="row-actions"><button type="button" class="btn secondary" data-check-loc="${loc.id}">${svg("scan")}Check again</button><button type="button" class="btn quiet danger" data-gone="${loc.id}">The files are gone…</button></div></div></div>`
-          : ""
+          : loc.online && loc.missing && !S.missingForgotten[loc.id]
+            ? `<div class="notice trouble loc-notice">${svg("offline")}<div><p><strong>${num(loc.missing)} files missing.</strong> So many went at once that Bosh is keeping them, in case they come back.</p>
+        <div class="row-actions"><button type="button" class="btn quiet danger" data-gone-missing="${loc.id}">The files are gone…</button></div></div></div>`
+            : ""
       }
     </li>`;
   }
@@ -2023,6 +2028,21 @@
         check.closest(".loc-notice").querySelector(".loc-why").textContent =
           `Checked ${when("2026-11-24T09:31")}: still offline. Bosh keeps checking every minute.`;
       }, 1100);
+      return;
+    }
+    const goneMissing = t.closest("[data-gone-missing]");
+    if (goneMissing) {
+      const loc = locById(goneMissing.dataset.goneMissing);
+      askFirst({
+        title: `Forget the ${num(loc.missing)} files missing from ${esc(loc.lib.name)}?`,
+        body: `<p>Nothing on disk is touched: Bosh only reads.</p><p>The files missing from <span class="mono">${esc(loc.path)}</span> leave ${esc(loc.lib.name)}, with the copies they are. Works with no copy left go from the library. The files there now stay.</p>`,
+        confirm: `Forget ${num(loc.missing)} files`,
+        onConfirm: () => {
+          S.missingForgotten[loc.id] = true;
+          route();
+          say(`Forgot ${num(loc.missing)} files.`);
+        },
+      });
       return;
     }
     const gone = t.closest("[data-gone]");
