@@ -2171,9 +2171,10 @@ confirmed web-client session:
   removed, and offers Try again; administrators also have **Forget
   files…**, when one of its files can be forgotten, which forgets its
   files that can't play (a show's episodes' too) once asked ("Forget
-  Heat's missing file?", "Forget Heat's 3 unreachable files?"), and More
-  has **Forget files…** whenever one of its files can't. The playback line says a copy is missing rather
-  than offline.
+  the missing file?", "Forget 3 unreachable files?"; the dialog's text
+  names the title and says whether it stays), and More has **Forget
+  files…** whenever one of its files can't. The playback line says a copy
+  is missing rather than offline.
 - **An empty server**: Home says there's nothing to watch yet, and offers
   administrators Add a library.
 

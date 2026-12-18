@@ -5723,9 +5723,10 @@ What the mockup uses, and the rules for the client:
   are missing from /media/Movies" and that it plays again if they're put
   back; one whose folder can't be reached says the folder. An
   administrator gets a quiet danger "Forget files…" under it (and in
-  More), asking "Forget Heat's missing file?" ("Heat's 3 missing files",
+  More), asking "Forget the missing file?" ("Forget 3 missing files?",
   "unreachable" for files in a folder that's offline, "that can't play"
-  for a mix) with what happens to the title. A folder whose missing files
+  for a mix); the heading doesn't name the title, as the page does, and
+  the text says what happens to it ("Heat leaves its library…"). A folder whose missing files
   Bosh is keeping, as so many went at once, says "120 files missing." on
   its row in Settings → Libraries, with Forget files…, asking "Forget the
   120 missing files in Movies?".

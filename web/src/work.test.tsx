@@ -1616,7 +1616,7 @@ test("a work whose files are missing says so, not that a folder is out of reach,
   expect(screen.queryByText("(offline)")).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Forget files…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's missing file?" });
+  const dialog = await screen.findByRole("dialog", { name: "Forget the missing file?" });
   expect(within(dialog).getByText("Nothing on disk is touched: Bosh only reads.")).toBeTruthy();
   expect(
     within(dialog).getByText("Tenet leaves its library. If its files come back, they're scanned as new."),
@@ -1682,7 +1682,10 @@ test("a work with some files missing and others offline says the folder's, and i
   );
   expect(screen.getByText("(no copy plays)")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Forget files…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's 2 files that can't play?" });
+  const dialog = await screen.findByRole("dialog", { name: "Forget 2 files that can't play?" });
+  expect(
+    within(dialog).getByText("Tenet leaves its library. If its files come back, they're scanned as new."),
+  ).toBeTruthy();
   expect(
     within(dialog).getByText("1 file is in a folder the server can't reach: forget it only if it's gone for good."),
   ).toBeTruthy();
@@ -1703,7 +1706,7 @@ test("More offers an administrator Forget for a work that plays with a copy miss
   expect(await screen.findByText("(1080p missing)")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "More" }));
   await user.click(await screen.findByRole("button", { name: /Forget files…/ }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's missing file?" });
+  const dialog = await screen.findByRole("dialog", { name: "Forget the missing file?" });
   expect(within(dialog).getByText("The files that play stay, and Tenet with them.")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
   expect(await screen.findByText("Forgot 1 file.")).toBeTruthy();
@@ -1740,6 +1743,9 @@ test("Forget on a work whose files are in a folder that's offline names them unr
   const user = userEvent.setup();
   start("/works/w1");
   await user.click(await screen.findByRole("button", { name: "Forget files…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget Tenet's 3 unreachable files?" });
+  const dialog = await screen.findByRole("dialog", { name: "Forget 3 unreachable files?" });
+  expect(
+    within(dialog).getByText("Tenet leaves its library. If its files come back, they're scanned as new."),
+  ).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Forget 3 files" })).toBeTruthy();
 });

@@ -51,11 +51,10 @@ export function ForgetFiles(props: {
     <AskFirst
       title={
         total === 0
-          ? t("forget.none", { title: props.title })
+          ? t("forget.none")
           : t(missing === 0 ? "forget.titleOffline" : offline === 0 ? "forget.titleMissing" : "forget.titleMixed", {
               count: total,
               shown: count(total),
-              title: props.title,
             })
       }
       confirm={t("forget.confirm", { files })}
@@ -68,13 +67,23 @@ export function ForgetFiles(props: {
         props.onClose();
       }}
     >
-      <p>{t("forget.onlyReads")}</p>
-      {offline > 0 && (
-        <p>
-          {t("forget.offline", { count: offline, files: t("forget.files", { count: offline, shown: count(offline) }) })}
-        </p>
+      {total === 0 ? (
+        <p>{t("forget.unchanged", { title: props.title })}</p>
+      ) : (
+        <>
+          <p>{t("forget.onlyReads")}</p>
+          {offline > 0 && (
+            <p>
+              {t("forget.offline", {
+                count: offline,
+                files: t("forget.files", { count: offline, shown: count(offline) }),
+              })}
+            </p>
+          )}
+          {/* The heading doesn't name the title: this does, in every case. */}
+          <p>{playable > 0 ? t("forget.stays", { title: props.title }) : t("forget.leaves", { title: props.title })}</p>
+        </>
       )}
-      <p>{playable > 0 ? t("forget.stays", { title: props.title }) : t("forget.leaves", { title: props.title })}</p>
     </AskFirst>
   );
 }

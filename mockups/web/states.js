@@ -368,7 +368,7 @@
       if (e.target.closest("[data-forget-title]")) {
         const title = view.querySelector("h1")?.textContent || "this title";
         window.boshAdmin?.askFirst({
-          title: `Forget ${escapeText(title)}'s ${missingFiles ? "missing" : "unreachable"} file?`,
+          title: `Forget the ${missingFiles ? "missing" : "unreachable"} file?`,
           body: `<p>Nothing on disk is touched: Bosh only reads.</p>${missingFiles ? "" : "<p>1 file is in a folder the server can't reach: forget it only if it's gone for good.</p>"}<p>${escapeText(title)} leaves its library. If its files come back, they're scanned as new.</p>`,
           confirm: "Forget 1 file",
           onConfirm: () => say("Forgot 1 file.", alertRegion),
