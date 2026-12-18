@@ -159,7 +159,7 @@ impl Catalog {
                )
                SELECT show AS "show!: Uuid", episode AS "episode!: Uuid", title AS "title!: String",
                       date AS "date!: String", season AS "season?: i64", CASE WHEN number = CAST(number AS INTEGER) THEN CAST(number AS INTEGER) END AS "number?: i64"
-               FROM coming WHERE nth = 1 ORDER BY date, show"#,
+               FROM coming ORDER BY show, nth"#,
             profile,
             since,
             today,
@@ -167,7 +167,10 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let shows: Vec<Uuid> = rows.iter().map(|r| r.show).collect();
+        // Every coming episode of each show, in order: the first the
+        // profile's limits let through is the show's.
+        let mut shows: Vec<Uuid> = rows.iter().map(|r| r.show).collect();
+        shows.dedup();
         let episodes: Vec<Uuid> = rows.iter().map(|r| r.episode).collect();
         // The show in a library it sees, and the episode itself let through
         // by its limits (a rule may hide a show's seasons and not the
@@ -175,9 +178,14 @@ impl Catalog {
         // in a library.
         let limits = Access::new(None, access.rules().to_vec());
         let (here, seen) = tokio::try_join!(self.followed_here(access, &shows), self.sees_all(&limits, &episodes))?;
+        let mut first = HashSet::new();
+        let mut rows: Vec<_> = rows
+            .into_iter()
+            .filter(|r| here.contains(&r.show) && seen.contains(&r.episode) && first.insert(r.show))
+            .collect();
+        rows.sort_by(|a, b| (&a.date, a.show).cmp(&(&b.date, b.show)));
         Ok(rows
             .into_iter()
-            .filter(|r| here.contains(&r.show) && seen.contains(&r.episode))
             .take(HOME_ROW_AT_MOST)
             .map(|r| ComingEpisode {
                 episode: r.episode,
