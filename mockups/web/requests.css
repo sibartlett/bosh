@@ -585,6 +585,10 @@
 a.rq-line.rq-why {
   text-decoration: none;
 }
+/* A card's state line as tall as Play, so they sit on one line across the row. */
+.rq-yours .rq-card > .rq-line {
+  min-height: 32px;
+}
 a.rq-line.rq-why span {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -642,6 +646,24 @@ a.rq-line.rq-why span {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  /* Room for Request again and Remove on every row, so the state column
+     lines up from group to group. */
+  min-width: 17rem;
+}
+/* Arrived at from a card or the indicator: the line is tinted a moment. */
+.rq-row.rq-arrived {
+  animation: rq-arrived 1.6s ease-out;
+}
+@keyframes rq-arrived {
+  from {
+    background: var(--color-well);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-row.rq-arrived {
+    animation: none;
+    background: var(--color-well);
+  }
 }
 @media (max-width: 860px) {
   .rq-row {
@@ -653,6 +675,7 @@ a.rq-line.rq-why span {
   }
   .rq-row-actions {
     justify-content: flex-start;
+    min-width: 0;
     margin-left: -12px;
   }
   .rq-row-actions:empty {

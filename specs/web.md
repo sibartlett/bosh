@@ -1654,8 +1654,8 @@ version 1.
     with its state on the card: a bar on the poster and "On its way ·
     42%" while it comes, Requested or Looking for a copy, Play once
     ready, and, when it couldn't be got, "Couldn't get it" with the
-    warning mark, which opens All requests at its line (why, Request
-    again and Remove are there, in the words the page already uses;
+    warning mark, which opens All requests at its line (`#requests/all/<id>`; why,
+    Request again and Remove are there, in the words the page already uses;
     the title's own page would hold only its state). Couldn't get
     first, then on the way, then ready and not yet watched, each newest
     first; Following and watched requests stay off it. Its heading's
@@ -1690,7 +1690,8 @@ version 1.
     anyone's do.
   - Administrators learn of other people's requests that couldn't be
     got from [the indicator](../DESIGN.md#the-administrators-indicator) ("Couldn't
-    get Past Lives", who asked and when), which opens Everyone's.
+    get Past Lives", who asked and when), which opens Everyone's at its
+    line.
 - **Rows to request** (RQ9, to be built, in Discover's place): under
   Your requests, for a profile that may request titles that aren't
   here, rows of them only, each a card with Request, the year under its

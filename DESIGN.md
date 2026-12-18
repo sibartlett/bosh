@@ -2002,8 +2002,10 @@ request sees its Request.
   in `spring` along the poster's foot and "On its way · 42%" while it
   comes, "Requested" or "Looking for a copy" (`clock`, `search`), a
   small outlined **Play** once ready, and "Couldn't get it" in `danger`
-  with `alert`, underlined, which opens All requests with focus on its
-  line. Then the rows to request (below). With
+  with `alert`, underlined, which opens All requests at its line
+  (`#requests/all/<id>`): the line in view, focused, tinted `well` for a
+  moment (held still under reduced motion). The state line is as tall as
+  Play, so a row's states sit on one line. Then the rows to request (below). With
   nothing in progress (`?rq=done`) the row goes, the page opens on
   Trending this week, and a small secondary **All requests** button
   (the page's icon and words) sits at the right of the head while
@@ -2030,15 +2032,18 @@ request sees its Request.
   ("Watched by you" when more than one asked). A row is a 56px poster,
   the title and year, what and where ("Season 2 · For TV Shows"), who and
   when ("Requested by Simon and you, 2 hours ago"), the state with its
-  bar, and the actions (Play once ready, Request again when it failed,
-  Remove). The whole row opens the title; on touch screens its buttons
-  are 44px. Remove is immediate, announced, with no confirmation: asking
-  again undoes it. Under 860px the row stacks: poster and words, then the
-  state, then the actions. Empty: "Nothing requested yet" (Everyone's:
+  bar (under Ready to watch, only since when, "Since 4 days ago", as the
+  heading says the rest), and the actions (Play once ready, Request again
+  when it failed, Remove), in a column wide enough for Request again and
+  Remove so the states line up from group to group. The whole row opens
+  the title; on touch screens its buttons are 44px. Remove is immediate,
+  announced, with no confirmation: asking again undoes it. Under 860px
+  the row stacks: poster and words, then the state, then the actions.
+  Empty: "Nothing requested yet" (Everyone's:
   "Nobody has requested anything") and Go to Requests. Other people's
   requests that couldn't be got are in [the administrator's
   indicator](#the-administrators-indicator), "Couldn't get Past Lives"
-  with who asked and when, opening Everyone's.
+  (`alert`) with who asked and when, opening Everyone's at its line.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
   line "What fetches requested films and shows, and where they go.":
@@ -5902,6 +5907,9 @@ What the mockup uses, and the rules for the client:
   - *The All requests button only when the row is gone* (recommended):
     with the row there, its heading's link is enough; two links to one
     page would be noise.
+  - *Your requests' order*: couldn't get, on the way, then ready
+    (as asked, recommended); ready before on the way, the one card a
+    watcher can act on now, is the other choice (from the critique).
   - *Other people's failures in the indicator* (recommended), since
     Everyone's is a page further in; a red count on Requests'
     navigation entry is the other choice.

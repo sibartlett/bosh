@@ -575,7 +575,7 @@
           ],
   };
   // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
-  if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8", "r16", "r17"].includes(r.id));
+  if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8"].includes(r.id));
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
   const mine = (r) => r.by.includes(me());
@@ -1115,16 +1115,12 @@
       "h1",
     );
   };
-  // A failed card's line opens All requests at its row: why, Request again and Remove are there.
-  let openRow = "";
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest?.("[data-rq-open]");
-    if (a) openRow = a.dataset.rqOpen;
-  });
-  function requestsPage([, sub, whose]) {
+  // A failed card, and the indicator, open All requests at the request's line
+  // (#requests/all/<id>, #requests/all/everyone/<id>): why, Request again and Remove are there.
+  function requestsPage([, sub, whose, id]) {
     if (!requestsShown()) return notShown();
     if (sub === "everyone") return location.replace("#requests/all/everyone");
-    if (sub === "all") return allRequestsPage(whose);
+    if (sub === "all") return whose === "everyone" ? allRequestsPage("everyone", id) : allRequestsPage("mine", whose);
     reqView = "mine";
     // Your requests, as cards: what needs a decision, what's coming, what's
     // ready and not yet watched. Following and watched ones stay on All requests.
@@ -1157,7 +1153,7 @@
             P.requests,
             "Nothing on its way",
             "",
-            allLink.replace("btn secondary small rq-all-link", "empty-link"),
+            '<a class="empty-link" href="#requests/all">All requests</a>',
           )
         : head +
           emptyState(
@@ -1202,12 +1198,12 @@
       r.state === "available"
         ? `<a class="rq-small" href="${href}" aria-label="Play ${esc(t.title)}">${ic("play")}Play</a>`
         : r.state === "failed"
-          ? `<a class="rq-line is-bad rq-why" href="#requests/all" data-rq-open="${r.id}" aria-label="${esc(t.title)}: couldn’t get it. See why">${ic(s.icon)}<span>${esc(head)}</span></a>`
+          ? `<a class="rq-line is-bad rq-why" href="#requests/all/${r.id}" aria-label="${esc(t.title)}: couldn’t get it. See why">${ic(s.icon)}<span>${esc(head)}</span></a>`
           : `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
     return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}" aria-label="${esc(t.title)}, ${t.year}${what ? `, ${esc(what)}` : ""}, ${esc(s.head)}">${pic}<strong>${esc(t.title)}</strong><small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}</small></a>${control}</div>`;
   }
   // All requests: every one, grouped, Yours and, for administrators, Everyone's.
-  function allRequestsPage(whose) {
+  function allRequestsPage(whose, openRow) {
     reqView = mock.admin && whose === "everyone" ? "everyone" : "mine";
     // Newest first in every group: Ready to watch by when each arrived (the
     // sample's order), the rest by when asked.
@@ -1239,14 +1235,16 @@
           '<a class="empty-link" href="#requests">Go to Requests</a>',
         );
     // Opened from a card that couldn't be got: its line, in view and focused.
-    // After the page is drawn, as the page's own focus comes first.
+    // After the page is drawn, as the page's own focus comes first; the
+    // address then drops the request, so going back or redrawing doesn't jump.
     if (openRow) {
-      const title = view.querySelector(`.rq-row[data-rq-id="${openRow}"] .rq-row-title`);
-      openRow = "";
-      if (title)
+      const row = view.querySelector(`.rq-row[data-rq-id="${openRow}"]`);
+      history.replaceState(null, "", reqView === "everyone" ? "#requests/all/everyone" : "#requests/all");
+      if (row)
         setTimeout(() => {
-          title.scrollIntoView({ block: "center" });
-          title.focus({ preventScroll: true });
+          row.classList.add("rq-arrived");
+          row.scrollIntoView({ block: "center" });
+          row.querySelector(".rq-row-title").focus({ preventScroll: true });
         });
     }
   }
@@ -1259,6 +1257,9 @@
       s.sub = [s.sub, r.by.length === 1 ? "Watched" : `Watched by ${saw.map(nameOf).join(" and ")}`]
         .filter(Boolean)
         .join(" · ");
+    // Under Ready to watch, "Ready to watch" on every row would repeat the heading: its line says since when.
+    const line = r.state === "available" && !follows(r) && s.sub ? s.sub : s.head;
+    const sub = line === s.sub ? "" : s.sub;
     const href = t.here || `#tmdb/${r.ref}`;
     const pic = t.poster
       ? `<span class="cover rq-thumb"><img src="${t.poster}" alt="" loading="lazy"></span>`
@@ -1286,7 +1287,7 @@
     return `<li class="rq-row is-${s.tone}" data-rq-id="${r.id}">
       <a class="rq-row-art" href="${href}" tabindex="-1" aria-hidden="true">${pic}</a>
       <div class="rq-row-main"><a class="rq-row-title" href="${href}">${esc(t.title)} <span class="media-meta">${t.year}</span></a><span class="rq-row-what">${esc(what)}</span>${others}</div>
-      <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(s.head)}</span></p>${bar}${s.sub ? `<p class="rq-row-sub">${esc(s.sub)}</p>` : ""}</div>
+      <div class="rq-row-state"><p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(line)}</span></p>${bar}${sub ? `<p class="rq-row-sub">${esc(sub)}</p>` : ""}</div>
       <div class="rq-row-actions">${actions}</div>
     </li>`;
   }
@@ -1595,10 +1596,10 @@
         .filter((r) => r.state === "failed" && !mine(r))
         .map((r) => ({
           kind: "trouble",
-          icon: "request",
+          icon: "alert",
           text: `Couldn’t get ${esc(titleOf(r.ref).title)}`,
           sub: `${esc(whoAsked(r))}, ${esc(r.when)}`,
-          href: "#requests/all/everyone",
+          href: `#requests/all/everyone/${r.id}`,
         })),
     ],
   };
