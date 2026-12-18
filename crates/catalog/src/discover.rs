@@ -50,6 +50,9 @@ const COMING_DAYS: i64 = 90;
 /// episodes) looked at for Because you watched, until one the profile
 /// still sees.
 const FINISHED_LOOKED_AT: i64 = 10;
+/// How many of the most common genres are looked at for the two shown:
+/// the most common, and the rest for the second.
+const GENRES_LOOKED_AT: i64 = 5;
 
 /// TMDB's lists, as fetched for the day.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -225,28 +228,61 @@ async fn write_library_list(tx: &mut Tx, list: &str, name: Option<&str>, works: 
     Ok(())
 }
 
+/// How rows of a tag are ordered ([`tagged`]).
+#[derive(Clone, Copy)]
+enum TagOrder {
+    /// The best rated first (by audience rating, then votes, then the
+    /// newest), those with fewer votes than Top Rated needs after the
+    /// rest, and the unrated last: a genre's.
+    Rating,
+    /// The newest first: a network's and a studio's.
+    Newest,
+}
+
 /// The movies and shows here with `tag` of `tag_kind` (`genre`, `studio`),
-/// of `kind` (`movie`, `show`, or both for none), the newest first.
-async fn tagged(tx: &mut Tx, tag_kind: &str, tag: &str, kind: Option<&str>) -> Result<Vec<Uuid>, CatalogError> {
+/// of `kind` (`movie`, `show`, or both for none), in `order`.
+async fn tagged(
+    tx: &mut Tx,
+    tag_kind: &str,
+    tag: &str,
+    kind: Option<&str>,
+    order: TagOrder,
+) -> Result<Vec<Uuid>, CatalogError> {
+    let by_rating = matches!(order, TagOrder::Rating);
+    // Each rating term is NULL for every work, and so orders nothing, when
+    // not ordered by rating. Those with too few votes for Top Rated come
+    // after the rest, as Highly rated leaves them out.
     Ok(sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM work_tags t JOIN works w ON w.id = t.work_id
            WHERE t.kind = ?1 AND t.value = ?2 AND w.kind IN ('movie', 'show') AND (?3 IS NULL OR w.kind = ?3)
              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)
-           ORDER BY w.date IS NULL, w.date DESC, w.sort_title, w.id LIMIT ?4"#,
+           ORDER BY CASE WHEN ?5 THEN coalesce(w.audience_votes, 0) < ?6 END,
+                    CASE WHEN ?5 THEN w.audience_rating IS NULL END,
+                    CASE WHEN ?5 THEN w.audience_rating END DESC,
+                    CASE WHEN ?5 THEN coalesce(w.audience_votes, 0) END DESC,
+                    w.date IS NULL, w.date DESC, w.sort_title, w.id
+           LIMIT ?4"#,
         tag_kind,
         tag,
         kind,
-        LIBRARY_LIST_AT_MOST
+        LIBRARY_LIST_AT_MOST,
+        by_rating,
+        TOP_RATED_VOTES
     )
     .fetch_all(&mut **tx)
     .await?)
 }
 
 /// The `count` values of `tag_kind` most movies and shows here (of `kind`,
-/// or both for none) have, the most first.
-async fn most_tagged(tx: &mut Tx, tag_kind: &str, kind: Option<&str>, count: i64) -> Result<Vec<String>, CatalogError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT t.value AS "value!: String" FROM work_tags t JOIN works w ON w.id = t.work_id
+/// or both for none) have, the most first, with how many have each.
+async fn most_tagged(
+    tx: &mut Tx,
+    tag_kind: &str,
+    kind: Option<&str>,
+    count: i64,
+) -> Result<Vec<(String, i64)>, CatalogError> {
+    Ok(sqlx::query!(
+        r#"SELECT t.value AS "value!: String", count(*) AS "works!: i64" FROM work_tags t JOIN works w ON w.id = t.work_id
            WHERE t.kind = ?1 AND w.kind IN ('movie', 'show') AND (?2 IS NULL OR w.kind = ?2)
              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)
            GROUP BY t.value ORDER BY count(*) DESC, t.value LIMIT ?3"#,
@@ -255,13 +291,59 @@ async fn most_tagged(tx: &mut Tx, tag_kind: &str, kind: Option<&str>, count: i64
         count
     )
     .fetch_all(&mut **tx)
-    .await?)
+    .await?
+    .into_iter()
+    .map(|r| (r.value, r.works))
+    .collect())
+}
+
+/// How many movies and shows here have both `genre` and each other genre,
+/// by the other genre in lower case: genres are told apart without case, as
+/// SQLite's NOCASE does.
+async fn genre_overlaps(tx: &mut Tx, genre: &str) -> Result<HashMap<String, i64>, CatalogError> {
+    Ok(sqlx::query!(
+        r#"SELECT o.value AS "value!: String", count(*) AS "works!: i64"
+           FROM work_tags t JOIN work_tags o ON o.work_id = t.work_id AND o.kind = 'genre' AND o.value <> t.value
+             JOIN works w ON w.id = t.work_id
+           WHERE t.kind = 'genre' AND t.value = ?1 AND w.kind IN ('movie', 'show')
+             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)
+           GROUP BY o.value"#,
+        genre
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|r| (r.value.to_ascii_lowercase(), r.works))
+    .collect())
+}
+
+/// The two genres Discover shows: the one most movies and shows here have,
+/// and of the next most common (each with enough to fill a row), the one
+/// whose titles it shares the least of, as a share of the candidate's own,
+/// the more common on a tie; with none of those, simply the next.
+async fn two_genres(tx: &mut Tx) -> Result<Vec<String>, CatalogError> {
+    let mut genres = most_tagged(tx, "genre", None, GENRES_LOOKED_AT).await?.into_iter();
+    let Some((first, _)) = genres.next() else { return Ok(Vec::new()) };
+    let rest: Vec<(String, i64)> = genres.collect();
+    let overlaps = genre_overlaps(tx, &first).await?;
+    let shared = |genre: &str| overlaps.get(&genre.to_ascii_lowercase()).copied().unwrap_or(0);
+    // Shares compared without division: a/b < c/d as a·d < c·b. `min_by`
+    // keeps the first of equals: the more common.
+    let second = rest
+        .iter()
+        .filter(|(_, works)| usize::try_from(*works).is_ok_and(|works| works >= DISCOVER_ROW_AT_LEAST))
+        .min_by(|(a, a_works), (b, b_works)| {
+            (i128::from(shared(a)) * i128::from(*b_works)).cmp(&(i128::from(shared(b)) * i128::from(*a_works)))
+        })
+        .or(rest.first())
+        .map(|(genre, _)| genre.clone());
+    Ok(std::iter::once(first).chain(second).collect())
 }
 
 /// Works out the libraries' lists: the highest rated (with as many votes
-/// as Top Rated needs), the two genres most works here have, the network
-/// most shows here are from and the studio most films are from, each
-/// newest first.
+/// as Top Rated needs); two genres ([`two_genres`]), each in
+/// [`TagOrder::Rating`]; the network most shows here are from and the
+/// studio most films are from, each newest first.
 async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
     let rated = sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM works w
@@ -274,20 +356,20 @@ async fn work_out_library_lists(tx: &mut Tx) -> Result<(), CatalogError> {
     .fetch_all(&mut **tx)
     .await?;
     write_library_list(tx, "top_rated", None, &rated).await?;
-    let genres = most_tagged(tx, "genre", None, 2).await?;
+    let genres = two_genres(tx).await?;
     for (at, list) in ["genre_1", "genre_2"].into_iter().enumerate() {
         let genre = genres.get(at);
         let works = match genre {
-            Some(genre) => tagged(tx, "genre", genre, None).await?,
+            Some(genre) => tagged(tx, "genre", genre, None, TagOrder::Rating).await?,
             None => Vec::new(),
         };
         write_library_list(tx, list, genre.map(String::as_str), &works).await?;
     }
     // A show's studios are its networks.
     for (list, kind) in [("network", "show"), ("studio", "movie")] {
-        let name = most_tagged(tx, "studio", Some(kind), 1).await?.pop();
+        let name = most_tagged(tx, "studio", Some(kind), 1).await?.pop().map(|(name, _)| name);
         let works = match &name {
-            Some(name) => tagged(tx, "studio", name, Some(kind)).await?,
+            Some(name) => tagged(tx, "studio", name, Some(kind), TagOrder::Newest).await?,
             None => Vec::new(),
         };
         write_library_list(tx, list, name.as_deref(), &works).await?;
@@ -446,24 +528,38 @@ impl Catalog {
                 not_here.insert((title.kind.clone(), title.tmdb.clone()), title);
             }
         }
-        let shown: Vec<DiscoverRow> = rows
-            .into_iter()
-            .filter_map(|Pending { kind, name, work, candidates }| {
-                let mut once = HashSet::new();
-                let entries: Vec<DiscoverEntry> = candidates
-                    .into_iter()
-                    .filter(|c| once.insert(c.clone()))
-                    .filter_map(|c| match c {
-                        Candidate::Work(id) => seen.contains(&id).then_some(DiscoverEntry::Work(id)),
-                        Candidate::Title(kind, tmdb) => {
-                            not_here.get(&(kind, tmdb)).cloned().map(DiscoverEntry::NotHere)
-                        }
-                    })
-                    .take(DISCOVER_ROW_AT_MOST)
-                    .collect();
-                (entries.len() >= DISCOVER_ROW_AT_LEAST).then_some(DiscoverRow { kind, name, work, entries })
-            })
-            .collect();
+        // A title in the first line of a row shown above moves to the end
+        // of this one, so rows lead with titles of their own where they
+        // have them; every row keeps its titles, so no row and no page
+        // goes for it. Coming soon keeps its order, soonest first.
+        let mut led: HashSet<Candidate> = HashSet::new();
+        let mut shown: Vec<DiscoverRow> = Vec::new();
+        for Pending { kind, name, work, candidates } in rows {
+            let mut once = HashSet::new();
+            let mut kept: Vec<(Candidate, DiscoverEntry)> = candidates
+                .into_iter()
+                .filter(|c| once.insert(c.clone()))
+                .filter_map(|c| match c {
+                    Candidate::Work(id) => seen.contains(&id).then_some((c, DiscoverEntry::Work(id))),
+                    Candidate::Title(kind, tmdb) => {
+                        let key = (kind, tmdb);
+                        let title = not_here.get(&key).cloned()?;
+                        Some((Candidate::Title(key.0, key.1), DiscoverEntry::NotHere(title)))
+                    }
+                })
+                .take(DISCOVER_ROW_AT_MOST)
+                .collect();
+            if kept.len() < DISCOVER_ROW_AT_LEAST {
+                continue;
+            }
+            if kind != DiscoverKind::ComingSoon {
+                // Stable: those not led with above first, each in the row's order.
+                kept.sort_by_key(|(c, _)| led.contains(c));
+            }
+            led.extend(kept.iter().take(DISCOVER_ROW_AT_LEAST).map(|(c, _)| c.clone()));
+            let entries = kept.into_iter().map(|(_, e)| e).collect();
+            shown.push(DiscoverRow { kind, name, work, entries });
+        }
         Ok(if shown.len() >= DISCOVER_ROWS_AT_LEAST { shown } else { Vec::new() })
     }
 

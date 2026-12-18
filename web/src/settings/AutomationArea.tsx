@@ -84,6 +84,7 @@ export function useReasonWords() {
       "fulfiller.address_not_web",
       "fulfiller.key_refused",
       "fulfiller.not_the_service",
+      "fulfiller.not_as_the_service",
       "fulfiller.no_root_folders",
       "fulfiller.no_quality_profiles",
       "fulfiller.root_folder_gone",

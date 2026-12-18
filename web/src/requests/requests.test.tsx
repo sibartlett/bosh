@@ -362,6 +362,30 @@ test("adding Radarr tests it first, says why a test failed, and Cancel takes bac
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
 });
 
+test("a test that reaches another service names it, and one that can't tell says to check the address", async () => {
+  const failures = [
+    { reason: "fulfiller.not_the_service", reason_values: { found: "Sonarr" } },
+    { reason: "fulfiller.not_as_the_service" },
+  ];
+  let attempt = 0;
+  signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/connections": () => ({
+      status: 422,
+      body: { code: "invalid", message: "It didn't open.", details: failures[attempt++] },
+    }),
+  });
+  start("/settings/automation/new/radarr");
+  await userEvent.type(await screen.findByLabelText("Address"), "http://radarr:7878");
+  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText("Something answered, but it’s Sonarr, not Radarr.")).toBeTruthy();
+  const unnamed =
+    "Something answered at that address, but not as Radarr would. Check the address, including any URL base.";
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText(unnamed)).toBeTruthy();
+});
+
 test("a connection Test kept goes when its page is left without Add, and a new one is named apart", async () => {
   const radarr = {
     id: "c0",

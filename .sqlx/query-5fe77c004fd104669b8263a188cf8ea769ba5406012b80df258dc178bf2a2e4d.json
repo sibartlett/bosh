@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.value AS \"value!: String\", count(*) AS \"works!: i64\"\n           FROM work_tags t JOIN work_tags o ON o.work_id = t.work_id AND o.kind = 'genre' AND o.value <> t.value\n             JOIN works w ON w.id = t.work_id\n           WHERE t.kind = 'genre' AND t.value = ?1 AND w.kind IN ('movie', 'show')\n             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id)\n           GROUP BY o.value",
+  "describe": {
+    "columns": [
+      {
+        "name": "value!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "works!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5fe77c004fd104669b8263a188cf8ea769ba5406012b80df258dc178bf2a2e4d"
+}

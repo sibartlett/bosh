@@ -7,7 +7,7 @@ use std::sync::Arc;
 use automation_api::conformance::{self, Fixture};
 use automation_api::{Add, Fulfiller, FulfillerError, Part, Searching, TitleId, TitleIds, fulfiller_of};
 use context::Context;
-use integrations::{Connections, Registry, Role, SecretKey};
+use integrations::{Connections, OpenFailed, Registry, Role, SecretKey};
 use serde_json::{Value, json};
 use servarr::fake::{FakeSeries, FakeServarr};
 use sonarr::Sonarr;
@@ -50,21 +50,27 @@ async fn setup() -> Setup {
     setup_as(|_| {}).await
 }
 
-/// Sonarr as `version`, where given.
-async fn setup_as(prepare: impl FnOnce(&FakeServarr)) -> Setup {
+/// Connections with Sonarr registered, and a Sonarr connection to the
+/// service at `address`, not yet opened.
+async fn connection_to(address: &str) -> (tempfile::TempDir, Connections, Uuid) {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let fake = FakeServarr::sonarr(KEY, now(), vec![chapters()]).await;
-    prepare(&fake);
     let mut registry = Registry::new();
     registry.register(Arc::new(Sonarr)).unwrap();
     let connections =
         Connections::new(Context::system(), db, registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
     let sonarr = connections.registry().get("sonarr").unwrap().clone();
-    let settings = json!({ "address": fake.address().as_str(), "api_key": KEY });
-    let id: Uuid =
-        connections.store().create(sonarr.as_ref(), "Sonarr", &[Role::Fulfiller], settings).await.unwrap().id;
+    let settings = json!({ "address": address, "api_key": KEY });
+    let id = connections.store().create(sonarr.as_ref(), "Sonarr", &[Role::Fulfiller], settings).await.unwrap().id;
+    (dir, connections, id)
+}
+
+/// Sonarr as `version`, where given.
+async fn setup_as(prepare: impl FnOnce(&FakeServarr)) -> Setup {
+    let fake = FakeServarr::sonarr(KEY, now(), vec![chapters()]).await;
+    prepare(&fake);
+    let (dir, connections, id) = connection_to(fake.address().as_str()).await;
     connections.open(id).await.unwrap();
     let shows = fulfiller_of(connections.get(id).unwrap().as_ref()).unwrap();
     Setup { _dir: dir, _connections: connections, fake, shows }
@@ -231,6 +237,24 @@ async fn an_early_sonarr_3_opens_though_it_doesnt_say_its_name() {
     })
     .await;
     s.add(Part::Whole, false).await;
+}
+
+#[tokio::test]
+async fn a_connection_that_isnt_sonarr_doesnt_open() {
+    let radarr = FakeServarr::radarr(KEY, 0, Vec::new()).await;
+    let why = || async {
+        let (_dir, connections, id) = connection_to(radarr.address().as_str()).await;
+        match connections.open(id).await.unwrap_err() {
+            OpenFailed::Open(err) => err.reason,
+            err => panic!("{err:?}"),
+        }
+    };
+    let reason = why().await;
+    assert_eq!(reason.key, "fulfiller.not_the_service");
+    assert_eq!(reason.values.into_iter().collect::<Vec<_>>(), [("found".to_owned(), "Radarr".to_owned())]);
+    radarr.set_nameless(true);
+    let reason = why().await;
+    assert_eq!((reason.key.as_str(), reason.values.len()), ("fulfiller.not_as_the_service", 0), "an early Radarr 3");
 }
 
 #[tokio::test]

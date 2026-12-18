@@ -223,6 +223,10 @@ pub struct Opening {
     pub summary: Summary,
 }
 
+/// The services built as Radarr and Sonarr are, which answer the same
+/// status call with their own names.
+const SIBLINGS: [&str; 6] = ["Radarr", "Sonarr", "Lidarr", "Readarr", "Prowlarr", "Whisparr"];
+
 /// Checks the settings, reads the service's status, and chooses the root
 /// folder and quality profile: those set, which it must have, or its
 /// first.
@@ -239,7 +243,7 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         FulfillerError::Refused => reason("fulfiller.key_refused"),
         // Something answered, but not as the service would.
         FulfillerError::Malformed(_) | FulfillerError::NotFound | FulfillerError::Rejected(_) => {
-            OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name()))
+            reason("fulfiller.not_as_the_service")
         }
         err => {
             cx.log.info(&format!("{} can't be reached: {err}", app.name()));
@@ -247,8 +251,17 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
         }
     };
     let status = client.status().await.map_err(failed)?;
-    let named = match status.app_name.as_deref() {
-        Some(name) => name.eq_ignore_ascii_case(app.name()),
+    match status.app_name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) if name.eq_ignore_ascii_case(app.name()) => {}
+        // Another service: named only if it's one Bosh knows, as a reason
+        // never carries the service's own words.
+        Some(name) => {
+            let known = SIBLINGS.iter().find(|known| known.eq_ignore_ascii_case(name));
+            return Err(match known {
+                Some(known) => OpenError::new(Reason::new("fulfiller.not_the_service").with("found", *known)),
+                None => reason("fulfiller.not_as_the_service"),
+            });
+        }
         // Early builds of v3 don't say: told apart by how they name files.
         None => {
             let naming: Value = client.get(&["config", "naming"], &[], ANSWER_AT_MOST).await.map_err(failed)?;
@@ -256,11 +269,10 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
                 App::Radarr => "standardMovieFormat",
                 App::Sonarr => "standardEpisodeFormat",
             };
-            naming.get(field).is_some()
+            if naming.get(field).is_none() {
+                return Err(reason("fulfiller.not_as_the_service"));
+            }
         }
-    };
-    if !named {
-        return Err(OpenError::new(Reason::new("fulfiller.not_the_service").with("service", app.name())));
     }
     let (folders, profiles) =
         futures_util::future::try_join(client.root_folders(), client.quality_profiles()).await.map_err(failed)?;

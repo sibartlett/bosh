@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use Bind::{Id, Int, Text};
+use Bind::{Id, Int, MaybeInt, Real, Text};
 use catalog::{
     Access, Catalog, DISCOVER_EVERY_MS, DiscoverEntry, DiscoverKind, DiscoverLists, DiscoverRow, Fetched, NewTitle,
 };
@@ -90,6 +90,8 @@ impl Fixture {
                 Bind::Id(id) => query.bind(**id),
                 Bind::Text(text) => query.bind((*text).to_owned()),
                 Bind::Int(n) => query.bind(*n),
+                Bind::Real(n) => query.bind(*n),
+                Bind::MaybeInt(n) => query.bind(*n),
             };
         }
         query.execute(&mut *tx).await.unwrap();
@@ -99,14 +101,23 @@ impl Fixture {
     /// A film here in the movies library, TMDB's `tmdb`, rated 8 by 500,
     /// a thriller from A24.
     async fn film(&self, n: u32) -> Uuid {
+        let id = self.film_of(n, &["Thriller"], Some((8.0, 500))).await;
+        self.exec("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'A24')", &[Id(&id)]).await;
+        id
+    }
+
+    /// A film here in the movies library, TMDB's `n`, from 20`n`, of
+    /// `genres`, rated as `rating` has it (a rating and its votes).
+    async fn film_of(&self, n: u32, genres: &[&str], rating: Option<(f64, i64)>) -> Uuid {
         let id = Uuid::from_u128(u128::from(n) + 10_000);
         let name = format!("Film {n}");
         let date = format!("20{:02}-01-01", n % 100);
+        let (score, votes) = rating.unzip();
         self.exec(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, date, year, origin, seq,
                                 audience_rating, audience_votes, added)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, 8.0, 500, ?4)",
-            &[Id(&id), Text(&name), Text(&date), Int(self.now_ms())],
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, ?3, 2000, 'provider', 0, ?4, ?5, ?6)",
+            &[Id(&id), Text(&name), Text(&date), Real(score), MaybeInt(votes), Int(self.now_ms())],
         )
         .await;
         self.exec(
@@ -122,12 +133,9 @@ impl Fixture {
             &[Text(&tmdb), Id(&id)],
         )
         .await;
-        for (kind, value) in [("genre", "Thriller"), ("studio", "A24")] {
-            self.exec(
-                "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, ?2, ?3)",
-                &[Id(&id), Text(kind), Text(value)],
-            )
-            .await;
+        for genre in genres {
+            self.exec("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'genre', ?2)", &[Id(&id), Text(genre)])
+                .await;
         }
         id
     }
@@ -165,6 +173,10 @@ enum Bind<'a> {
     Id(&'a Uuid),
     Text(&'a str),
     Int(i64),
+    /// A number, or NULL.
+    Real(Option<f64>),
+    /// A whole number, or NULL.
+    MaybeInt(Option<i64>),
 }
 
 fn kinds(rows: &[DiscoverRow]) -> Vec<DiscoverKind> {
@@ -416,4 +428,211 @@ async fn titles_discover_lists_are_kept_past_a_week() {
     f.clock.advance(Duration::from_millis(u64::try_from(catalog::TITLES_KEPT_MS * 2).unwrap()));
     f.catalog.forget_stale_titles("movie", "1").await.unwrap();
     assert!(f.catalog.title_not_here("movie", "101").await.unwrap().is_some());
+}
+
+impl Fixture {
+    /// The genres of the two genre lists worked out.
+    async fn genres(&self) -> Vec<String> {
+        sqlx::query_scalar("SELECT name FROM discover_lists WHERE list IN ('genre_1', 'genre_2') ORDER BY list")
+            .fetch_all(self.db.read())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn the_second_genre_is_the_common_one_sharing_least_with_the_first() {
+    let f = fixture().await;
+    // Ten comedies, eight of them family films too; six horror films, and
+    // four westerns, which share nothing but are too few for a row.
+    for n in 1..=10 {
+        let genres: &[&str] = if n <= 8 { &["Comedy", "Family"] } else { &["Comedy"] };
+        f.film_of(n, genres, None).await;
+    }
+    for n in 11..=16 {
+        f.film_of(n, &["Horror"], None).await;
+    }
+    for n in 17..=20 {
+        f.film_of(n, &["Western"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Horror"], "not Family, the next most common");
+
+    // Seven dramas sharing nothing either: on a tie, the more common.
+    for n in 21..=27 {
+        f.film_of(n, &["Drama"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NotAsked, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Drama"]);
+}
+
+#[tokio::test]
+async fn with_no_other_genre_full_enough_the_second_is_the_next() {
+    let f = fixture().await;
+    for n in 1..=8 {
+        f.film_of(n, &["Comedy", "Family"], None).await;
+    }
+    for n in 9..=11 {
+        f.film_of(n, &["Western"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    // Westerns share nothing, but three can't fill a row.
+    assert_eq!(f.genres().await, ["Comedy", "Family"]);
+}
+
+#[tokio::test]
+async fn a_genre_row_leads_with_the_best_rated_with_enough_votes_and_the_unrated_last() {
+    let f = fixture().await;
+    // Newest first would be 8, 7, … 1.
+    let ratings = [
+        Some((6.0, 900)),
+        None,
+        Some((9.0, 50)),
+        Some((7.5, 10)),
+        Some((7.5, 300)),
+        None,
+        Some((8.0, 2)),
+        None,
+        Some((5.0, 100)),
+    ];
+    let mut films = Vec::new();
+    for (n, rating) in (1..).zip(ratings) {
+        films.push(f.film_of(n, &["Comedy"], rating).await);
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    let list: Vec<Uuid> =
+        sqlx::query_scalar("SELECT work_id FROM discover_entries WHERE list = 'genre_1' ORDER BY position")
+            .fetch_all(f.db.read())
+            .await
+            .unwrap();
+    // Those with Top Rated's 100 votes first: 7.5 by 300, 6.0 by 900, and
+    // 5.0 by exactly 100. Then those with fewer: 9.0 by 50, 8.0 by 2, 7.5
+    // by 10; and last the unrated, newest first.
+    let expected: Vec<Uuid> = [5, 1, 9, 3, 7, 4, 8, 6, 2].into_iter().map(|n| films[n - 1]).collect();
+    assert_eq!(list, expected);
+}
+
+#[tokio::test]
+async fn a_title_leading_a_row_above_moves_to_the_end_of_the_rows_below() {
+    let (f, films) = server().await;
+    // Highly rated, Thriller and A24 hold the same ten films.
+    let rows = f.rows(&Access::everything(), false).await;
+    assert_eq!(kinds(&rows), [DiscoverKind::HighlyRated, DiscoverKind::Genre, DiscoverKind::Studio]);
+    let led: Vec<String> = shown(&rows[0])[..6].to_vec();
+    let thriller = shown(&rows[1]);
+    assert_eq!(thriller.len(), 10, "every title stays");
+    assert!(thriller[..4].iter().all(|t| !led.contains(t)), "the four not led with above lead: {thriller:?}");
+    let mut moved = thriller[4..].to_vec();
+    moved.sort();
+    let mut led = led;
+    led.sort();
+    assert_eq!(moved, led, "those led with above follow");
+    let mut all: Vec<String> = films.iter().map(ToString::to_string).collect();
+    all.sort();
+    let mut a24 = shown(&rows[2]);
+    assert_eq!(a24.len(), 10);
+    a24.sort();
+    assert_eq!(a24, all);
+}
+
+#[tokio::test]
+async fn titles_that_arent_here_move_back_too() {
+    let f = fixture().await;
+    f.films(1..=6).await;
+    let trending = titles("movie", 101..=106, "2026-01-01");
+    let mut popular = titles("movie", [101, 102], "2026-01-01");
+    popular.extend(titles("movie", 201..=206, "2024-01-01"));
+    let lists = DiscoverLists { trending, popular, upcoming: Vec::new() };
+    f.catalog.work_out_discover(Fetched::Lists(lists), true).await.unwrap();
+    let rows = f.rows(&Access::everything(), true).await;
+    let popular = rows.iter().find(|r| r.kind == DiscoverKind::Popular).unwrap();
+    let expected: Vec<String> = (201..=206).chain([101, 102]).map(|n| format!("tmdb:{n}")).collect();
+    assert_eq!(shown(popular), expected);
+}
+
+#[tokio::test]
+async fn coming_soon_stays_soonest_first_though_trending_led_with_its_films() {
+    let f = fixture().await;
+    f.films(1..=6).await;
+    let upcoming: Vec<NewTitle> = (1..=6).map(|d| title("movie", 300 + d, &format!("2026-12-{:02}", 19 + d))).collect();
+    let lists = DiscoverLists {
+        // Two of its films lead Trending, with four here.
+        trending: titles("movie", [303, 304, 1, 2, 3, 4], "2026-01-01"),
+        popular: titles("movie", 201..=206, "2024-01-01"),
+        upcoming,
+    };
+    f.catalog.work_out_discover(Fetched::Lists(lists), true).await.unwrap();
+    let rows = f.rows(&Access::everything(), true).await;
+    assert_eq!(kinds(&rows)[..2], [DiscoverKind::Trending, DiscoverKind::ComingSoon]);
+    assert_eq!(shown(&rows[1]), (301..=306).map(|n| format!("tmdb:{n}")).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn genres_shared_are_counted_whatever_their_case() {
+    let f = fixture().await;
+    // Sixteen comedies, eight of them family films spelled "family"; four
+    // more family films, spelled "Family", on either side of those, so
+    // the count of all family films comes back spelled "Family"; and six
+    // horror films, sharing nothing.
+    for n in [1, 2, 21, 22] {
+        f.film_of(n, &["Family"], None).await;
+    }
+    for n in 5..=12 {
+        f.film_of(n, &["Comedy", "family"], None).await;
+    }
+    for n in 13..=20 {
+        f.film_of(n, &["Comedy"], None).await;
+    }
+    for n in 30..=35 {
+        f.film_of(n, &["Horror"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Horror"]);
+}
+
+#[tokio::test]
+async fn the_second_genre_shares_the_least_as_a_share_of_its_own_titles() {
+    let f = fixture().await;
+    // Thirty comedies. Ten of the twenty-five dramas are comedies too (40%),
+    // and nine of the ten family films (90%): Family shares fewer titles,
+    // but nearly all of its own.
+    for n in 1..=10 {
+        f.film_of(n, &["Comedy", "Drama"], None).await;
+    }
+    for n in 11..=19 {
+        f.film_of(n, &["Comedy", "Family"], None).await;
+    }
+    for n in 20..=30 {
+        f.film_of(n, &["Comedy"], None).await;
+    }
+    for n in 31..=45 {
+        f.film_of(n, &["Drama"], None).await;
+    }
+    f.film_of(46, &["Family"], None).await;
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Drama"]);
+}
+
+#[tokio::test]
+async fn on_equal_shares_the_more_common_genre_is_second() {
+    let f = fixture().await;
+    // Twenty-six comedies; two of ten dramas and four of twenty family
+    // films are comedies: a fifth of each.
+    for n in 1..=2 {
+        f.film_of(n, &["Comedy", "Drama"], None).await;
+    }
+    for n in 3..=6 {
+        f.film_of(n, &["Comedy", "Family"], None).await;
+    }
+    for n in 7..=26 {
+        f.film_of(n, &["Comedy"], None).await;
+    }
+    for n in 27..=34 {
+        f.film_of(n, &["Drama"], None).await;
+    }
+    for n in 35..=50 {
+        f.film_of(n, &["Family"], None).await;
+    }
+    f.catalog.work_out_discover(Fetched::NoTmdb, true).await.unwrap();
+    assert_eq!(f.genres().await, ["Comedy", "Family"]);
 }

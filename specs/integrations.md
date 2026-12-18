@@ -344,7 +344,11 @@ want asks for what, and what's unmonitored or taken out when, are
   `root_folder` and `quality_profile` titles are added in, each optional:
   without one, the first the service lists (the first folder it can
   reach). Opening reads the service's status (a key refused, or the other
-  service's address, says so at once) and looks for those chosen; "Test"
+  service's address, says so at once: another of the services built as
+  they are, Radarr, Sonarr, Lidarr, Readarr, Prowlarr or Whisparr, by its
+  name, `fulfiller.not_the_service` with `found`; anything else, or an
+  answer that isn't the service's, without one,
+  `fulfiller.not_as_the_service`) and looks for those chosen; "Test"
   shows what it found and what titles go into. One chosen that's gone (or,
   with none chosen, no folder it can reach) opens all the same, said in
   what "Test" shows, and the connection is degraded until it's back or

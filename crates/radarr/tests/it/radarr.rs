@@ -135,30 +135,44 @@ async fn opening_says_what_it_found_and_what_titles_go_into() {
 #[tokio::test]
 async fn a_connection_that_isnt_radarr_doesnt_open() {
     let setup = setup().await;
-    let open = |settings: Value| async {
+    let why = |settings: Value| async {
         let id = setup.add(settings).await;
         match setup.connections.open(id).await.unwrap_err() {
-            OpenFailed::Open(err) => err.reason.key,
+            OpenFailed::Open(err) => err.reason,
             err => panic!("{err:?}"),
         }
     };
+    let open = |settings: Value| async { why(settings).await.key };
     let wrong_key = json!({ "address": setup.fake.address().as_str(), "api_key": "nope" });
     assert_eq!(open(wrong_key).await, "fulfiller.key_refused");
     let sonarr = FakeServarr::sonarr(KEY, 0, Vec::new()).await;
-    assert_eq!(
-        open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
-        "fulfiller.not_the_service"
-    );
+    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    assert_eq!(reason.key, "fulfiller.not_the_service");
+    // The service that answered, not the one expected.
+    assert_eq!(reason.values.into_iter().collect::<Vec<_>>(), [("found".to_owned(), "Sonarr".to_owned())]);
+    // Something else, which isn't named: its own words never are.
+    sonarr.set_name("Visit example.com");
+    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    assert_eq!((reason.key.as_str(), reason.values.len()), ("fulfiller.not_as_the_service", 0));
     sonarr.set_nameless(true);
+    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
     assert_eq!(
-        open(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await,
-        "fulfiller.not_the_service",
+        (reason.key.as_str(), reason.values.len()),
+        ("fulfiller.not_as_the_service", 0),
         "an early Sonarr 3, which doesn't say its name"
     );
     let signed_in = json!({ "address": "http://user:secret@127.0.0.1:1/", "api_key": KEY });
     assert_eq!(open(signed_in).await, "fulfiller.address_not_web");
     setup.fake.set_root_folders(&[]);
     assert_eq!(open(setup.settings(json!({}))).await, "fulfiller.no_root_folders");
+}
+
+#[tokio::test]
+async fn radarr_opens_whatever_the_case_and_spacing_of_its_name() {
+    let setup = setup().await;
+    setup.fake.set_name(" radarr ");
+    let id = setup.add(setup.settings(json!({}))).await;
+    assert!(setup.connections.open(id).await.is_ok());
 }
 
 #[tokio::test]
