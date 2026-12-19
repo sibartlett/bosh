@@ -260,6 +260,51 @@ test.each([
   },
 );
 
+test("Home's Because you watched is the library's posters, and Coming soon its episodes saying when each airs", async () => {
+  const silo = work("s1", "Silo", 2023, {
+    kind: "show",
+    backdrop: { address: "/art/silo-backdrop", width: 1920, height: 1080, hash: "cd" },
+  });
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  const airs = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          {
+            kind: "because_you_watched",
+            title: "Because you watched Heat",
+            from: "w1",
+            items: [work("w2", "Ronin", 1998)],
+          },
+          {
+            kind: "coming_soon",
+            title: "Coming soon",
+            items: [],
+            episodes: [{ id: "e7", show: silo, title: "Old Ghosts", season: 2, number: 7, airs }],
+          },
+        ],
+      },
+    }),
+  });
+  start("/");
+  const because = (await screen.findByRole("heading", { level: 2, name: "Because you watched Heat" })).closest(
+    "section",
+  )!;
+  expect(
+    within(because)
+      .getByRole("link", { name: /^Ronin/ })
+      .getAttribute("href"),
+  ).toBe("/works/w2");
+  // A choice made for the person, not a list to open.
+  expect(within(because).queryByRole("link", { name: /All|See all/ })).toBeNull();
+  const coming = (await screen.findByRole("heading", { level: 2, name: "Coming soon" })).closest("section")!;
+  const card = within(coming).getByRole("link", { name: "Silo, S2 E7 · Old Ghosts, Airs tomorrow" });
+  expect(card.getAttribute("href")).toBe("/works/s1/season-2/episode-7");
+  expect(within(card).getByText("Airs tomorrow")).toBeTruthy();
+});
+
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {
   signedIn({
     "GET /api/v1/home": () => ({

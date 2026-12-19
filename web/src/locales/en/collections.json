@@ -144,6 +144,8 @@
     "lede": "The same for everyone, in this order. A row shows its first 30 titles that the person looking may watch, and a row left empty for someone isn’t shown to them.",
     "ownLede": "The rows with a lock follow each person: what they’re watching, their list.",
     "continueWatching": "Continue Watching",
+    "becauseYouWatched": "Because you watched",
+    "comingSoon": "Coming soon",
     "myList": "My List",
     "liveNow": "Live TV now",
     "eachOwn": "Each person’s own",

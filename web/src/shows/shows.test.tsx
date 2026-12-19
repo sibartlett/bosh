@@ -345,7 +345,7 @@ test("an episode's row has its still, number, title, runtime, date and summary, 
   expect(within(missing!).getByRole("button", { name: "Watched: S1 E3, Visiting Hours" })).toBeTruthy();
 });
 
-test("two episodes in one file are one row, and an episode to come says when it arrives", async () => {
+test("two episodes in one file are one row, and an episode to come says when it airs", async () => {
   signedIn();
   const user = userEvent.setup();
   start("/works/s1");
@@ -358,7 +358,7 @@ test("two episodes in one file are one row, and an episode to come says when it 
   expect(within(row).getByText("99 min · Apr 1, 2022 · Two episodes, one file")).toBeTruthy();
   expect(within(row).getByRole("button", { name: "Play S2 E1–2, Last Stop / From Upshott with Love" })).toBeTruthy();
   const coming = screen.getByRole("button", { name: /3 Cleaning Up/ }).closest("li")!;
-  expect(within(coming).getByText("Jan 1, 2099 · Arrives January 1")).toBeTruthy();
+  expect(within(coming).getByText("Jan 1, 2099 · Airs January 1")).toBeTruthy();
   // No still yet: its number on the well.
   expect(coming.querySelector(".episode-still.no-still .still-number")?.textContent).toBe("3");
   // Nothing to play or mark.
@@ -533,7 +533,7 @@ test("caught up, Play plays from the start and the line says what's coming", asy
   });
   start("/works/s1");
 
-  expect(await screen.findByText("You’re caught up. S2 E3, “Cleaning Up”, arrives January 1.")).toBeTruthy();
+  expect(await screen.findByText("You’re caught up. S2 E3, “Cleaning Up”, airs January 1.")).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
 });
 

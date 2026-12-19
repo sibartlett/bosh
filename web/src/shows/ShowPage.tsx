@@ -34,7 +34,7 @@ import {
   type Flash,
 } from "../work";
 import { bylines, CastRow, Details, FactsLine, facts, MoreLikeThis, pictureAndSound, sharedFacts } from "../aboutWork";
-import { arrives, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
+import { airs, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
 import { ListButton, RatingButton } from "../myList/actions";
@@ -180,7 +180,7 @@ function Loaded({
         ? t("next.caughtUp", {
             code: episodeCode(coming.season, coming.episode.number, lastOf(coming.episode)),
             title: rowTitle(coming.episode),
-            when: coming.episode.date ? arrives(coming.episode.date, undefined, true) : t("next.soon"),
+            when: coming.episode.date ? airs(coming.episode.date, undefined, true) : t("next.soon"),
           })
         : allWatched
           ? t("next.watchedAll")

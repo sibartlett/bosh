@@ -14,14 +14,14 @@
   "window": {
     "season": "{{show}} · {{season}}"
   },
-  "arrives": {
-    "today": "Arrives today",
-    "tomorrow": "Arrives tomorrow",
-    "on": "Arrives {{day}}",
+  "airs": {
+    "today": "Airs today",
+    "tomorrow": "Airs tomorrow",
+    "on": "Airs {{day}}",
     "inLine": {
-      "today": "arrives today",
-      "tomorrow": "arrives tomorrow",
-      "on": "arrives {{day}}"
+      "today": "airs today",
+      "tomorrow": "airs tomorrow",
+      "on": "airs {{day}}"
     }
   },
   "facts": {
@@ -51,7 +51,7 @@
   "next": {
     "titleOnly": "“{{title}}”",
     "caughtUp": "You’re caught up. {{code}}, “{{title}}”, {{when}}.",
-    "soon": "arrives soon",
+    "soon": "airs soon",
     "watchedAll": "You’ve watched every episode.",
     "noneHere": "None of its episodes are in the library.",
     "fromStartOf": "Play {{code}} from the start"
@@ -64,7 +64,8 @@
     "next": "Next episode",
     "resumeWithoutTime": "Resume {{show}}, {{line}}",
     "resume": "Resume {{show}}, {{line}}, {{detail}}",
-    "play": "Play {{show}}, {{line}}, {{detail}}"
+    "play": "Play {{show}}, {{line}}, {{detail}}",
+    "coming": "{{show}}, {{line}}, {{when}}"
   },
   "mark": {
     "allAsWatched": "Mark all as watched",

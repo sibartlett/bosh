@@ -836,6 +836,9 @@ test("Home's rows are arranged in place: moved, taken off and added, each saved"
   start("/rows/home");
   expect(await screen.findByRole("heading", { name: "Home’s rows" })).toBeTruthy();
   expect(await screen.findByText("Continue Watching")).toBeTruthy();
+  // Each person's own rows, locked: Because you watched and Coming soon among them.
+  const locked = [...document.querySelectorAll(".rows-row.is-locked strong")].map((row) => row.textContent);
+  expect(locked).toEqual(["Continue Watching", "Because you watched", "Coming soon", "My List", "Live TV now"]);
   await user.click(await screen.findByRole("button", { name: "Move Top Unwatched up" }));
   await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
   await user.click(screen.getByRole("button", { name: "Take Late Night off" }));

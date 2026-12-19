@@ -4,6 +4,7 @@ import { useLocation, useMatch, useNavigate, useNavigationType, useSearchParams 
 import type { Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
+import { Attention } from "./Attention";
 import { DeviceMenu } from "./DeviceMenu";
 import { HeaderActions } from "./headerActions";
 import { UserMenu } from "./UserMenu";
@@ -12,8 +13,9 @@ import { UserMenu } from "./UserMenu";
 export const searchFieldId = "catalog-search";
 
 /**
- * The top bar (DESIGN.md#the-shell): search on the left; casting and
- * remote control, then the user menu always last, on the right. Typing
+ * The top bar (DESIGN.md#the-shell): search on the left; the
+ * administrator's indicator, casting and remote control, then the user
+ * menu always last, on the right. Typing
  * searches as it goes, on the search page.
  */
 export function TopBar({ me }: { me: Me }) {
@@ -85,6 +87,7 @@ export function TopBar({ me }: { me: Me }) {
       </form>
       <span className="flex-1" />
       {headerActions}
+      <Attention me={me} />
       <DeviceMenu />
       <UserMenu me={me} />
     </header>

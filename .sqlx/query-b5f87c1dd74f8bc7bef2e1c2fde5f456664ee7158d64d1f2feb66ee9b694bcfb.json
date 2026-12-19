@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", w.kind, w.root_id AS \"root!: Uuid\",\n                      w.title, r.title AS \"root_title!: String\",\n                      COALESCE(n.season, s.\"index\") AS \"season?: i64\", COALESCE(n.number, w.\"index\") AS \"number?: f64\",\n                      d.library_id AS \"library!: Uuid\", d.reason, d.state, d.note, d.progress, d.done_at,\n                      d.since, d.\"until\" AS \"until?: i64\"\n               FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id\n               LEFT JOIN episode_numbers n ON n.work_id = w.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'\n               WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", w.kind, w.root_id AS \"root!: Uuid\",\n                      w.title, r.title AS \"root_title!: String\",\n                      COALESCE(n.season, s.\"index\") AS \"season?: i64\", COALESCE(n.number, w.\"index\") AS \"number?: f64\",\n                      d.library_id AS \"library!: Uuid\", d.reason, d.state, d.note, d.progress, d.done_at,\n                      d.since, d.\"until\" AS \"until?: i64\", d.ended\n               FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id\n               LEFT JOIN episode_numbers n ON n.work_id = w.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'\n               WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
@@ -168,6 +168,17 @@
             "name": "until"
           }
         }
+      },
+      {
+        "name": "ended",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "ended"
+          }
+        }
       }
     ],
     "parameters": {
@@ -189,8 +200,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "d40628ac2bb86f3671b3c31351739c6ec4db1fab38089581e58f336fad37a687"
+  "hash": "b5f87c1dd74f8bc7bef2e1c2fde5f456664ee7158d64d1f2feb66ee9b694bcfb"
 }

@@ -1,7 +1,7 @@
 import type { components } from "../web/src/schema";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { biographies, foldName, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
 import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
@@ -303,6 +303,24 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
     };
   }
 
+  /**
+   * Because you watched: the latest film watched to the end that has
+   * recommendations, and those of them not watched, begun or featured. The
+   * demo's only show has every episode out, so it has no Coming soon.
+   */
+  function becauseYouWatched(continuing: string[]): Schema["HomeRow"][] {
+    const from = Object.keys(state.watch)
+      .filter((id) => seen(id) && movieIds.includes(id) && relatedMovies[id]?.length)
+      .at(-1);
+    if (!from) return [];
+    const featured = recent.slice(0, featuredLimit);
+    const items = relatedMovies[from]!.filter(
+      (id) => movieIds.includes(id) && !seen(id) && !continuing.includes(id) && !featured.includes(id),
+    ).map(card);
+    if (items.length === 0) return [];
+    return [{ kind: "because_you_watched", title: `Because you watched ${detail(from)!.title}`, from, items }];
+  }
+
   function home(library?: string): Schema["Home"] {
     const inLibrary = (id: string) => !library || detail(id)?.library?.id === library;
     const next = nextEpisode();
@@ -320,6 +338,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
           })),
       rows: [
         { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },
+        ...(!library ? becauseYouWatched(continuing.map((film) => film.id)) : []),
         ...(!library ? [{ kind: "my_list" as const, title: "My List", items: myList() }] : []),
         ...libraries
           .map(({ id }) => id)

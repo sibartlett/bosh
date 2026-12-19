@@ -450,7 +450,9 @@ new row needs no client change beyond drawing its type:
   `like_requested`), title in the request's language and titles, each a
   reference's card (and `out`, the release date, on Coming to cinemas);
   an empty list for a profile that may not request titles that aren't
-  here, and while there's nothing to show. It replaces Discover's
+  here, and while there's nothing to show; and (RQ11) `tmdb`, whether
+  TMDB is connected, so an empty page can say it needs a key rather
+  than that its lists are to come. It replaces Discover's
   `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
   RQ6), which went in RQ10: Requests' place in the navigation is decided as
   before, by whether the profile may request or has requests.

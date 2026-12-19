@@ -1,4 +1,4 @@
-// Search everywhere (specs/web.md#search, DESIGN.md#requests-and-discover):
+// Search everywhere (specs/web.md#search, DESIGN.md#requests):
 // below a search's results, or leading in place of "No matches", a way
 // to look beyond the libraries; once asked, TMDB's titles that aren't
 // here, as cards to open or request. Only then is the query sent beyond

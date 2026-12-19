@@ -5,8 +5,10 @@
 //
 // Home's rows carry each episode's show, season and number (`episode`),
 // with the show's poster and backdrop; a work without them is drawn as any
-// other.
+// other. Coming soon's episodes are drawn in the same shape, with when each
+// airs in place of the time left and no play mark: one opens its season.
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import type { WorkInfo } from "../api";
 import { Picture, share } from "../browse";
 import { timeLeft } from "../format";
@@ -14,9 +16,10 @@ import { usePlayWhere } from "../play";
 import { resumeWidths } from "../pictures";
 import type { components } from "../schema";
 import { Icon } from "../ui";
-import { episodeCode } from "./episodes";
+import { airs, episodeCode, episodePath } from "./episodes";
 
 type Episode = components["schemas"]["EpisodeCard"];
+type Coming = components["schemas"]["ComingEpisodeCard"];
 
 /** An episode's show and place there, where a row's work is an episode that has them. */
 export function episodeOf(work: WorkInfo): Episode | null {
@@ -75,6 +78,32 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
       </button>
       {status}
     </>
+  );
+}
+
+/**
+ * An episode on Coming soon: its show's backdrop (it has no still yet), the
+ * show, the code and title, and when it airs, "Airs Friday". It opens its
+ * season at the episode; nothing plays until it's here.
+ */
+export function ComingCard({ episode }: { episode: Coming }) {
+  const { t } = useTranslation("shows");
+  const show = episode.show;
+  const code = episode.season != null ? episodeCode(episode.season, episode.number) : null;
+  const line = code ? `${code} · ${episode.title}` : episode.title;
+  const when = airs(episode.airs);
+  const to = episode.season != null ? episodePath(show.id, episode.season, episode.number) : `/works/${show.id}`;
+  return (
+    <Link className="resume-card" to={to} aria-label={t("card.coming", { show: show.title, line, when })}>
+      <ResumeArt picture={show.backdrop ?? show.poster} place={null} kind="tv" />
+      <strong>
+        <bdi>{show.title}</bdi>
+      </strong>
+      <span className="resume-episode">
+        <bdi>{line}</bdi>
+      </span>
+      <small className="resume-time">{when}</small>
+    </Link>
   );
 }
 

@@ -221,6 +221,7 @@ export function Shelf(props: {
   title: string;
   more?: { to: string; label: string };
   note?: ReactNode;
+  className?: string;
   rowClassName?: string;
   children: ReactNode;
 }) {
@@ -258,7 +259,7 @@ export function Shelf(props: {
   }, [count]);
   const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <section className="shelf" aria-labelledby={id}>
+    <section className={props.className ? `shelf ${props.className}` : "shelf"} aria-labelledby={id}>
       <div className="heading">
         <h2 id={id}>{props.title}</h2>
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}

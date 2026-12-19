@@ -42,7 +42,7 @@ import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
-import { isRequestsQuery, optionsQuery, REQUESTS } from "../requests/data";
+import { isRequestsQuery, optionsQuery, staleKept } from "../requests/data";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -417,7 +417,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         case "want_changed":
           // A request moved on, arrived or went: the requests, and the pages that show their state.
           void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
-          void client.invalidateQueries({ queryKey: [REQUESTS, "everywhere"], refetchType: "none" });
+          staleKept(client);
           if (data.state === "met" || data.state === "removed") {
             void client.invalidateQueries({ queryKey: ["work"] });
             void client.invalidateQueries({ queryKey: ["show"] });

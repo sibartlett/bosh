@@ -1,5 +1,5 @@
 // Titles that aren't here (specs/automation.md#titles-that-arent-here,
-// DESIGN.md#requests-and-discover): as a card, its poster through the
+// DESIGN.md#requests): as a card, its poster through the
 // server, title and year, "Not here" (or the person's part), and Request
 // under it; and its own page, a work's page without the library: the
 // poster blurred behind and sharp at its right, the facts, the overview,
@@ -20,7 +20,9 @@ import {
   notHerePath,
   notHereQuery,
   REQUESTS,
+  stateWords,
   useMe,
+  useOpenRequest,
   useShownRequests,
   type NotHereCard as Card,
   type NotHerePage as Page,
@@ -43,34 +45,58 @@ export function NotHerePoster({ card, width = 480 }: { card: Pick<Card, "poster"
 
 /**
  * A title that isn't here, as a card: it opens the title's page, never a
- * library's; Request (or, once asked, its state) under it.
+ * library's; Request (or, once asked, its state) under it. `plain` leaves
+ * out "Not here", where every card is (Requests' rows).
  */
-export function NotHereCardView({ card, part, searchFrom }: { card: Card; part?: string; searchFrom?: string }) {
+export function NotHereCardView({
+  card,
+  part,
+  plain = false,
+  searchFrom,
+}: {
+  card: Card;
+  part?: string;
+  plain?: boolean;
+  searchFrom?: string;
+}) {
   const { t } = useTranslation("requests");
   // Asked for from this card: its state, until the list it's in is asked for again.
   const [made, setMade] = useState<RequestView | null>(null);
+  const live = useOpenRequest(made?.work ?? "", useMe());
+  const asked = made && (live ?? made);
   const year = card.year ?? null;
-  const said = { title: card.title, year: year ?? "", state: t("state.requested"), part };
-  const label = made
+  const said = {
+    title: card.title,
+    year: year ?? "",
+    state: asked ? stateWords(asked, { admin: false }).short : "",
+    part,
+  };
+  const label = asked
     ? t(year != null ? "card.labelState" : "card.labelStateNoYear", said)
-    : part
-      ? t(year != null ? "card.part" : "card.partNoYear", said)
-      : t(year != null ? "card.label" : "card.labelNoYear", said);
+    : plain
+      ? t(
+          year != null ? (part ? "card.plainPart" : "card.plain") : part ? "card.plainPartNoYear" : "card.plainNoYear",
+          said,
+        )
+      : part
+        ? t(year != null ? "card.part" : "card.partNoYear", said)
+        : t(year != null ? "card.label" : "card.labelNoYear", said);
   const to = made ? `/works/${made.work}` : notHerePath(card);
+  const caption = [year, part ?? (made || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
   return (
     <div className="rq-card">
       <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
         <span className="cover">
           <NotHerePoster card={card} />
-          <CardBar request={made ?? undefined} />
+          <CardBar request={asked ?? undefined} />
         </span>
         <strong>
           <bdi>{card.title}</bdi>
         </strong>
-        <small>{[year, part ?? (made ? null : t("notHere"))].filter((x) => x != null && x !== "").join(" · ")}</small>
+        <small>{caption.join(" · ")}</small>
       </Link>
-      {made ? (
-        <RequestLine request={made} />
+      {asked ? (
+        <RequestLine request={asked} />
       ) : (
         <RequestButton
           subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}

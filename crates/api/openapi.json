@@ -42972,6 +42972,14 @@
             "format": "double",
             "description": "While downloading, how much is done, 0 to 1."
           },
+          "ready_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Once it's available, when it became so (its last want met), in\nmilliseconds since 1970: Ready to watch's \"Since 4 days ago\", and\nits order."
+          },
           "seasons": {
             "type": "array",
             "items": {
@@ -43090,7 +43098,8 @@
         "type": "object",
         "description": "Requests' rows.",
         "required": [
-          "rows"
+          "rows",
+          "tmdb"
         ],
         "properties": {
           "rows": {
@@ -43099,6 +43108,10 @@
               "$ref": "#/components/schemas/RequestsRowView"
             },
             "description": "In order; none for a profile that may not request titles that\naren't here, and while there's nothing to show."
+          },
+          "tmdb": {
+            "type": "boolean",
+            "description": "Whether TMDB is connected, which titles that aren't here come from:\nwithout it a page with no rows says so, rather than that its lists\nare still to come."
           }
         }
       },

@@ -1,4 +1,5 @@
 import { expect, setSystemTime, test } from "bun:test";
+import type { components } from "../web/src/schema";
 import { createTransport } from "./transport";
 import media from "./media.json";
 import { liveLineup } from "./schedule";
@@ -803,4 +804,22 @@ test("each movie has five distinct related films in curated order", async () => 
     "elephants-dream",
   ]);
   expect((await get("/works/caminandes/related")).items).toEqual([]);
+});
+
+test("Home's Because you watched follows the latest film watched, and the demo has no requests to make", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const put = async (path: string, body: unknown) => fetch(url(path), { method: "PUT", body: JSON.stringify(body) });
+  const because = async () =>
+    ((await get("/home")).rows as components["schemas"]["HomeRow"][]).find(
+      ({ kind }) => kind === "because_you_watched",
+    );
+  expect(await because()).toBeUndefined();
+  await put("/works/sintel/watched", { watched: true });
+  const row = await because();
+  expect(row?.title).toBe("Because you watched Sintel");
+  // Not what the carousel features, nor what's watched.
+  expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
+  expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
+  expect((await get("/requests/rows")).rows).toEqual([]);
 });

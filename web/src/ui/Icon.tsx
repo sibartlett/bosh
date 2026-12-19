@@ -155,13 +155,11 @@ const paths = {
   share:
     "M12 3.5v11 M8.5 7L12 3.5 15.5 7 M8 10.5H6.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-8.5a1 1 0 0 0-1-1H16",
   addSquare: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M12 8.5v7 M8.5 12h7",
-  // Requests (DESIGN.md#requests-and-discover): Request's circle-plus, a
+  // Requests (DESIGN.md#requests): Request's circle-plus, a
   // title on its way (an arrow into a frame), and the Requests page.
   request: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 8v8 M8 12h8",
   arrive: "M3 12h11 M10 8l4 4-4 4 M14 4h6v16h-6",
   requests: "M5 4h14v16H5z M9 9h6 M9 13h6 M9 17h3",
-  // Discover's compass.
-  discover: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M15.5 8.5l-2 5-5 2 2-5z",
 } as const;
 
 export type IconName = keyof typeof paths;

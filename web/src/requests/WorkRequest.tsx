@@ -1,4 +1,4 @@
-// A request on a work's page (DESIGN.md#requests-and-discover): a film
+// A request on a work's page (DESIGN.md#requests): a film
 // with no copy here offers Request, or, once asked, its state in Request's
 // place and Remove request beside My List. A show here with seasons that
 // aren't offers a quiet Request whose choice lists them, marks each

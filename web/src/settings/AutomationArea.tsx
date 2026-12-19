@@ -1,4 +1,4 @@
-// Settings → Automation (specs/web.md#administration, DESIGN.md#requests-and-discover):
+// Settings → Automation (specs/web.md#administration, DESIGN.md#requests):
 // the Radarr and Sonarr connections, each with its health and why, to add,
 // test and edit; and where each movies or shows library's requests go.
 // Test opens the connection with what's typed: adding, the first Test

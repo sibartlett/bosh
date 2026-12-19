@@ -443,6 +443,18 @@ export function createTransport(
           } satisfies Schema["ServerInfo"]);
         case "/api/v1/home":
           return json(data.home());
+        // No Radarr or Sonarr in the demo: nothing to request, and no requests.
+        case "/api/v1/requests/options":
+          return json({
+            may: false,
+            not_here: false,
+            libraries: [],
+            requests: false,
+          } satisfies Schema["RequestOptions"]);
+        case "/api/v1/requests":
+          return json({ requests: [] } satisfies Schema["RequestList"]);
+        case "/api/v1/requests/rows":
+          return json({ rows: [], tmdb: true } satisfies Schema["RequestsRows"]);
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
           const resume = (id?: string) =>

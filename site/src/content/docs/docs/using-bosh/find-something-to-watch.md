@@ -24,26 +24,26 @@ its own history, so make sure you’re using the same one as last time.
 
 For a group of related movies, look under [Collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection).
 
-## Discover something new
+<span id="discover-something-new"></span>
 
-Open **Discover** in the sidebar to browse all your libraries together.
-On a phone, open **Libraries** and choose **Discover**. If you don’t see
-it, Bosh doesn’t have enough suggestions for your profile yet.
+## Get suggestions
 
-- For something similar to a movie or show you finished recently, try
-  **Because you watched**.
-- For a popular choice you haven’t tried, look under **Highly rated, not seen yet**.
-- To see when the next episode of a show you follow airs, check **Coming soon**.
+On **Home**, look under these rows:
 
-You may also see rows for genres, networks and studios. Genre rows start
-with the best-rated titles that many people have rated. Each row starts
-with titles the rows above haven’t already led with. **Trending this week**
-and **Popular** draw on lists from The Movie Database (TMDB). **Popular**
-only includes titles originally made in the language set on your server.
+- **Because you watched** suggests titles from your libraries that are
+  like a movie or show you finished recently.
+- **Coming soon** shows the next episode of each show you follow and when
+  it airs, such as **Airs Friday**. Select an episode to open its season.
+
+If you don’t see a row, there’s nothing in it for your profile yet. For
+example, **Coming soon** appears once a show you follow has an episode
+on the way.
 
 If you can [request titles outside your libraries](/docs/using-bosh/request-a-title/),
-you’ll also see upcoming movies in **Coming soon** and titles marked
-**Not here** in the TMDB lists. Choose **Request** when it’s available.
+open **Requests** for **Trending this week**, **Popular**, **Coming to
+cinemas** and **More like what you requested**. These rows come from The
+Movie Database (TMDB) and only show titles that aren’t in your libraries
+yet. Choose **Request** on any of them.
 
 ## Search by title or person
 

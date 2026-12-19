@@ -157,5 +157,11 @@
       "hours": "~{{n, number}} hr"
     },
     "alsoFinished": "Also finished: {{libraries}}."
+  },
+  "attention": {
+    "title": "Needs an administrator",
+    "label_one": "{{count, number}} thing needs an administrator",
+    "label_other": "{{count, number}} things need an administrator",
+    "couldntGet": "Couldn’t get {{title}}"
   }
 }
