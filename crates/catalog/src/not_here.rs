@@ -519,7 +519,7 @@ impl Catalog {
 
     /// Forgets the references fetched over a week ago that nothing holds
     /// (`titles_held`: a My List, a person's credits fetched within the
-    /// week, Discover's lists), and people's credits fetched as long ago
+    /// week, TMDB's lists for Requests' rows), and people's credits fetched as long ago
     /// (fetched again when their page is next opened): the hashes of the posters gone, for the
     /// blob store to drop, those nothing else keeps. Not the title of
     /// `kind` and `tmdb`, being shown. Only a read when nothing is that

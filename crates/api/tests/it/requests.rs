@@ -555,3 +555,93 @@ async fn requests_are_listed_a_page_at_a_time_and_only_while_the_profile_sees_th
     let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
     assert_eq!(listed["requests"], json!([]), "a title it no longer sees");
 }
+
+impl Server {
+    /// `viewer` has watched Heat.
+    async fn watched_heat(&self, viewer: Viewer) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+             VALUES (?1, ?2, 1, 1, 1, 1)",
+        )
+        .bind(viewer.profile)
+        .bind(HEAT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn options(&self) -> Value {
+        json(self.send(Method::GET, "/api/v1/requests/options", None).await).await
+    }
+}
+
+#[tokio::test]
+async fn a_watched_request_is_told_and_leaves_what_a_member_has_to_see() {
+    let s = server().await;
+    s.ready().await;
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    s.sign_in(MEMBER);
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"][0]["watched"], false);
+    assert!(listed["requests"][0].get("watched_by").is_none(), "only on everyone's, for administrators");
+    assert_eq!(s.options().await["requests"], true);
+
+    s.watched_heat(MEMBER).await;
+    let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert_eq!(listed["requests"][0]["watched"], true, "still listed: the client leaves it out of Yours");
+    assert_eq!(s.options().await["requests"], false, "nothing left to watch");
+
+    // Everyone's: each request's own profile, and who of those that asked
+    // has watched it.
+    s.sign_in(OWNER);
+    let all = json(s.send(Method::GET, "/api/v1/requests?all=true", None).await).await;
+    for request in all["requests"].as_array().unwrap() {
+        let own = request["profile"] == json!(MEMBER.profile);
+        assert_eq!(request["watched"], own, "{request}");
+        assert_eq!(request["watched_by"], json!([MEMBER.profile]), "{request}");
+    }
+    let yours = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
+    assert!(yours["requests"][0].get("watched_by").is_none(), "not on Yours");
+    s.watched_heat(OWNER).await;
+    assert_eq!(s.options().await["requests"], true, "anyone's, for an administrator");
+}
+
+#[tokio::test]
+async fn requests_are_narrowed_to_a_state() {
+    let s = server().await;
+    s.ready().await;
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let state = |state: &'static str| {
+        let s = &s;
+        async move {
+            let page = json(s.send(Method::GET, &format!("/api/v1/requests?all=true&state={state}"), None).await).await;
+            page["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["state"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    // Narrowed by the state each request is shown in: the one request is
+    // in exactly one.
+    let mut found = 0;
+    for each in ["requested", "searching", "downloading", "importing", "available", "failed"] {
+        let shown = state(each).await;
+        assert!(shown.iter().all(|s| s == each), "{each}: {shown:?}");
+        found += shown.len();
+    }
+    assert_eq!(found, 1);
+    assert!(state("failed").await.is_empty());
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE wants SET state = 'failed'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(state("failed").await, ["failed"]);
+    assert!(state("requested").await.is_empty());
+    let bad = s.send(Method::GET, "/api/v1/requests?state=lost", None).await;
+    assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

@@ -12,7 +12,7 @@
 //! are kept here too, for works already here, never made for them: a
 //! fulfiller's whole list would otherwise fill the catalog.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
@@ -191,6 +191,21 @@ impl From<StoredRequest> for RequestRow {
         }
     }
 }
+
+/// What a page of requests is narrowed to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RequestsFilter<'a> {
+    /// Only those in this state, as their wants have it: `requested`,
+    /// `searching`, `downloading`, `importing`, `available` or `failed`.
+    pub state: Option<&'a str>,
+    /// Only those their profile hasn't watched all of
+    /// ([`Catalog::requests_watched`], whose rule this is too).
+    pub unwatched: bool,
+}
+
+/// The states a request may be in, by its wants
+/// ([`RequestsFilter::state`]).
+pub const REQUEST_STATES: [&str; 6] = ["requested", "searching", "downloading", "importing", "available", "failed"];
 
 /// Where a page of requests ends: the last one's `made`, and its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -580,13 +595,15 @@ impl Catalog {
 
     /// A page of requests, newest first, after `after`: a profile's, or
     /// everyone's (`None`), only those `access` sees now (their library,
-    /// and their work by its rules), at most `limit`.
+    /// and their work by its rules), at most `limit`; as `filter` narrows
+    /// them.
     pub async fn requests_page(
         &self,
         profile: Option<Uuid>,
         access: &crate::Access,
         after: Option<RequestsAfter>,
         limit: u32,
+        filter: RequestsFilter<'_>,
     ) -> Result<Vec<RequestRow>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let (after_made, after_id) = after.map_or((None, None), |a| (Some(a.made), Some(a.id)));
@@ -608,13 +625,29 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                 -- A request's state as the API's `going` has it: keep the two alike.
+                 AND (?7 IS NULL OR (SELECT CASE WHEN count(*) = 0 THEN 'requested'
+                                                 WHEN sum(d.state <> 'met') = 0 THEN 'available'
+                                                 WHEN sum(d.state = 'failed') > 0 THEN 'failed'
+                                                 WHEN sum(d.state = 'importing') > 0 THEN 'importing'
+                                                 WHEN sum(d.state = 'downloading') > 0 THEN 'downloading'
+                                                 WHEN sum(d.state = 'searching') > 0 THEN 'searching'
+                                                 ELSE 'requested' END
+                                     FROM want_requests wr JOIN wants d ON d.id = wr.want_id
+                                     WHERE wr.request_id = q.id) = ?7)
+                 AND (NOT ?8 OR NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = q.id)
+                      OR EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = q.id AND NOT EXISTS (
+                                   SELECT 1 FROM work_states s
+                                   WHERE s.profile_id = q.profile_id AND s.work_id = r.work_id AND s.watched)))
                ORDER BY q.made DESC, q.id LIMIT ?6"#,
             profile,
             after_made,
             after_id,
             libraries,
             rules,
-            limit
+            limit,
+            filter.state,
+            filter.unwatched
         )
         .fetch_all(self.db.read())
         .await?;
@@ -1047,6 +1080,39 @@ impl Catalog {
             }
         }
         Ok(out)
+    }
+
+    /// Of `asked`, each a request and a profile, those where the profile
+    /// has watched all the request asks for that can be watched
+    /// (`request_works`): its film, or every episode of the seasons it asks
+    /// for. Never a whole show or its coming episodes, which have nothing
+    /// to watch all of. The same rule as [`RequestsFilter::unwatched`].
+    pub async fn requests_watched(&self, asked: &[(Uuid, Uuid)]) -> Result<HashSet<(Uuid, Uuid)>, CatalogError> {
+        if asked.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let pairs = serde_json::Value::Array(
+            asked
+                .iter()
+                .map(|(request, profile)| {
+                    serde_json::json!([request.simple().to_string(), profile.simple().to_string()])
+                })
+                .collect(),
+        )
+        .to_string();
+        let watched = sqlx::query!(
+            r#"WITH asked AS (SELECT unhex(json_extract(value, '$[0]')) AS request,
+                                     unhex(json_extract(value, '$[1]')) AS profile FROM json_each(?1))
+               SELECT a.request AS "request!: Uuid", a.profile AS "profile!: Uuid" FROM asked a
+               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request)
+                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request AND NOT EXISTS (
+                       SELECT 1 FROM work_states s
+                       WHERE s.profile_id = a.profile AND s.work_id = r.work_id AND s.watched))"#,
+            pairs
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(watched.into_iter().map(|w| (w.request, w.profile)).collect())
     }
 
     /// Wants, newest first, as `filter` says; at most `filter.limit`.

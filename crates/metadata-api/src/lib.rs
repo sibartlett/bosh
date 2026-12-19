@@ -213,9 +213,9 @@ pub struct TitleFound {
     pub seasons: Option<Vec<u32>>,
 }
 
-/// One of the provider's lists of what's watched now, for Discover's rows
-/// (catalog.md#discover): fetched once a day for the server, the same for
-/// everyone.
+/// One of the provider's lists of what's watched now, for Requests' rows
+/// (catalog.md#requests-rows): fetched once a day for the server, the same
+/// for everyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DiscoverList {
     /// Movies and shows trending this week.

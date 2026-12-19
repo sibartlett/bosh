@@ -7277,70 +7277,6 @@
         "x-access": "session"
       }
     },
-    "/api/v1/discover": {
-      "get": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Discover's rows for the signed-in profile (catalog.md#discover):\nTrending this week, Because you watched, Coming soon, Highly rated,\nPopular, two genres, a network and a studio, each with at least 6\ntitles the profile sees; titles that aren't here among TMDB's rows for\na profile shown them, and the libraries' own rows first for one that\nisn't. None with fewer than 3 such rows.",
-        "operationId": "get_discover",
-        "responses": {
-          "200": {
-            "description": "Discover's rows",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DiscoverPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/discover/shown": {
-      "get": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Whether Discover is in the signed-in profile's navigation: it has at\nleast 3 rows of at least 6 titles the profile sees.",
-        "operationId": "get_discover_shown",
-        "responses": {
-          "200": {
-            "description": "Whether Discover is in the navigation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DiscoverShown"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/downloads/{key}/file": {
       "get": {
         "tags": [
@@ -7627,7 +7563,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, My List's newest, then the collections put on Home\nin their order (catalog.md#pinned-rows): a built-in Recently Added left\nuntouched is a row for each library, in the profile's own order of the\nlibraries (or the shared one it follows), and collections of one name\nin several libraries are one row. Libraries the profile hides are left\nout (and Continue Watching's and My List's works found only in them).\nRows with nothing in them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, Because you watched, Coming soon, My List's newest, then the collections put on Home\nin their order (catalog.md#pinned-rows): a built-in Recently Added left\nuntouched is a row for each library, in the profile's own order of the\nlibraries (or the shared one it follows), and collections of one name\nin several libraries are one row. Libraries the profile hides are left\nout (and Continue Watching's and My List's works found only in them).\nRows with nothing in them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -21282,7 +21218,7 @@
         "tags": [
           "automation"
         ],
-        "summary": "The profile's requests, or everyone's for administrators (`all=true`),\na page at a time: only those of titles the profile sees now.",
+        "summary": "The profile's requests, or everyone's for administrators (`all=true`),\na page at a time: only those of titles the profile sees now; with\n`state`, only those in it.",
         "operationId": "list_requests",
         "parameters": [
           {
@@ -21308,6 +21244,15 @@
             "name": "after",
             "in": "query",
             "description": "Where the page before ended: its `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only those in this state: `requested`, `searching`, `downloading`,\n`importing`, `available` or `failed`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -21347,6 +21292,16 @@
           },
           "403": {
             "description": "`all=true` from someone not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`state` isn't a request's state",
             "content": {
               "application/json": {
                 "schema": {
@@ -21473,6 +21428,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RequestOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/requests/rows": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Requests' rows for the signed-in profile (catalog.md#requests-rows):\nTrending this week, Popular, Coming to cinemas and More like what you\nrequested, of titles that aren't here and aren't requested, of the\nkinds a library the profile sees takes requests for, each with at least\n6 titles. None for a profile that may not request titles that aren't\nhere: one whose access isn't the whole server, or that may not request.",
+        "operationId": "get_requests_rows",
+        "responses": {
+          "200": {
+            "description": "Requests' rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestsRows"
                 }
               }
             }
@@ -30510,6 +30497,50 @@
           }
         }
       },
+      "ComingEpisodeCard": {
+        "type": "object",
+        "description": "An episode on Coming soon: a card in Continue Watching's shape, which\nopens its season; nothing plays until it's here.",
+        "required": [
+          "id",
+          "show",
+          "title",
+          "airs"
+        ],
+        "properties": {
+          "airs": {
+            "type": "string",
+            "description": "When it airs, `YYYY-MM-DD`, by the server's time zone."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The episode."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number in its season, as aired."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its season's number, as aired: 0 for specials."
+          },
+          "show": {
+            "$ref": "#/components/schemas/WorkInfo",
+            "description": "Its show's card."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "ComingView": {
         "type": "object",
         "description": "One of the scheduler's next runs, or a kind's own next time (the\ndaily backup's, quiet hours' start for seek previews, a guide's next\nrefresh).",
@@ -31588,110 +31619,6 @@
             "format": "int64",
             "description": "Titles found here that Plex listed and the rule doesn't.",
             "minimum": 0
-          }
-        }
-      },
-      "DiscoverCard": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "work"
-            ],
-            "properties": {
-              "work": {
-                "$ref": "#/components/schemas/WorkInfo"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "not_here"
-            ],
-            "properties": {
-              "not_here": {
-                "$ref": "#/components/schemas/NotHereCard"
-              }
-            }
-          }
-        ],
-        "description": "A title in a row: a work here, or one that isn't here (only for a\nprofile shown them)."
-      },
-      "DiscoverPage": {
-        "type": "object",
-        "description": "Discover's rows.",
-        "required": [
-          "rows"
-        ],
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DiscoverRowView"
-            },
-            "description": "In order; none when there's too little to discover (fewer than 3\nrows of at least 6 titles), and Discover isn't in the navigation."
-          }
-        }
-      },
-      "DiscoverRowKind": {
-        "type": "string",
-        "description": "The kinds of Discover's rows.",
-        "enum": [
-          "trending",
-          "because_you_watched",
-          "coming_soon",
-          "highly_rated",
-          "popular",
-          "genre",
-          "network",
-          "studio"
-        ]
-      },
-      "DiscoverRowView": {
-        "type": "object",
-        "description": "A row of Discover.",
-        "required": [
-          "kind",
-          "title",
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DiscoverCard"
-            },
-            "description": "Its titles, 6 to 20, those here and those that aren't in one order."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DiscoverRowKind",
-            "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
-          },
-          "title": {
-            "type": "string",
-            "description": "Its title, in the request's language."
-          },
-          "work": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The work Because you watched is of."
-          }
-        }
-      },
-      "DiscoverShown": {
-        "type": "object",
-        "description": "Whether Discover is in the navigation.",
-        "required": [
-          "shown"
-        ],
-        "properties": {
-          "shown": {
-            "type": "boolean",
-            "description": "It has enough to show: at least 3 rows of at least 6 titles."
           }
         }
       },
@@ -34122,6 +34049,21 @@
             ],
             "format": "uuid",
             "description": "The collection it shows, for a collection's row: its whole list is\nthat collection (the first, for a row of several libraries'\ncollections of one name)."
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComingEpisodeCard"
+            },
+            "description": "Coming soon's episodes, in place of `items`, the soonest first."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The work Because you watched is from, which its title names."
           },
           "items": {
             "type": "array",
@@ -42895,7 +42837,7 @@
           },
           "requests": {
             "type": "boolean",
-            "description": "Whether it has requests it sees now (by its current Access), made\nwhile it could: its Requests page stays while it has them, whether\nor not it may make more."
+            "description": "Whether it has requests it sees now (by its current Access), made\nwhile it could, that it hasn't watched; for an administrator,\nwhether anyone has: its Requests page stays while it has them,\nwhether or not it may make more."
           }
         }
       },
@@ -42939,7 +42881,8 @@
           "made",
           "state",
           "wanted",
-          "here"
+          "here",
+          "watched"
         ],
         "properties": {
           "by": {
@@ -43058,6 +43001,21 @@
             "description": "How many works it wants (a movie, or a show's episodes), and how\nmany of them are here.",
             "minimum": 0
           },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether its profile has watched all it asked for: the film, or\nevery episode of the seasons asked for. Never for a whole show or\nits coming episodes. A watched request leaves the profile's own\nlists (web.md#requests-and-the-calendar)."
+          },
+          "watched_by": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "For administrators listing everyone's (`all=true`): of `by`, those\nthat have watched all it asked for."
+          },
           "work": {
             "type": "string",
             "format": "uuid",
@@ -43069,6 +43027,78 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "RequestsRowKind": {
+        "type": "string",
+        "description": "The kinds of Requests' rows.",
+        "enum": [
+          "trending",
+          "popular",
+          "cinemas",
+          "like_requested"
+        ]
+      },
+      "RequestsRowTitle": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotHereCard"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When it's out, on Coming to cinemas: `YYYY-MM-DD`."
+              }
+            }
+          }
+        ],
+        "description": "A title that isn't here, on a row."
+      },
+      "RequestsRowView": {
+        "type": "object",
+        "description": "A row of titles that aren't here.",
+        "required": [
+          "kind",
+          "title",
+          "titles"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RequestsRowKind",
+            "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, in the request's language."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestsRowTitle"
+            },
+            "description": "Its titles, 6 to 20."
+          }
+        }
+      },
+      "RequestsRows": {
+        "type": "object",
+        "description": "Requests' rows.",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestsRowView"
+            },
+            "description": "In order; none for a profile that may not request titles that\naren't here, and while there's nothing to show."
           }
         }
       },
@@ -43249,6 +43279,8 @@
         "description": "The kinds of Home's rows.",
         "enum": [
           "continue_watching",
+          "because_you_watched",
+          "coming_soon",
           "my_list",
           "recently_added",
           "collection"

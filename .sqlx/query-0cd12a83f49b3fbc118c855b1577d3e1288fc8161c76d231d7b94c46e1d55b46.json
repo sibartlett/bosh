@@ -1,0 +1,28 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked AS (SELECT unhex(json_extract(value, '$[0]')) AS request,\n                                     unhex(json_extract(value, '$[1]')) AS profile FROM json_each(?1))\n               SELECT a.request AS \"request!: Uuid\", a.profile AS \"profile!: Uuid\" FROM asked a\n               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request)\n                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request AND NOT EXISTS (\n                       SELECT 1 FROM work_states s\n                       WHERE s.profile_id = a.profile AND s.work_id = r.work_id AND s.watched))",
+  "describe": {
+    "columns": [
+      {
+        "name": "request!: Uuid",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "0cd12a83f49b3fbc118c855b1577d3e1288fc8161c76d231d7b94c46e1d55b46"
+}

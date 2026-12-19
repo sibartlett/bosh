@@ -1642,8 +1642,8 @@ version 1.
   a member's page and its navigation entry stay while it has requests,
   though it may make no more (Wanting turned off, or no library it sees
   taking them); empty, it says "Nothing requested yet" and leads to
-  Discover while Discover is in the navigation, else to Search (from
-  RQ9, to be built: to Search, or to the rows below in its place); its
+  Search (to Discover until Discover went, in RQ10; from RQ9, to be
+  built in RQ11: to Search, or to the rows below in its place); its
   requests are read 200 a page, every page, as cards elsewhere show a
   request's state by them;
   it's read again every 15 seconds while one is moving, besides the

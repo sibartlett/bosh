@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM tmdb_list_entries WHERE list = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "fc43e5dbae60c4ace77a213fe641b26d04347f166af3fe86f959e1dd7e4df2a4"
+}

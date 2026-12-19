@@ -103,7 +103,7 @@ pub(crate) fn vary(headers: &mut HeaderMap) {
 /// until it's listed here.
 const COMPRESSED: [&str; 30] = [
     "/api/v1/home",
-    "/api/v1/discover",
+    "/api/v1/requests/rows",
     "/api/v1/libraries",
     "/api/v1/libraries/{}/works",
     "/api/v1/libraries/{}/home",

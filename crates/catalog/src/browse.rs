@@ -34,6 +34,7 @@ impl LibraryChanges {
 }
 
 /// A movie or a show's newest playable arrival, and the library it arrived in.
+#[derive(Clone)]
 pub struct HomeArrival {
     pub work: Uuid,
     pub library: Uuid,

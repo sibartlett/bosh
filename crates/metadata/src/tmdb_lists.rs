@@ -1,25 +1,24 @@
-//! Discover's lists for the day (catalog.md#discover): TMDB's (trending
-//! this week, popular movies and shows, films coming to cinemas in the
-//! server's country), fetched once a day for the server and the same for
-//! everyone, with nothing of a profile's sent; and the libraries' own,
-//! worked out with them ([`Catalog::work_out_discover`]). A job looks each
-//! hour whether they're due, as Activity → Tasks shows the other periodic
-//! work.
+//! TMDB's lists for Requests' rows (catalog.md#requests-rows): trending
+//! this week, popular movies and shows, and films coming to cinemas in the
+//! server's country, fetched once a day for the server and the same for
+//! everyone, with nothing of a profile's sent
+//! ([`Catalog::keep_tmdb_lists`]). A job looks each hour whether they're
+//! due, as Activity → Tasks shows the other periodic work.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, DiscoverLists, Fetched, NewTitle};
+use catalog::{Catalog, CatalogError, Fetched, NewTitle, TmdbLists};
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{DiscoverList, MetadataProvider};
 
 use crate::not_here::new_title;
 
-/// Works out Discover's lists when they're due.
-pub const DISCOVER: &str = "discover.lists";
+/// Fetches TMDB's lists when they're due.
+pub const TMDB_LISTS: &str = "tmdb.lists";
 /// How often the job looks: TMDB's lists that couldn't be fetched are
-/// asked for again after an hour, and a new server's libraries fill.
+/// asked for again after an hour.
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long each of TMDB's lists may take.
 const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
@@ -27,9 +26,9 @@ const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
 /// The look, every hour, the first a minute after start.
 pub fn schedule() -> Schedule {
     Schedule {
-        name: DISCOVER.into(),
+        name: TMDB_LISTS.into(),
         every: CHECK_EVERY,
-        kind: DISCOVER,
+        kind: TMDB_LISTS,
         subject: String::new(),
         class: Class::Upkeep,
         check: true,
@@ -37,65 +36,48 @@ pub fn schedule() -> Schedule {
 }
 
 pub fn handler(catalog: Catalog, connections: Connections) -> Arc<dyn Handler> {
-    Arc::new(WorkOut { catalog, connections })
+    Arc::new(Fetch { catalog, connections })
 }
 
-struct WorkOut {
+struct Fetch {
     catalog: Catalog,
     connections: Connections,
 }
 
-impl Handler for WorkOut {
+impl Handler for Fetch {
     fn kind(&self) -> &'static str {
-        DISCOVER
+        TMDB_LISTS
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
-            let Worked { fetched, libraries } = match work_out(&self.catalog, &self.connections).await {
-                Ok(worked) => worked,
-                Err(err) => return Err(JobError::retry(err.to_string())),
-            };
-            match fetched {
-                Fetched::Failed => {
+            match keep_when_due(&self.catalog, &self.connections).await {
+                Ok(Some(Fetched::Failed)) => {
                     job.failed(1);
-                    job.summary("TMDB's lists for Discover couldn't be fetched");
+                    job.summary("TMDB's lists couldn't be fetched");
                 }
-                Fetched::Lists(_) => {
+                Ok(Some(Fetched::Lists(_))) => {
                     job.done(1);
-                    job.summary("Fetched TMDB's lists for Discover");
+                    job.summary("Fetched TMDB's lists");
                 }
-                // Nothing of TMDB's: said only when the libraries' lists were.
-                Fetched::NoTmdb | Fetched::NotAsked if libraries => {
-                    job.done(1);
-                    job.summary("Worked out Discover's rows from the libraries");
-                }
-                Fetched::NoTmdb | Fetched::NotAsked => job.nothing_to_do(),
+                Ok(Some(Fetched::NoTmdb) | None) => job.nothing_to_do(),
+                Err(err) => return Err(JobError::retry(err.to_string())),
             }
             Ok(Done::Finished)
         })
     }
 }
 
-/// What [`work_out`] did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Worked {
-    /// What asking TMDB came to: [`Fetched::NotAsked`] when it wasn't due.
-    pub fetched: Fetched,
-    /// Whether the libraries' lists were worked out.
-    pub libraries: bool,
-}
-
-/// Works out Discover's lists when they're due: TMDB's fetched first when
-/// they are (a failure keeps those kept, asked again in an hour), then the
-/// libraries' own when they are.
-pub async fn work_out(catalog: &Catalog, connections: &Connections) -> Result<Worked, CatalogError> {
-    let due = catalog.discover_due().await?;
-    let fetched = if due.fetch { fetch(catalog, connections).await? } else { Fetched::NotAsked };
-    if due.fetch || due.work_out {
-        catalog.work_out_discover(fetched.clone(), due.work_out).await?;
+/// Fetches TMDB's lists and keeps them when they're due (a failure keeps
+/// those kept, asked again in an hour): what asking came to, or `None`
+/// when they weren't due.
+pub async fn keep_when_due(catalog: &Catalog, connections: &Connections) -> Result<Option<Fetched>, CatalogError> {
+    if !catalog.tmdb_lists_due().await? {
+        return Ok(None);
     }
-    Ok(Worked { fetched, libraries: due.work_out })
+    let fetched = fetch(catalog, connections).await?;
+    catalog.keep_tmdb_lists(&fetched).await?;
+    Ok(Some(fetched))
 }
 
 /// TMDB's lists for the day, in the server's language and country.
@@ -104,7 +86,7 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
         Ok(Some(provider)) => provider,
         Ok(None) => return Ok(Fetched::NoTmdb),
         Err(err) => {
-            tracing::warn!("the TMDB connection can't be read for Discover's lists: {err}");
+            tracing::warn!("the TMDB connection can't be read for TMDB's lists: {err}");
             return Ok(Fetched::Failed);
         }
     };
@@ -119,10 +101,10 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
     );
     match lists {
         Ok((trending, movies, shows, upcoming)) => {
-            Ok(Fetched::Lists(DiscoverLists { trending, popular: interleaved(movies, shows), upcoming }))
+            Ok(Fetched::Lists(TmdbLists { trending, popular: interleaved(movies, shows), upcoming }))
         }
         Err(why) => {
-            tracing::info!("Discover's lists can't be fetched from TMDB now: {why}");
+            tracing::info!("TMDB's lists can't be fetched now: {why}");
             Ok(Fetched::Failed)
         }
     }

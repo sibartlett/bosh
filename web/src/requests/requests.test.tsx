@@ -230,25 +230,13 @@ test("Requests groups what couldn't be got, what's on its way and what's ready, 
   expect(row.getByRole("link", { name: "Play" })).toBeTruthy();
 });
 
-test("an empty Requests page points to Discover while it's in the navigation, else to Search", async () => {
+test("an empty Requests page points to Search", async () => {
   signedIn({
     "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
-    "GET /api/v1/discover/shown": () => ({ status: 200, body: { shown: true } }),
   });
   start("/requests");
   expect(await screen.findByText("Nothing requested yet")).toBeTruthy();
-  const discover = await screen.findByRole("link", { name: "Go to Discover" });
-  expect(discover.getAttribute("href")).toBe("/discover");
-  expect(screen.getByText("Request a film or show from its page, from Search, or from Discover.")).toBeTruthy();
-  cleanup();
-
-  signedIn({
-    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
-    "GET /api/v1/discover/shown": () => ({ status: 200, body: { shown: false } }),
-  });
-  start("/requests");
   expect(await screen.findByRole("link", { name: "Go to Search" })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "Go to Discover" })).toBeNull();
 });
 
 test("every page of requests is read", async () => {

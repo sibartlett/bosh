@@ -740,7 +740,7 @@ pub(crate) struct Listed {
 }
 
 impl Listed {
-    fn of(summary: WorkSummary, library: Option<Uuid>) -> Self {
+    pub(crate) fn of(summary: WorkSummary, library: Option<Uuid>) -> Self {
         Self {
             id: summary.id,
             kind: summary.kind,

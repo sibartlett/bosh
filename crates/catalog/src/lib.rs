@@ -17,10 +17,10 @@ mod browse;
 mod close_calls;
 mod collections;
 mod covers;
-mod discover;
 mod editions;
 mod edits;
 mod filtered;
+mod home_rows;
 mod labels;
 mod libraries;
 mod listing;
@@ -50,6 +50,7 @@ mod show_pages;
 mod shows;
 #[cfg(test)]
 mod sql_copies;
+mod tmdb_lists;
 mod tracks;
 mod wants;
 mod watch_state;
@@ -83,12 +84,9 @@ pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
     FIRST_WITH_PICTURES, cover_key,
 };
-pub use discover::{
-    DISCOVER_EVERY_MS, DISCOVER_ROW_AT_LEAST, DISCOVER_ROWS_AT_LEAST, DiscoverDue, DiscoverEntry, DiscoverKind,
-    DiscoverLists, DiscoverRow, Fetched,
-};
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
+pub use home_rows::{BecauseYouWatched, ComingEpisode};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};
@@ -139,8 +137,8 @@ pub use ranks::{
 };
 pub use related::{BoxSetFilms, Related, WithoutRelated};
 pub use requested::{
-    Asked, EpisodeOf, ImportTarget, Mirrored, NewRequest, ReleasedRequest, RequestRow, Requestable, RequestsAfter,
-    SavedRequest, WantListed, WantOn, WantProgress, WantsFilter,
+    Asked, EpisodeOf, ImportTarget, Mirrored, NewRequest, REQUEST_STATES, ReleasedRequest, RequestRow, Requestable,
+    RequestsAfter, RequestsFilter, SavedRequest, WantListed, WantOn, WantProgress, WantsFilter,
 };
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
@@ -154,6 +152,10 @@ pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Se
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{
     EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,
+};
+pub use tmdb_lists::{
+    Fetched, REQUESTS_ROW_AT_LEAST, REQUESTS_ROW_AT_MOST, RequestsRow, RequestsRowKind, RequestsRowTitle,
+    TMDB_LISTS_EVERY_MS, TmdbLists,
 };
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
 pub use wants::{NewWant, WANT_STATES, WantMade};

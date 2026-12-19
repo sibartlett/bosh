@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO tmdb_list_entries (list, position, kind, tmdb, date) VALUES (?1, ?2, ?3, ?4, ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "224761e6c12b8aee5a21f04b41af546eba31c26c49e1377851c6fbdb1a04559d"
+}

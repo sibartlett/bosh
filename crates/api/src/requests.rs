@@ -100,6 +100,15 @@ pub(crate) struct RequestView {
     /// many of them are here.
     wanted: u32,
     here: u32,
+    /// Whether its profile has watched all it asked for: the film, or
+    /// every episode of the seasons asked for. Never for a whole show or
+    /// its coming episodes. A watched request leaves the profile's own
+    /// lists (web.md#requests-and-the-calendar).
+    watched: bool,
+    /// For administrators listing everyone's (`all=true`): of `by`, those
+    /// that have watched all it asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    watched_by: Option<Vec<Uuid>>,
 }
 
 /// A page of the profile's requests, or everyone's.
@@ -164,6 +173,9 @@ pub(crate) struct RequestsQuery {
     limit: Option<i64>,
     /// Where the page before ended: its `next`.
     after: Option<String>,
+    /// Only those in this state: `requested`, `searching`, `downloading`,
+    /// `importing`, `available` or `failed`.
+    state: Option<String>,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -307,7 +319,7 @@ pub(crate) async fn request(
                 Ok(None) => return ApiError::not_found().into_response(),
                 Err(err) => return internal_error!("requests.unreadable", "a request can't be read: {err}"),
             };
-            match views(&state, &viewer, vec![row]).await {
+            match views(&state, &viewer, false, vec![row]).await {
                 Ok(mut views) => match views.pop() {
                     Some(view) => (StatusCode::CREATED, Json(view)).into_response(),
                     None => ApiError::not_found().into_response(),
@@ -426,8 +438,9 @@ pub(crate) struct RequestOptions {
     /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
     /// Whether it has requests it sees now (by its current Access), made
-    /// while it could: its Requests page stays while it has them, whether
-    /// or not it may make more.
+    /// while it could, that it hasn't watched; for an administrator,
+    /// whether anyone has: its Requests page stays while it has them,
+    /// whether or not it may make more.
     requests: bool,
 }
 
@@ -472,8 +485,14 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         Vec::new()
     };
     let may = may && !libraries.is_empty();
-    // Only those its limits now let it see count.
-    let requests = match state.catalog.requests_page(Some(viewer.profile), &access, None, 1).await {
+    // Only those its limits now let it see count: its own it hasn't
+    // watched, or for an administrator anyone's, as its pages list them.
+    let (whose, filter) = if viewer.admin {
+        (None, catalog::RequestsFilter::default())
+    } else {
+        (Some(viewer.profile), catalog::RequestsFilter { unwatched: true, ..catalog::RequestsFilter::default() })
+    };
+    let requests = match state.catalog.requests_page(whose, &access, None, 1, filter).await {
         Ok(some) => !some.is_empty(),
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
@@ -482,7 +501,8 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`),
-/// a page at a time: only those of titles the profile sees now.
+/// a page at a time: only those of titles the profile sees now; with
+/// `state`, only those in it.
 #[utoipa::path(
     get,
     path = "/requests",
@@ -494,6 +514,7 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         (status = 400, description = "`limit` or `after` can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`all=true` from someone not an administrator", body = ApiError),
+        (status = 422, description = "`state` isn't a request's state", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -511,8 +532,13 @@ pub(crate) async fn list(
     let limit = take!(crate::paging::limit(query.limit));
     let after = take!(crate::paging::after::<i64>(query.after.as_deref()))
         .map(|(id, made)| catalog::RequestsAfter { made, id });
+    let wanted_state = query.state.as_deref();
+    if wanted_state.is_some_and(|wanted| !catalog::REQUEST_STATES.contains(&wanted)) {
+        return ApiError::invalid("state", "requests.invalid.state").into_response();
+    }
     let profile = (!all).then_some(viewer.profile);
-    let mut rows = match state.catalog.requests_page(profile, &access, after, limit + 1).await {
+    let filter = catalog::RequestsFilter { state: wanted_state, unwatched: false };
+    let mut rows = match state.catalog.requests_page(profile, &access, after, limit + 1, filter).await {
         Ok(rows) => rows,
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
@@ -520,7 +546,7 @@ pub(crate) async fn list(
         rows.truncate(limit as usize);
         rows.last().map(|last| crate::paging::write_keys(last.id, &last.made))
     });
-    match views(&state, &viewer, rows).await {
+    match views(&state, &viewer, all, rows).await {
         Ok(requests) => Json(RequestList { requests, next: next.flatten() }).into_response(),
         Err(response) => *response,
     }
@@ -643,8 +669,14 @@ fn want_view(want: WantListed, viewer: &Viewer) -> WantView {
     }
 }
 
-/// Requests as listed, with how each is going.
-async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Result<Vec<RequestView>, Box<Response>> {
+/// Requests as listed, with how each is going; with who has watched each,
+/// for an administrator listing everyone's (`all`).
+async fn views(
+    state: &AppState,
+    viewer: &Viewer,
+    all: bool,
+    rows: Vec<RequestRow>,
+) -> Result<Vec<RequestView>, Box<Response>> {
     let failed =
         |err: catalog::CatalogError| Box::new(internal_error!("requests.unreadable", "requests can't be read: {err}"));
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
@@ -670,17 +702,33 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
             }
         }
     }
+    // Who asked for each, and who of them has watched all it asked for
+    // (everyone who asked on Everyone's; otherwise the request's profile).
+    let asked_by: HashMap<Uuid, Vec<Uuid>> = rows
+        .iter()
+        .map(|row| {
+            let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
+            let mut by: Vec<Uuid> = theirs.iter().flat_map(|w| w.by.iter().copied()).collect();
+            by.push(row.profile);
+            by.sort();
+            by.dedup();
+            (row.id, who_asked(by, viewer))
+        })
+        .collect();
+    let asking: Vec<(Uuid, Uuid)> = if all {
+        asked_by.iter().flat_map(|(request, by)| by.iter().map(|p| (*request, *p))).collect()
+    } else {
+        rows.iter().map(|row| (row.id, row.profile)).collect()
+    };
+    let watched = state.catalog.requests_watched(&asking).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let theirs = wants.get(&row.id).map(Vec::as_slice).unwrap_or_default();
             let work = works.get(&row.work);
             let (episodes, seasons) = asked_view(&row.asked);
-            let mut by: Vec<Uuid> = theirs.iter().flat_map(|w| w.by.iter().copied()).collect();
-            by.push(row.profile);
-            by.sort();
-            by.dedup();
-            let by = who_asked(by, viewer);
+            let by = asked_by.get(&row.id).cloned().unwrap_or_default();
+            let watched_by: Vec<Uuid> = by.iter().copied().filter(|p| watched.contains(&(row.id, *p))).collect();
             let going = going(theirs);
             RequestView {
                 id: row.id,
@@ -704,6 +752,8 @@ async fn views(state: &AppState, viewer: &Viewer, rows: Vec<RequestRow>) -> Resu
                 done_at: going.done_at,
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
                 here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
+                watched: watched.contains(&(row.id, row.profile)),
+                watched_by: all.then_some(watched_by),
             }
         })
         .collect())
@@ -725,7 +775,8 @@ struct Going {
 }
 
 /// A request is available once every want is met; failed while one has
-/// failed; else as far as its furthest want has come.
+/// failed; else as far as its furthest want has come. The catalog's
+/// `requests_page` narrows to a state by the same rule: keep the two alike.
 fn going(wants: &[WantListed]) -> Going {
     let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {

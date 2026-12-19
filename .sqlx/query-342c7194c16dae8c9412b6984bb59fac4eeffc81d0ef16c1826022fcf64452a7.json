@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tmdb_lists SET fetched = ?1, asked = ?1 WHERE id = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "342c7194c16dae8c9412b6984bb59fac4eeffc81d0ef16c1826022fcf64452a7"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT fetched, asked FROM tmdb_lists WHERE id = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "fetched",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tmdb_lists",
+            "name": "fetched"
+          }
+        }
+      },
+      {
+        "name": "asked",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tmdb_lists",
+            "name": "asked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "acfab26f958425a7ddd1fefa54a432bf9b6c84ed6749ef3753c84ba54bec123e"
+}

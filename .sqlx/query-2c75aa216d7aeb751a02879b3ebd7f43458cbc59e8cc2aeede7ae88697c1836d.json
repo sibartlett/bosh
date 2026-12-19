@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT v.work_id AS \"id!: Uuid\" FROM library_works v\n               WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT DISTINCT v.work_id AS \"id!: Uuid\" FROM library_works v\n                   WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1))\n                     AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false
     ]
   },
-  "hash": "0c9033cc5e0e7437ca44982a7e1fc436e9db377e72bfe3719ff1c45bb6899b28"
+  "hash": "2c75aa216d7aeb751a02879b3ebd7f43458cbc59e8cc2aeede7ae88697c1836d"
 }

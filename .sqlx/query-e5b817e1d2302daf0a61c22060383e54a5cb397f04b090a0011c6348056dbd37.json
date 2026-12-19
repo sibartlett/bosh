@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT list AS \"list!: String\", kind AS \"kind!: String\", tmdb AS \"tmdb!: String\", date\n               FROM tmdb_list_entries ORDER BY list, position",
+  "describe": {
+    "columns": [
+      {
+        "name": "list!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tmdb_list_entries",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tmdb_list_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "tmdb!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tmdb_list_entries",
+            "name": "tmdb"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tmdb_list_entries",
+            "name": "date"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e5b817e1d2302daf0a61c22060383e54a5cb397f04b090a0011c6348056dbd37"
+}

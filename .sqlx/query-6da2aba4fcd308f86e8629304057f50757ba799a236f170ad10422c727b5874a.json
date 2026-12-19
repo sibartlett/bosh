@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH latest AS (\n                 SELECT work_id, max(made) AS made FROM requests WHERE profile_id = ?1\n                 GROUP BY work_id ORDER BY max(made) DESC, work_id LIMIT ?2\n               )\n               SELECT l.work_id AS \"work!: Uuid\", w.kind AS \"kind!: String\", r.value AS \"tmdb!: String\"\n               FROM latest l JOIN works w ON w.id = l.work_id AND w.kind IN ('movie', 'show')\n                 JOIN work_related r ON r.work_id = l.work_id AND r.list = 'recommended' AND r.provider = 'tmdb'\n               ORDER BY l.made DESC, l.work_id, r.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "tmdb!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_related",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6da2aba4fcd308f86e8629304057f50757ba799a236f170ad10422c727b5874a"
+}

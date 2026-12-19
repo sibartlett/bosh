@@ -2646,3 +2646,51 @@ async fn the_subtitles_a_profiles_setting_shows_are_the_sources_default() {
     set("UPDATE profiles SET subtitles = 'off'").await;
     assert_eq!(item_default().await, None);
 }
+
+/// Home's Coming soon and Because you watched (jellyfin.md#homes-rows):
+/// the next episode of a show followed, virtual until it's here, at
+/// `/Shows/Upcoming`; what's like the show watched last, as one category,
+/// at `/Movies/Recommendations`.
+#[tokio::test]
+async fn homes_coming_soon_and_because_you_watched_reach_the_apps() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    assert!(s.items(&token, "/Shows/Upcoming").await.is_empty(), "nothing followed");
+    assert_eq!(s.get(&token, "/Movies/Recommendations").await, json!([]), "nothing watched");
+
+    // An episode watched follows the show: its second season's first airs
+    // within 90 days.
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let marked = s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(first)), None, Some(&token)).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let coming = s.items(&token, "/Shows/Upcoming?fields=MediaStreams&limit=20").await;
+    assert_eq!(names(&coming), ["Hello, Ms. Cobel"]);
+    assert_eq!(coming[0]["LocationType"], "Virtual");
+    assert!(coming[0]["PremiereDate"].as_str().unwrap().starts_with("2027-01-17"));
+    assert_eq!(coming[0]["SeriesName"], "Severance");
+    let coming = s.items(&token, &format!("/Shows/Upcoming?parentId={}", hex(s.library))).await;
+    assert_eq!(names(&coming), ["Hello, Ms. Cobel"]);
+
+    // TMDB recommends Bluey for Severance; it's here, and the latest
+    // arrival, which only the web's Home leaves out for its carousel.
+    run(&s.db, "UPDATE library_works SET added = 4102444800000 WHERE root_id = ?1", bluey).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO work_related (work_id, list, position, provider, value) VALUES (?1, 'recommended', 0, 'tmdb', '82728')",
+    )
+    .bind(severance)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let recommended = s.get(&token, "/Movies/Recommendations?itemLimit=8&categoryLimit=5").await;
+    assert_eq!(recommended.as_array().unwrap().len(), 1, "one category: {recommended}");
+    let category = &recommended[0];
+    assert_eq!(category["RecommendationType"], "SimilarToRecentlyPlayed");
+    assert_eq!(category["BaselineItemName"], "Severance");
+    assert_eq!(category["CategoryId"], hex(severance));
+    assert_eq!(names(category["Items"].as_array().unwrap()), ["Bluey"]);
+    assert_eq!(s.get(&token, "/Movies/Recommendations?itemLimit=0").await, json!([]));
+}

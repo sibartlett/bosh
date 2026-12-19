@@ -44,7 +44,6 @@ import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
 import { downloadsHome } from "../downloads/data";
-import { useDiscoverShown } from "../discover/data";
 import { requestsListed, useRequestOptions } from "../requests/data";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
@@ -97,7 +96,6 @@ const browsingPaths = [
   "/my-list",
   "/search",
   "/not-here/*",
-  "/discover",
   "/requests/*",
   "/libraries/:id",
   "/libraries/:id/recommended",
@@ -117,8 +115,6 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // Requests, for a profile that may make them, or has some it made while it could.
   const options = useRequestOptions();
   const requests = requestsListed(options);
-  // Discover, once it has enough to show the profile.
-  const discover = useDiscoverShown();
   // Downloads, where this device keeps them: in the navigation, and
   // collected while Bosh is open (downloads/collector.ts), even where the
   // profile may no longer download: its check-in says what to remove.
@@ -242,7 +238,6 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           libraries={items}
           live={live}
           requests={requests}
-          discover={discover}
           downloads={downloads}
           admin={isAdmin(me)}
           collapsed={collapsed}
@@ -273,7 +268,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             {children}
           </main>
         </div>
-        <BottomBar libraries={items} live={live} requests={requests} discover={discover} downloads={downloads} />
+        <BottomBar libraries={items} live={live} requests={requests} downloads={downloads} />
       </div>
     </PageLibrary.Provider>
   );
@@ -307,14 +302,13 @@ function Sidebar(props: {
   libraries: Library[];
   live: boolean;
   requests: boolean;
-  discover: boolean;
   downloads: boolean;
   admin: boolean;
   collapsed: boolean;
   moving: boolean;
   onToggle: () => void;
 }) {
-  const { libraries, live, requests, discover, downloads, admin, collapsed, moving, onToggle } = props;
+  const { libraries, live, requests, downloads, admin, collapsed, moving, onToggle } = props;
   // What the server is doing is an administrator's to watch.
   // Not on phones, where the sidebar isn't drawn.
   const onPhone = useMediaQuery(PHONE);
@@ -400,12 +394,6 @@ function Sidebar(props: {
           <NavLink to="/live" className={navItem}>
             <Icon name="antenna" className="size-5" />
             <span className="rail-name">{t("liveTv")}</span>
-          </NavLink>
-        )}
-        {discover && (
-          <NavLink to="/discover" className={navItem}>
-            <Icon name="discover" className="size-5" />
-            <span className="rail-name">{t("discover")}</span>
           </NavLink>
         )}
         {requests && (
@@ -693,13 +681,11 @@ function BottomBar({
   libraries,
   live,
   requests,
-  discover,
   downloads,
 }: {
   libraries: Library[];
   live: boolean;
   requests: boolean;
-  discover: boolean;
   downloads: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -723,10 +709,7 @@ function BottomBar({
         type="button"
         aria-expanded={open}
         aria-current={
-          playlists ||
-          pathname.startsWith("/requests") ||
-          pathname === "/discover" ||
-          libraries.some((library) => library.id === currentId)
+          playlists || pathname.startsWith("/requests") || libraries.some((library) => library.id === currentId)
             ? "location"
             : undefined
         }
@@ -760,17 +743,6 @@ function BottomBar({
         trigger={trigger}
         className="library-picker"
       >
-        {discover && (
-          <Link
-            to="/discover"
-            aria-current={pathname === "/discover" ? "location" : undefined}
-            className={menuItemClass}
-            onClick={() => setOpen(false)}
-          >
-            <Icon name="discover" className="size-5" />
-            {t("discover")}
-          </Link>
-        )}
         {requests && (
           <Link
             to="/requests"
