@@ -49,9 +49,9 @@ export const topics: readonly Topic[] = [
         "Look beyond your libraries for movies and shows you can request when your profile has access.",
       ],
       [
-        "Discover",
+        "Suggestions on Home",
         "implemented",
-        "Browse recommendations across your libraries, find highly rated titles you haven’t seen, and see what’s coming soon.",
+        "Find movies and shows like ones you’ve finished and see when the next episode of a show you follow airs.",
       ],
       ["Continue Watching and Next up", "implemented", "Resume where you left off or go straight to the next episode."],
       [
@@ -365,6 +365,11 @@ export const topics: readonly Topic[] = [
         "Radarr and Sonarr",
         "implemented",
         "Connect Radarr for movies and Sonarr for shows. Choose which libraries accept requests.",
+      ],
+      [
+        "Browse Requests",
+        "implemented",
+        "Browse trending titles and upcoming movies outside your libraries. Choose See all to open a longer list.",
       ],
       [
         "Title requests",
