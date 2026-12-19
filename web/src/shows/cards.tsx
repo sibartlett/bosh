@@ -82,8 +82,8 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
 }
 
 /**
- * An episode on Coming soon: its show's backdrop (it has no still yet), the
- * show, the code and title, and when it airs, "Airs Friday". It opens its
+ * An episode on Coming soon: its still, else its show's backdrop (the poster
+ * only where there's none), the show, the code and title, and when it airs, "Airs Friday". It opens its
  * season at the episode; nothing plays until it's here.
  */
 export function ComingCard({ episode }: { episode: Coming }) {

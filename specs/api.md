@@ -439,8 +439,9 @@ new row needs no client change beyond drawing its type:
   From RQ9 (built in RQ10), two row types more: `because_you_watched`,
   whose `title` names the work it's from (also given as `from`, the
   work's id) and whose items are works' cards; and `coming_soon`, whose
-  `episodes` are each an `id` (the episode's), its show's card (`show`),
-  `season`, `number`, `title` and `airs` (the date, by the server's
+  `episodes` are each an `id` (the episode's), its show's card (`show`,
+  with its backdrop), its `still` where it has one, `season`, `number`,
+  `title` and `airs` (the date, by the server's
   time zone), its items empty. Neither has a whole list, and neither
   ever holds a title that isn't here.
 - `GET /api/v1/libraries/{id}/home` returns the rows for one library.

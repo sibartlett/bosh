@@ -65,9 +65,10 @@ impl Handler for Fetch {
                     job.summary("TMDB's lists couldn't be fetched");
                 }
                 Ok(Some(Fetched::Lists(lists))) => {
-                    let posters = keep_posters(&self.catalog, &self.blobs, &self.http, &lists).await;
+                    let posters = keep_posters(&self.catalog, &self.blobs, &self.http, &lists, &job).await;
                     job.done(1);
-                    job.summary(format!("Fetched TMDB's lists and kept {posters} posters"));
+                    let s = if posters == 1 { "" } else { "s" };
+                    job.summary(format!("Fetched TMDB's lists, {posters} of their poster{s} kept"));
                 }
                 Ok(Some(Fetched::NoTmdb) | None) => job.nothing_to_do(),
                 Err(err) => return Err(JobError::retry(err.to_string())),
@@ -89,17 +90,27 @@ pub async fn keep_when_due(catalog: &Catalog, connections: &Connections) -> Resu
     Ok(Some(fetched))
 }
 
-/// Keeps the posters of `lists`' titles, those not kept already: how many
-/// are kept now. One that can't be fetched is fetched when it's first
-/// shown, as any title's that isn't here.
-async fn keep_posters(catalog: &Catalog, blobs: &Blobs, http: &OutsideClient, lists: &TmdbLists) -> usize {
+/// Keeps the posters of `lists`' titles, fetching those not kept already,
+/// until the job is asked to stop: how many of them are kept. One that
+/// can't be fetched is fetched when it's first shown, as any title's that
+/// isn't here.
+async fn keep_posters(catalog: &Catalog, blobs: &Blobs, http: &OutsideClient, lists: &TmdbLists, job: &JobCx) -> usize {
     let mut kept = 0;
     for some in with_posters(lists).chunks(POSTERS_AT_ONCE) {
+        if job.should_stop() {
+            break;
+        }
         let fetched = futures_util::future::join_all(
             some.iter().map(|(kind, tmdb)| crate::not_here::poster(catalog, blobs, http, kind, tmdb)),
         )
         .await;
-        kept += fetched.iter().filter(|poster| matches!(poster, Ok(Some(_)))).count();
+        for ((kind, tmdb), poster) in some.iter().zip(fetched) {
+            match poster {
+                Ok(Some(_)) => kept += 1,
+                Ok(None) => {}
+                Err(err) => tracing::warn!("the poster of TMDB {kind} {tmdb} couldn't be kept: {err}"),
+            }
+        }
     }
     kept
 }
