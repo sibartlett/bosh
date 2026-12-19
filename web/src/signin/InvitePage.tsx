@@ -189,6 +189,8 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+  const options = useQuery(signInOptionsQuery);
+  const ways = useQuery(waysQuery);
   if (unusable(preview.error)) return <Unusable error={preview.error} />;
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
   if (preview.error) {
@@ -211,7 +213,9 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
       </Door>
     );
   }
-  if (!preview.data) {
+  // How people join (password sign-in off: through the provider alone, on sign-in's card) is known first:
+  // answered once, as reading it again (on an error) mustn't take the invitation away.
+  if (!preview.data || !options.isFetched || !ways.isFetched) {
     return (
       <Door screen="invite-loading">
         <PageTitle />
@@ -318,9 +322,9 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         : undefined;
   const by = preview.made_by;
   // With another way in on offer, the lede leaves choosing a password to the form.
-  const only = oidc || (login && !options.isPending) || passwordOff;
+  const only = oidc || login || passwordOff;
   const lede = only ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
-  const tailscale = login && !passwordOff && !options.isPending && (
+  const tailscale = login && !passwordOff && (
     <TailscaleButton
       label={t("tailscale.joinAs", { login })}
       onClick={() => {
@@ -330,9 +334,9 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
     />
   );
   return (
-    <Door screen={joining ? "invite-tailscale" : "invite"}>
+    <Door screen={joining ? "invite-tailscale" : "invite"} art={passwordOff ? null : undefined}>
       <PageTitle />
-      <Panel>
+      <Panel card={passwordOff}>
         <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
         <Lede>
           {joining ? (
@@ -357,7 +361,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
-        {!passwordOff && !options.isPending && (
+        {!passwordOff && (
           <form
             ref={form}
             onSubmit={submit}

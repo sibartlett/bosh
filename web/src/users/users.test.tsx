@@ -38,6 +38,7 @@ const account = (id: string, name: string, profiles: unknown[], more: Record<str
   password: true,
   password_change_needed: false,
   two_step: false,
+  two_step_required: false,
   created: "2026-10-02T09:12:00Z",
   last_seen: "2026-11-20T20:40:00Z",
   profiles,
@@ -997,15 +998,16 @@ const signInSettings = (more: Record<string, unknown> = {}) => ({
   with_password: 3,
   with_second_step: 1,
   without_second_step: [
-    { id: SIMON_A, name: "simon" },
-    { id: PRIYA_A, name: "priya.n" },
+    { id: SIMON_A, name: "Simon" },
+    { id: PRIYA_A, name: "Priya" },
   ],
   password_only: [],
   ...more,
 });
 
 test("Settings → Users → Sign-in: requiring two-step names who it signs out; not before your own is on", async () => {
-  let now = signInSettings({ without_second_step: [{ id: PRIYA_A, name: "priya.n" }], with_second_step: 2 });
+  // Named by their main profiles, as the household knows them.
+  let now = signInSettings({ without_second_step: [{ id: PRIYA_A, name: "Priya" }], with_second_step: 2 });
   const sent = signedIn(
     {
       "GET /api/v1/sign-in/settings": () => ({ status: 200, body: now }),
@@ -1023,7 +1025,7 @@ test("Settings → Users → Sign-in: requiring two-step names who it signs out;
   const toggle = screen.getByRole("switch", { name: "Require it of everyone" });
   await user.click(toggle);
   const dialog = await screen.findByRole("dialog", { name: "Require two-step sign-in?" });
-  expect(within(dialog).getByText(/priya\.n has no second step, so is signed out everywhere now/)).toBeTruthy();
+  expect(within(dialog).getByText(/Priya has no second step, so is signed out everywhere now/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Require it" }));
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   expect(sentTo(sent, "PATCH /api/v1/sign-in/settings")[0]?.body).toEqual({ two_step_required: true });
@@ -1039,22 +1041,27 @@ test("Settings → Users → Sign-in: requiring two-step names who it signs out;
 test("an account's two-step, turned off by an administrator for someone who lost their phone", async () => {
   let on = true;
   const sent = signedIn({
-    [`GET /api/v1/accounts/${JORDAN_A}`]: () => ({ status: 200, body: { ...jordanA, two_step: on } }),
+    // Required of everyone, as its account says.
+    [`GET /api/v1/accounts/${JORDAN_A}`]: () => ({
+      status: 200,
+      body: { ...jordanA, two_step: on, two_step_required: true },
+    }),
     [`POST /api/v1/accounts/${JORDAN_A}/two-step/off`]: () => {
       on = false;
       return { status: 204 };
     },
-    "GET /api/v1/sign-in/settings": () => ({ status: 200, body: signInSettings() }),
   });
   start(`/settings/users/a/${JORDAN_A}`);
   expect(await screen.findByText("On, with an authenticator app")).toBeTruthy();
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Turn off Jordan's two-step sign-in" }));
   const dialog = await screen.findByRole("dialog", { name: "Turn off Jordan's two-step sign-in?" });
-  expect(within(dialog).getByText(/is signed out everywhere/)).toBeTruthy();
+  expect(within(dialog).getByText(/is signed out everywhere, and sets it up again at the next sign-in/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
   await waitFor(() => expect(sentTo(sent, `POST /api/v1/accounts/${JORDAN_A}/two-step/off`)).toHaveLength(1));
-  expect(await screen.findByText("Off")).toBeTruthy();
+  expect(await screen.findByText("Off: sets it up at the next sign-in")).toBeTruthy();
+  // The account's answer says it's required: the server's settings aren't read.
+  expect(sentTo(sent, "GET /api/v1/sign-in/settings")).toHaveLength(0);
 });
 
 test("See who doesn't: the accounts list, cut to those with no second step", async () => {

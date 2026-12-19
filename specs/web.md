@@ -702,7 +702,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     it was going once the code is taken
     ([accounts.md](accounts.md#two-step-sign-in)).
   - **Required, at the next sign-in**: an account without a second step,
-    on a server that requires one, sets the app up before anything else:
+    on a server that requires one, sets the app up before anything else,
+    on the sign-in page's card, as the code step is:
     its QR code (drawn in the page) and key, its first code, then ten
     recovery codes with Copy and Print (Print shows only the codes; no
     file is saved). Sign out is the only other way. An administrator
@@ -729,7 +730,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   tailnet and choose a name and password (Tailscale is never an
   account's only way in), then land in the new main profile. An identity already linked to another
   account is refused, and the invitation still works. With password
-  sign-in off, the provider is the only way to join.
+  sign-in off, the provider is the only way to join, on the sign-in
+  page's card.
 - **Quick Connect approval** is a page of its own, Account → Quick
   Connect, reached from Account or by its address (`/quick-connect/<code>`,
   which signing in first keeps) with the code filled in: a warning never
@@ -1876,7 +1878,9 @@ Under the profile's picture → Account:
   apps sign in (Quick Connect, an app password) and can set one.
   Two-step sign-in shows when the app was set up and the recovery codes
   left, warns when two or fewer are, and says when the app stopped;
-  turning it on shows the app's QR code and key, then the recovery codes;
+  turning it on shows the app's QR code and key (its secret asked for
+  once as the screen opens, never again by reading answers again, so the
+  code scanned keeps working), then the recovery codes;
   moving to another app, new recovery codes and turning it off each ask
   for the password and a code first. With two-step on, changing the
   password asks for a code too; with password sign-in off, a line says

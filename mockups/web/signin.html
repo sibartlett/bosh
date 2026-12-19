@@ -2996,6 +2996,15 @@
         screen.classList.toggle("steps-page", route.page === "setup" || route.page === "restore");
         screen.innerHTML = screens[route.page](route);
         screen.firstElementChild.classList.add("enter");
+        // The second step and setting it up, and an invitation that joins through the provider alone, sit on
+        // sign-in's card over the night, so the way in reads as one.
+        if (route.page === "two-step" || (route.page === "invite" && !route.step && !mock.pw)) {
+          screen.firstElementChild.classList.add("signin");
+          screen.insertAdjacentHTML(
+            "afterbegin",
+            '<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div>',
+          );
+        }
         const titles = {
           signin: "Sign in",
           setup: "Setup",

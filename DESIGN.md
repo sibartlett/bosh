@@ -3941,13 +3941,22 @@ Whoever can set the account's password can do it.
 whole page, the provider's button primary, with no `or` and no form.
 On the home network the aside offers **Sign in with the owner's
 password**, which brings the form back under the `or`
-(`#signin/owner`). An invitation offers only the provider's button, as the panel's primary
+(`#signin/owner`). An invitation (`#invite` with `?pw=off`) offers only the provider's button, as the panel's primary
 action, with no name and password and no Tailscale join (which chooses a
-password); "Choose a password instead" goes too. Account → Sign-in's
+password); "Choose a password instead" goes too. It sits on sign-in's
+card over the night, as signing in does, since the provider's button is
+the same way in. Account → Sign-in's
 Password section says password
 sign-in is off ("…except yours on the home network" for the owner) and
 that the password is kept. Confirming for administration offers the
 provider and passkeys; the owner's password still confirms.
+
+**On sign-in's card**: every `#two-step` screen (the code, after a
+recovery code, the offer, setting it up, required or offered, and the
+recovery codes) is a card over the night, as the sign-in page is, so
+the password, the code and setting it up read as one way in, not a
+step out to setup's light layout. The sidebar's place is empty but for
+the logo, in white, and there's no Light or dark.
 
 **Required, at the next sign-in**: signed out with a notice,
 "This server now requires two-step sign-in, so you were signed out. Sign

@@ -1034,7 +1034,10 @@ How it's built:
   A restart means signing in again, and so does anything that ends the
   account's sessions (a password set, signing out everywhere, disabling)
   or its two-step. A ticket is claimed while its code is checked, so two
-  requests with it use one code at most. The wrong-code limit is the
+  requests with it use one code at most. The code is used up in the same
+  write as the session, after checking the sign-in can still start, so
+  nothing that stops it (a password set, its sessions or two-step ended)
+  leaves a recovery code spent. The wrong-code limit is the
   account's, whichever sign-in the codes come to; an app's code used
   already isn't counted as wrong.
 - **What a waiting sign-in keeps**: where a provider's sign-in was going

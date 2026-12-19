@@ -54,6 +54,7 @@ const account = (id: string, name: string, profiles: unknown[], more: Record<str
   password: true,
   password_change_needed: false,
   two_step: false,
+  two_step_required: false,
   created: "2026-10-02T09:12:00Z",
   last_seen: "2026-11-20T20:40:00Z",
   profiles,
@@ -1060,7 +1061,7 @@ const signInSettings = (more: Record<string, unknown> = {}) => ({
   provider_on: true,
   with_password: 2,
   with_second_step: 1,
-  without_second_step: [{ id: "a2", name: "jordan" }],
+  without_second_step: [{ id: "a2", name: "Jordan" }],
   password_only: [],
   ...more,
 });
@@ -1070,13 +1071,13 @@ test("Settings → Users → Sign-in: password sign-in stays on while someone ha
     "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: provider() } }),
     "GET /api/v1/sign-in/settings": () => ({
       status: 200,
-      body: signInSettings({ password_only: [{ id: "a2", name: "jordan" }] }),
+      body: signInSettings({ password_only: [{ id: "a2", name: "Jordan" }] }),
     }),
   });
   start("/settings/users/sign-in");
   const toggle = await screen.findByRole("switch", { name: "Sign in with a password" });
   expect((toggle as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("link", { name: "jordan" }).getAttribute("href")).toBe("/settings/users/a/a2");
+  expect(screen.getByRole("link", { name: "Jordan" }).getAttribute("href")).toBe("/settings/users/a/a2");
   expect(screen.getByText(/signs in only with a password, so it stays on until they link Authentik/)).toBeTruthy();
 });
 

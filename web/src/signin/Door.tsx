@@ -166,10 +166,29 @@ function Appearance() {
   );
 }
 
-/** A screen's panel: 28rem, or wider for wide forms; entering as it shows. */
-export function Panel(props: { children: ReactNode; width?: "narrow" | "wide" | "wider"; className?: string }) {
+/**
+ * A screen's panel: 28rem, or wider for wide forms; entering as it shows.
+ * `card`: sign-in's card, over the night a `Door` with `art` draws.
+ */
+export function Panel(props: {
+  children: ReactNode;
+  width?: "narrow" | "wide" | "wider";
+  card?: boolean;
+  className?: string;
+}) {
   const width = { narrow: "max-w-[28rem]", wide: "max-w-[34rem]", wider: "max-w-[38rem]" }[props.width ?? "narrow"];
-  return <div className={cx("door-enter w-full", width, props.className)}>{props.children}</div>;
+  return (
+    <div
+      className={cx(
+        "door-enter w-full",
+        width,
+        props.card && "justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg",
+        props.className,
+      )}
+    >
+      {props.children}
+    </div>
+  );
 }
 
 /** A screen's title, which focus moves to as the screen changes. */

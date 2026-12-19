@@ -34,6 +34,7 @@ const simonA = {
   home: true,
   password_change_needed: false,
   two_step: false,
+  two_step_required: false,
   created: "2026-10-02T09:12:00Z",
   profiles: [profile(SIMON, ACCOUNT, "Simon", { role: "owner", main: true }), profile(KIDS, ACCOUNT, "Kids")],
 };

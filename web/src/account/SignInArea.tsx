@@ -20,12 +20,12 @@ import { TailscalePart } from "./TailscalePart";
 import { TwoStepSection } from "../twoStep/AccountSection";
 import { CodeField } from "../twoStep/CodeField";
 import {
-  codeNowNeeded,
   codeProblem,
   lockedWords,
   ownTwoStepQuery,
   sendable,
   signInOptionsQuery,
+  useCodeNowNeeded,
   useLockedFor,
 } from "../twoStep/data";
 
@@ -212,6 +212,8 @@ function PasswordPart({ me }: { me: Me }) {
   const [code, setCode] = useState("");
   const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const rulesId = useId();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -233,7 +235,7 @@ function PasswordPart({ me }: { me: Me }) {
       void client.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (error, body) => {
-      codeNowNeeded(client, error);
+      codeNowNeeded(error);
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; a code, for its own; else the current one was wrong.
       const refused = error.fields.password;
@@ -290,6 +292,7 @@ function PasswordPart({ me }: { me: Me }) {
         />
         {second && (
           <CodeField
+            ref={codeField}
             label={stopped ? t("signin:twoStep.recoveryLabel") : t("signin:twoStep.appLabel")}
             hint={stopped ? undefined : t("twoStep.recoveryWorks")}
             value={code}

@@ -4,8 +4,8 @@
 // Continue, then the recovery codes. Required, the aside is Sign out, and
 // the server refuses everything else until it's done (`two_step_setup_needed`);
 // offered to an administrator once Bosh is on the internet, it's Not now.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
@@ -29,14 +29,27 @@ import {
 import { RecoveryCodes } from "./RecoveryCodes";
 import { NotNow } from "./SecondStep";
 
-/** A new secret for the app, asked for once as the screen (or dialog) opens, while two-step is off. */
-export const newAppQuery = {
-  queryKey: ["account", "two-step", "new-app"],
-  queryFn: () => call(api.POST("/api/v1/account/two-step/app", { body: {} })),
-  staleTime: Infinity,
-  gcTime: 0,
-  retry: false,
-};
+/**
+ * A new secret for the app, asked for once as the screen (or dialog)
+ * opens, while `asking`; `again` asks for another, the one shown having
+ * gone. Kept out of the query cache: everything there is read again at
+ * times (the event stream's reset, a page shown again, a language
+ * change), and each ask makes a new secret, so the code just scanned
+ * would stop working.
+ */
+export function useNewApp(asking = true) {
+  const ask = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/account/two-step/app", { body: {} })),
+  });
+  const asked = useRef(false);
+  const { mutate } = ask;
+  useEffect(() => {
+    if (!asking || asked.current) return;
+    asked.current = true;
+    mutate();
+  }, [asking, mutate]);
+  return { app: ask.data, error: ask.error, again: () => mutate() };
+}
 
 /**
  * The app's QR code, key and first code, then the codes: `kept` once
@@ -44,8 +57,7 @@ export const newAppQuery = {
  */
 export function SetUpApp(props: { offered?: boolean; aside: ReactNode; onKept: () => void }) {
   const { t } = useTranslation("signin");
-  const client = useQueryClient();
-  const app = useQuery(newAppQuery);
+  const app = useNewApp();
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes)
     return (
@@ -71,17 +83,17 @@ export function SetUpApp(props: { offered?: boolean; aside: ReactNode; onKept: (
       <Title>{t("twoStep.setUpTitle")}</Title>
       <Lede>{props.offered ? t("twoStep.setUpOffered") : t("twoStep.setUpRequired")}</Lede>
       {app.error ? (
-        <Problem className="mt-8" error={asError(app.error)} retry={() => void app.refetch()} />
-      ) : !app.data ? (
+        <Problem className="mt-8" error={asError(app.error)} retry={app.again} />
+      ) : !app.app ? (
         <Skeleton className="mt-8 h-44 w-full" />
       ) : (
         <AppForm
           className="mt-8"
-          app={app.data}
+          app={app.app}
           codeHint={t("twoStep.thenCodes")}
           submit={t("twoStep.continue")}
           onSet={(answer) => setCodes(answer.recovery_codes ?? [])}
-          onStartAgain={() => void client.resetQueries({ queryKey: newAppQuery.queryKey })}
+          onStartAgain={app.again}
         />
       )}
       <div className="mt-8 text-base">{props.aside}</div>
@@ -236,9 +248,9 @@ export function TwoStepSetUpPage({ me }: { me: Me }) {
     navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
   };
   return (
-    <Door screen="two-step-setup">
+    <Door art={null} screen="two-step-setup">
       <WindowTitle title={t("twoStep.setUpTitle")} />
-      <Panel width="wider">
+      <Panel card width="wider">
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         <SetUpApp

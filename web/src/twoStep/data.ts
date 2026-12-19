@@ -1,8 +1,8 @@
 // What two-step sign-in and how people sign in ask the server
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
-import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -87,13 +87,24 @@ export function codeProblem(error: unknown, recovery = false): string | undefine
 }
 
 /**
- * A code was needed and none was sent: two-step sign-in came on since
- * `me` was read (another tab, another browser). `me` is read again, so the
- * code field shows.
+ * For a form whose code field (`field`, there while `shown`) shows only
+ * with two-step on: a code was needed and none was sent, as two-step came
+ * on since `me` was read (another tab, another browser). `me` is read
+ * again, so the field shows, and focus moves to it once it's there.
  */
-export function codeNowNeeded(client: QueryClient, error: unknown): void {
-  if (error instanceof Failure && error.code === "wrong_code" && error.reason === "needed")
+export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, shown: boolean) {
+  const client = useQueryClient();
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (!shown || !waiting.current) return;
+    waiting.current = false;
+    field.current?.focus();
+  }, [shown, field]);
+  return (error: unknown) => {
+    if (!(error instanceof Failure && error.code === "wrong_code" && error.reason === "needed")) return;
     void client.invalidateQueries({ queryKey: ["me"] });
+    if (!shown) waiting.current = true;
+  };
 }
 
 /** Whether a refused answer means the password was wrong. */

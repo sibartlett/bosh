@@ -20,7 +20,7 @@ import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuer
 import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
-import { codeNowNeeded, codeProblem, sendable } from "../twoStep/data";
+import { codeProblem, sendable, useCodeNowNeeded } from "../twoStep/data";
 import {
   confirmAdministration,
   isAsking,
@@ -49,6 +49,7 @@ export function ConfirmAdmin() {
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();
   const codeField = useRef<HTMLInputElement>(null);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   /** What's wrong with the password: none given, or not the account's. */
   const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
   /** Each error said again in the alert, though the words are the same. */
@@ -202,7 +203,7 @@ export function ConfirmAdmin() {
         setFieldError(null);
         setThroughProvider(true);
       } else if (failure?.code === "wrong_code") {
-        codeNowNeeded(client, failure);
+        codeNowNeeded(failure);
         // The code alone was wrong: the password stays, and focus goes to the code.
         setCode("");
         setFieldError(null);

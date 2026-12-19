@@ -27,7 +27,7 @@ import {
   type TwoStep,
 } from "./data";
 import { RecoveryCodes } from "./RecoveryCodes";
-import { AppForm, newAppQuery } from "./SetUp";
+import { AppForm, useNewApp } from "./SetUp";
 
 /** What's being changed: turning it on, moving to another app, new recovery codes, or turning it off. */
 type Doing = "on" | "move" | "codes" | "off";
@@ -154,11 +154,10 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
   const [codes, setCodes] = useState<string[] | null>(null);
   const proving = doing !== "on" && app === null;
   const changed = () => {
-    // Exactly: a new app's secret, kept under it, isn't asked for again.
-    void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey, exact: true });
+    void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
     void client.invalidateQueries({ queryKey: meQuery.queryKey });
   };
-  const fresh = useQuery({ ...newAppQuery, enabled: doing === "on" });
+  const fresh = useNewApp(doing === "on");
   const held = useHeldOpen(false, () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined));
   const title =
     doing === "on"
@@ -187,7 +186,7 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
           else props.onDone(info.stopped ? t("twoStep.setUpAgainDone") : t("twoStep.moved"));
         }}
         onStartAgain={() => {
-          if (doing === "on") void client.resetQueries({ queryKey: newAppQuery.queryKey });
+          if (doing === "on") fresh.again();
           else setApp(null);
         }}
       />
@@ -230,11 +229,11 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
         appStage(app)
       ) : fresh.error ? (
         <>
-          <Problem error={asError(fresh.error)} retry={() => void fresh.refetch()} />
+          <Problem error={asError(fresh.error)} retry={fresh.again} />
           <div className="flex justify-end">{cancel}</div>
         </>
-      ) : fresh.data ? (
-        appStage(fresh.data)
+      ) : fresh.app ? (
+        appStage(fresh.app)
       ) : (
         <Skeleton className="h-44 w-full" />
       )}

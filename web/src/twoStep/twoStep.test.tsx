@@ -1,8 +1,8 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, start, type Handler } from "../testing";
+import { at, serve, start, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -226,15 +226,100 @@ test("required, at the next sign-in: the app, its first code, then the recovery 
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Keep these recovery codes" })).toBeNull());
 });
 
+test("required, at the next sign-in: on sign-in's card, and the app's secret isn't asked for again as everything is read again", async () => {
+  let made = 0;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: meWith({ two_step_setup_needed: true }) }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/account/two-step/app": () => {
+      made += 1;
+      return { status: 200, body: { ...newApp, secret: made === 1 ? newApp.secret : "KRSXG5CTMVRXEZLU" } };
+    },
+  });
+  // StrictMode runs the effect that asks twice on mount.
+  const { client } = start("/", { strict: true });
+  expect(await screen.findByRole("heading", { name: "Set up two-step sign-in" })).toBeTruthy();
+  const key = await screen.findByLabelText("Or type this key into the app");
+  expect(document.querySelector(".door-art")).toBeTruthy();
+  // The event stream's reset, a page shown again, a language change: every answer is asked for again.
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/me").length).toBeGreaterThan(1));
+  expect(sentTo(sent, "POST /api/v1/account/two-step/app")).toHaveLength(1);
+  expect(screen.getByLabelText("Or type this key into the app")).toBe(key);
+  expect(key.textContent).toBe("JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP");
+});
+
+test("a code that comes to be needed mid-change takes focus once its field shows", async () => {
+  let on = false;
+  accountServer(
+    {},
+    {
+      // Read again a while after the refusal, as a real server's answer comes.
+      "GET /api/v1/me": async () => {
+        if (on) await new Promise((done) => setTimeout(done, 200));
+        return { status: 200, body: meWith({ second_step: on }) };
+      },
+      // Two-step came on in another tab.
+      "POST /api/v1/account/password": () => {
+        on = true;
+        return {
+          status: 422,
+          body: { code: "wrong_code", message: "Enter the code.", details: { reason: "needed", ways: ["totp"] } },
+        };
+      },
+    },
+  );
+  start("/account/sign-in");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Current password"), "a long password");
+  await user.type(screen.getByLabelText("New password"), "another long password");
+  expect(screen.queryByLabelText("Code from your app")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Change password" }));
+  const code = await screen.findByLabelText("Code from your app");
+  await waitFor(() => expect(document.activeElement).toBe(code));
+});
+
+test("an invitation with password sign-in off: the provider alone, on sign-in's card", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => signedOut,
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
+    "GET /api/v1/auth/sign-in-options": () => options({ password: false }),
+    "GET /api/v1/auth/sso": () => ({
+      status: 200,
+      body: {
+        ways: [{ kind: "oidc", provider: "oidc", name: "Authentik", here: true, address: "https://bosh.example" }],
+      },
+    }),
+    "GET /api/v1/auth/invitations/ABCD-EFGH-JKLM-NPQR": () => ({
+      status: 200,
+      body: { expires: "2026-12-01T12:00:00Z", made_by: "Simon", server: null },
+    }),
+  });
+  start("/invite/ABCD-EFGH-JKLM-NPQR");
+  expect(await screen.findByRole("button", { name: "Continue with Authentik" })).toBeTruthy();
+  expect(document.querySelector(".door-art")).toBeTruthy();
+  expect(screen.queryByLabelText("Sign-in name")).toBeNull();
+});
+
 /** Signed in as `who`, on Account's pages. */
-function accountServer(two: Record<string, unknown>, more: Record<string, Handler> = {}, who = meWith()) {
+function accountServer(two: Record<string, unknown>, more: Record<string, Route> = {}, who = meWith()) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/account": () => ({
       status: 200,
-      body: { id: ACCOUNT, name: "simon", home: true, password: true, two_step: false, profiles: [] },
+      body: {
+        id: ACCOUNT,
+        name: "simon",
+        home: true,
+        password: true,
+        two_step: false,
+        two_step_required: false,
+        profiles: [],
+      },
     }),
     "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
     "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),

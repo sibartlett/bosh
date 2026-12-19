@@ -5,7 +5,7 @@
 // limits editor's three tabs (Sees, Can do, Profile, where the role, PIN
 // and deleting are); one without limits is a single page.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router";
 import { andList } from "../format";
@@ -22,7 +22,7 @@ import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 import { meQuery } from "../signin/session";
 import { CodeField } from "../twoStep/CodeField";
-import { codeNowNeeded, codeProblem, lockedWords, sendable, useLockedFor } from "../twoStep/data";
+import { codeProblem, lockedWords, sendable, useCodeNowNeeded, useLockedFor } from "../twoStep/data";
 
 export function ProfilePage({
   me,
@@ -281,6 +281,8 @@ function HandOver({ profile }: { profile: Profile }) {
   const second = useQuery({ ...meQuery, enabled: false }).data?.account.second_step ?? false;
   const [code, setCode] = useState("");
   const [codeNeeded, setCodeNeeded] = useState(false);
+  const codeField = useRef<HTMLInputElement>(null);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const hand = useMutation({
     mutationFn: () =>
       call(
@@ -290,7 +292,7 @@ function HandOver({ profile }: { profile: Profile }) {
         }),
       ),
     onError: (error) => {
-      codeNowNeeded(client, error);
+      codeNowNeeded(error);
       if (error instanceof Failure && error.code === "wrong_code") setCode("");
     },
     onSuccess: () => {
@@ -350,6 +352,7 @@ function HandOver({ profile }: { profile: Profile }) {
             />
             {second && (
               <CodeField
+                ref={codeField}
                 label={t("signin:twoStep.appLabel")}
                 hint={t("hand.recoveryWorks")}
                 value={code}

@@ -351,8 +351,7 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
   const say = useSay();
   const { account } = props;
   const name = nameOf(account);
-  const settings = useQuery({ ...signInSettingsQuery, enabled: props.manage });
-  const required = settings.data?.two_step_required ?? false;
+  const required = account.two_step_required;
   const [asking, setAsking] = useState(false);
   const off = useMutation({
     mutationFn: () => call(api.POST("/api/v1/accounts/{id}/two-step/off", { params: { path: { id: account.id } } })),

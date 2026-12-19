@@ -226,7 +226,6 @@ export function SignInPage() {
   // Until the first account is made, there's no one to sign in as.
   if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
 
-  const card = "justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg";
   const backToPassword = () => {
     signIn.reset();
     tailscale.reset();
@@ -236,7 +235,7 @@ export function SignInPage() {
     return (
       <Door art={null} screen={screen.kind}>
         <WindowTitle title={t("pageTitle", { server: server.data?.name || "Bosh" })} />
-        <Panel className={card} width={screen.kind === "setup" ? "wider" : undefined}>
+        <Panel card width={screen.kind === "setup" ? "wider" : undefined}>
           {screen.kind === "second" && (
             <SecondStep
               asked={screen.asked}
@@ -351,7 +350,7 @@ export function SignInPage() {
   return (
     <Door art={null}>
       <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
-      <Panel className="justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg">
+      <Panel card>
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
         {/* Tailscale's answer leads, above the ways in: there from when it's offered, so what fills it is heard. */}
         {offered && (
