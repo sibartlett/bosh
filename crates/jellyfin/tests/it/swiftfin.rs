@@ -2368,6 +2368,7 @@ async fn pictures_come_at_the_size_asked_for() {
     let untagged = s.send(Method::GET, &format!("/Items/{id}/Images/Primary"), None, None).await;
     assert_eq!(untagged.headers()["cache-control"], "private, no-cache");
     assert!(untagged.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
+    assert_eq!(untagged.headers()["x-robots-tag"], "noindex, nofollow");
 
     // jellyfin-web's: large enough to cover the box.
     let uri = format!("/Items/{id}/Images/Primary?fillHeight=396&fillWidth=264&quality=96&tag={tag}");

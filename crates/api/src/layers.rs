@@ -18,11 +18,13 @@ use tracing::Instrument;
 use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT, language};
 
-pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
+pub(crate) const HEADERS: [(HeaderName, &str); 5] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (header::X_FRAME_OPTIONS, "DENY"),
     (header::REFERRER_POLICY, "same-origin"),
     (HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+    // Kept out of search engines (web.md#shape).
+    (HeaderName::from_static("x-robots-tag"), "noindex, nofollow"),
 ];
 
 pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {

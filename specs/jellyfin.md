@@ -94,7 +94,8 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   ([remote.md](remote.md)): apps need nothing but the address.
 - Answers are never pages: they carry `Content-Security-Policy:
   default-src 'none'; frame-ancestors 'none'; sandbox`,
-  `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+  `X-Robots-Tag: noindex, nofollow`.
 
 ## Signing in
 

@@ -100,6 +100,7 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
         ("x-frame-options", "DENY"),
         ("referrer-policy", "same-origin"),
         ("cross-origin-opener-policy", "same-origin"),
+        ("x-robots-tag", "noindex, nofollow"),
         ("cache-control", "no-store"),
     ] {
         assert_eq!(headers.get(name).unwrap(), value, "{name}");
@@ -163,6 +164,10 @@ async fn what_isnt_there_answers_in_the_error_shape() {
     let outside = get(&api, "/no-such-file.js").await;
     assert_eq!(outside.status(), StatusCode::NOT_FOUND);
     assert_eq!(outside.headers().get("x-frame-options").unwrap(), "DENY", "headers go on every answer");
+    assert_eq!(outside.headers().get("x-robots-tag").unwrap(), "noindex, nofollow");
+    let robots = get(&api, "/robots.txt").await;
+    assert_eq!(robots.status(), StatusCode::OK, "the server's own, built client or not");
+    assert_eq!(robots.headers().get("x-robots-tag").unwrap(), "noindex, nofollow");
 }
 
 #[tokio::test]
