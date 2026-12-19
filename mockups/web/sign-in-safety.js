@@ -101,8 +101,10 @@
   };
   const QR = `<span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>`;
   // A one-time code field (DESIGN.md#a-one-time-code-field).
-  const codeField = (id, label, hint = "") =>
-    `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="sx-code mono" maxlength="9" placeholder="000 000" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters"${hint ? ` aria-describedby="${id}-hint"` : ""}>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+  // A field that takes only the app's code is numeric and formatted as typed; one that takes a
+  // recovery code too is left as typed, so a recovery code's letters and dash go in whole.
+  const codeField = (id, label, hint = "", digits = false) =>
+    `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="sx-code${digits ? " sx-digits" : ""} mono" ${digits ? 'inputmode="numeric" maxlength="7"' : 'maxlength="9" autocapitalize="characters"'} placeholder="000 000" autocomplete="one-time-code" spellcheck="false"${hint ? ` aria-describedby="${id}-hint"` : ""}>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
 
   /* ---------- Asking it's you, before a change to sign-in ---------- */
 
@@ -146,7 +148,7 @@
       if (code && !code.value.trim())
         return fieldError(
           code,
-          code.classList.contains("otp") ? "Type the 6 digits the app shows." : "Enter a recovery code.",
+          code.classList.contains("sx-code") ? "Type the 6 digits the app shows." : "Enter a recovery code.",
         );
       finish();
     };
@@ -288,7 +290,7 @@
         <div class="ts-pair">${QR}
           <div class="field"><label for="ts-key">Key</label><div class="copy-row"><input id="ts-key" class="mono" readonly value="JBSW Y3DP EHPK 3PXP"><button type="button" class="btn secondary" data-copy-key>${svg("copy")}Copy</button></div><p class="hint copy-said" id="ts-key-said" role="status"></p><a class="sx-open-app" href="otpauth://totp/Bosh:simon?secret=JBSWY3DPEHPK3PXP&amp;issuer=Bosh">Open in your authenticator app</a></div></div>
         ${steps ? '<div class="field"><label for="ts-pw">Your password</label><input id="ts-pw" type="password" autocomplete="current-password"></div>' : ""}
-        ${codeField("ts-code", "The code your app shows", how === "move" ? "Your old app's codes stop working once this one's checked." : "")}
+        ${codeField("ts-code", "The code your app shows", how === "move" ? "Your old app's codes stop working once this one's checked." : "", true)}
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Check the code</button></div></form>`,
       false,
     );
@@ -303,7 +305,7 @@
       const pw = D.querySelector("#ts-pw"),
         c = D.querySelector("#ts-code");
       if (pw && !pw.value) return fieldError(pw, "Enter your password.");
-      if (!/^\d{6}$/.test(c.value.replace(/\s/g, ""))) return fieldError(c, "Type the 6 digits your app shows now.");
+      if (!/^\d{6}$/.test(c.value.replace(/[\s-]/g, ""))) return fieldError(c, "Type the 6 digits your app shows now.");
       myAccount().twoStep = true;
       K.app = "on";
       if (how === "on") return recoveryCodes(true);
@@ -549,7 +551,7 @@
       : "";
     if (myAccount().twoStep)
       return A.say(
-        `Saved. Bosh is on the internet at ${K.pkName}.${others.length ? " Other administrators are asked to turn on two-step sign-in." : ""}`,
+        `Saved. Bosh is on the internet at ${K.awayName}.${others.length ? " Other administrators are asked to turn on two-step sign-in." : ""}`,
       );
     A.openDialog(
       `<span class="confirm-chip sx-chip">${svg("shield")}</span><h2 id="adm-dialog-title">Turn on two-step sign-in?</h2>
@@ -591,6 +593,7 @@
 
   window.boshSafety = {
     K,
+    secondStep,
     twoStepSection,
     passkeysSection,
     passwordNote,
@@ -622,22 +625,31 @@
       const turned = withPassword().filter((a) => !a.twoStep && stepsOf(a).passkeys);
       return A.askFirst({
         title: "Require two-step sign-in?",
-        body: out.length
-          ? `<p>${list(out.map(who))} ${out.length === 1 ? "has" : "have"} no second step, so ${out.length === 1 ? "is" : "are"} signed out everywhere now, Jellyfin apps too, and ${out.length === 1 ? "sets one" : "each set one"} up at the next sign-in.</p>`
-          : "<p>Everyone with a password has a second step, so nobody is signed out.</p>",
+        body: `${
+          out.length
+            ? `<p>${list(out.map(who))} ${out.length === 1 ? "has" : "have"} no second step, so ${out.length === 1 ? "is" : "are"} signed out everywhere now, Jellyfin apps too, and ${out.length === 1 ? "sets one" : "each set one"} up at the next sign-in.</p>`
+            : "<p>Everyone with a password has a second step, so nobody is signed out.</p>"
+        }${
+          turned.length
+            ? `<p>${list(turned.map(who))} ${turned.length === 1 ? "has" : "have"} passkeys, so two-step turns on with those, and ${turned.length === 1 ? "gets" : "each get"} ten recovery codes at the next sign-in.</p>`
+            : ""
+        }`,
         confirm: "Require it",
         danger: false,
         onConfirm: () => {
           U().twoStepAll = true;
+          let mine = false;
           turned.forEach((a) => {
             a.twoStep = true;
-            if (a.id === myAccount().id) K.app = "off";
+            if (a.id === myAccount().id) ((K.app = "off"), (mine = true));
             else K.others[a.id] = { ...K.others[a.id], app: "off" };
           });
           U().flash = out.length
             ? `Required. ${list(out.map(who))} ${out.length === 1 ? "sets it up" : "set it up"} at the next sign-in.`
             : "Required.";
           rerender("h1");
+          // Yours turned on with your passkeys: your recovery codes come now.
+          if (mine) setTimeout(() => recoveryCodes(true));
         },
       });
     }
@@ -669,6 +681,8 @@
       const save = () => {
         K.pkName = to;
         K.pkMade = 0;
+        // Everyone's passkeys made at the old name stop working; each adds theirs again.
+        Object.values(K.others).forEach((o) => (o.passkeys = 0));
         rerender(`[name=sx-pk-name][value="${to}"]`);
         savedMark("saved-sx-pk");
         A.say("Saved.");
@@ -683,14 +697,30 @@
     }
   });
   document.addEventListener("input", (e) => {
-    // A code is formatted as it's typed (a space after the third digit); a recovery code is left as typed.
-    if (!e.target.classList?.contains("sx-code") || /[^\d\s]/.test(e.target.value)) return;
+    // An app-only code is formatted as it's typed (a space after the third digit; a pasted dash goes).
+    if (!e.target.classList?.contains("sx-digits")) return;
     const d = e.target.value.replace(/\D/g, "").slice(0, 6);
     e.target.value = d.length > 3 ? `${d.slice(0, 3)} ${d.slice(3)}` : d;
   });
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[aria-disabled=true]")) return;
+    // Changing the password: a passkey in place of the code, after the current password.
+    const pk = t.closest("#pw-form [data-ask-passkey]");
+    if (pk) {
+      const f = pk.closest("form"),
+        now = f.querySelector("#pw-now");
+      if (!now.value) return fieldError(now, "Enter your current password.");
+      busy(pk, "Waiting for your passkey…");
+      return setTimeout(() => {
+        if (!f.isConnected) return;
+        f.dataset.passkey = "1";
+        pk.outerHTML = `<p class="sx-pk-done">${svg("check")}Passkey checked.</p>`;
+        A.say("Passkey checked.");
+        f.querySelector("#pw-code")?.closest(".field")?.remove();
+        f.querySelector(".sx-or")?.remove();
+      }, 1200);
+    }
     if (t.closest("[data-2s-on]")) return turnOn();
     if (t.closest("[data-2s-codes]")) return recoveryCodes(false);
     if (t.closest("[data-2s-move]"))
@@ -848,7 +878,7 @@
     group.querySelector("#mock-sx-away").checked = true;
     setTimeout(offer, 300);
   });
-  // Settings → Users' "No two-step" filter, reached from "See who doesn't".
+  // Settings → Users' "No second step" filter, reached from "See who doesn't".
   renderHooks.push(() => {
     group.querySelector("#mock-sx-req").checked = required();
     group.querySelector("#mock-sx-pw").checked = K.passwords;

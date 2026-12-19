@@ -138,3 +138,15 @@ html.tv .sx-print {
     inset: 0 auto auto 0;
   }
 }
+
+.sx-pk-done {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.sx-pk-done svg {
+  width: 18px;
+  height: 18px;
+  color: var(--color-primary-strong);
+}

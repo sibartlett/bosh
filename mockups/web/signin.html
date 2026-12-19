@@ -2754,7 +2754,7 @@
     <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="sam"></div><p class="hint" id="new-name-hint">You sign in with Authentik. This name is for apps, with an app password.</p></div>
     <div class="actions"><button class="button" id="account-button">Create account</button></div>
    </form>
-   <a class="back-link" href="#invite">${icon("back")}Use a password instead</a></div>`;
+   ${mock.pw ? `<a class="back-link" href="#invite">${icon("back")}Use a password instead</a>` : ""}</div>`;
           // Joining with Tailscale: it says who the device's person is, and a password is still chosen, as
           // Tailscale is never an account's only way in.
           if (r.step === "ts")

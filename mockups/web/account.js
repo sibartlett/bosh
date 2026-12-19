@@ -427,7 +427,7 @@
           <div class="field"><label for="pw-now">Current password</label><div class="control"><input id="pw-now" type="password" class="has-toggle" autocomplete="current-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-now">Show</button></div></div>
           <div class="field"><label for="pw-new">New password</label><div class="control"><input id="pw-new" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="pw-rules"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-new">Show</button></div>
             <ul class="rules" id="pw-rules" aria-label="Password rules"><li>${svg("minus")}At least 8 characters</li><li>${svg("minus")}Not your sign-in name</li><li>${svg("minus")}Not a common password</li></ul></div>
-          ${a.twoStep && X.K.app === "on" ? `<div class="field"><label for="pw-code">Code from your authenticator app</label><input id="pw-code" class="sx-code mono" autocomplete="one-time-code" maxlength="9" placeholder="000 000" spellcheck="false" autocapitalize="characters" aria-describedby="pw-code-hint"><p class="hint" id="pw-code-hint">A recovery code works too.</p></div>` : a.twoStep ? `<div class="field"><label for="pw-code">Recovery code</label><input id="pw-code" class="mono" autocomplete="off" aria-describedby="pw-code-hint">${X.K.app === "stopped" ? '<p class="hint" id="pw-code-hint">Your app\'s codes have stopped, so a recovery code stands in.</p>' : '<p class="hint" id="pw-code-hint">Or confirm with a passkey when you change it.</p>'}</div>` : ""}
+          ${X.secondStep("pw")}
           <label class="check-row"><input type="checkbox" id="pw-out" checked aria-describedby="pw-out-hint"><span><strong>Sign out everywhere else</strong><small id="pw-out-hint">If someone else might know your old password, sign them out: other browsers, apps and app passwords. This browser stays signed in.</small></span></label>
           ${tools.length ? `<div class="notice trouble pw-tools">${svg("chip")}<div><p><strong>Tool tokens stay signed in either way</strong>, so the tools holding them keep working:</p><ul>${tools.map((t) => `<li>${esc(t.name)}, made ${A.when(t.first)}, last used ${A.when(t.last)}</li>`).join("")}</ul><p>End one you don't recognize in <a href="#account/apps">Apps and devices</a>.</p></div></div>` : ""}
           <div class="pw-said" id="pw-said" role="status"></div>
@@ -861,6 +861,14 @@
     };
     if (!now.value) err(now, "Enter your current password.");
     if (nu.value.length < 8) err(nu, "Use at least 8 characters.");
+    const code = f.querySelector("#pw-code");
+    if (code && !f.dataset.passkey && !code.value.trim())
+      err(
+        code,
+        code.classList.contains("sx-code")
+          ? "Type the 6 digits the app shows, or a recovery code."
+          : "Enter a recovery code, or use a passkey.",
+      );
     const first = f.querySelector("[aria-invalid]");
     if (first) {
       first.focus();

@@ -971,7 +971,8 @@ As Pley's:
   at their next sign-in, after the password and before anything else,
   with an app or a passkey. An account with passkeys meets it already:
   its two-step turns on with its passkeys as the second step, and it
-  isn't signed out. It can't be turned off while required,
+  isn't signed out; it's shown its ten recovery codes at its next sign-in
+  (at once, for the administrator turning it on). It can't be turned off while required,
   only moved to another app, and an account's last passkey can't be
   removed while it's the account's only second step. Accounts without a
   password (single sign-on) follow the provider's own second step.

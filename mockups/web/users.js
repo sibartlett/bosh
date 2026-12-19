@@ -177,7 +177,7 @@
     const filters = [
       ["all", "Everyone"],
       ["admins", "Administrators"],
-      ["no-two-step", "No two-step"],
+      ["no-two-step", "No second step"],
     ].filter(([k]) => k === "all" || count(k));
     const more = [
       ["away", "Away from home"],

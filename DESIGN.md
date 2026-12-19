@@ -3188,7 +3188,7 @@ and last seen ("Watching now" in `primary-strong`). The list never says
 row's **+ Profile** button ends it. Sessions, what Home means and the
 danger zone are on the account's page. The same two lines serve 3
 accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter of three
-(Everyone, Administrators, No two-step) and a **More** menu beside it
+(Everyone, Administrators, No second step) and a **More** menu beside it
 (Away from home network, Disabled), each with its count, an empty one left
 out, is there from the first account, so 3 accounts and 30 read the same
 way (the mock's **30 accounts** switch).
@@ -3893,7 +3893,7 @@ Password sign-in after its sections, since it depends on them, each
 
 - **Two-step sign-in**: "With a second step: 2 of the 3 accounts with
   a password" (passkeys count),
-  with **See who doesn't** (the accounts list filtered to No two-step),
+  with **See who doesn't** (the accounts list filtered to No second step),
   and the **Require it of everyone** switch, a **Required** pill when on.
   Its hint says what turning it on does (signed out everywhere, set up
   at the next sign-in, Jellyfin apps then through Quick Connect or an app
@@ -5681,7 +5681,10 @@ two-step sign-in's codes; the same field suits a pairing code):
   never the label.
 - Formatted as it's typed (digits only, a space after the third),
   accepting the code pasted with spaces or dashes; `inputmode="numeric"`
-  and `autocomplete="one-time-code"`.
+  and `autocomplete="one-time-code"`. A field that takes a recovery code
+  too ("A recovery code works too.") is left as typed, without
+  `inputmode`, so the code's letters and dash go in whole; spaces and
+  dashes are dropped when it's checked.
 - Checked for its length before it's sent ("Type the 6 digits the app
   shows."); the server's answer is drawn on the field.
 - Read-only on `well`, and emptied, while a lock holds.
@@ -6045,7 +6048,7 @@ What the mockup uses, and the rules for the client:
   page and, for all accounts at once, on Users' Home network tab.
 - **The restore's notice** says how many people are watching, never who.
 - **The account filter** keeps three segments (Everyone, Administrators,
-  No two-step); Away from home and Disabled are in More.
+  No second step); Away from home and Disabled are in More.
 - **A new profile** starts at its main profile's limits, and the dialog
   says so.
 - **PINs**: a profile's PIN is set only by that profile or the account's
