@@ -230,11 +230,9 @@ pub(crate) struct AccountView {
     /// have none: it signs in only through its link, and its Jellyfin apps
     /// with Quick Connect or an app password.
     password: bool,
-    /// Its two-step sign-in is on.
+    /// Its two-step sign-in is on: it has a second step, for Users'
+    /// filter.
     two_step: bool,
-    /// It has a second step, for Users' filter: its two-step sign-in is on
-    /// (passkeys, when they come, count too).
-    has_second_step: bool,
     created: String,
     /// When a session or app of it was last used.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -267,7 +265,6 @@ impl AccountView {
             password_change_needed: a.password_change_needed,
             password: a.password,
             two_step: a.two_step,
-            has_second_step: a.two_step,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
             watching,

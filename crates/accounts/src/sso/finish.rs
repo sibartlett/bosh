@@ -338,7 +338,7 @@ impl Accounts {
                 }
                 let mut tx = self.inner.db.write().await?;
                 let made = self.refresh_link(&mut tx, link, provider.admin_group.as_deref(), &identity).await?;
-                let role = self.main_role(&mut tx, account).await?;
+                let role = crate::main_role(&mut *tx, account).await?;
                 let start = session_start_through(&made, effective_role(role, true, made.admin_until), &identity, now);
                 sqlx::query!(
                     "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 1 WHERE id = ?1 AND account_id = ?3",
@@ -503,14 +503,14 @@ impl Accounts {
         let start = session_start_through(&made, role, &identity, now);
         // A provider's sign-in that took a second step of its own (its
         // `amr`) counts as two-step; one that didn't waits for Bosh's, where
-        // the account's is on.
-        if !identity.second_factor {
+        // the account's is on. (The two-step row is read outside the
+        // write, which doesn't touch it.)
+        if !identity.second_factor
+            && let Some(due) = self.second_step_due(account, profile.id, device, start.clone()).await?
+        {
             tx.commit().await?;
-            if let Some(due) = self.second_step_due(account, profile.id, device, start.clone()).await? {
-                audit(provider.id, Some(account), "signed in: waits for its second step");
-                return Ok(Finished::SecondStep { due: Box::new(due), return_to });
-            }
-            tx = self.inner.db.write().await?;
+            audit(provider.id, Some(account), "signed in: waits for its second step");
+            return Ok(Finished::SecondStep { due: Box::new(due), return_to });
         }
         let token = self.insert_session_as(&mut tx, account, profile.id, device, start).await?;
         tx.commit().await?;
@@ -571,15 +571,6 @@ impl Accounts {
         .fetch_optional(self.inner.db.read())
         .await?;
         Ok(row.map(|r| (r.account, r.link)))
-    }
-
-    /// The role `account`'s main profile has stored.
-    async fn main_role(&self, tx: &mut Tx, account: Uuid) -> Result<Role, AccountsError> {
-        let role = sqlx::query_scalar!("SELECT role FROM profiles WHERE account_id = ?1 AND main = 1", account)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or(AccountsError::NotFound)?;
-        Ok(Role::from_number(role))
     }
 
     /// Until when the provider's answer for `identity` grants

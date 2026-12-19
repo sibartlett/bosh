@@ -143,6 +143,9 @@ impl Accounts {
             )
             .execute(&mut *tx)
             .await?;
+            // An account with only a password: password sign-in comes back
+            // on, if it was off.
+            crate::two_step::password_sign_in_holds(&mut tx).await?;
             tx.commit().await?;
             tracing::info!(account = %id, "moving in made an account");
             return self.account_row(id).await;

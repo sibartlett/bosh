@@ -254,7 +254,7 @@ pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
 /// The cookie that holds `token`. `Secure` when the page is on HTTPS: a
 /// browser drops a `Secure` cookie sent over plain HTTP, which a server on
 /// the local network often is.
-fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue {
+pub(crate) fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue {
     session_cookie_for(token, max_age, page_is_https(headers))
 }
 

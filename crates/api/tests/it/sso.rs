@@ -104,6 +104,11 @@ pub(crate) async fn setup() -> Setup {
 
 /// A request as the web client at the saved address sends it.
 pub(crate) async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Response {
+    api.router().oneshot(web_request(method, uri, cookies, body)).await.unwrap()
+}
+
+/// A request as the web client at the saved address makes it.
+pub(crate) fn web_request(method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Request<Body> {
     let mut request = Request::builder()
         .method(method)
         .uri(uri)
@@ -120,7 +125,7 @@ pub(crate) async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str],
         }
         None => Body::empty(),
     };
-    api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    request.body(body).unwrap()
 }
 
 pub(crate) async fn json(response: Response) -> Value {

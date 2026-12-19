@@ -93,7 +93,7 @@ async fn a_password_alone_no_longer_signs_in_once_two_step_is_on() {
     next_code(&s);
     let taken = s.accounts.second_step(ticket, &app.code(&s)).await.unwrap();
     assert_eq!(taken.signed_in.me.account, s.owner.account);
-    assert_eq!(taken.recovery_codes_left, None);
+    assert_eq!(taken.taken.recovery_codes_left, None);
     let viewer = s.accounts.session(taken.signed_in.token.expose()).await.unwrap().unwrap();
     assert!(viewer.confirmed, "two steps confirm as the password did");
     let again = s.accounts.second_step(ticket, &app.code(&s)).await.unwrap_err();
@@ -103,7 +103,7 @@ async fn a_password_alone_no_longer_signs_in_once_two_step_is_on() {
     let due = self::due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
     let typed = codes[0].to_uppercase().replace('-', " ");
     let taken = s.accounts.second_step(due.ticket.expose(), &typed).await.unwrap();
-    assert_eq!(taken.recovery_codes_left, Some(9));
+    assert_eq!(taken.taken.recovery_codes_left, Some(9));
     let due = self::due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
     let used = s.accounts.second_step(due.ticket.expose(), &codes[0]).await.unwrap_err();
     assert!(matches!(used, AccountsError::CodeRefused(CodeRefused::Wrong)), "{used:?}");
@@ -161,7 +161,7 @@ async fn after_a_hundred_wrong_codes_in_a_row_only_a_recovery_code_works() {
     let stopped = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
     assert!(matches!(stopped, AccountsError::CodeRefused(CodeRefused::Stopped)), "{stopped:?}");
     let taken = s.accounts.second_step(due.ticket.expose(), &codes[0]).await.unwrap();
-    assert!(taken.stopped, "it says someone may know the password");
+    assert!(taken.taken.stopped, "it says someone may know the password");
     let viewer = s.accounts.session(taken.signed_in.token.expose()).await.unwrap().unwrap();
     assert!(s.accounts.own_two_step(&viewer).await.unwrap().stopped, "until the app is set up again");
 

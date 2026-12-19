@@ -883,11 +883,12 @@ impl Accounts {
     ) -> Result<SignedIn, AccountsError> {
         // Away from home with password sign-in off, no password is checked:
         // none signs in, and none is worth guessing.
-        if !self.password_signs_in(None, at_home).await? {
+        let on = self.password_sign_in().await?;
+        if !two_step::password_signs_in(on, None, at_home) {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         let (account, profile) = self.right_password(name, password, device).await?;
-        if !self.password_signs_in(Some(profile.role), at_home).await? {
+        if !two_step::password_signs_in(on, Some(profile.role), at_home) {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         let start = sso::SessionStart::password(self.now());
@@ -1220,8 +1221,8 @@ impl Accounts {
         if viewer.granted {
             return Err(AccountsError::Forbidden(Forbid::ConfirmThroughProvider));
         }
-        let role = if viewer.main { viewer.role } else { self.main_profile_role(viewer.account).await? };
-        if !self.password_signs_in(Some(role), at_home).await? {
+        let role = if viewer.main { viewer.role } else { main_role(self.inner.db.read(), viewer.account).await? };
+        if !two_step::password_signs_in(self.password_sign_in().await?, Some(role), at_home) {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         self.prove(viewer.account, password, code, device).await?;
@@ -1358,15 +1359,6 @@ impl Accounts {
         }))
     }
 
-    /// The stored role of `account`'s main profile.
-    pub(crate) async fn main_profile_role(&self, account: Uuid) -> Result<Role, AccountsError> {
-        let role = sqlx::query_scalar!("SELECT role FROM profiles WHERE account_id = ?1 AND main = 1", account)
-            .fetch_optional(self.inner.db.read())
-            .await?
-            .ok_or(AccountsError::NotFound)?;
-        Ok(Role::from_number(role))
-    }
-
     /// A profile's name; none once it's gone.
     pub async fn profile_name(&self, profile: Uuid) -> Result<Option<String>, AccountsError> {
         Ok(sqlx::query_scalar!("SELECT name FROM profiles WHERE id = ?1", profile)
@@ -1458,6 +1450,15 @@ impl ::limits::Household for Accounts {
             }))
         })
     }
+}
+
+/// The stored role of `account`'s main profile.
+pub(crate) async fn main_role<'e>(db: impl sqlx::SqliteExecutor<'e>, account: Uuid) -> Result<Role, AccountsError> {
+    let role = sqlx::query_scalar!("SELECT role FROM profiles WHERE account_id = ?1 AND main = 1", account)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+    Ok(Role::from_number(role))
 }
 
 #[cfg(test)]

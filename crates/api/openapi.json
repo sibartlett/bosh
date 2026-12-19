@@ -26738,7 +26738,6 @@
           "password_change_needed",
           "password",
           "two_step",
-          "has_second_step",
           "created",
           "profiles",
           "profiles_at_most"
@@ -26753,10 +26752,6 @@
               "null"
             ],
             "description": "When it was disabled; none while it isn't."
-          },
-          "has_second_step": {
-            "type": "boolean",
-            "description": "It has a second step, for Users' filter: its two-step sign-in is on\n(passkeys, when they come, count too)."
           },
           "home": {
             "type": "boolean",
@@ -26799,7 +26794,7 @@
           },
           "two_step": {
             "type": "boolean",
-            "description": "Its two-step sign-in is on."
+            "description": "Its two-step sign-in is on: it has a second step, for Users'\nfilter."
           },
           "watching": {
             "type": [

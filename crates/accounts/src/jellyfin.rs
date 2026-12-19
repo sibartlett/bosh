@@ -150,11 +150,12 @@ impl Accounts {
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
+        let second_step = self.has_second_step(account.id).await?;
         if profile.app_password.is_none() {
             if !self.password_sign_in().await? {
                 return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
             }
-            if self.has_second_step(account.id).await? || self.sign_in_setting_required().await? {
+            if second_step || self.sign_in_setting_required().await? {
                 return Err(AccountsError::Forbidden(Forbid::UseQuickConnect));
             }
         }
@@ -204,7 +205,7 @@ impl Accounts {
             // Refused above for the account's password; an app password
             // signs in whatever the account's two-step.
             two_step_setup_needed: false,
-            second_step: self.has_second_step(account.id).await?,
+            second_step,
         };
         Ok(JellyfinSignedIn { token, id, me })
     }

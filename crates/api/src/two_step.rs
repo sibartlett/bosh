@@ -7,10 +7,12 @@
 use std::net::IpAddr;
 
 use accounts::AccountsError;
-use accounts::two_step::{Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, TwoStepView};
+use accounts::two_step::{
+    Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, Ticket, TwoStepView,
+};
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -58,35 +60,36 @@ impl From<&Asked> for AskedView {
 /// `two_step`: the password was right, and the sign-in waits for its
 /// second step.
 pub(crate) fn due_error(asked: &Asked) -> ApiError {
+    asked_error(ErrorCode::TwoStep, "twoStep.due", "two_step", asked)
+}
+
+/// An error that says what can follow the password.
+fn asked_error(code: ErrorCode, words: &'static str, reason: &str, asked: &Asked) -> ApiError {
     let asked = AskedView::from(asked);
-    ApiError::new(ErrorCode::TwoStep, "twoStep.due").with_details(serde_json::json!({
-        "reason": "two_step",
+    ApiError::new(code, words).with_details(serde_json::json!({
+        "reason": reason,
         "ways": asked.ways,
         "stopped": asked.stopped,
     }))
 }
 
+/// The cookie that holds `ticket`, for as long as its sign-in waits.
+pub(crate) fn ticket_cookie(ticket: &Ticket, https: bool) -> HeaderValue {
+    set_cookie(TICKET_COOKIE, ticket.expose(), accounts::two_step::SECOND_STEP_LASTS.as_secs(), https)
+}
+
 /// The answer for a sign-in waiting for its second step: `two_step`, with
-/// the ticket's cookie, which lasts as long as the sign-in waits.
+/// the ticket's cookie.
 pub(crate) fn second_step_due(headers: &HeaderMap, due: &SecondStepDue) -> Response {
     let mut response = due_error(&due.asked).into_response();
-    let lasts = accounts::two_step::SECOND_STEP_LASTS.as_secs();
-    let cookie = set_cookie(TICKET_COOKIE, due.ticket.expose(), lasts, page_is_https(headers));
-    response.headers_mut().append(header::SET_COOKIE, cookie);
+    response.headers_mut().append(header::SET_COOKIE, ticket_cookie(&due.ticket, page_is_https(headers)));
     response
 }
 
 /// `wrong_code`, saying why.
 pub(crate) fn refused(refused: &CodeRefused) -> ApiError {
     let (reason, words) = match refused {
-        CodeRefused::Needed(asked) => {
-            let asked = AskedView::from(asked);
-            return ApiError::new(ErrorCode::WrongCode, "twoStep.needed").with_details(serde_json::json!({
-                "reason": "needed",
-                "ways": asked.ways,
-                "stopped": asked.stopped,
-            }));
-        }
+        CodeRefused::Needed(asked) => return asked_error(ErrorCode::WrongCode, "twoStep.needed", "needed", asked),
         CodeRefused::Wrong => ("wrong", "twoStep.wrong"),
         CodeRefused::Used => ("used", "twoStep.used"),
         CodeRefused::Stopped => ("stopped", "twoStep.stopped"),
@@ -213,13 +216,13 @@ pub(crate) async fn take(
         Ok(taken) => {
             let token = taken.signed_in.token;
             let me = crate::auth::me_info(&state, taken.signed_in.me, address.0).await;
-            let view = SecondStepView { me, recovery_codes_left: taken.recovery_codes_left, stopped: taken.stopped };
+            let view = SecondStepView {
+                me,
+                recovery_codes_left: taken.taken.recovery_codes_left,
+                stopped: taken.taken.stopped,
+            };
             let mut response = Json(view).into_response();
-            let cookie = crate::auth::session_cookie_for(
-                token.expose(),
-                crate::auth::COOKIE_MAX_AGE.as_secs(),
-                page_is_https(&headers),
-            );
+            let cookie = crate::auth::session_cookie(&headers, token.expose(), crate::auth::COOKIE_MAX_AGE.as_secs());
             response.headers_mut().append(header::SET_COOKIE, cookie);
             clear_ticket(&headers, response)
         }

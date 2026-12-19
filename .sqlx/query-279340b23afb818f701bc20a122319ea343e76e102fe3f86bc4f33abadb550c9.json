@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT password_sign_in = 1 OR EXISTS (SELECT 1 FROM password_sign_in_stays_on) AS \"on!: bool\"\n               FROM sign_in_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "279340b23afb818f701bc20a122319ea343e76e102fe3f86bc4f33abadb550c9"
+}

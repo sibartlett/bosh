@@ -9,13 +9,12 @@
 use accounts::invitations::NewInvitation;
 use accounts::two_step::{base32_decode, code_at};
 use accounts::{InvitationLimits, Role};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use crate::sso::{ADDRESS, NOW, PASSWORD, Setup, cookies, json, location, send, setup};
+use crate::sso::{NOW, PASSWORD, Setup, cookies, json, location, send, setup, web_request};
 
 /// A request as the web client sends it, from `peer`.
 async fn send_from(
@@ -26,23 +25,7 @@ async fn send_from(
     body: Option<Value>,
     peer: &str,
 ) -> Response {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("x-requested-with", "web")
-        .header(header::HOST, "bosh.example")
-        .header(header::ORIGIN, ADDRESS);
-    if !cookies.is_empty() {
-        request = request.header(header::COOKIE, cookies.join("; "));
-    }
-    let body = match body {
-        Some(body) => {
-            request = request.header(header::CONTENT_TYPE, "application/json");
-            Body::from(body.to_string())
-        }
-        None => Body::empty(),
-    };
-    let mut request = request.body(body).unwrap();
+    let mut request = web_request(method, uri, cookies, body);
     let peer: std::net::SocketAddr = format!("{peer}:50000").parse().unwrap();
     request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
     s.api.router().oneshot(request).await.unwrap()
@@ -182,9 +165,7 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
     assert_eq!(out.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(json(out).await["details"]["reason"], "two_step_required", "the sign-in page says why");
     let accounts = json(send(&s.api, Method::GET, "/api/v1/accounts", &[&owner], None).await).await;
-    let has = |name: &str| {
-        accounts.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["has_second_step"].clone()
-    };
+    let has = |name: &str| accounts.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["two_step"].clone();
     assert_eq!((has("Sam"), has("jo")), (json!(true), json!(false)));
 
     let signed_in = sign_in(&s, "jo", "jo's own long password").await;

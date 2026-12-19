@@ -58,3 +58,11 @@ WHERE a.password_hash IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1)
   AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id
                   WHERE l.account_id = a.id AND sp.enabled = 1);
+
+-- Password sign-in stays on, whatever is stored, while it couldn't be
+-- turned off: no single sign-on provider is on, or some account would sign
+-- in only with a password. A row then.
+CREATE VIEW password_sign_in_stays_on AS
+SELECT 1 AS stays
+WHERE NOT EXISTS (SELECT 1 FROM sign_in_providers WHERE kind = 'oidc' AND enabled = 1)
+   OR EXISTS (SELECT 1 FROM password_only_accounts);

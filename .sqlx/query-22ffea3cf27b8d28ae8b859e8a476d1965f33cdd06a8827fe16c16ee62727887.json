@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_settings SET password_sign_in = 1\n         WHERE id = 1 AND password_sign_in = 0\n           AND EXISTS (SELECT 1 FROM password_sign_in_stays_on)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "22ffea3cf27b8d28ae8b859e8a476d1965f33cdd06a8827fe16c16ee62727887"
+}

@@ -477,8 +477,7 @@ pub(crate) async fn callback(
         cookies.append(header::SET_COOKIE, session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
     }
     if let Some(ticket) = ticket {
-        let lasts = accounts::two_step::SECOND_STEP_LASTS.as_secs();
-        cookies.append(header::SET_COOKIE, set_cookie(crate::two_step::TICKET_COOKIE, ticket.expose(), lasts, https));
+        cookies.append(header::SET_COOKIE, crate::two_step::ticket_cookie(&ticket, https));
     }
     match keep_flow_cookie {
         Some(binding) => cookies.append(header::SET_COOKIE, flow_cookie(binding, https)),

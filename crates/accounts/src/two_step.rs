@@ -44,11 +44,11 @@ const DIGITS: usize = 6;
 /// 160 bits, as RFC 4226 recommends.
 const SECRET_BYTES: usize = 20;
 /// Wrong codes in a row after which the app's codes stop.
-pub const WRONG_IN_A_ROW: i64 = 100;
+const WRONG_IN_A_ROW: i64 = crate::pins::WRONG_IN_A_ROW;
 /// Wrong codes for an account allowed in 15 minutes.
-pub const WRONG_CODES: usize = 5;
+pub(crate) const WRONG_CODES: usize = 5;
 /// Recovery codes made at a time.
-pub const RECOVERY_CODES: usize = 10;
+const RECOVERY_CODES: usize = 10;
 /// Characters of a recovery code, 5 bits each.
 const RECOVERY_CHARS: usize = 16;
 /// Crockford's base32: no I, L, O or U, which pass for other characters.
@@ -56,7 +56,7 @@ const RECOVERY_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 /// How long a sign-in waits for its second step after the password.
 pub const SECOND_STEP_LASTS: Duration = Duration::from_secs(10 * 60);
 /// How long a secret shown to set an app up waits for its first code.
-pub const SETUP_LASTS: Duration = Duration::from_secs(15 * 60);
+const SETUP_LASTS: Duration = Duration::from_secs(15 * 60);
 /// Wrong first codes before the secret shown is dropped: guessing it would
 /// hand out recovery codes.
 const SETUP_TRIES: u32 = 5;
@@ -64,7 +64,7 @@ const SETUP_TRIES: u32 = 5;
 const TICKETS_AT_MOST: usize = 1000;
 /// A session this new was signed in just now, with the password (or a
 /// provider): setting an app up in it asks for no password again.
-pub const FRESH_SESSION: Duration = Duration::from_secs(10 * 60);
+const FRESH_SESSION: Duration = Duration::from_secs(10 * 60);
 /// The key authenticator apps' secrets are sealed with, from `secret.key`
 /// for this purpose alone.
 const APP_PURPOSE: &[u8] = b"bosh accounts: authenticator apps' secrets, XChaCha20-Poly1305, v1";
@@ -74,8 +74,6 @@ const APP_PURPOSE: &[u8] = b"bosh accounts: authenticator apps' secrets, XChaCha
 pub enum Way {
     /// A code from the authenticator app.
     App,
-    /// One of the account's passkeys (SEC7).
-    Passkey,
     /// One of its recovery codes.
     Recovery,
 }
@@ -84,7 +82,6 @@ impl Way {
     pub fn name(self) -> &'static str {
         match self {
             Self::App => "totp",
-            Self::Passkey => "passkey",
             Self::Recovery => "recovery",
         }
     }
@@ -130,11 +127,7 @@ impl std::fmt::Debug for Ticket {
 #[derive(Debug)]
 pub struct SecondStepTaken {
     pub signed_in: SignedIn,
-    /// Recovery codes left, when one was used.
-    pub recovery_codes_left: Option<i64>,
-    /// The app's codes stopped after 100 wrong in a row: someone may know
-    /// the password.
-    pub stopped: bool,
+    pub taken: CodeTaken,
 }
 
 /// Why a code isn't taken.
@@ -158,7 +151,8 @@ pub enum CodeRefused {
 pub struct CodeTaken {
     /// Recovery codes left, when one was used.
     pub recovery_codes_left: Option<i64>,
-    /// The app's codes have stopped.
+    /// The app's codes stopped after 100 wrong in a row: someone may know
+    /// the password.
     pub stopped: bool,
 }
 
@@ -332,7 +326,12 @@ impl Accounts {
 
     /// Whether `account` has a second step: its two-step is on.
     pub async fn has_second_step(&self, account: Uuid) -> Result<bool, AccountsError> {
-        Ok(self.two_step_row(account).await?.is_some())
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM two_step WHERE account_id = ?1) AS "on!: bool""#,
+            account
+        )
+        .fetch_one(self.inner.db.read())
+        .await?)
     }
 
     // Signing in in two steps -----------------------------------------------
@@ -350,8 +349,7 @@ impl Accounts {
     ) -> Result<Option<SecondStepDue>, AccountsError> {
         let Some(row) = self.two_step_row(account).await? else { return Ok(None) };
         let asked = self.asked(account, &row);
-        let bytes: [u8; TOKEN_LEN] = self.random();
-        let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let ticket = self.hex::<TOKEN_LEN>();
         let now = self.now();
         let mut waiting = self.two_step().waiting();
         waiting.retain(|_, w| now - w.since < ms(SECOND_STEP_LASTS));
@@ -408,11 +406,7 @@ impl Accounts {
         tx.commit().await?;
         tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
         let me = self.me(waiting.account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
-        Ok(SecondStepTaken {
-            signed_in: SignedIn { token, me },
-            recovery_codes_left: taken.recovery_codes_left,
-            stopped: taken.stopped,
-        })
+        Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken })
     }
 
     /// Checks `code` as `account`'s second step, by the limits: 5 wrong in
@@ -785,9 +779,7 @@ impl Accounts {
 
     /// Whether two-step sign-in is required of everyone.
     pub(crate) async fn sign_in_setting_required(&self) -> Result<bool, AccountsError> {
-        Ok(sqlx::query_scalar!(r#"SELECT two_step_required AS "required!: bool" FROM sign_in_settings WHERE id = 1"#)
-            .fetch_one(self.inner.db.read())
-            .await?)
+        two_step_required(self.inner.db.read()).await
     }
 
     /// Whether passwords sign in: off only while single sign-on is on, by
@@ -795,9 +787,7 @@ impl Accounts {
     /// now, whatever is stored ([`password_sign_in_holds`] stores it).
     pub async fn password_sign_in(&self) -> Result<bool, AccountsError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT password_sign_in = 1
-                      OR NOT EXISTS (SELECT 1 FROM sign_in_providers WHERE kind = 'oidc' AND enabled = 1)
-                      OR EXISTS (SELECT 1 FROM password_only_accounts) AS "on!: bool"
+            r#"SELECT password_sign_in = 1 OR EXISTS (SELECT 1 FROM password_sign_in_stays_on) AS "on!: bool"
                FROM sign_in_settings WHERE id = 1"#
         )
         .fetch_one(self.inner.db.read())
@@ -815,9 +805,7 @@ impl Accounts {
             r#"SELECT s.two_step_required AS "required!: bool", s.password_sign_in AS "password!: bool",
                       EXISTS (SELECT 1 FROM sign_in_providers p WHERE p.kind = 'oidc' AND p.enabled = 1)
                           AS "provider_on!: bool",
-                      (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS "with_password!: i64",
-                      (SELECT COUNT(*) FROM accounts a JOIN two_step t ON t.account_id = a.id
-                       WHERE a.password_hash IS NOT NULL) AS "with_second_step!: i64"
+                      (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS "with_password!: i64"
                FROM sign_in_settings s WHERE s.id = 1"#
         )
         .fetch_one(self.inner.db.read())
@@ -835,7 +823,7 @@ impl Accounts {
             password_sign_in: row.password,
             provider_on: row.provider_on,
             with_password: row.with_password,
-            with_second_step: row.with_second_step,
+            with_second_step: row.with_password - i64::try_from(without.len()).unwrap_or(i64::MAX),
             without_second_step: without.into_iter().map(|r| Named { id: r.id, name: r.name }).collect(),
             password_only: self.password_only().await?,
         })
@@ -882,11 +870,7 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let mut signed_out = 0;
         if let Some(required) = change.two_step_required {
-            let was = sqlx::query_scalar!(
-                r#"SELECT two_step_required AS "required!: bool" FROM sign_in_settings WHERE id = 1"#
-            )
-            .fetch_one(&mut *tx)
-            .await?;
+            let was = two_step_required(&mut *tx).await?;
             sqlx::query!("UPDATE sign_in_settings SET two_step_required = ?1 WHERE id = 1", required)
                 .execute(&mut *tx)
                 .await?;
@@ -928,13 +912,13 @@ impl Accounts {
         }
         self.read_sign_in_settings().await
     }
+}
 
-    /// Whether a password signs `role`'s account in now: always while
-    /// password sign-in is on; while it's off, only the owner's, from the
-    /// home network.
-    pub(crate) async fn password_signs_in(&self, role: Option<Role>, at_home: bool) -> Result<bool, AccountsError> {
-        Ok(self.password_sign_in().await? || (at_home && role.is_none_or(|r| r == Role::Owner)))
-    }
+/// Whether a password signs `role`'s account in, password sign-in being
+/// `on` or not: always while it's on; while it's off, only the owner's,
+/// from the home network. No role yet: whether any might.
+pub(crate) fn password_signs_in(on: bool, role: Option<Role>, at_home: bool) -> bool {
+    on || (at_home && role.is_none_or(|r| r == Role::Owner))
 }
 
 /// Turns password sign-in back on when it's off and can't be: the
@@ -944,8 +928,7 @@ pub(crate) async fn password_sign_in_holds(tx: &mut Tx) -> Result<(), AccountsEr
     let back = sqlx::query!(
         "UPDATE sign_in_settings SET password_sign_in = 1
          WHERE id = 1 AND password_sign_in = 0
-           AND (NOT EXISTS (SELECT 1 FROM sign_in_providers WHERE kind = 'oidc' AND enabled = 1)
-                OR EXISTS (SELECT 1 FROM password_only_accounts))"
+           AND EXISTS (SELECT 1 FROM password_sign_in_stays_on)"
     )
     .execute(&mut **tx)
     .await?;
@@ -953,6 +936,13 @@ pub(crate) async fn password_sign_in_holds(tx: &mut Tx) -> Result<(), AccountsEr
         tracing::info!("password sign-in was turned back on: the provider is off, or an account has only a password");
     }
     Ok(())
+}
+
+/// Whether two-step sign-in is required of everyone.
+async fn two_step_required<'e>(db: impl sqlx::SqliteExecutor<'e>) -> Result<bool, AccountsError> {
+    Ok(sqlx::query_scalar!(r#"SELECT two_step_required AS "required!: bool" FROM sign_in_settings WHERE id = 1"#)
+        .fetch_one(db)
+        .await?)
 }
 
 /// Turns `account`'s two-step off in `tx`: whether it was on.

@@ -147,7 +147,6 @@ export function createHousehold(
     password: true,
     password_change_needed: false,
     two_step: false,
-    has_second_step: false,
   });
   const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
