@@ -23,7 +23,7 @@ pub(crate) const HEADERS: [(HeaderName, &str); 5] = [
     (header::X_FRAME_OPTIONS, "DENY"),
     (header::REFERRER_POLICY, "same-origin"),
     (HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
-    // Kept out of search engines, whatever a crawler makes of robots.txt.
+    // Kept out of search engines (web.md#shape).
     (HeaderName::from_static("x-robots-tag"), "noindex, nofollow"),
 ];
 

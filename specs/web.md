@@ -241,16 +241,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   phone's home screen or a computer's dock. It opens with no server, on a
   page that says so ([The installed app](#the-installed-app)); browsing,
   search and streaming still need the server.
-- **Kept out of search engines**: the server answers `/robots.txt`
-  itself (`crates/api/src/web.rs`, so a build without the client has it
-  too), asking every crawler to stay away (`Disallow: /`). Every answer,
-  the Jellyfin-compatible API's too, says `X-Robots-Tag: noindex,
-  nofollow` ([api.md](api.md#headers)), for a crawler that ignores
-  robots.txt or came before it, and the page says
+- **Kept out of search engines**: every answer, the Jellyfin-compatible
+  API's too, says `X-Robots-Tag: noindex, nofollow`
+  ([api.md](api.md#headers)), and the page says
   `<meta name="robots" content="noindex, nofollow">`, in case a proxy
-  drops the header. A crawler that keeps to robots.txt never reads
-  either, so an address linked from elsewhere may still be listed, bare,
-  with nothing of the page; nothing on it is crawled.
+  drops the header. The server answers `/robots.txt` itself
+  (`crates/api/src/web.rs`, so a build without the client has it too),
+  and lets crawlers in (an empty `Disallow:`): one kept out never reads
+  the `noindex`, and may list an address linked from elsewhere, bare.
+  Past sign-in, there is nothing for a crawler to reach.
 - **No files saved to the device**: the web client never offers a file
   to keep. Its downloads are converted copies kept inside the app, in the
   browser's private storage, reached only through Bosh
