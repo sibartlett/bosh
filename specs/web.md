@@ -175,6 +175,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 | Words                 | i18next, in English until version 1, then more ([Languages](#languages))                                                                   |
 | Video                 | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>`                    |
 | Lists                 | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly                  |
+| QR codes              | uqr, drawn as SVG in the page: the authenticator app's address never leaves the browser                                                    |
 
 - The built app is embedded in the server binary (GEN-3) and served at
   `/`; debug builds read it from disk so a change shows without
@@ -686,6 +687,31 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   - No "remember me": a line says the browser stays signed in for 30 days
     after its last use. No reset link either: "Forgot your password? Ask
     an administrator to reset it."
+  - **Two-step sign-in**: after the password (or the provider, or
+    Tailscale, for an account with a password), a second screen asks
+    for the authenticator app's code: one numeric field, formatted as
+    typed (`123 456`), `one-time-code` for the browser to fill, with Use
+    a recovery code beside Continue, which takes the recovery code's
+    letters and dash as typed. A wrong or reused code is said beside the
+    field and cleared; too many says how long to wait. With the app
+    stopped after 100 wrong codes in a row, only a recovery code is
+    asked for. Signed in with a recovery code, a screen says how many
+    are left; after the app stopped, that someone may know the password,
+    leading to Account → Sign-in. A sign-in left waiting too long goes
+    back to the password, saying why. A provider's sign-in goes on where
+    it was going once the code is taken
+    ([accounts.md](accounts.md#two-step-sign-in)).
+  - **Required, at the next sign-in**: an account without a second step,
+    on a server that requires one, sets the app up before anything else:
+    its QR code (drawn in the page) and key, its first code, then ten
+    recovery codes with Copy and Print (Print shows only the codes; no
+    file is saved). Sign out is the only other way. An administrator
+    without it, once Bosh is on the internet, is offered it at each
+    sign-in instead, with Not now.
+  - **Password sign-in off**: the provider's button leads, alone with
+    Tailscale's, and no password form or "Forgot" line shows; on the
+    home network, a quiet "Sign in with the owner's password" opens the
+    form for the owner ([accounts.md](accounts.md#password-sign-in)).
   - Fields carry `username` and `current-password` for password managers,
     and the password can be shown. If passkeys are taken on, a passkey where the browser
     and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
@@ -702,7 +728,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   provider and choose only a sign-in name, or join with Tailscale on the
   tailnet and choose a name and password (Tailscale is never an
   account's only way in), then land in the new main profile. An identity already linked to another
-  account is refused, and the invitation still works.
+  account is refused, and the invitation still works. With password
+  sign-in off, the provider is the only way to join.
 - **Quick Connect approval** is a page of its own, Account → Quick
   Connect, reached from Account or by its address (`/quick-connect/<code>`,
   which signing in first keeps) with the code filled in: a warning never
@@ -1847,8 +1874,15 @@ Under the profile's picture → Account:
   linked (link or unlink, after confirming it's them; the last way in
   can't be unlinked). An account with no password says how its Jellyfin
   apps sign in (Quick Connect, an app password) and can set one.
-  Built as the password, the single sign-on identity and the Tailscale
-  user: the others join them as
+  Two-step sign-in shows when the app was set up and the recovery codes
+  left, warns when two or fewer are, and says when the app stopped;
+  turning it on shows the app's QR code and key, then the recovery codes;
+  moving to another app, new recovery codes and turning it off each ask
+  for the password and a code first. With two-step on, changing the
+  password asks for a code too; with password sign-in off, a line says
+  the password is kept for when it's on again.
+  Built as the password, two-step sign-in, the single sign-on identity
+  and the Tailscale user: passkeys join them as
   they're built, with no place or note for them before, as Administration's areas do
   ([below](#administration)).
 - **Sessions**: browsers signed in, with where and when; sign out one or
@@ -1915,7 +1949,7 @@ This server, and Notifications Upkeep, with their phases.
 | Automation           | Radarr and Sonarr (phase 7): each with its health and why, added by its address and API key, tested before it's kept (Test keeps it; Cancel, or leaving the page without adding it, removes it again; a new one is named apart from those there, "Radarr 2"), its health pill saying a refused key as Key refused, its quality profile and root folder chosen from what it has, its webhook's address (the server's own address on the way to Radarr or Sonarr, or the browser's where it has none) to copy into it and make again, and removing it; where each movies or shows library's requests go (a connection and root folder, or nowhere). A connection added gives its kind's libraries with nowhere to send requests to it ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Network              | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
-| Users                | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on in its Sign-in tab (the provider, which the owner alone sets up, checks and tries; automatic accounts for nobody, anyone or a group, administrators by group, signing out at the provider; and Tailscale sign-in), home accounts for casting; single sign-on built; not built yet: requiring two-step sign-in ([accounts.md](accounts.md#two-step-sign-in)), and home accounts ([casting.md](casting.md#who-may-cast))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Users                | Accounts and profiles, roles, limits, invitations, its Sign-in tab (requiring two-step sign-in, with how many accounts have a second step; single sign-on: the provider, which the owner alone sets up, checks and tries; automatic accounts for nobody, anyone or a group, administrators by group, signing out at the provider; password sign-in, which the owner turns off while the provider is on; and Tailscale sign-in), an account's two-step, which an administrator turns off for someone who lost their phone, home accounts for casting; built but for home accounts ([casting.md](casting.md#who-may-cast))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Other apps           | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Backups              | When they run, where, restoring, the passphrase for the keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Logs                 | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |

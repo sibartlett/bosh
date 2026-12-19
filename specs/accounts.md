@@ -1037,6 +1037,11 @@ How it's built:
   requests with it use one code at most. The wrong-code limit is the
   account's, whichever sign-in the codes come to; an app's code used
   already isn't counted as wrong.
+- **What a waiting sign-in keeps**: where a provider's sign-in was going
+  (its return path), given back with the second step's answer, so it goes
+  on there; and the password it was given with, so a password set while it
+  waits ends it. A password sign-in with two-step off checks the password
+  again as its session is written, for the same reason.
 - **Setting the app up**: a secret is shown and waits 15 minutes, for the
   session that asked alone, until a code from the app turns two-step on
   (with ten recovery codes) or moves it to that app. Five wrong first
