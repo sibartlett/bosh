@@ -13,18 +13,25 @@ function QrCode({ text, label }: { text: string; label: string }) {
   const [path, setPath] = useState<{ text: string; d: string; size: number } | null>(null);
   useEffect(() => {
     let live = true;
-    void import("uqr").then(({ encode }) => {
-      const qr = encode(text, { ecc: "M", border: 0 });
-      const parts: string[] = [];
-      // eslint-disable-next-line bosh/no-literal-words -- an SVG path: a square for each dark module
-      qr.data.forEach((row, y) => row.forEach((dark, x) => dark && parts.push(`M${x} ${y}h1v1h-1z`)));
-      if (live) setPath({ text, d: parts.join(""), size: qr.size });
-    });
+    void import("uqr").then(
+      ({ encode }) => {
+        const qr = encode(text, { ecc: "M", border: 0 });
+        const parts: string[] = [];
+        // eslint-disable-next-line bosh/no-literal-words -- an SVG path: a square for each dark module
+        qr.data.forEach((row, y) => row.forEach((dark, x) => dark && parts.push(`M${x} ${y}h1v1h-1z`)));
+        if (live) setPath({ text, d: parts.join(""), size: qr.size });
+      },
+      () => {
+        // Its encoder couldn't load: the key alone, below, does.
+        if (live) setPath({ text, d: "", size: 0 });
+      },
+    );
     return () => {
       live = false;
     };
   }, [text]);
   if (path?.text !== text) return <div className="size-44 shrink-0 rounded-md bg-[#fff]" />;
+  if (!path.d) return null;
   // Four modules of quiet zone, as scanners expect.
   const box = path.size + 8;
   return (

@@ -50,13 +50,14 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   });
 }
 
+/** Reasons a session ended without its person, said even to a page load that never saw it in use. */
+const endedForEveryone = new Set(["server_restored", "two_step_required"]);
+
 /**
  * What the sign-in page is told on the way there: why a session that was
  * in use ended (the server's `details.reason`, if it gives one); nothing
  * when there was no session to end.
  */
-/** Reasons a session ended without its person, said even to a page load that never saw it in use. */
-const endedForEveryone = new Set(["server_restored", "two_step_required"]);
 
 export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
   const reason = me.error instanceof Failure ? me.error.reason : undefined;

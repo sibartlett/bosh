@@ -114,7 +114,9 @@ export function SignInPage() {
   const passwordOff = options.data?.password === false;
   // Password sign-in off, at home: the owner's password, once asked for.
   const [ownersForm, setOwnersForm] = useState(false);
-  const form = !passwordOff || ownersForm;
+  // Held until the server says whether passwords sign in, so a form that's off never shows first.
+  const passwordOn = !options.isPending && !passwordOff;
+  const form = passwordOn || ownersForm;
   // In: with more than one profile on the account, "Who's watching?" first;
   // else where a provider's sign-in was going, or the landing page.
   const goIn = (to: string | null = null) =>
@@ -124,7 +126,8 @@ export function SignInPage() {
       .then((picks) => navigate(picks.length > 1 ? "/profiles" : (to ?? landing()), { replace: true }));
   // Then, an administrator without a second step, once Bosh is on the internet, is offered one.
   const onIn = (me: Me, to: string | null = null) => {
-    if (me.account.two_step_offer) return setScreen({ kind: "offer", me, to });
+    // Not when it must be set up anyway: the setup page asks for that.
+    if (me.account.two_step_offer && !me.account.two_step_setup_needed) return setScreen({ kind: "offer", me, to });
     return goIn(to);
   };
   const signedIn = (me: Me) => {
@@ -261,7 +264,11 @@ export function SignInPage() {
           {screen.kind === "setup" && (
             <SetUpApp
               offered
-              onKept={() => void goIn(screen.to)}
+              onKept={() => {
+                // `me` said there's no second step: now there is.
+                void client.invalidateQueries({ queryKey: meQuery.queryKey });
+                void goIn(screen.to);
+              }}
               aside={<NotNow onClick={() => void goIn(screen.to)} />}
             />
           )}
@@ -433,7 +440,7 @@ export function SignInPage() {
           </form>
         )}
         <div className="mt-6 flex flex-col gap-1 text-sm [text-wrap:pretty] text-muted">
-          {!passwordOff && (
+          {passwordOn && (
             <p>
               <Trans t={t} i18nKey="forgot" components={{ strong: <strong className="font-semibold text-ink" /> }} />
             </p>

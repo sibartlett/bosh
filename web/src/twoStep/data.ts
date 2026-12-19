@@ -1,6 +1,7 @@
 // What two-step sign-in and how people sign in ask the server
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
+import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
@@ -85,14 +86,24 @@ export function codeProblem(error: unknown, recovery = false): string | undefine
   }
 }
 
+/**
+ * A code was needed and none was sent: two-step sign-in came on since
+ * `me` was read (another tab, another browser). `me` is read again, so the
+ * code field shows.
+ */
+export function codeNowNeeded(client: QueryClient, error: unknown): void {
+  if (error instanceof Failure && error.code === "wrong_code" && error.reason === "needed")
+    void client.invalidateQueries({ queryKey: ["me"] });
+}
+
 /** Whether a refused answer means the password was wrong. */
 export function wrongPassword(error: unknown): boolean {
   return error instanceof Failure && error.code === "wrong_password";
 }
 
-/** Too many wrong codes, or tries: how long to wait, in seconds, where the server said. */
+/** Too many wrong codes: how long to wait, in seconds, where the server said. */
 export function lockedFor(error: unknown): number | null {
-  if (!(error instanceof Failure) || error.status !== 429) return null;
+  if (!(error instanceof Failure) || error.status !== 429 || error.reason !== "two_step_locked") return null;
   const said = typeof error.details.retry_after === "number" ? error.details.retry_after : undefined;
   return error.retryAfter ?? said ?? 60;
 }
@@ -122,6 +133,7 @@ export function lockedWords(seconds: number): string {
  * a path on this server only, never another site.
  */
 export function returnPath(to: string | null | undefined): string | null {
-  if (!to || !to.startsWith("/") || to.startsWith("//") || to.startsWith("/\\")) return null;
+  // "/" is nowhere in particular: the landing page, as without a second step.
+  if (!to || to === "/" || !to.startsWith("/") || to.startsWith("//") || to.startsWith("/\\")) return null;
   return to;
 }

@@ -154,7 +154,8 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
   const [codes, setCodes] = useState<string[] | null>(null);
   const proving = doing !== "on" && app === null;
   const changed = () => {
-    void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
+    // Exactly: a new app's secret, kept under it, isn't asked for again.
+    void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey, exact: true });
     void client.invalidateQueries({ queryKey: meQuery.queryKey });
   };
   const fresh = useQuery({ ...newAppQuery, enabled: doing === "on" });

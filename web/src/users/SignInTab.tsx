@@ -12,6 +12,7 @@ import { api, call, type Me } from "../api";
 import { count } from "../format";
 import { asError, Section, useFlash, useSaving } from "../settings/common";
 import { ProviderSections } from "../sso/SettingsSignIn";
+import { signInOptionsQuery, signInSettingsQuery } from "../twoStep/data";
 import { PasswordSettings, TwoStepSettings } from "../twoStep/SettingsSections";
 import { Badge, Button, Icon, mono, Notice, Problem, Skeleton, Switch } from "../ui";
 import { isOwner, tailscaleSettingsQuery } from "./data";
@@ -38,6 +39,9 @@ function TailscaleSection({ owner }: { owner: boolean }) {
     mutationFn: (enabled: boolean) => call(api.PATCH("/api/v1/sign-in/providers/tailscale", { body: { enabled } })),
     said: (answer) => {
       client.setQueryData(tailscaleSettingsQuery.queryKey, answer);
+      // Turned off, password sign-in may be on again for someone who signed in only with it.
+      void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
+      void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
       return answer.enabled ? t("tailscale.onSaid") : t("tailscale.offSaid");
     },
   });

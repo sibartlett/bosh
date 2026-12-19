@@ -20,7 +20,7 @@ import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuer
 import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, sendable } from "../twoStep/data";
+import { codeNowNeeded, codeProblem, sendable } from "../twoStep/data";
 import {
   confirmAdministration,
   isAsking,
@@ -202,6 +202,7 @@ export function ConfirmAdmin() {
         setFieldError(null);
         setThroughProvider(true);
       } else if (failure?.code === "wrong_code") {
+        codeNowNeeded(client, failure);
         // The code alone was wrong: the password stays, and focus goes to the code.
         setCode("");
         setFieldError(null);

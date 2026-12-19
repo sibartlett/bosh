@@ -22,7 +22,7 @@ import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 import { meQuery } from "../signin/session";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, lockedWords, sendable, useLockedFor } from "../twoStep/data";
+import { codeNowNeeded, codeProblem, lockedWords, sendable, useLockedFor } from "../twoStep/data";
 
 export function ProfilePage({
   me,
@@ -290,6 +290,7 @@ function HandOver({ profile }: { profile: Profile }) {
         }),
       ),
     onError: (error) => {
+      codeNowNeeded(client, error);
       if (error instanceof Failure && error.code === "wrong_code") setCode("");
     },
     onSuccess: () => {

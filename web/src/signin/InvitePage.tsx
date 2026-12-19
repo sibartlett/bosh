@@ -357,7 +357,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
-        {!passwordOff && (
+        {!passwordOff && !options.isPending && (
           <form
             ref={form}
             onSubmit={submit}

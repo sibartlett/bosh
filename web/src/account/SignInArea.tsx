@@ -19,7 +19,15 @@ import { AccountHead, useHeldOpen } from "./parts";
 import { TailscalePart } from "./TailscalePart";
 import { TwoStepSection } from "../twoStep/AccountSection";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, lockedWords, ownTwoStepQuery, sendable, signInOptionsQuery, useLockedFor } from "../twoStep/data";
+import {
+  codeNowNeeded,
+  codeProblem,
+  lockedWords,
+  ownTwoStepQuery,
+  sendable,
+  signInOptionsQuery,
+  useLockedFor,
+} from "../twoStep/data";
 
 /** Codes that come back from linking, whoever's trip it was. */
 const LINKING = ["linked", "taken", "already_linked"];
@@ -225,6 +233,7 @@ function PasswordPart({ me }: { me: Me }) {
       void client.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (error, body) => {
+      codeNowNeeded(client, error);
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; a code, for its own; else the current one was wrong.
       const refused = error.fields.password;

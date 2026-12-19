@@ -34,7 +34,8 @@ export function SecondStep(props: {
   const [recovery, setRecovery] = useState(!appWorks);
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
-  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  // Too many wrong codes: how long the server said to wait, and until when.
+  const [lock, setLock] = useState<{ wait: number; until: number } | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
   const take = useSignIn(
@@ -52,7 +53,7 @@ export function SecondStep(props: {
     if (failure.status === 401) return props.onGone(failure.message);
     const wait = lockedFor(failure);
     if (wait !== null) {
-      setLockedUntil(Date.now() + wait * 1000);
+      setLock({ wait, until: Date.now() + wait * 1000 });
       setCode("");
       return;
     }
@@ -65,11 +66,11 @@ export function SecondStep(props: {
     requestAnimationFrame(() => field.current?.focus());
     // Once for each answer.
   }, [failure]);
-  useUntil(lockedUntil, () => {
-    setLockedUntil(null);
+  useUntil(lock?.until ?? null, () => {
+    setLock(null);
     take.reset();
   });
-  const locked = lockedUntil !== null;
+  const locked = lock !== null;
   const switchTo = (toRecovery: boolean) => {
     setRecovery(toRecovery);
     setCode("");
@@ -85,14 +86,14 @@ export function SecondStep(props: {
     setProblem(undefined);
     take.mutate(sendable(code));
   };
-  const other = failure && failure.status !== 401 && failure.status !== 422 && lockedUntil === null;
+  const other = failure && failure.status !== 401 && failure.status !== 422 && lockedFor(failure) === null;
   const lede = stopped ? t("twoStep.stoppedLede") : recovery ? t("twoStep.recoveryLede") : t("twoStep.lede");
   return (
     <>
       <Title>{t("twoStep.title")}</Title>
       <Lede>{lede}</Lede>
       <div role="alert" className={locked || other ? "mt-6" : undefined}>
-        {locked && <Notice tone="problem" title={lockedWords(lockedFor(failure) ?? 60)} live={false} />}
+        {lock && <Notice tone="problem" title={lockedWords(lock.wait)} live={false} />}
         {other && <Notice tone="problem" title={failure.message} live={false} />}
       </div>
       <form noValidate onSubmit={submit} aria-busy={take.isPending || undefined} className="mt-6 flex flex-col gap-5">

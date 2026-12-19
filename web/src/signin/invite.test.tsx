@@ -62,7 +62,7 @@ test("an invitation's link says who invited them and until when, and makes the a
   ).toBeTruthy();
 
   // What's missing or too short is said beside its field, and nothing is sent.
-  await user.click(screen.getByRole("button", { name: "Create account" }));
+  await user.click(await screen.findByRole("button", { name: "Create account" }));
   expect(await screen.findByText("Choose a sign-in name.")).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Sign-in name")));
   await user.type(screen.getByLabelText("Sign-in name"), "robin");

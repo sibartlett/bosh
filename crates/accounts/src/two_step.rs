@@ -452,6 +452,12 @@ impl Accounts {
         // Turned off meanwhile (by an administrator, for someone who lost
         // their app): the sign-in starts again, with the password.
         let row = self.two_step_row(account).await?.ok_or(AccountsError::SecondStepGone)?;
+        // Its password changed, or the rest, before a code is checked: a
+        // recovery code isn't used up by a sign-in that can't start. Asked
+        // again in the session's write, for what changes meanwhile.
+        if !still_waits(self.inner.db.read(), account, &waiting).await? {
+            return Err(AccountsError::SecondStepGone);
+        }
         let taken = match self.check_code(account, &row, Some(code)).await {
             Ok(taken) => taken,
             Err(err) => {
@@ -470,19 +476,7 @@ impl Accounts {
         if self.two_step().waiting().ended(account) != waiting.ended {
             return Err(AccountsError::SecondStepGone);
         }
-        let still = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
-                   AND EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
-                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id))
-                   AND (?3 IS NULL OR a.password_hash IS ?3))
-               AS "still!: bool""#,
-            account,
-            waiting.start.link,
-            waiting.then.password_hash
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if !still {
+        if !still_waits(&mut *tx, account, &waiting).await? {
             return Err(AccountsError::SecondStepGone);
         }
         let token = self.insert_session_as(&mut tx, account, waiting.profile, &waiting.device, waiting.start).await?;
@@ -1205,6 +1199,28 @@ fn percent(text: &str) -> String {
         }
     }
     out
+}
+
+/// Whether the sign-in `waiting` for `account` can still start: the
+/// account enabled, with two-step sign-in on, the provider's link (for a
+/// sign-in through one) still there, and its password (for one begun with
+/// it) the one that began it.
+async fn still_waits<'e, E>(db: E, account: Uuid, waiting: &Waiting) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
+               AND EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
+               AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id))
+               AND (?3 IS NULL OR a.password_hash IS ?3))
+           AS "still!: bool""#,
+        account,
+        waiting.start.link,
+        waiting.then.password_hash
+    )
+    .fetch_one(db)
+    .await
 }
 
 #[cfg(test)]

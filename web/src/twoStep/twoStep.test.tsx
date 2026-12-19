@@ -105,7 +105,11 @@ test("too many wrong codes says how long to wait", async () => {
   signInServer({
     "POST /api/v1/auth/two-step": () => ({
       status: 429,
-      body: { code: "two_step_locked", message: "Too many wrong codes.", details: { retry_after: 900 } },
+      body: {
+        code: "too_many_requests",
+        message: "Too many wrong codes.",
+        details: { reason: "two_step_locked", retry_after: 900 },
+      },
       headers: { "Retry-After": "900" },
     }),
   });

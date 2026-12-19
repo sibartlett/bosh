@@ -524,3 +524,22 @@ async fn a_password_changed_while_the_second_step_waits_stops_its_sign_in() {
     let gone = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
     assert!(matches!(gone, AccountsError::SecondStepGone), "the old password's sign-in starts again: {gone:?}");
 }
+
+#[tokio::test]
+async fn a_sign_in_its_password_change_stopped_leaves_the_recovery_code_unused() {
+    let s = setup().await;
+    let (jo, _) = jo(&s).await;
+    let (_, codes) = turn_on(&s, &jo).await;
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+    let mut tx = s.db.write().await.unwrap();
+    swap_hash(&mut tx, "jo").await;
+    tx.commit().await.unwrap();
+    let gone = s.accounts.second_step(due.ticket.expose(), &codes[0]).await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "{gone:?}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE account_id = ?1")
+        .bind(jo.account)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(left, 10, "the recovery code is still there to use");
+}
