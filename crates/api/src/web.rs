@@ -24,6 +24,10 @@ const POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; i
 /// at the root, so its scope is the whole client.
 const WORKER: &str = "sw.js";
 
+/// Asks every crawler to stay away ([web.md](../../../specs/web.md#shape)).
+/// The server's own, so a build without the client still has it.
+const ROBOTS: &str = "User-agent: *\nDisallow: /\n";
+
 #[derive(RustEmbed)]
 #[folder = "../../web/dist/"]
 #[allow_missing = true]
@@ -86,6 +90,11 @@ fn unchanged(headers: &HeaderMap, etag: &str) -> bool {
 pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "GET, HEAD")]).into_response();
+    }
+    if path == "/robots.txt" {
+        let body = if method == Method::HEAD { "" } else { ROBOTS };
+        return ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], body)
+            .into_response();
     }
     let wanted = match path.trim_start_matches('/') {
         "" => "index.html",
@@ -205,15 +214,14 @@ mod tests {
 
     #[test]
     fn crawlers_are_asked_to_stay_away() {
-        let robots = include_str!("../../../web/public/robots.txt");
-        assert!(robots.lines().any(|line| line.trim() == "User-agent: *"));
-        assert!(robots.lines().any(|line| line.trim() == "Disallow: /"));
-        assert!(is_file("robots.txt"));
         let page = include_str!("../../../web/index.html");
         assert!(page.contains(r#"<meta name="robots" content="noindex, nofollow" />"#));
 
-        let files = List(HashMap::from([("index.html", "<!doctype html>"), ("robots.txt", robots)]));
-        assert_eq!(get(&files, "/robots.txt").status(), StatusCode::OK);
+        // The server's own: there even in a build without the client.
+        let answer = get(&List(HashMap::new()), "/robots.txt");
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.headers()[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+        assert_eq!(ROBOTS, "User-agent: *\nDisallow: /\n");
     }
 
     #[test]

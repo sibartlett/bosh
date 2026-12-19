@@ -985,7 +985,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 Every answer carries `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`,
 `Cross-Origin-Opener-Policy: same-origin`, `X-Robots-Tag: noindex,
-nofollow` (so no search engine lists the server or anything it sends,
+nofollow` (for a crawler that fetches it despite robots.txt,
 [web.md](web.md#shape)), and on the web client's pages
 and its service worker a `Content-Security-Policy` that loads only the
 server's own scripts, styles and workers. CORS is answered only where a route says so: in version 1, only
