@@ -10,6 +10,7 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use accounts::AppDevice;
+use accounts::household::AccountChange;
 use accounts::invitations::NewInvitation;
 use accounts::sso::{Finished, ProviderChange, Start, VerifiedIdentity};
 use accounts::two_step::{CodeRefused, SignInSettingsChange, Way, base32_decode, code_at};
@@ -234,9 +235,12 @@ async fn recovery_codes_are_made_again_and_two_step_turned_off_with_a_second_ste
 
     let wrong = s.accounts.turn_off_two_step(&s.owner, "not it", Some(&fresh[0]), &device()).await.unwrap_err();
     assert!(matches!(wrong, AccountsError::WrongPassword), "{wrong:?}");
+    let waiting = self::due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
     next_code(&s);
     s.accounts.turn_off_two_step(&s.owner, PASSWORD, Some(&app.code(&s)), &device()).await.unwrap();
     assert!(!s.accounts.has_second_step(s.owner.account).await.unwrap());
+    let gone = s.accounts.second_step(waiting.ticket.expose(), "000000").await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "it starts again: {gone:?}");
     s.accounts.sign_in("owner", PASSWORD, &device()).await.unwrap();
 }
 
@@ -376,6 +380,10 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     let not_owner = s.accounts.change_sign_in_settings(&admin, off).await;
     assert!(matches!(not_owner, Err(AccountsError::Forbidden(Forbid::OwnerOnly))), "{not_owner:?}");
     let jo_app_password = s.accounts.make_app_password(&jo, "Kodi").await.unwrap();
+    // A disabled account signs in no way: it doesn't keep passwords on.
+    let sam = s.accounts.make_account(&s.owner, "sam", PASSWORD, None).await.unwrap();
+    let disable = |disabled| AccountChange { disabled: Some(disabled), ..AccountChange::default() };
+    s.accounts.change_account(&s.owner, sam.id, disable(true)).await.unwrap();
     let settings = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap();
     assert!(!settings.password_sign_in);
     assert!(!s.accounts.password_sign_in().await.unwrap());
@@ -417,6 +425,13 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     assert!(!s.accounts.own_sign_in(&jo).await.unwrap().links[0].can_unlink);
     let unlink = s.accounts.unlink(&jo, jo.account, s.provider, false).await;
     assert!(matches!(unlink, Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff))), "{unlink:?}");
+    // Sam enabled again signs in only with a password: passwords sign in
+    // again, Jo's too, and Jo could unlink.
+    s.accounts.change_account(&s.owner, sam.id, disable(false)).await.unwrap();
+    assert!(s.accounts.password_sign_in().await.unwrap());
+    assert!(s.accounts.own_sign_in(&jo).await.unwrap().links[0].can_unlink);
+    s.accounts.change_account(&s.owner, sam.id, disable(true)).await.unwrap();
+    assert!(!s.accounts.password_sign_in().await.unwrap(), "what was stored holds again");
 
     // Turning the provider off turns password sign-in back on.
     let change = ProviderChange { enabled: Some(false), ..ProviderChange::default() };

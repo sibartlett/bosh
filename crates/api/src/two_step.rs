@@ -8,6 +8,8 @@ use accounts::AccountsError;
 use accounts::two_step::{
     Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, Ticket, TwoStepView,
 };
+use std::net::IpAddr;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -25,21 +27,37 @@ use crate::error::{ApiError, ErrorCode};
 pub(crate) const TICKET_COOKIE: &str = "bosh_two_step";
 
 /// Whether a request is from the home network, for password sign-in's
-/// exception for the owner: from an address on one of the server's own
-/// networks. Stricter than playing's home: an address that isn't known
-/// isn't, nor a private one elsewhere, nor this computer's own (loopback
-/// among them), where a proxy or tunnel on it would bring everyone from;
-/// nor a request through a proxy nobody named, which forwards everyone
-/// from its own address.
+/// exception for the owner: stricter than playing's home, as a proxy or
+/// tunnel that brings everyone from one address must not make them home.
+/// Not home: an address that isn't known; this computer's own (loopback
+/// among them); one on its bridges for containers and virtual machines, or
+/// in its container's own bridge (the gateway and other containers); and a
+/// request through a proxy nobody named, by the headers it adds. Home: the
+/// server's own networks, a link-local address, and in a container's
+/// bridge, which can't see the home's networks, any other private address.
 pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::Client) -> bool {
-    let forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"].iter().any(|h| headers.contains_key(*h));
-    if forwarded && client.via.is_none() {
+    if client.via.is_none() && crate::tailscale::proxied(headers) {
         return false;
     }
     let home = crate::places::home(state);
     client.address.is_some_and(|ip| {
         let ip = ip.to_canonical();
-        !ip.is_loopback() && !home.is_own(ip) && home.subnets.iter().any(|s| s.contains(ip))
+        let on_subnet = home.subnets.iter().any(|s| s.contains(ip));
+        if ip.is_loopback() || home.is_own(ip) || home.bridges.iter().any(|b| b.contains(ip)) {
+            return false;
+        }
+        let link_local = match ip {
+            IpAddr::V4(ip) => ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        };
+        if link_local {
+            return true;
+        }
+        if home.bridged {
+            !on_subnet && places::network::network(ip, &home) == places::Network::Home
+        } else {
+            on_subnet
+        }
     })
 }
 

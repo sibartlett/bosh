@@ -36,6 +36,14 @@ use crate::serving::LocalAddress;
 /// Headers a proxy adds, any of which means a request came through one.
 const PROXY_HEADERS: [&str; 3] = ["forwarded", "x-real-ip", "via"];
 
+/// Whether a request came through a proxy, by the headers it adds.
+pub(crate) fn proxied(headers: &HeaderMap) -> bool {
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name.starts_with("x-forwarded-") || PROXY_HEADERS.contains(&name)
+    })
+}
+
 /// The connection a request came on: its peer, the address it arrived at,
 /// and the named proxy it came through, if any.
 pub(crate) struct Connection {
@@ -114,11 +122,7 @@ fn before_asking(connection: &Connection, headers: &HeaderMap) -> Result<(Socket
     if connection.via.is_some() {
         return Err(Indirect::NamedProxy);
     }
-    let proxied = headers.keys().any(|name| {
-        let name = name.as_str();
-        name.starts_with("x-forwarded-") || PROXY_HEADERS.contains(&name)
-    });
-    if proxied {
+    if proxied(headers) {
         return Err(Indirect::ProxyHeaders);
     }
     let asked = headers.get(header::HOST).and_then(|v| v.to_str().ok()).ok_or(Indirect::Host)?;
