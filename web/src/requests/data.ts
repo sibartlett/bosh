@@ -115,12 +115,12 @@ export const rowsQuery = {
 export function failedQuery(me: Me) {
   return queryOptions({
     queryKey: [REQUESTS, "failed"],
-    queryFn: async () => {
-      const page = await call(
-        api.GET("/api/v1/requests", { params: { query: { all: true, state: "failed", limit: REQUESTS_PAGE } } }),
-      );
-      return page.requests;
-    },
+    queryFn: () =>
+      allPages(async (after) => {
+        const query = { all: true, state: "failed" as const, limit: REQUESTS_PAGE, ...(after ? { after } : {}) };
+        const page = await call(api.GET("/api/v1/requests", { params: { query } }));
+        return { items: page.requests, next: page.next ?? undefined };
+      }),
     select: (requests: RequestView[]) => requests.filter((r) => !askedBy(r, me.profile.id)),
   });
 }

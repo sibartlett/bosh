@@ -20,6 +20,8 @@ export function Attention({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = failed.data ?? [];
+  // Gone with nothing left to list, it comes back shut.
+  if (open && items.length === 0) setOpen(false);
   if (!admin || items.length === 0) return null;
   return (
     <div className="relative">

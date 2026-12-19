@@ -510,7 +510,7 @@
 /* ---- Requests ---- */
 /* The page keeps a card pressed on its rows under the pointer itself
    (RequestsPage's useAnchoredRows), in every browser alike. */
-.rq-requests {
+.rq-requests:has(> .rq-find) {
   overflow-anchor: none;
 }
 .rq-requests .library-head {

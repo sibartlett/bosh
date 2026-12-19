@@ -304,14 +304,15 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
   }
 
   /**
-   * Because you watched: the latest film watched to the end that has
+   * Because you watched: the film last watched to the end that has
    * recommendations, and those of them not watched, begun or featured. The
    * demo's only show has every episode out, so it has no Coming soon.
    */
   function becauseYouWatched(continuing: string[]): Schema["HomeRow"][] {
+    const when = (id: string) => state.watch[id]?.at ?? 0;
     const from = Object.keys(state.watch)
       .filter((id) => seen(id) && movieIds.includes(id) && relatedMovies[id]?.length)
-      .at(-1);
+      .reduce<string | undefined>((last, id) => (last === undefined || when(id) >= when(last) ? id : last), undefined);
     if (!from) return [];
     const featured = recent.slice(0, featuredLimit);
     const items = relatedMovies[from]!.filter(

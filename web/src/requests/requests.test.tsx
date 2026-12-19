@@ -257,6 +257,15 @@ test("All requests groups every request, Following too; a watched one leaves You
           asked("downloading", { progress: 0.5, watched_by: [] }),
           asked("failed", { id: "r2", work: "w2", title: "Tron", failure: "download_failed", watched_by: [] }),
           asked("requested", { id: "r4", work: "w4", title: "Silo", kind: "show", episodes: "coming", watched_by: [] }),
+          // Followed, with every episode out so far here: it never ends, so it can be removed.
+          asked("available", {
+            id: "r6",
+            work: "w6",
+            title: "Severance",
+            kind: "show",
+            episodes: "all",
+            watched_by: [],
+          }),
           asked("available", { id: "r5", work: "w5", title: "Dune", watched_by: ["p"] }),
           others,
         ],
@@ -267,9 +276,10 @@ test("All requests groups every request, Following too; a watched one leaves You
   expect(await screen.findByRole("heading", { level: 1, name: "All requests" })).toBeTruthy();
   await screen.findByRole("heading", { level: 2, name: /Couldn’t get/ });
   const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(groups).toEqual(["Couldn’t get1", "On the way1", "Following1"]);
+  expect(groups).toEqual(["Couldn’t get1", "On the way1", "Following2"]);
   expect(screen.queryByText("Dune")).toBeNull();
-  expect(screen.getByRole("link", { name: /Yours/ }).textContent).toBe("Yours3");
+  expect(screen.getByRole("link", { name: /Yours/ }).textContent).toBe("Yours4");
+  expect(screen.getByRole("button", { name: /Severance/ }).textContent).toBe("Remove");
   expect(screen.getByText("The download failed.")).toBeTruthy();
   expect(screen.getByText("As each one airs")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Request Tron again" })).toBeTruthy();
@@ -312,7 +322,7 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   ).toEqual(["Trending this week", "Coming to cinemas"]);
   // No "Not here", which every card there would say; Coming to cinemas says when it's out.
   expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
-  expect(within(region).getByText("2026 · Out December 4, 2026")).toBeTruthy();
+  expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
   expect(within(region).queryByText(/Not here/)).toBeNull();
   // Nothing in progress: the page leads with the rows.
   expect(screen.queryByRole("heading", { level: 2, name: "Your requests" })).toBeNull();
@@ -340,8 +350,9 @@ test("with nothing in progress, All requests is a button in Requests' head", asy
 
 test("an empty Requests page points to Search, or with no TMDB, an administrator to Connections", async () => {
   let tmdb = true;
+  let requests: unknown[] = [];
   signedIn({
-    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
     "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb } }),
   });
   start("/requests");
@@ -352,6 +363,23 @@ test("an empty Requests page points to Search, or with no TMDB, an administrator
   start("/requests");
   expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Go to Connections" }).getAttribute("href")).toBe("/settings/connections");
+  // Others' requests to list don't hide it; All requests goes in the head.
+  cleanup();
+  requests = [asked("requested", { profile: "m", by: ["m"], names: ["Alex"] })];
+  start("/requests");
+  expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
+  expect(screen.getByText("Nothing on its way")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
+});
+
+test("Requests' rows that couldn't be had say so, not that there's nothing", async () => {
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByText("Nothing requested yet")).toBeNull();
 });
 
 test("Everyone's old address opens All requests", async () => {
@@ -380,10 +408,12 @@ test("the administrator's indicator lists other people's requests that couldn't 
     asked("failed", { id: "r2", work: "w2", title: "Past Lives", profile: "m", by: ["m"], names: ["Alex"] }),
     asked("failed", { id: "r3", work: "w3", title: "Tron" }),
   ];
+  // Alex's on its way too, which the indicator, asking for those that couldn't be got only, leaves out.
+  const going = asked("requested", { id: "r4", work: "w4", title: "Heat", profile: "m", by: ["m"], names: ["Alex"] });
   const sent = signedIn({
     "GET /api/v1/requests": (_, url) => ({
       status: 200,
-      body: { requests: url.searchParams.get("state") === "failed" ? failed : failed },
+      body: { requests: url.searchParams.get("state") === "failed" ? failed : [...failed, going] },
     }),
     "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb: true } }),
   });

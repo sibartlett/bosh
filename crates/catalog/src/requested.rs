@@ -308,7 +308,7 @@ pub struct WantListed {
     pub done_at: Option<i64>,
     pub since: i64,
     pub until: Option<i64>,
-    /// When it was met or missed, in milliseconds since 1970.
+    /// When it was met, missed or failed, in milliseconds since 1970.
     pub ended: Option<i64>,
     /// The profiles that asked: the recording rule's, or the requests'.
     pub by: Vec<Uuid>,

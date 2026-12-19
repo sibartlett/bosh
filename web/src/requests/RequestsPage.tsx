@@ -23,12 +23,12 @@ import {
   follows,
   namesOf,
   onYours,
+  optionsQuery,
   placesFor,
   requestsListed,
   requestsQuery,
   rowsQuery,
   stateWords,
-  useRequestOptions,
   watchedBy,
   whatAsked,
   whoAndWhen,
@@ -47,9 +47,11 @@ const KNOWN_ROWS = new Set<string>(["trending", "popular", "cinemas", "like_requ
 /** `/requests/*`: Requests, or All requests and the line it was opened at. */
 export function RequestsPage({ me }: { me: Me }) {
   const admin = isAdmin(me);
-  const options = useRequestOptions();
+  const asked = useQuery(optionsQuery);
+  const options = asked.data;
   const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
+  if (asked.error && !options) return <Problem error={asked.error} retry={() => void asked.refetch()} />;
   // A member's page stays while it has requests, though it may make no more.
   if (!admin && options && !requestsListed(options)) return <NothingHere />;
   if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
@@ -68,9 +70,10 @@ export function RequestsPage({ me }: { me: Me }) {
  * else Home.
  */
 export function DiscoverGone() {
-  const options = useRequestOptions();
+  const asked = useQuery(optionsQuery);
+  const options = asked.data;
   const { rows, shown } = useShownRows(options);
-  const settled = options && (!rows.isEnabled || rows.data || rows.error);
+  const settled = asked.error || (options && (!rows.isEnabled || rows.data || rows.error));
   if (!settled) return <Spinner />;
   return <Navigate to={shown.length > 0 ? "/requests" : "/"} replace />;
 }
@@ -128,15 +131,18 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
   const stale = (
     <Stale
       className="mb-4"
-      error={list.isRefetchError ? list.error : rows.isRefetchError ? rows.error : null}
+      error={list.isRefetchError ? list.error : rows.error}
       retry={() => {
         if (list.isRefetchError) void list.refetch();
-        if (rows.isRefetchError) void rows.refetch();
+        if (rows.error) void rows.refetch();
       }}
     />
   );
   if (yours.length === 0 && shown.length === 0) {
-    if (anyToList) {
+    // The rows not had: not "nothing", but that they couldn't be asked for.
+    if (rows.error && !rows.data) return <Problem error={rows.error} retry={() => void rows.refetch()} />;
+    const noTmdb = admin && options.not_here && !(rows.data?.tmdb ?? true);
+    if (anyToList && !noTmdb) {
       // Requests followed, watched or another's, and nothing to request: only the way to them.
       return (
         <div className="library rq-requests">
@@ -156,7 +162,7 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
           {t("empty.search")}
         </Link>
       );
-    } else if (options.not_here && admin) {
+    } else if (noTmdb) {
       line = t("empty.noTmdb");
       action = (
         <Link className="empty-link" to="/settings/connections">
@@ -166,9 +172,9 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
     }
     return (
       <div className="library rq-requests">
-        {head(false)}
+        {head(anyToList)}
         {stale}
-        <EmptyState icon="requests" title={t("empty.title")} action={action}>
+        <EmptyState icon="requests" title={anyToList ? t("empty.nothingOnWay") : t("empty.title")} action={action}>
           {line}
         </EmptyState>
       </div>
@@ -233,7 +239,8 @@ function TitlesRow({ row }: { row: RequestsRow }) {
           key={`${title.kind}:${title.tmdb}`}
           card={title}
           plain
-          part={title.out ? t("state.out", { date: longDate(title.out) }) : undefined}
+          // Under the year: "2026 · Out December 4".
+          part={title.out ? t("state.out", { date: longDate(title.out, { year: false }) }) : undefined}
         />
       ))}
     </Shelf>
@@ -485,8 +492,8 @@ function Row({
             label={t("row.again")}
           />
         )}
-        {/* A ready one too where no more can be made, so the page can be emptied. */}
-        {(r.state !== "available" || (options && !options.may)) && (
+        {/* A ready one too where no more can be made, so the page can be emptied, and one followed, which never ends. */}
+        {(r.state !== "available" || follows(r) || (options && !options.may)) && (
           <RemoveRequest
             request={r}
             title={r.title}
