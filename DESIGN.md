@@ -3192,7 +3192,7 @@ and last seen ("Watching now" in `primary-strong`). The list never says
 row's **+ Profile** button ends it. Sessions, what Home means and the
 danger zone are on the account's page. The same two lines serve 3
 accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter of three
-(Everyone, Administrators, No two-step) and a **More** menu beside it
+(Everyone, Administrators, No second step) and a **More** menu beside it
 (Away from home network, Disabled), each with its count, an empty one left
 out, is there from the first account, so 3 accounts and 30 read the same
 way (the mock's **30 accounts** switch).
@@ -3438,8 +3438,9 @@ downloads off.
 A secret Bosh can't show again appears once, with a Copy button and what
 it's for: an invitation's link and an app password on their own page,
 with a trouble notice ("This is the only time the link is shown. Copy it
-now."); two-step's recovery codes in a dialog with Copy and Print, closed
-by **I've kept them**. There's no Show again: a lost one is withdrawn or
+now."); two-step's recovery codes in a dialog with Copy and Print (only
+the codes print; no Print on a TV), closed by **I've kept them**
+([Signing in safely](#signing-in-safely)). There's no Show again: a lost one is withdrawn or
 replaced.
 
 ### Apps and devices
@@ -3772,6 +3773,214 @@ page in the order the work is done.
   full width at every size; on TV, Continue as is where focus starts.
   Settings' sections stack on phones (the group's fields lose their
   indent), and the copy row wraps its Copy under the address.
+
+### Signing in safely
+
+Two-step sign-in, passkeys, Require for everyone, password sign-in turned
+off while single sign-on is on, and the firm offer once Bosh is on the
+internet ([accounts.md](specs/accounts.md#two-step-sign-in),
+[Passkeys](specs/accounts.md#passkeys),
+[Password sign-in](specs/accounts.md#password-sign-in),
+[remote.md](specs/remote.md#being-on-the-internet)). Designed in SEC2a,
+built in SEC1 and SEC2b, and SEC7 for passkeys. The mock's **Signing in
+safely (SEC2a)** group switches the person's second steps, their
+passkeys, this browser's address, the away address, Require for everyone
+and password sign-in; `signin.html`'s own panel has the sign-in page's
+states (`?pw=off`, `?at=plain|other`, `?home=1`, `?second=both|passkeys`).
+
+**Second steps.** Two-step sign-in is on or off. While it's on, a
+password is followed by one of: a code from an authenticator app, any of
+the account's passkeys, or a recovery code. It's turned on with an app,
+or, by someone who already has passkeys, with those alone. A passkey
+signs in by itself whether two-step is on or not.
+
+- **The sign-in page** (`signin.html#signin`): **Sign in with a passkey**
+  (secondary, full width, the key icon) joins `.ways`, after the
+  provider's button and before Tailscale's, and only where the page is
+  open at the name passkeys belong to. The sign-in name field also has
+  `autocomplete="username webauthn"`, so the browser offers saved
+  passkeys as it's focused. Pressing the button shows its spinner
+  ("Waiting for your passkey…"). It ends at the profile picker, or with a
+  notice above the ways in: none used (`#signin/passkey-cancel`, "No
+  passkey was used. Try again, or sign in another way.") or one on no
+  account here (`#signin/passkey-unknown`, `problem`). Opened anywhere
+  else, there's no button, and the aside says where passkeys work: over
+  plain HTTP or an IP address, "Open Bosh at its HTTPS address,
+  https://bosh.example.com, to use passkeys."; at another HTTPS name,
+  "Passkeys here belong to bosh.example.com. Open Bosh there to use them."
+- **The second step** (`#two-step`): a [one-time code
+  field](#a-one-time-code-field), "Code from your app", Continue and
+  **Use a recovery code** beside it. With passkeys too, **Use a passkey
+  instead** sits under an `or` rule below. With passkeys only, the
+  panel is "Confirm it's you with your passkey." and **Use your
+  passkey** (primary), or, where passkeys don't work, where to open Bosh.
+  Its states: a wrong code drawn on the field (`/wrong`); five wrong in
+  15 minutes, a `problem` notice, "Too many wrong codes. Try again in 12
+  minutes.", the field emptied and read-only on `well`, Continue
+  on `well` too (`/locked`); after 100 wrong
+  in a row, only a recovery code, "Codes from your app stopped working
+  after too many wrong ones, so enter a recovery code." (`/stopped`); no
+  passkey used (`/pk-cancel`). **Back to sign in** under each.
+- **After a recovery code** (`#two-step/used`): "Signed in with a
+  recovery code", "You have 7 left, and each works once.", Continue.
+  After the app stopped (`/used/stopped`), the panel says what that
+  means, with an alert chip in `danger` tones: **Someone may know your
+  password**, since 100 wrong codes only
+  follow the right password, with **Change your password** (to Account →
+  Sign-in) and Not now.
+- **Account → Sign-in** (`index.html#account/sign-in`): Password, then
+  **Two-step sign-in**, then **Passkeys**, then the providers'
+  sections. Two-step, off: one line on what it is, **Turn on…**
+  (primary), and the line about Jellyfin apps. On: an **On** pill (and
+  **Required here** when it is), facts (when the app was set up,
+  "Any of your 2 passkeys works in place of a code", "8 of 10 left"),
+  and **Move to another app…**, **New recovery codes…** and **Turn
+  off…** (quiet danger; gone while required, with a line saying so). With passkeys only, **Add an authenticator app…**
+  replaces Move. Two or fewer recovery codes left: a `trouble` notice,
+  and New recovery codes becomes primary. The app stopped: a `problem`
+  notice leads ("**Someone may know your password.** …change your
+  password above, then set up your app again.") and **Set up your app
+  again…** is primary.
+- **Turning it on** is a dialog: with passkeys already, first a
+  `.choice` of **An authenticator app** or **Your passkeys** (naming
+  them, and disabled where passkeys don't work, with the line saying
+  where they do); with passkeys, the password and then one of them, to
+  check it works; then, for the app, the steps line (Your app · Recovery codes),
+  the QR code beside the key (with **Copy**, and on a touch screen,
+  where the QR code can't be scanned, **Open in your authenticator
+  app**, an `otpauth:` link), the password and the first code, **Check the code**; then the recovery codes. Moving to
+  another app asks the password and the current second step first (a
+  recovery code, once the app has stopped), then the new app's code; the
+  old app's codes stop once the new one's is checked. Turning off asks
+  the password and a code; recovery codes stop, passkeys still sign in.
+- **Recovery codes**, [shown once](#shown-once): ten, in two columns on
+  `well`, mono, under one line for every place they're shown ("Each
+  signs you in once in place of your second step, and they're shown only
+  now."), in a dialog with **Copy**, **Print** and **I've kept them**.
+  Print prints only the codes (a print stylesheet applied for that print
+  alone); a TV has no Print. Nothing saves them to a file. New codes ask the password and a
+  code first, and say the old ones stopped.
+- **Passkeys** (Account → Sign-in): one line, "Sign in with your
+  fingerprint, face or screen lock, with no password or code.", then a
+  row each in `.sess-list`: the key, its name, "Added Oct 2 · last used
+  yesterday at 9:10 PM" ("used to sign in here" for this browser's,
+  "not used yet"), **Rename…** and **Remove…** (quiet). Under them
+  **Add a passkey…** and "2 of 10."; at ten it's disabled, "10 is the
+  most. Remove one to add another." Elsewhere than passkeys' name, a
+  `well` line says where to open Bosh in place of the button, and the list stays (removing works anywhere). A passkey made at a name
+  passkeys no longer belong to reads "Made at bosh.example.com, so it
+  no longer works", with Remove only.
+- **Adding a passkey** asks the password (and second step), then
+  "Waiting for your browser…" while the browser's own window is up,
+  then **Name your passkey** (its field "Name", as when renaming), filled with this browser and system as
+  Sessions name it ("Chrome on a Mac"), and Save. Canceled or timed out:
+  "No passkey was made", with Try again. **Removing** asks first ("It
+  won't sign you in any more. Remove it from the device too."); the last
+  passkey of an account whose only second step is passkeys says two-step
+  turns off too, or, while required, can't be removed until another
+  second step is added.
+- **Asking it's you** before a change here: the password, then the
+  second step where two-step is on: the app's code ("A recovery code
+  works too.") with a quiet **Use a passkey instead**, or, with passkeys
+  only or the app stopped, **Use a passkey** over a recovery code field.
+- **Confirming for administration** ([Confirming before what can't be
+  undone](#confirming-before-what-cant-be-undone)): the code field takes
+  the one-time code's shape; an account with passkeys gets **Use a
+  passkey** under the `or` rule, beside the provider's button, and the
+  lede says Bosh asks "you to confirm it's you". Where passkeys don't
+  work, the same line says where they do.
+
+**Settings → Users → Sign-in** (`index.html#settings/users/sign-in`)
+gains Two-step sign-in and Passkeys ahead of single sign-on, and
+Password sign-in after its sections, since it depends on them, each
+[saving on its own](#saving-on-its-own):
+
+- **Two-step sign-in**: "With a second step: 2 of the 3 accounts with
+  a password" (passkeys count),
+  with **See who doesn't** (the accounts list filtered to No second step),
+  and the **Require it of everyone** switch, a **Required** pill when on.
+  Its hint says what turning it on does (signed out everywhere, set up
+  at the next sign-in, Jellyfin apps then through Quick Connect or an app
+  password). An administrator without
+  two-step can't turn it on: the switch is disabled, its hint sending
+  them to Account → Sign-in. Turning it on asks first, naming who is
+  signed out ("Grandad has no second step, so is signed out everywhere
+  now, Jellyfin apps too…"), with **Require it**; an account with
+  passkeys and two-step off isn't signed out: its passkeys become its
+  second step. Turning it off saves. "See who doesn't" filters the
+  accounts list by the same rule.
+- **Password sign-in**, only while single sign-on is set up: the **Sign
+  in with a password** switch, an **Off** pill when off, owner-only.
+  Its hint says what off means: people sign in with the provider, a
+  passkey or Tailscale, Jellyfin apps with Quick Connect or an app
+  password, and the owner's password still works on the home network.
+  It stays on, the switch disabled, while any account signs in only with
+  a password, naming them as links to their pages, and while the
+  provider is turned off. Turning it off asks first. Turning the
+  provider off, or removing it, turns password sign-in back on, and says
+  so.
+- **Passkeys**: a `.choice`, "Passkeys belong to", one option per HTTPS
+  name the server has (the away address first, the default), each the
+  name in mono over what it is, owner-only, and a hint: a passkey works
+  only at the name it was made at, and how many were made at the chosen
+  one. Choosing another asks first, saying those stop working and that accounts
+  whose only second step is a passkey use a recovery code until they add
+  one again. With no
+  HTTPS name, one line: passkeys need an away address, in Network.
+
+**An account's page** in Settings → Users: Two-step's fact names its
+second steps ("On, with an authenticator app and 1 passkey", "On, with 2
+passkeys", "Off: sets it up at the next sign-in", "Through Authentik,
+which has its own" with no password), and, while it's on, a quiet
+danger **Turn off…** for
+someone who's lost their phone and recovery codes: it asks first, signs
+them out everywhere, and offers an unticked "Also remove their passkey".
+Whoever can set the account's password can do it.
+
+**Password sign-in off** (`signin.html?pw=off`): the ways in are the
+whole page, the provider's button primary, with no `or` and no form.
+On the home network the aside offers **Sign in with the owner's
+password**, which brings the form back under the `or`
+(`#signin/owner`). An invitation offers only the provider's button, as the panel's primary
+action, with no name and password and no Tailscale join (which chooses a
+password); "Choose a password instead" goes too. Account → Sign-in's
+Password section says password
+sign-in is off ("…except yours on the home network" for the owner) and
+that the password is kept. Confirming for administration offers the
+provider and passkeys; the owner's password still confirms.
+
+**Required, at the next sign-in**: signed out with a notice,
+"This server now requires two-step sign-in, so you were signed out. Sign
+in to set it up." (`#signin/required`). After the password, **Set up
+two-step sign-in** (`#two-step/setup`): "This server requires a second
+step after your password, so set one up to go on.", the QR code and key (Copy, and Open in your authenticator app on a
+touch screen), the first code, Continue, and, where passkeys work, **Use a passkey
+instead** (`#two-step/setup-passkey`: name it, **Add the passkey**). The
+aside is Sign out. Then the recovery codes, whose aside says the
+Jellyfin apps were signed out too and to sign them in again with Quick
+Connect.
+
+**The firm offer** (an administrator without two-step, once an away
+address is set): it offers, never forces.
+
+- **Saving an away address** (Settings → Network → Away from home)
+  opens a dialog with the shield chip: **Turn on two-step sign-in?**,
+  "Bosh is on the internet at bosh.example.com now, so as an
+  administrator, a stranger with your password could change the whole
+  server.", naming other administrators without it ("…is asked at their
+  next sign-in"), with **Not now** and **Turn it on…**.
+- **At each sign-in** after it, until it's on
+  (`signin.html#two-step/offer`): the same question as a panel, **Set
+  it up** (primary) to `#two-step/setup/offered`, where the aside is
+  **Not now** instead of Sign out, and **Not now** beside it; the aside,
+  "Bosh asks again at each sign-in until it's on."
+- **Account → Sign-in**: while it's off, Two-step's section leads with
+  the same sentence as a `trouble` notice with the shield.
+
+**TV and phone**: nothing of their own. On a TV, Print isn't offered,
+the passkey button is in the ways' order for the remote, and a passkey
+there is usually a phone's, through the browser's own QR code. On phones
+a passkey's Rename and Remove wrap under its name.
 
 ### Activity
 
@@ -5457,16 +5666,16 @@ there: no notes saying what comes in a later version, no disabled
 stand-ins, no phase pills. A whole area or page that isn't built isn't
 listed either ([The shell](#the-shell)), and an area's line says what it
 does today. Account → Sign-in is the same: it shows the password until
-two-step sign-in, passkeys and single sign-on are built ([Single
-sign-on](#single-sign-on) is drawn ahead, for SSO2 to SSO4). **More like this in Kids
+two-step sign-in and passkeys are built ([Signing in
+safely](#signing-in-safely) is drawn ahead, for SEC1, SEC2b and SEC7). **More like this in Kids
 Movies** (a later phase) will sit under an unavailable work's notice and
 on Nothing here, offering works the profile can play from the same
 library; it isn't drawn, since those pages face the person watching.
 
 ### A one-time code field
 
-For a short code read off another screen (Quick Connect's six digits;
-the same field suits a pairing or two-step code):
+For a short code read off another screen (Quick Connect's six digits,
+two-step sign-in's codes; the same field suits a pairing code):
 
 - A visible label naming where the code comes from ("Code from the
   app"), and a hint saying where to find it and how long it lasts.
@@ -5476,7 +5685,10 @@ the same field suits a pairing or two-step code):
   never the label.
 - Formatted as it's typed (digits only, a space after the third),
   accepting the code pasted with spaces or dashes; `inputmode="numeric"`
-  and `autocomplete="one-time-code"`.
+  and `autocomplete="one-time-code"`. A field that takes a recovery code
+  too ("A recovery code works too.") is left as typed, without
+  `inputmode`, so the code's letters and dash go in whole; spaces and
+  dashes are dropped when it's checked.
 - Checked for its length before it's sent ("Type the 6 digits the app
   shows."); the server's answer is drawn on the field.
 - Read-only on `well`, and emptied, while a lock holds.
@@ -5840,7 +6052,7 @@ What the mockup uses, and the rules for the client:
   page and, for all accounts at once, on Users' Home network tab.
 - **The restore's notice** says how many people are watching, never who.
 - **The account filter** keeps three segments (Everyone, Administrators,
-  No two-step); Away from home and Disabled are in More.
+  No second step); Away from home and Disabled are in More.
 - **A new profile** starts at its main profile's limits, and the dialog
   says so.
 - **PINs**: a profile's PIN is set only by that profile or the account's

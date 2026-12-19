@@ -504,11 +504,13 @@ As Pley's:
 
 ## Passkeys
 
-Under consideration ([PLAN.md](../PLAN.md#under-consideration)); the design
-is in [considered/passkeys.md](considered/passkeys.md). Until then the web
-client signs in with a password, an authenticator code as the second step,
-or single sign-on, and what this page says of passkeys elsewhere applies
-once they arrive.
+Taken on by the owner (2026-12-19), for SEC7, which moves
+[considered/passkeys.md](considered/passkeys.md) here; until then the
+design is there, and its screens are SEC2a's
+([DESIGN.md](../DESIGN.md#signing-in-safely)). What this page says of
+passkeys elsewhere applies once they arrive. SEC2a settles where they
+belong: the away address's name by default, or another HTTPS name the
+owner chooses, and choosing another stops those made at the old one.
 
 ## Single sign-on
 
@@ -775,6 +777,40 @@ tailnet can sign in as that device's Tailscale user, by asking the local
   `bosh reset-password` stays the way back in, so a provider that's down
   or misconfigured never locks out the server.
 
+### Password sign-in
+
+Decided by the owner (2026-12-19); built in SEC1 and SEC2b to SEC2a's
+design. While a provider is set up, the owner can turn **password
+sign-in** off (Settings → Users → Sign-in), so the provider's own second
+step covers everyone:
+
+- **What still signs in**: the provider, passkeys and Tailscale in the
+  web client; Quick Connect and app passwords for Jellyfin's apps (an app
+  password is long and random, so can't be guessed). The
+  Jellyfin-compatible API's name-and-password sign-in refuses the
+  account's password, saying password sign-in is off and to use Quick
+  Connect.
+- **The owner's password** still signs in from the home network
+  ([Sessions](#sessions)' `home_network`), so a provider that's down never
+  locks the server out; `bosh reset-password` stays the way back in too.
+- **Passwords are kept**, and can still be changed, for when it's on
+  again. Confirming for administration takes the provider or a passkey
+  (the owner's password too).
+- **It can't be turned off** while any account, other than the owner's,
+  signs in only with a password (no provider link, passkey or Tailscale
+  link): the setting names them. Nor while the provider is turned off.
+- **Turning the provider off, or removing it**, turns password sign-in
+  back on.
+- Sessions and tokens signed in by a password stay signed in when it's
+  turned off.
+- **Invitations** join through the provider only while it's off, making
+  an account without a password ([Accounts without a
+  password](#accounts-without-a-password)); joining with Tailscale, which
+  chooses a password, isn't offered.
+- **The sign-in page** learns it's off from the server's public sign-in
+  options ([api.md](api.md#signing-in)), and then shows only the other
+  ways in, with the owner's password offered on the home network.
+
 ### Not offered
 
 - **Signing in by a header a proxy adds** (`Remote-User`, forward auth
@@ -900,26 +936,57 @@ tests).
 
 ## Two-step sign-in
 
-Not built yet (phase 1d).
+Not built yet (SEC1 on the server, SEC2b in the web client). The design is
+SEC2a's ([DESIGN.md](../DESIGN.md#signing-in-safely)).
 
 As Pley's:
 
 - Optional, unless the owner or an administrator requires it of everyone.
-- An authenticator app's codes (TOTP), a passkey ([Passkeys](#passkeys)),
-  and ten recovery codes, each used once.
-- Turning it on takes the password and a first code; off, the password and
-  a code.
-- 5 wrong codes in 15 minutes per account; after 100 in a row, only a
-  recovery code signs in.
+- **Second steps**: an authenticator app's codes (TOTP), the account's
+  passkeys ([Passkeys](#passkeys)), and ten recovery codes, each used once.
+  While two-step is on, any of them follows the password.
+- **Turning it on** takes the password and a first code from the app, or,
+  for an account that already has passkeys, the password and a passkey;
+  either way it ends with ten recovery codes. Passkeys work only at the
+  name they belong to ([Passkeys](#passkeys)); one made at a name they
+  no longer belong to stops working, and isn't a second step. **Off** takes the password
+  and a second step; the recovery codes stop working, and passkeys still
+  sign in by themselves. **Moving to another app** takes the password and
+  the current second step (a recovery code, once the app has stopped),
+  then a first code from the new app; the old app's codes stop then.
+- **Recovery codes** are shown once, to copy or print, never as a file
+  ([web.md](web.md)); making new ones (with the password and a second
+  step) ends the old ones. The web client warns at two or fewer left.
+- 5 wrong codes in 15 minutes per account; after 100 in a row, the app's
+  codes stop and only a recovery code (or a passkey) signs in. Since that
+  follows the right password 100 times, the web client says someone may
+  know the password and offers changing it, then setting up the app
+  again.
 - Authenticator secrets are encrypted with `secret.key`
   ([ops.md](ops.md#keys)); recovery codes
   are stored hashed.
 - **Required of everyone**: only an administrator who uses it can turn it
-  on. Accounts without it are signed out everywhere and set it up at their
-  next sign-in, before anything else. It can't be turned off while
-  required, only moved to another authenticator app.
+  on. Accounts without a second step are signed out everywhere (their
+  sessions, app grants, Jellyfin tokens and app passwords) and set it up
+  at their next sign-in, after the password and before anything else,
+  with an app or a passkey. An account with passkeys meets it already:
+  its two-step turns on with its passkeys as the second step, and it
+  isn't signed out; it's shown its ten recovery codes at its next sign-in
+  (at once, for the administrator turning it on). It can't be turned off while required,
+  only moved to another app, and an account's last passkey can't be
+  removed while it's the account's only second step. Accounts without a
+  password (single sign-on) follow the provider's own second step.
+- **Turned off by an administrator**: for someone who has lost both their
+  app and their recovery codes, whoever can set the account's password
+  can turn its two-step off. That signs the account out everywhere, and
+  can remove its passkeys too.
+- **Offered firmly, never forced** (decided by the owner, 2026-12-19):
+  while an away address is set ([remote.md](remote.md#being-on-the-internet)),
+  an administrator without two-step is asked to turn it on when the
+  address is saved and at each of their sign-ins, with Not now.
 - Jellyfin's apps can't ask for a code, so accounts with two-step sign-in
-  use them through Quick Connect ([jellyfin.md](jellyfin.md#quick-connect)).
+  use them through Quick Connect ([jellyfin.md](jellyfin.md#quick-connect))
+  or an app password.
 
 ## Sessions
 

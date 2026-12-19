@@ -117,7 +117,7 @@
             : U.filter === "away"
               ? !a.home && !a.disabled
               : U.filter === "no-two-step"
-                ? !a.twoStep && !a.disabled
+                ? window.boshSafety.lacksSecond(a)
                 : !!a.disabled),
       )
       .filter((a) => !q || a.sign.includes(q) || a.profiles.some((id) => profiles[id].name.toLowerCase().includes(q)))
@@ -166,7 +166,7 @@
           : k === "away"
             ? !a.home && !a.disabled
             : k === "no-two-step"
-              ? !a.twoStep && !a.disabled
+              ? window.boshSafety.lacksSecond(a)
               : k === "disabled"
                 ? !!a.disabled
                 : true,
@@ -177,7 +177,7 @@
     const filters = [
       ["all", "Everyone"],
       ["admins", "Administrators"],
-      ["no-two-step", "No two-step"],
+      ["no-two-step", "No second step"],
     ].filter(([k]) => k === "all" || count(k));
     const more = [
       ["away", "Away from home"],
@@ -228,7 +228,7 @@
         <div class="pb-head"><h2 id="as-h">Signing in</h2></div>
         <dl class="facts">
           <div><dt>Sign-in name</dt><dd class="mono">${esc(a.sign)}</dd></div>
-          <div><dt>Two-step sign-in</dt><dd>${a.twoStep ? `${svg("check")}On, with an authenticator app` : `Off${U.twoStepAll ? ": it will be asked for at the next sign-in" : ""}`}</dd></div>
+          <div><dt>Two-step sign-in</dt><dd>${window.boshSafety.accountFact(a)}</dd></div>
           <div><dt>Password</dt><dd>${SO().hasPassword(a) ? "" : `<span class="acct-nopw">None: signs in with ${esc(SO().SO.name)}</span>`}<button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>${SO().hasPassword(a) ? "Set a new password…" : "Set a password…"}</button></dd></div>
           ${SO().accountFacts(a)}
         </dl>
@@ -482,7 +482,7 @@
       // Only the owner sets the provider up or changes it; others see the tab.
       return x === "provider" && SO().isOwner()
         ? `${A.areaHead("users", { guide: "sign-in", title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
-        : `${A.areaHead("users", { guide: "sign-in" })}${flash()}${tabs("sign-in")}${SO().settingsPage()}`;
+        : `${A.areaHead("users", { guide: "sign-in" })}${flash()}${tabs("sign-in")}${window.boshSafety.settingsSections()}${SO().settingsPage()}${window.boshSafety.passwordSection()}`;
     if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }
@@ -914,7 +914,7 @@
     <a href="#settings/users/invitations">Invitations</a>
     <a href="#settings/users/invitations/new">Invite someone</a>
     <a href="#settings/users/home">Home network</a>
-    <a href="#settings/users/sign-in">Sign-in: single sign-on and Tailscale</a>
+    <a href="#settings/users/sign-in">Sign-in: two-step, passwords, passkeys, single sign-on and Tailscale</a>
     <label><input type="checkbox" id="mock-not-owner"> Signed in as an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? " checked" : ""}> 30 accounts</label>`,
   );

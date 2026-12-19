@@ -75,7 +75,6 @@
 
   // The administration's own sample state.
   const S = {
-    twoStep: false,
     confirmOutcome: "right",
     confirmTries: 0,
     flash: "",
@@ -528,13 +527,17 @@
     const err = state.error;
     // The single sign-on provider as another way to confirm, or the only way for an account with
     // no password (sign-on.js).
-    const SO = window.boshSignOn;
-    if (SO?.C.way === "sso") return SO.confirmPanel();
+    const SO = window.boshSignOn,
+      X = window.boshSafety;
+    // With password sign-in off (sign-in-safety.js), the provider or a passkey confirms instead.
+    if (SO?.C.way === "sso" || (X && !X.passwordConfirms())) return SO.confirmPanel();
     const sso = SO?.confirmExtra();
+    // A passkey confirms by itself, beside the password (sign-in-safety.js).
+    const passkey = X?.confirmPasskey() || "";
     return `<div class="confirm-wrap"><form class="confirm-panel" id="adm-confirm-form" novalidate aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg("lock")}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">This changes the whole server, so Bosh asks ${sso ? "you to confirm it's you" : "for your password"} again. It asks again only after 4 hours without changing the server.</p>
+      <p class="lede">This changes the whole server, so Bosh asks ${sso || passkey ? "you to confirm it's you" : "for your password"} again. It asks again only after 4 hours without changing the server.</p>
       <p class="as">Signed in as <strong>simon</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${state.locked ? `${svg("alert")}<span>Too many tries. Try again in 14 minutes.</span>` : ""}</div>
       <div class="field"><label for="confirm-password">Password</label>
@@ -543,15 +546,9 @@
         ${err === "password" ? `<p class="field-error" id="confirm-password-error" role="alert">${svg("alert")}That password doesn't match. Try again.</p>` : ""}
         ${err === "empty" ? `<p class="field-error" id="confirm-password-error" role="alert">${svg("alert")}Enter your password.</p>` : ""}
       </div>
-      ${
-        S.twoStep
-          ? `<div class="field"><label for="confirm-code">Code from your authenticator app</label>
-        <input id="confirm-code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="confirm-code-hint"${err === "code" ? ' aria-invalid="true"' : ""}>
-        <p class="hint" id="confirm-code-hint">6 digits. A recovery code works too.</p></div>`
-          : ""
-      }
+      ${X ? X.confirmCode(err) : ""}
       <div class="actions"><button class="btn primary" id="confirm-button"${state.locked ? ' aria-disabled="true"' : ""}>Confirm</button><a class="btn quiet" href="#home">Cancel</a></div>
-      ${sso ? `<div class="confirm-or"><span>or</span>${sso.err ? `<p class="notice problem" role="alert">${svg("alert")}<span>${sso.err}</span></p>` : ""}${sso.button}</div>` : ""}
+      ${sso || passkey ? `<div class="confirm-or"><span>or</span>${sso?.err ? `<p class="notice problem" role="alert">${svg("alert")}<span>${sso.err}</span></p>` : ""}${passkey}${sso ? sso.button : ""}</div>` : ""}
     </form></div>`;
   }
 
@@ -2579,6 +2576,15 @@
         view.querySelector("#confirm-password").focus();
         return;
       }
+      // The second step, where two-step is on (sign-in-safety.js).
+      const code = form.querySelector("#confirm-code");
+      if (code && !code.value.trim()) {
+        const typed = pw.value;
+        view.innerHTML = confirmPanel({ error: "code" });
+        view.querySelector("#confirm-password").value = typed;
+        view.querySelector("#confirm-code").focus();
+        return;
+      }
       const btn = form.querySelector("#confirm-button");
       btn.classList.add("busy");
       btn.setAttribute("aria-disabled", "true");
@@ -2903,7 +2909,6 @@
     <label><input type="checkbox" id="mock-bg-copy-works"${S.bg.copyWorks ? " checked" : ""}> Try again makes them</label>
     <a href="#settings/libraries/library">Movies' background work (Edit)</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>
-    <label><input type="checkbox" id="mock-two-step"> Two-step sign-in is on</label>
     <label>Password check <select id="mock-confirm-outcome"><option value="right">Accepts it</option><option value="wrong">Says it's wrong</option></select></label>
     <label><input type="checkbox" id="mock-admin" checked> Signed in as an administrator</label>`,
   );
@@ -2913,10 +2918,6 @@
   group.querySelector("#mock-confirmed").onchange = (e) => {
     mock.confirmed = e.target.checked;
     if (/^#(settings|activity)/.test(location.hash)) route();
-  };
-  group.querySelector("#mock-two-step").onchange = (e) => {
-    S.twoStep = e.target.checked;
-    if (location.hash.startsWith("#settings") && !mock.confirmed) route();
   };
   group.querySelector("#mock-confirm-outcome").onchange = (e) => {
     S.confirmOutcome = e.target.value;

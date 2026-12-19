@@ -360,28 +360,31 @@
   // How the session's account confirms: "password", "both" (a password and the provider), or
   // "sso" (an account with no password, never the owner's, which keeps one).
   const C = { way: "password", error: "" };
-  function confirmExtra() {
-    if (C.way === "password" || (C.way === "both" && (!live() || SO.provider === "off"))) return "";
+  function confirmExtra(way = C.way) {
+    if (way === "password" || (way === "both" && (!live() || SO.provider === "off"))) return "";
     const err = {
-      other: `${esc(SO.name)} signed in sam, not ${C.way === "sso" ? "jordan" : "simon"}, so nothing was confirmed. Sign in again as ${C.way === "sso" ? "jordan" : "simon"}: ${esc(SO.name)} asks which account.`,
-      down: `${esc(SO.name)} can't be reached right now.${C.way === "both" ? " Confirm with your password instead." : " Try again in a moment."}`,
+      other: `${esc(SO.name)} signed in sam, not ${way === "sso" ? "jordan" : "simon"}, so nothing was confirmed. Sign in again as ${way === "sso" ? "jordan" : "simon"}: ${esc(SO.name)} asks which account.`,
+      down: `${esc(SO.name)} can't be reached right now.${way === "both" ? " Confirm with your password instead." : " Try again in a moment."}`,
     }[C.error];
     return {
       err,
       button: SO.away
         ? `<p class="hint" id="confirm-away">To confirm with ${esc(SO.name)}, open Bosh at <span class="mono so-wrap">${esc(SO.address)}</span>.</p>`
-        : `<button type="button" class="btn ${C.way === "sso" ? "primary" : "secondary"}" id="confirm-sso">${svg("enter")}Sign in again with ${esc(SO.name)}</button>`,
+        : `<button type="button" class="btn ${way === "both" ? "secondary" : "primary"}" id="confirm-sso">${svg("enter")}Sign in again with ${esc(SO.name)}</button>`,
     };
   }
   function confirmPanel() {
-    const x = confirmExtra();
+    // With password sign-in off (sign-in-safety.js), an account with a password confirms here too.
+    const way = C.way === "sso" ? "sso" : "pw-off";
+    const x = confirmExtra(way);
+    const passkey = window.boshSafety?.confirmPasskey() || "";
     return `<div class="confirm-wrap"><div class="confirm-panel" aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg("lock")}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">This changes the whole server, so ${esc(SO.name)} asks you to sign in again.</p>
-      <p class="as">Signed in as <strong>jordan</strong></p>
+      <p class="lede">This changes the whole server, so ${passkey ? "Bosh asks you to confirm it's you" : `${esc(SO.name)} asks you to sign in again`}.</p>
+      <p class="as">Signed in as <strong>${way === "sso" ? "jordan" : "simon"}</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${x.err ? `${svg("alert")}<span>${x.err}</span>` : ""}</div>
-      ${SO.away ? x.button : ""}<div class="actions">${SO.away ? "" : x.button}<a class="btn quiet" href="#home">Cancel</a></div>
+      ${SO.away ? x.button : ""}<div class="actions">${SO.away ? "" : x.button}${passkey}<a class="btn quiet" href="#home">Cancel</a></div>
     </div></div>`;
   }
 
@@ -415,6 +418,14 @@
     const t = e.target;
     if (t.id === "so-on") {
       SO.provider = t.checked ? "working" : "off";
+      // Password sign-in is off only while the provider can sign people in (sign-in-safety.js).
+      const X = window.boshSafety;
+      if (!t.checked && X && !X.K.passwords) {
+        X.K.passwords = true;
+        rerender("#so-on");
+        savedMark("saved-so");
+        return A.say(`Sign in with ${SO.name} off, so password sign-in is back on. Saved.`);
+      }
       rerender("#so-on");
       savedMark("saved-so");
       return A.say(`Sign in with ${SO.name} ${t.checked ? "on" : "off"}. Saved.`);
@@ -571,10 +582,11 @@
       const stuck = onlyThrough();
       return A.askFirst({
         title: `Remove ${esc(SO.name)}?`,
-        body: `<p>Its ${count(linkedCount("sso"), "linked account")} ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and the sign-in page loses its button. Setting it up again links nobody back.</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,
+        body: `<p>Its ${count(linkedCount("sso"), "linked account")} ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and the sign-in page loses its button. Setting it up again links nobody back.${window.boshSafety?.K.passwords === false ? " Password sign-in comes back on." : ""}</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,
         confirm: `Remove ${esc(SO.name)}`,
         onConfirm: () => {
           SO.provider = "none";
+          if (window.boshSafety) window.boshSafety.K.passwords = true;
           SO.tried = false;
           Object.values(SO.links).forEach((l) => (l.sso = ""));
           SO.flash = `Removed. Nobody signs in with ${esc(SO.name)} now.`;

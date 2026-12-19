@@ -21,7 +21,6 @@
     prefs: {}, // per profile: language, audio, subtitles…
     order: null,
     pw: { stage: "" },
-    recoveryLeft: 8,
     sessions: [
       {
         id: "s1",
@@ -158,7 +157,7 @@
       "Your account",
       [
         ["profiles", "Profiles", "Everyone watching on this account.", "main"],
-        ["sign-in", "Sign-in", "Password, two-step and single sign-on.", "main"],
+        ["sign-in", "Sign-in", "Password, two-step and passkeys.", "main"],
         ["sessions", "Sessions", "Browsers signed in.", "main"],
         [...appsItem, "main"],
       ],
@@ -412,22 +411,23 @@
   /* ---------- Sign-in ---------- */
 
   function signInPage() {
-    const a = myAccount(),
-      required = window.boshUsers?.U.twoStepAll;
+    const a = myAccount();
     const tools = isAdmin() ? S.apps.filter((x) => x.kind === "tool") : [];
     // Single sign-on and Tailscale (sign-on.js): the links, and an account with no password.
     const SO = window.boshSignOn,
+      X = window.boshSafety,
       hasPw = SO.hasPassword(a);
     return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. Each change here asks for your ${hasPw ? "password" : `${esc(SO.SO.name)} sign-in again`}.`)}
       ${
         hasPw
           ? `<section class="pb-section" aria-labelledby="si-pw-h">
         <div class="pb-head"><h2 id="si-pw-h">Password</h2></div>
+        ${X.passwordNote()}
         <form class="pw-form" id="pw-form" novalidate>
           <div class="field"><label for="pw-now">Current password</label><div class="control"><input id="pw-now" type="password" class="has-toggle" autocomplete="current-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-now">Show</button></div></div>
           <div class="field"><label for="pw-new">New password</label><div class="control"><input id="pw-new" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="pw-rules"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-new">Show</button></div>
             <ul class="rules" id="pw-rules" aria-label="Password rules"><li>${svg("minus")}At least 8 characters</li><li>${svg("minus")}Not your sign-in name</li><li>${svg("minus")}Not a common password</li></ul></div>
-          ${a.twoStep ? `<div class="field"><label for="pw-code">Code from your authenticator app</label><input id="pw-code" class="otp mono" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="pw-code-hint"><p class="hint" id="pw-code-hint">A recovery code works too.</p></div>` : ""}
+          ${X.secondStep("pw")}
           <label class="check-row"><input type="checkbox" id="pw-out" checked aria-describedby="pw-out-hint"><span><strong>Sign out everywhere else</strong><small id="pw-out-hint">If someone else might know your old password, sign them out: other browsers, apps and app passwords. This browser stays signed in.</small></span></label>
           ${tools.length ? `<div class="notice trouble pw-tools">${svg("chip")}<div><p><strong>Tool tokens stay signed in either way</strong>, so the tools holding them keep working:</p><ul>${tools.map((t) => `<li>${esc(t.name)}, made ${A.when(t.first)}, last used ${A.when(t.last)}</li>`).join("")}</ul><p>End one you don't recognize in <a href="#account/apps">Apps and devices</a>.</p></div></div>` : ""}
           <div class="pw-said" id="pw-said" role="status"></div>
@@ -437,21 +437,11 @@
           : SO.accountSections(a)
       }
       ${
-        // Two-step follows a password; without one, the provider's own second step counts.
-        hasPw
-          ? `<section class="pb-section" aria-labelledby="si-2-h">
-        <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2>${a.twoStep ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>
-        ${
-          a.twoStep
-            ? `<p class="area-sub">After your password, Bosh asks for a code from your authenticator app.${required ? " It's required on this server, so it can't be turned off, only moved to another app." : ""}</p>
-          <dl class="facts"><div><dt>Authenticator app</dt><dd>Set up ${A.when("2026-10-02T09:20")}</dd></div><div><dt>Recovery codes</dt><dd>${S.recoveryLeft} of 10 left. Each works once, in place of a code.</dd></div></dl>
-          <div class="row-actions"><button type="button" class="btn secondary" data-2s-move>Move to another app…</button><button type="button" class="btn secondary" data-2s-codes>New recovery codes…</button>${required ? "" : '<button type="button" class="btn quiet danger" data-2s-off>Turn off…</button>'}</div>`
-            : `<p class="area-sub">A code from an authenticator app after your password, so a password alone can't get in.${required ? " <strong>This server requires it</strong>: you set it up when you signed in." : ""}</p><button type="button" class="btn primary" data-2s-on>Turn on…</button>`
-        }
-        <p class="hint si-apps">Jellyfin's apps can't ask for a code, so with two-step on, sign them in with Quick Connect or an app password.</p>
-      </section>`
-          : SO.noPassword()
+        // Two-step follows a password; without one, the provider's own second step counts. Passkeys
+        // (sign-in-safety.js) sign in by themselves, so they're offered either way.
+        hasPw ? X.twoStepSection(a) : SO.noPassword()
       }
+      ${X.passkeysSection(a)}
       ${hasPw ? SO.accountSections(a) : ""}`;
   }
 
@@ -871,6 +861,14 @@
     };
     if (!now.value) err(now, "Enter your current password.");
     if (nu.value.length < 8) err(nu, "Use at least 8 characters.");
+    const code = f.querySelector("#pw-code");
+    if (code && !f.dataset.passkey && !code.value.trim())
+      err(
+        code,
+        code.classList.contains("sx-code")
+          ? "Type the 6 digits the app shows, or a recovery code."
+          : "Enter a recovery code, or use a passkey.",
+      );
     const first = f.querySelector("[aria-invalid]");
     if (first) {
       first.focus();
@@ -1086,132 +1084,11 @@
       S.newPassword = null;
       return rerender("h1");
     }
-    if (t.closest("[data-2s-on]")) return twoStepOn();
-    if (t.closest("[data-2s-codes]")) return recoveryCodes(false);
-    if (t.closest("[data-2s-off]"))
-      return passwordAsk(
-        "Turn off two-step sign-in?",
-        "Afterward, your password alone signs you in. Your recovery codes stop working.",
-        "Turn it off",
-        () => {
-          myAccount().twoStep = false;
-          S.flash = "Two-step sign-in is off.";
-          rerender("h1");
-        },
-        true,
-      );
-    if (t.closest("[data-2s-move]")) return twoStepOn(true);
+    // Two-step sign-in's buttons are sign-in-safety.js's.
   });
 
-  // Asking for the password (and code) in a dialog, before a change to sign-in.
-  function passwordAsk(title, line, action, done, danger, extra = "") {
-    A.openDialog(
-      `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>${extra}
-      <form id="ask-form" class="dialog-form" novalidate><div class="field"><label for="ask-pw">Your password</label><input id="ask-pw" type="password" autocomplete="current-password"></div>
-      ${myAccount().twoStep ? '<div class="field"><label for="ask-code">Code from your authenticator app</label><input id="ask-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>' : ""}
-      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn ${danger ? "danger-fill" : "primary"}">${action}</button></div></form>`,
-      false,
-    );
-    const D = A.dialogEl();
-    D.querySelector("#ask-pw").focus();
-    D.querySelector("#ask-form").onsubmit = (ev) => {
-      ev.preventDefault();
-      const pw = D.querySelector("#ask-pw");
-      if (!pw.value) {
-        pw.setAttribute("aria-invalid", "true");
-        pw.focus();
-        A.say("Enter your password.");
-        return;
-      }
-      A.closeDialog();
-      done();
-    };
-  }
-  // Turning two-step on: the password, then the app and a first code, then the recovery codes.
-  function twoStepOn(moving) {
-    A.openDialog(
-      `<h2 id="adm-dialog-title">${moving ? "Move to another app" : "Turn on two-step sign-in"}</h2>
-      <ol class="steps-line" aria-label="Steps"><li aria-current="step">Your app</li><li>Recovery codes</li></ol>
-      <div class="dialog-lede"><p>In your authenticator app (1Password, Google Authenticator, Aegis…), add an account by scanning this, or typing the key.</p></div>
-      <form id="ts-form" class="dialog-form" novalidate>
-        <div class="ts-pair"><span class="ts-qr" role="img" aria-label="A code to scan, for the key below">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>
-          <div class="field"><label for="ts-key">Key</label><input id="ts-key" class="mono" readonly value="JBSW Y3DP EHPK 3PXP"></div></div>
-        <div class="field"><label for="ts-pw">Your password</label><input id="ts-pw" type="password" autocomplete="current-password"></div>
-        <div class="field"><label for="ts-code">The code your app shows</label><input id="ts-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
-        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Check the code</button></div></form>`,
-      false,
-    );
-    const D = A.dialogEl();
-    D.querySelector("#ts-pw").focus();
-    D.querySelector("#ts-form").onsubmit = (ev) => {
-      ev.preventDefault();
-      const c = D.querySelector("#ts-code");
-      if (!/^\d{6}$/.test(c.value.replace(/\s/g, ""))) {
-        c.setAttribute("aria-invalid", "true");
-        c.closest(".field").querySelector(".field-error") ||
-          c
-            .closest(".field")
-            .insertAdjacentHTML(
-              "beforeend",
-              `<p class="field-error" role="alert">${svg("alert")}Enter the 6 digits your app shows now.</p>`,
-            );
-        c.focus();
-        return;
-      }
-      myAccount().twoStep = true;
-      recoveryCodes(true);
-    };
-  }
-  function recoveryCodes(fresh) {
-    const codes = [
-      "4F7K-Q2MX",
-      "T9WD-H3NB",
-      "C8ZR-P6LY",
-      "V2JS-K7EA",
-      "M5UT-X9QF",
-      "B3GN-W8RD",
-      "Y6PL-J4CH",
-      "E2KV-N7TS",
-      "R9FA-Z5MB",
-      "H4XQ-D8WU",
-    ];
-    const show = () => {
-      A.openDialog(
-        `<h2 id="adm-dialog-title">${fresh ? "Two-step sign-in is on" : "New recovery codes"}</h2>
-      ${fresh ? '<ol class="steps-line" aria-label="Steps"><li>Your app</li><li aria-current="step">Recovery codes</li></ol>' : ""}
-      <div class="dialog-lede"><p>If your phone is lost, each of these signs you in once, in place of a code. Keep them somewhere safe, apart from your password. ${fresh ? "" : "Your old codes have stopped working."}</p></div>
-      <ol class="rc-list" id="rc-list">${codes.map((c) => `<li class="mono">${c}</li>`).join("")}</ol>
-      <p class="copy-said" id="rc-said" role="status"></p>
-      <div class="dialog-foot"><button type="button" class="btn secondary" data-rc-copy>${svg("copy")}Copy</button><button type="button" class="btn secondary" data-rc-print>Print</button><button type="button" class="btn primary" data-close>I've kept them</button></div>`,
-        false,
-      );
-      const D = A.dialogEl();
-      D.querySelector("[data-rc-copy]").focus();
-      D.onclick = (e) => {
-        if (e.target.closest("[data-rc-copy]")) {
-          navigator.clipboard?.writeText(codes.join("\n")).catch(() => {});
-          D.querySelector("#rc-said").textContent = "Copied.";
-        }
-        if (e.target.closest("[data-rc-print]")) window.print();
-      };
-      D.addEventListener(
-        "close",
-        () => {
-          S.recoveryLeft = 10;
-          if (location.hash.startsWith("#account/sign-in")) rerender("h1");
-        },
-        { once: true },
-      );
-    };
-    if (fresh) show();
-    else
-      passwordAsk(
-        "Make new recovery codes?",
-        "Your 10 new codes replace the old ones, which stop working.",
-        "Make new codes",
-        show,
-      );
-  }
+  // Asking for the password (and the second step) in a dialog, before a change to sign-in: sign-in-safety.js.
+  const passwordAsk = (...args) => window.boshSafety.confirmAsk(...args);
 
   // For sign-on.js: asking for the password before a change, a note at the top, and setting a first password.
   window.boshAccount = {
@@ -1255,7 +1132,7 @@
     <a href="#account/profiles/kids">A profile's limits, as the main profile: Sees</a>
     <a href="#account/profiles/robin/can-do">A profile's limits: Can do (Robin)</a>
     <a href="#account/profiles/robin/profile">A profile's limits: Profile (name, PIN, removing)</a>
-    <a href="#account/sign-in">Sign-in: password and two-step</a>
+    <a href="#account/sign-in">Sign-in: password, two-step and passkeys</a>
     <a href="#account/sessions">Sessions</a>
     <a href="#account/apps">Apps and devices</a>
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`,
