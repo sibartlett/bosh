@@ -2,7 +2,8 @@
 // composes, in its order; a row kind the client doesn't know is skipped.
 // Continue Watching leads when present, then recent arrivals, each
 // removable with an Undo line under its
-// heading, then My List's newest, then each library's Recently Added. While a library is scanned,
+// heading, then Because you watched and Coming soon, each the person's own,
+// then My List's newest, then the rows administrators place. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,7 +30,7 @@ import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
-import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
+import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
 import { bindDirection } from "./navigation/direction";
 import { onTv } from "./shell/tv";
@@ -41,7 +42,14 @@ export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api
 const movingEvery = 30_000;
 
 /** The row kinds this client draws. */
-const known = new Set<string>(["continue_watching", "my_list", "recently_added", "collection"]);
+const known = new Set<string>([
+  "continue_watching",
+  "because_you_watched",
+  "coming_soon",
+  "my_list",
+  "recently_added",
+  "collection",
+]);
 
 export function HomePage({ me }: { me: Me }) {
   const { t } = useTranslation(["home", "collections"]);
@@ -93,7 +101,9 @@ export function HomePage({ me }: { me: Me }) {
     );
   }
   const rows = home.data.rows.filter(
-    (row) => known.has(row.kind) && (row.items.length > 0 || (row.not_here?.length ?? 0) > 0),
+    (row) =>
+      known.has(row.kind) &&
+      (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
   );
   const stale = (
     <Stale
@@ -173,6 +183,16 @@ export function HomePage({ me }: { me: Me }) {
 function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
   const { t } = useTranslation(["home", "myList", "collections"]);
   const libraries = useQuery(librariesQuery);
+  // Coming soon: episodes in Continue Watching's shape. Neither it nor
+  // Because you watched has a whole list to open.
+  if (row.kind === "coming_soon")
+    return (
+      <Shelf title={row.title} rowClassName="resume-row">
+        {row.episodes?.map((episode) => (
+          <ComingCard key={episode.id} episode={episode} />
+        ))}
+      </Shelf>
+    );
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   // A library row's link to the whole library: "All movies", for a movie library.
   const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");

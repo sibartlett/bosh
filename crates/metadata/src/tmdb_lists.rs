@@ -3,16 +3,19 @@
 //! server's country, fetched once a day for the server and the same for
 //! everyone, with nothing of a profile's sent
 //! ([`Catalog::keep_tmdb_lists`]). A job looks each hour whether they're
-//! due, as Activity → Tasks shows the other periodic work.
+//! due, as Activity → Tasks shows the other periodic work. Their posters
+//! are kept with them, so Requests' rows never wait on TMDB for one.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, Fetched, NewTitle, TmdbLists};
-use integrations::Connections;
+use integrations::{Connections, OutsideClient};
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{DiscoverList, MetadataProvider};
 
+use crate::Blobs;
 use crate::not_here::new_title;
 
 /// Fetches TMDB's lists when they're due.
@@ -22,6 +25,8 @@ pub const TMDB_LISTS: &str = "tmdb.lists";
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long each of TMDB's lists may take.
 const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
+/// How many of the lists' posters are fetched at once.
+const POSTERS_AT_ONCE: usize = 4;
 
 /// The look, every hour, the first a minute after start.
 pub fn schedule() -> Schedule {
@@ -35,13 +40,16 @@ pub fn schedule() -> Schedule {
     }
 }
 
-pub fn handler(catalog: Catalog, connections: Connections) -> Arc<dyn Handler> {
-    Arc::new(Fetch { catalog, connections })
+/// The job, keeping the lists' posters in `blobs`, fetched through `http`.
+pub fn handler(catalog: Catalog, connections: Connections, blobs: Blobs, http: OutsideClient) -> Arc<dyn Handler> {
+    Arc::new(Fetch { catalog, connections, blobs, http })
 }
 
 struct Fetch {
     catalog: Catalog,
     connections: Connections,
+    blobs: Blobs,
+    http: OutsideClient,
 }
 
 impl Handler for Fetch {
@@ -56,9 +64,11 @@ impl Handler for Fetch {
                     job.failed(1);
                     job.summary("TMDB's lists couldn't be fetched");
                 }
-                Ok(Some(Fetched::Lists(_))) => {
+                Ok(Some(Fetched::Lists(lists))) => {
+                    let posters = keep_posters(&self.catalog, &self.blobs, &self.http, &lists, &job).await;
                     job.done(1);
-                    job.summary("Fetched TMDB's lists");
+                    let s = if posters == 1 { "" } else { "s" };
+                    job.summary(format!("Fetched TMDB's lists, {posters} of their poster{s} kept"));
                 }
                 Ok(Some(Fetched::NoTmdb) | None) => job.nothing_to_do(),
                 Err(err) => return Err(JobError::retry(err.to_string())),
@@ -78,6 +88,45 @@ pub async fn keep_when_due(catalog: &Catalog, connections: &Connections) -> Resu
     let fetched = fetch(catalog, connections).await?;
     catalog.keep_tmdb_lists(&fetched).await?;
     Ok(Some(fetched))
+}
+
+/// Keeps the posters of `lists`' titles, fetching those not kept already,
+/// until the job is asked to stop: how many of them are kept. One that
+/// can't be fetched is fetched when it's first shown, as any title's that
+/// isn't here.
+async fn keep_posters(catalog: &Catalog, blobs: &Blobs, http: &OutsideClient, lists: &TmdbLists, job: &JobCx) -> usize {
+    let mut kept = 0;
+    for some in with_posters(lists).chunks(POSTERS_AT_ONCE) {
+        if job.should_stop() {
+            break;
+        }
+        let fetched = futures_util::future::join_all(
+            some.iter().map(|(kind, tmdb)| crate::not_here::poster(catalog, blobs, http, kind, tmdb)),
+        )
+        .await;
+        for ((kind, tmdb), poster) in some.iter().zip(fetched) {
+            match poster {
+                Ok(Some(_)) => kept += 1,
+                Ok(None) => {}
+                Err(err) => tracing::warn!("the poster of TMDB {kind} {tmdb} couldn't be kept: {err}"),
+            }
+        }
+    }
+    kept
+}
+
+/// The titles of `lists` that have a poster, each once, in the lists' order.
+fn with_posters(lists: &TmdbLists) -> Vec<(&str, &str)> {
+    let mut seen = HashSet::new();
+    lists
+        .trending
+        .iter()
+        .chain(&lists.popular)
+        .chain(&lists.upcoming)
+        .filter(|t| t.poster_url.is_some())
+        .map(|t| (t.kind.as_str(), t.tmdb.as_str()))
+        .filter(|title| seen.insert(*title))
+        .collect()
 }
 
 /// TMDB's lists for the day, in the server's language and country.
@@ -151,6 +200,24 @@ mod tests {
             poster_url: None,
             seasons: None,
         }
+    }
+
+    #[test]
+    fn the_lists_posters_are_kept_each_once() {
+        let posted = |kind, tmdb| NewTitle {
+            poster_url: Some(format!("https://image.tmdb.org/{tmdb}.jpg")),
+            ..title(kind, tmdb)
+        };
+        let lists = TmdbLists {
+            trending: vec![posted("movie", "1"), title("show", "2"), posted("show", "3")],
+            popular: vec![posted("movie", "1"), posted("movie", "4")],
+            upcoming: vec![posted("movie", "5"), posted("show", "1")],
+        };
+        // Trending's first is Popular's too; the show without a poster has none to keep.
+        assert_eq!(
+            with_posters(&lists),
+            [("movie", "1"), ("show", "3"), ("movie", "4"), ("movie", "5"), ("show", "1")]
+        );
     }
 
     #[test]

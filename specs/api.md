@@ -439,8 +439,9 @@ new row needs no client change beyond drawing its type:
   From RQ9 (built in RQ10), two row types more: `because_you_watched`,
   whose `title` names the work it's from (also given as `from`, the
   work's id) and whose items are works' cards; and `coming_soon`, whose
-  `episodes` are each an `id` (the episode's), its show's card (`show`),
-  `season`, `number`, `title` and `airs` (the date, by the server's
+  `episodes` are each an `id` (the episode's), its show's card (`show`,
+  with its backdrop), its `still` where it has one, `season`, `number`,
+  `title` and `airs` (the date, by the server's
   time zone), its items empty. Neither has a whole list, and neither
   ever holds a title that isn't here.
 - `GET /api/v1/libraries/{id}/home` returns the rows for one library.
@@ -450,7 +451,9 @@ new row needs no client change beyond drawing its type:
   `like_requested`), title in the request's language and titles, each a
   reference's card (and `out`, the release date, on Coming to cinemas);
   an empty list for a profile that may not request titles that aren't
-  here, and while there's nothing to show. It replaces Discover's
+  here, and while there's nothing to show; and (RQ11) `tmdb`, whether
+  TMDB is connected, so an empty page can say it needs a key rather
+  than that its lists are to come. It replaces Discover's
   `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
   RQ6), which went in RQ10: Requests' place in the navigation is decided as
   before, by whether the profile may request or has requests.

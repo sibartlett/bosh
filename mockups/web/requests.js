@@ -384,6 +384,9 @@
       "2027-02-19",
     ],
   };
+  // Only its own references: an address such as #tmdb/constructor names none,
+  // rather than reaching the object's prototype.
+  Object.setPrototypeOf(T, null);
   // A show's seasons, as TMDB lists them, for the season choice.
   const seasonsOf = {
     "tm-andor": [1, 2],

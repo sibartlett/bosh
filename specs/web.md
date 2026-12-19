@@ -820,10 +820,11 @@ time left on the end's status.
   My List, Live TV now, then the administrators' rows, Top Unwatched
   among them from RQ9), and others the server adds; a row type the web
   client doesn't know is skipped.
-- **Because you watched** and **Coming soon** (RQ9, to be built): the
+- **Because you watched** and **Coming soon** (RQ9, built in RQ11): the
   first as a shelf of the library's own poster cards, titled "Because
   you watched Primetime"; the second as a row of episode cards in Continue
-  Watching's shape (the still, the show, the code and title, and "Airs
+  Watching's shape (the still, else the show's backdrop, its poster only
+  where it has no backdrop; the show, the code and title, and "Airs
   today", "Airs tomorrow", "Airs Friday" or "Airs December 3"
   in place of the time left, with no play mark), each opening its
   season. Neither has a whole list to open
@@ -1642,12 +1643,12 @@ version 1.
   a member's page and its navigation entry stay while it has requests,
   though it may make no more (Wanting turned off, or no library it sees
   taking them); empty, it says "Nothing requested yet" and leads to
-  Search (to Discover until Discover went, in RQ10; from RQ9, to be
-  built in RQ11: to Search, or to the rows below in its place); its
+  Search (to Discover until Discover went, in RQ10; from RQ11, to
+  Search, or to the rows below in its place); its
   requests are read 200 a page, every page, as cards elsewhere show a
   request's state by them;
   it's read again every 15 seconds while one is moving, besides the
-  event stream. From RQ9 (to be built in RQ11, the flag in RQ10), the
+  event stream. From RQ9 (built in RQ11, the flag in RQ10), the
   page is in two:
   - **Requests** (`#requests`) leads with one row, **Your requests**,
     the profile's own as cards in the shape of the rows below it, each
@@ -1692,7 +1693,7 @@ version 1.
     got from [the indicator](../DESIGN.md#the-administrators-indicator) ("Couldn't
     get Past Lives", who asked and when), which opens Everyone's at its
     line.
-- **Rows to request** (RQ9, to be built, in Discover's place): under
+- **Rows to request** (RQ9, built in RQ11, in Discover's place): under
   Your requests, for a profile that may request titles that aren't
   here, rows of them only, each a card with Request, the year under its
   title and no "Not here", which every card on the page would repeat:

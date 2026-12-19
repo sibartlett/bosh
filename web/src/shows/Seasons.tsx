@@ -21,7 +21,7 @@ import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
 import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkRequest";
 import {
   airDate,
-  arrives,
+  airs,
   episodeCode,
   episodePath,
   lastOf,
@@ -344,7 +344,7 @@ function EpisodeRow(props: {
       : kind === "playing"
         ? left
         : kind === "upcoming" && episode.date
-          ? arrives(episode.date)
+          ? airs(episode.date)
           : null,
   ].filter(Boolean);
   // The file's path, for administrators, once the row is open.

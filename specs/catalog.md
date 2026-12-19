@@ -1479,7 +1479,10 @@ RQ9, built in RQ10
   are the world's whatever the country, so a server in English would
   otherwise lead with Turkish and Korean hits; a language TMDB names
   otherwise, as Norwegian's `nb` and `nn` its `no`, is asked as TMDB
-  names it); Coming to cinemas (the films TMDB says are coming to
+  names it; its shows leave out TMDB's Talk, News, Soap and Reality
+  genres, ids 10767, 10763, 10766 and 10764, any of them, which would
+  otherwise fill it with talk shows every day, decided by the owner in
+  RQ11); Coming to cinemas (the films TMDB says are coming to
   cinemas in the server's country, from today by the server's time
   zone, the soonest first, each with its date); More like what you requested (TMDB's recommendations for the
   titles of the profile's 5 latest requests, a season's being its
@@ -1505,6 +1508,13 @@ RQ9, built in RQ10
   above moves to the end of a row below, in that row's order, rather
   than leading it again; nothing is dropped for it. Coming to cinemas
   keeps its order, soonest first.
+- **Posters kept with the lists**: when TMDB's lists are fetched, their
+  titles' posters are fetched and kept too, four at a time, so a row's
+  cards never wait on TMDB for one (RQ11, after the owner saw cards
+  still blank). A poster that couldn't be fetched then, and those of More
+  like what you requested, are fetched when first shown, as any title's
+  that isn't here; until it's there the card shows its cover's color, and
+  a title TMDB has no poster of shows the missing-art card.
 - **Shown when it has a line**: a row with fewer titles than fill one
   line (6) is left out; at most 20 each. With no rows (TMDB's lists not
   fetched yet on a new server, no TMDB connection, or every title

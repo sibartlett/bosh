@@ -82,7 +82,13 @@
     "labelState": "{{title}}, {{year}}, {{state}}",
     "labelStateNoYear": "{{title}}, {{state}}",
     "part": "{{title}}, {{year}}, {{part}}, not here",
-    "partNoYear": "{{title}}, {{part}}, not here"
+    "partNoYear": "{{title}}, {{part}}, not here",
+    "plain": "{{title}}, {{year}}",
+    "plainNoYear": "{{title}}",
+    "plainPart": "{{title}}, {{year}}, {{part}}",
+    "plainPartNoYear": "{{title}}, {{part}}",
+    "play": "Play {{title}}",
+    "why": "{{title}}: couldn’t get it. See why"
   },
   "page": {
     "film": "Film",
@@ -116,7 +122,8 @@
   "groups": {
     "failed": "Couldn’t get",
     "going": "On the way",
-    "ready": "Ready to watch"
+    "ready": "Ready to watch",
+    "following": "Following"
   },
   "row": {
     "where": "For {{library}}",
@@ -126,13 +133,26 @@
     "remove": "Remove",
     "removeLabel": "Remove the request for {{title}}",
     "again": "Request again",
-    "againLabel": "Request {{title}} again"
+    "againLabel": "Request {{title}} again",
+    "since": "Since {{when}}",
+    "watched": "Watched",
+    "watchedBy": "Watched by {{names}}"
   },
   "empty": {
     "title": "Nothing requested yet",
     "everyone": "Nobody has requested anything",
-    "line": "Request a film or show from its page, or from Search.",
+    "line": "Search for a film or show to request it.",
     "lineSeasons": "Request a missing season from its show’s page.",
-    "search": "Go to Search"
+    "search": "Search",
+    "nothingOnWay": "Nothing on its way",
+    "noTmdb": "Films and shows to request come from TMDB, which needs a key.",
+    "connections": "Go to Connections",
+    "requests": "Go to Requests"
+  },
+  "yourRequests": "Your requests",
+  "toRequest": "To request",
+  "all": {
+    "link": "All requests",
+    "title": "All requests"
   }
 }

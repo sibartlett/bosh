@@ -109,6 +109,11 @@ pub(crate) struct RequestView {
     /// that have watched all it asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     watched_by: Option<Vec<Uuid>>,
+    /// Once it's available, when it became so (its last want met), in
+    /// milliseconds since 1970: Ready to watch's "Since 4 days ago", and
+    /// its order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ready_at: Option<i64>,
 }
 
 /// A page of the profile's requests, or everyone's.
@@ -754,6 +759,7 @@ async fn views(
                 here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
                 watched: watched.contains(&(row.id, row.profile)),
                 watched_by: all.then_some(watched_by),
+                ready_at: (going.state == "available").then(|| theirs.iter().filter_map(|w| w.ended).max()).flatten(),
             }
         })
         .collect())
@@ -1003,6 +1009,7 @@ mod tests {
             done_at: None,
             since: 0,
             until: None,
+            ended: None,
             by: Vec::new(),
         }
     }

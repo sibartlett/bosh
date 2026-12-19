@@ -327,6 +327,8 @@ fn run_once(
         // Matching finds its own work on its schedule, the first run a
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
+        // TMDB's lists keep their posters, fetched as other pictures are.
+        let list_pictures = picture_client.clone();
         let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
         // A library's matched works, fetched again when its language or
         // country changes.
@@ -476,7 +478,7 @@ fn run_once(
             .schedule(metadata::Matcher::schedule())
             .handler(refresher)
             // TMDB's lists for Requests' rows (catalog.md#requests-rows).
-            .handler(metadata::tmdb_lists::handler(catalog.clone(), connections.clone()))
+            .handler(metadata::tmdb_lists::handler(catalog.clone(), connections.clone(), blobs.clone(), list_pictures))
             .schedule(metadata::tmdb_lists::schedule())
             .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())

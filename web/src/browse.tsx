@@ -10,7 +10,7 @@ import { stateWords, useOpenRequest } from "./requests/data";
 import { CardBar, RequestLine } from "./requests/Request";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
-import { Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
+import { cx, Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
@@ -221,6 +221,7 @@ export function Shelf(props: {
   title: string;
   more?: { to: string; label: string };
   note?: ReactNode;
+  className?: string;
   rowClassName?: string;
   children: ReactNode;
 }) {
@@ -258,7 +259,7 @@ export function Shelf(props: {
   }, [count]);
   const move = (by: number) => row.current?.scrollBy({ left: by * row.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <section className="shelf" aria-labelledby={id}>
+    <section className={cx("shelf", props.className)} aria-labelledby={id}>
       <div className="heading">
         <h2 id={id}>{props.title}</h2>
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}

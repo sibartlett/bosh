@@ -9627,19 +9627,30 @@
       // Tenet is still in Continue Watching, so the last film finished is Primetime
       // (watched in the sample's formats). What the profile has watched, the
       // carousel's arrivals and titles that can't play now are left out.
-      const ids = [
-        "film-6801608783",
-        "film-6805950597",
-        "film-6786409023",
-        "film-6805267689",
-        "film-6788867495",
-        "film-6800063149",
-      ];
+      // A limited profile gets the row too, from what it sees (kids.js trims
+      // the films): Kids finished the Illumination Grinch, and Shrek is under way.
+      const limited = ["kids", "theo"].includes(mock.profile.id);
+      const [from, ids] = limited
+        ? [
+            "Dr. Seuss’ The Grinch",
+            ["film-286621192", "film-6779829484", "film-344796733", "film-581019360", "film-6805025142"],
+          ]
+        : [
+            "Primetime",
+            [
+              "film-6801608783",
+              "film-6805950597",
+              "film-6786409023",
+              "film-6805267689",
+              "film-6788867495",
+              "film-6800063149",
+            ],
+          ];
       const cards = ids
         .map((id) => films.find((f) => f[0] === id))
         .filter(Boolean)
         .map(entry);
-      return cards.length ? shelf("Because you watched Primetime", cards.join("")) : "";
+      return cards.length ? shelf(`Because you watched ${from}`, cards.join("")) : "";
     }
     // Coming soon: the next episode of each show the profile follows, airing
     // today or in the next 90 days, soonest first. Its cards are episodes, as

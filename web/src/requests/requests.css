@@ -1,4 +1,4 @@
-/* Requests through Radarr and Sonarr (DESIGN.md#requests-and-discover;
+/* Requests through Radarr and Sonarr (DESIGN.md#requests;
    mockups/web/requests.css): Request on a page and on a card, its choice,
    a request's state, a title that isn't here, a show's missing seasons,
    Search everywhere, Requests and Settings → Automation. */
@@ -508,6 +508,60 @@
 }
 
 /* ---- Requests ---- */
+/* The page keeps a card pressed on its rows under the pointer itself
+   (RequestsPage's useAnchoredRows), in every browser alike. */
+.rq-requests:has(> .rq-find) {
+  overflow-anchor: none;
+}
+.rq-requests .library-head {
+  flex-wrap: wrap;
+}
+/* The link to All requests when no row of the profile's own heads it. */
+.rq-all-link {
+  flex: none;
+}
+/* On Your requests and the rows to request, a card's state or Request keeps
+   to its foot, so a title on two lines doesn't push it below its neighbors'. */
+:is(.rq-yours, .rq-find) .rq-card {
+  grid-template-rows: 1fr auto;
+  align-self: stretch;
+}
+:is(.rq-yours, .rq-find) .rq-card > :last-child {
+  justify-self: start;
+}
+/* A card's state line as tall as Play, so a row's states sit on one line. */
+.rq-yours .rq-card > .rq-line {
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .rq-yours .rq-card > .rq-line {
+    min-height: 44px;
+  }
+}
+/* A card that couldn't be got: its warning leads to its line on All requests. */
+a.rq-line.rq-why {
+  text-decoration: none;
+}
+a.rq-line.rq-why span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+/* Arrived at from a card or the indicator: the line is tinted a moment. */
+.rq-row.rq-arrived {
+  animation: rq-arrived 1.6s ease-out;
+}
+@keyframes rq-arrived {
+  from {
+    background: var(--color-well);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-row.rq-arrived {
+    animation: none;
+    background: var(--color-well);
+  }
+}
 .rq-group {
   margin-top: var(--space-section);
 }
@@ -599,6 +653,9 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  /* Room for Request again and Remove on every row, so the state column
+     lines up from group to group. */
+  min-width: 17rem;
 }
 @media (max-width: 860px) {
   .rq-row {
@@ -610,6 +667,7 @@
   }
   .rq-row-actions {
     justify-content: flex-start;
+    min-width: 0;
     margin-left: -12px;
   }
   .rq-row-actions:empty {

@@ -645,3 +645,18 @@ async fn requests_are_narrowed_to_a_state() {
     let bad = s.send(Method::GET, "/api/v1/requests?state=lost", None).await;
     assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn a_ready_request_says_since_when() {
+    let s = server().await;
+    s.ready().await;
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let first = || async { json(s.send(Method::GET, "/api/v1/requests", None).await).await["requests"][0].clone() };
+    assert!(first().await.get("ready_at").is_none(), "not until it's ready");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE wants SET state = 'met', ended = 1700000000000").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let ready = first().await;
+    assert_eq!(ready["state"], "available");
+    assert_eq!(ready["ready_at"], 1_700_000_000_000_i64);
+}

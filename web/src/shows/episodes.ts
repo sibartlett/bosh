@@ -1,6 +1,6 @@
 // A show's seasons and episodes in words (DESIGN.md#a-shows-seasons-and-episodes):
 // an episode's code ("S5 E4", "Special 1", "S1 E1–2"), a season's name,
-// when an episode still to air arrives, and the episode's address, the
+// when an episode still to air airs, and the episode's address, the
 // show's with the season and the episode.
 import type { components } from "../schema";
 import { date, dayKey } from "../format";
@@ -75,11 +75,12 @@ export function airDate(day: string): string {
 }
 
 /**
- * When an episode still to air arrives: "Arrives tomorrow", "Arrives
- * Friday", "Arrives December 3"; `inLine`, the words for mid-sentence.
+ * When an episode still to air airs: "Airs tomorrow", "Airs Friday",
+ * "Airs December 3"; `inLine`, the words for mid-sentence. Airs, not
+ * arrives, which on a server with requests reads as a copy landing.
  */
-export function arrives(day: string, from = today(), inLine = false): string {
-  const key = inLine ? "shows:arrives.inLine" : "shows:arrives";
+export function airs(day: string, from = today(), inLine = false): string {
+  const key = inLine ? "shows:airs.inLine" : "shows:airs";
   const days = daysUntil(day, from);
   const at = Date.parse(`${day}T00:00:00Z`);
   if (Number.isNaN(at)) return t(`${key}.on`, { day });

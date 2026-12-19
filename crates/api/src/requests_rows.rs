@@ -24,6 +24,10 @@ pub(crate) struct RequestsRows {
     /// In order; none for a profile that may not request titles that
     /// aren't here, and while there's nothing to show.
     rows: Vec<RequestsRowView>,
+    /// Whether TMDB is connected, which titles that aren't here come from:
+    /// without it a page with no rows says so, rather than that its lists
+    /// are still to come.
+    tmdb: bool,
 }
 
 /// A row of titles that aren't here.
@@ -84,12 +88,20 @@ pub(crate) struct RowTitle {
 pub(crate) async fn rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
     let kinds = take!(crate::not_here::shown_kinds(&state, &viewer, &access).await);
+    let tmdb = match metadata::provider(&state.connections).await {
+        Ok(provider) => provider.is_some(),
+        Err(err) => {
+            tracing::warn!("whether TMDB is connected can't be read: {err}");
+            true
+        }
+    };
     if kinds.is_empty() {
-        return Json(RequestsRows { rows: Vec::new() }).into_response();
+        return Json(RequestsRows { rows: Vec::new(), tmdb }).into_response();
     }
     match state.catalog.requests_rows(viewer.profile, &kinds).await {
         Ok(rows) => {
-            Json(RequestsRows { rows: rows.into_iter().map(|row| view(language, row)).collect() }).into_response()
+            let rows = rows.into_iter().map(|row| view(language, row)).collect();
+            Json(RequestsRows { rows, tmdb }).into_response()
         }
         Err(err) => internal(&err),
     }

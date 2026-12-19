@@ -14,6 +14,7 @@ import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
+import { BAR_BUTTON } from "./barButton";
 import { entryName, queueQuery, upcoming } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { QueueView } from "../queue/QueueView";
@@ -212,7 +213,7 @@ export function DeviceMenu() {
           setQueueOf(null);
         }}
         className={cx(
-          "relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]",
+          BAR_BUTTON,
           on && "bg-tint-soft text-primary-strong wide:grid-flow-col wide:gap-2 wide:pr-4 wide:pl-[11px]",
         )}
       >

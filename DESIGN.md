@@ -662,7 +662,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   since nothing plays yet; a card opens its season. No × and no menu:
   following is changed from the show's More. One card shows on its own
   (no arrows). The mock's Home has both
-  (`#home`; `?fresh` has no Because you watched).
+  (`#home`; `?fresh` has no Because you watched); Kids', from what it
+  sees, has Because you watched alone, as it sees no shows.
   Home's `h1` is for screen readers. Shelf posters reserve one caption
   block for up to two title lines and two lines of facts. Continue
   Watching reserves two title lines, one episode or year line and one
@@ -5518,6 +5519,9 @@ files with problems, and (RQ9) other people's requests that couldn't
 be got, which open All requests' Everyone's. It opens a list linking to each. Nothing shows when
 there's nothing to do. An item only the owner can act on (a proxy to
 trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
+The web client has it from RQ11 with its requests item, "Couldn't get Past
+Lives" in `caution` with who asked and when; the rest join it as they're
+built.
 
 ### Notices and live regions
 

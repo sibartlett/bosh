@@ -218,11 +218,11 @@ export function dayKey(at: Date | number | string, zone?: string): string {
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 }
 
-/** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is; as given where it isn't a date. */
-export function longDate(given: string): string {
+/** "July 17, 2020" (or, without the year, "July 17"), from `YYYY-MM-DD`, wherever the browser is; as given where it isn't a date. */
+export function longDate(given: string, { year = true }: { year?: boolean } = {}): string {
   const day = new Date(`${given}T00:00:00Z`);
   if (Number.isNaN(day.getTime())) return given;
-  return date(day, { dateStyle: "long", timeZone: "UTC" });
+  return date(day, year ? { dateStyle: "long", timeZone: "UTC" } : { month: "long", day: "numeric", timeZone: "UTC" });
 }
 
 /**

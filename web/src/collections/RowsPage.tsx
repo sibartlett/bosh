@@ -1,8 +1,8 @@
 // Rows on Home and a library's home (DESIGN.md#collections-and-playlists;
 // administrators), arranged in place: reached from "Arrange Home’s rows"
 // at Home's foot and "Arrange the rows on Movies’ home" at Recommended's.
-// The rows that follow each person (Continue Watching, My List, Live TV
-// now) come first with a lock; then each collection's row with its cover,
+// The rows that follow each person (Continue Watching, Because you
+// watched, Coming soon, My List, Live TV now) come first with a lock; then each collection's row with its cover,
 // its name, its library and kind, Move up, Move down and Take off. Add a
 // row puts one last. Each change saves on its own, "Saved" beside it.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -122,7 +122,15 @@ function Rows({ place, library }: { place: Place; library?: string }) {
       ? { to: "/", label: t("rows.backHome") }
       : { to: `/libraries/${library}/recommended`, label: t("rows.backLibrary", { name: libraryInfo?.name ?? "" }) };
   const locked =
-    place === "home" ? [t("rows.continueWatching"), t("rows.myList"), t("rows.liveNow")] : [t("rows.continueWatching")];
+    place === "home"
+      ? [
+          t("rows.continueWatching"),
+          t("rows.becauseYouWatched"),
+          t("rows.comingSoon"),
+          t("rows.myList"),
+          t("rows.liveNow"),
+        ]
+      : [t("rows.continueWatching")];
   return (
     <div className="rows-page">
       {live}

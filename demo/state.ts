@@ -9,6 +9,8 @@ export interface WatchState {
   position: number;
   watched: boolean;
   hidden?: boolean;
+  /** When it was last marked or played to its end, for Home's Because you watched. */
+  at?: number;
 }
 
 export interface State {

@@ -69,6 +69,7 @@ async fn requests_rows_hold_titles_that_arent_here_for_those_who_may_request() {
     assert!(first.get("out").is_none(), "only Coming to cinemas says when");
     assert_eq!(page["rows"][2]["titles"][0]["out"], "2026-12-20");
     assert_eq!(s.fake.requests(), asked, "visits don't ask TMDB");
+    assert_eq!(page["tmdb"], true);
 
     for who in ["guest", "sam"] {
         let page = s.ok(who, Method::GET, "/api/v1/requests/rows", None).await;
@@ -78,6 +79,14 @@ async fn requests_rows_hold_titles_that_arent_here_for_those_who_may_request() {
     for path in ["/3/trending/all/week", "/3/discover/movie", "/3/discover/tv", "/3/movie/upcoming"] {
         assert_eq!(paths.iter().filter(|p| *p == path).count(), 1, "{path} asked once");
     }
+    // With TMDB gone the page says so, rather than that its lists are to come.
+    for info in s.connections.store().list().await.unwrap() {
+        if info.integration == "tmdb" {
+            s.connections.close(info.id).await;
+            s.connections.store().delete(info.id).await.unwrap();
+        }
+    }
+    assert_eq!(s.ok("owner", Method::GET, "/api/v1/requests/rows", None).await["tmdb"], false);
     for gone in ["/api/v1/discover", "/api/v1/discover/shown"] {
         assert_eq!(s.send("owner", Method::GET, gone, None).await.status(), axum::http::StatusCode::NOT_FOUND);
     }

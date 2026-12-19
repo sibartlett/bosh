@@ -458,6 +458,13 @@ async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
     .await;
     s.exec("INSERT INTO work_states (profile_id, work_id, listed, seq) VALUES (?1, ?2, 1, 1)", &[SAM.profile, show])
         .await;
+    // Its backdrop: a Coming soon card is 16:9, so not its poster.
+    s.exec(
+        "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+         VALUES (?1, ?2, 'backdrop', 'provider', 'blob:0b', 1280, 720, 1)",
+        &[Uuid::from_u128(902), show],
+    )
+    .await;
 
     let home = s.json(SAM, "/api/v1/home").await;
     let rows = home["rows"].as_array().unwrap();
@@ -475,6 +482,17 @@ async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
         (&json!("Cold Harbor"), &json!("2026-11-20"), &json!(10))
     );
     assert_eq!(coming["show"]["title"], "Severance");
+    assert_eq!(coming["show"]["backdrop"]["hash"], "0b", "{coming}");
+    assert!(coming.get("still").is_none(), "no still yet: {coming}");
+    // The episode's own still, once it has one, is the card's.
+    s.exec(
+        "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+         VALUES (?1, ?2, 'thumb', 'provider', 'blob:0c', 1280, 720, 1)",
+        &[Uuid::from_u128(903), episode],
+    )
+    .await;
+    let home = s.json(SAM, "/api/v1/home").await;
+    assert_eq!(home["rows"][1]["episodes"][0]["still"]["hash"], "0c", "{home}");
     // Ronin arrives: it's on the carousel, so not on Because you watched,
     // which has nothing else to show.
     s.exec("UPDATE library_works SET added = 4102444800000 WHERE work_id = ?1", &[s.ronin]).await;

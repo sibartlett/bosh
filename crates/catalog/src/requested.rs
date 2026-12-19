@@ -308,6 +308,8 @@ pub struct WantListed {
     pub done_at: Option<i64>,
     pub since: i64,
     pub until: Option<i64>,
+    /// When it was met, missed or failed, in milliseconds since 1970.
+    pub ended: Option<i64>,
     /// The profiles that asked: the recording rule's, or the requests'.
     pub by: Vec<Uuid>,
 }
@@ -1166,7 +1168,7 @@ impl Catalog {
                       w.title, r.title AS "root_title!: String",
                       COALESCE(n.season, s."index") AS "season?: i64", COALESCE(n.number, w."index") AS "number?: f64",
                       d.library_id AS "library!: Uuid", d.reason, d.state, d.note, d.progress, d.done_at,
-                      d.since, d."until" AS "until?: i64"
+                      d.since, d."until" AS "until?: i64", d.ended
                FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id
                LEFT JOIN episode_numbers n ON n.work_id = w.id AND n."order" = 'aired'
                LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'
@@ -1198,6 +1200,7 @@ impl Catalog {
                     done_at: r.done_at,
                     since: r.since,
                     until: r.until,
+                    ended: r.ended,
                     by: by.remove(&r.id).unwrap_or_default(),
                 };
                 (want.id, want)

@@ -226,7 +226,13 @@ export function createTransport(
     if (restoring) undo.delete(change.restore!);
     const token = newUuid();
     undo.set(token, new Map([...marks].map(([id, after]) => [id, { before: watchedNow(id), after }])));
-    for (const [id, watched] of marks) state.watch[id] = { position: 0, ...state.watch[id], watched };
+    for (const [id, watched] of marks)
+      state.watch[id] = {
+        position: 0,
+        ...state.watch[id],
+        watched,
+        ...(watched && !restoring ? { at: Date.now() } : {}),
+      };
     save(state, profile);
     return { undo: token };
   };
@@ -443,6 +449,18 @@ export function createTransport(
           } satisfies Schema["ServerInfo"]);
         case "/api/v1/home":
           return json(data.home());
+        // No Radarr or Sonarr in the demo: nothing to request, and no requests.
+        case "/api/v1/requests/options":
+          return json({
+            may: false,
+            not_here: false,
+            libraries: [],
+            requests: false,
+          } satisfies Schema["RequestOptions"]);
+        case "/api/v1/requests":
+          return json({ requests: [] } satisfies Schema["RequestList"]);
+        case "/api/v1/requests/rows":
+          return json({ rows: [], tmdb: true } satisfies Schema["RequestsRows"]);
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
           const resume = (id?: string) =>
@@ -675,6 +693,7 @@ export function createTransport(
         hidden: false,
         position: watched ? 0 : body.position_ms,
         watched: watched || !!previous?.watched,
+        ...(watched ? { at: Date.now() } : {}),
       };
       save(state, profile);
       const following = queue?.next[0] ?? queue?.source?.next[0];

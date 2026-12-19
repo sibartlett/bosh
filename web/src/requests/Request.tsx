@@ -1,4 +1,4 @@
-// The Request button and a request's state (DESIGN.md#requests-and-discover):
+// The Request button and a request's state (DESIGN.md#requests):
 // one control in two sizes, on a page's art and on a card. Where there's a
 // choice to make (a show's episodes, or more than one library to go to) it
 // opens a small form by it, focused on the chosen option; with none it

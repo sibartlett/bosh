@@ -1,8 +1,9 @@
 // Requests through Radarr and Sonarr (specs/automation.md#phase-7-requests-through-radarr-and-sonarr,
-// DESIGN.md#requests-and-discover): what the profile may request and where
+// DESIGN.md#requests): what the profile may request and where
 // it goes, its requests and how each is going, a work's wants, and titles
 // that aren't here. Kept current by the event stream's `want_changed`
-// (shell/events.tsx), which asks again for them (but Search everywhere's).
+// (shell/events.tsx), which asks again for them (but Search everywhere's
+// and Requests' rows, which keep a card requested from them in place).
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useOutletContext } from "react-router";
 import { api, call, isAdmin, type Me } from "../api";
@@ -17,17 +18,31 @@ export type RequestPlace = components["schemas"]["RequestPlace"];
 export type WantView = components["schemas"]["WantView"];
 export type NotHereCard = components["schemas"]["NotHereCard"];
 export type NotHerePage = components["schemas"]["NotHerePage"];
+export type RequestsRow = components["schemas"]["RequestsRowView"];
 
 /** What every query of requests starts its key with. */
 export const REQUESTS = "requests";
 
 /**
- * A query of requests that a request or want changing asks again: all but
- * Search everywhere's, TMDB's answers, which keep a card requested from
- * them in place, in its own state.
+ * The queries of titles that aren't here that keep a card requested from
+ * them in place, in its own state, until they're shown again: Search
+ * everywhere's and Requests' rows.
  */
-export function isRequestsQuery(key: readonly unknown[]): boolean {
-  return key[0] === REQUESTS && key[1] !== "everywhere";
+const KEPT = new Set<unknown>(["everywhere", "rows"]);
+
+/** A query of requests that a request or want changing asks again: all but those {@link KEPT}. */
+function isRequestsQuery(key: readonly unknown[]): boolean {
+  return key[0] === REQUESTS && !KEPT.has(key[1]);
+}
+
+/**
+ * A request made or a want changed: the requests asked for again, but what's
+ * {@link KEPT}, which stays on screen, its card's state its own, and is
+ * asked again when next shown (a title requested has a work now).
+ */
+export function refreshRequests(client: QueryClient) {
+  void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
+  for (const kept of KEPT) void client.invalidateQueries({ queryKey: [REQUESTS, kept], refetchType: "none" });
 }
 
 export const optionsQuery = {
@@ -80,6 +95,34 @@ export function notHereQuery(kind: string, tmdb: string) {
     queryKey: [REQUESTS, "not-here", kind, tmdb],
     queryFn: () => call(api.GET("/api/v1/not-here/{kind}/{tmdb}", { params: { path: { kind, tmdb } } })),
   };
+}
+
+/**
+ * Requests' rows of titles that aren't here (catalog.md#requests-rows):
+ * asked for when the page is shown, not as requests change, so a title
+ * requested from them keeps its card until the page is opened again.
+ */
+export const rowsQuery = {
+  queryKey: [REQUESTS, "rows"],
+  queryFn: () => call(api.GET("/api/v1/requests/rows")),
+  refetchOnWindowFocus: false,
+};
+
+/**
+ * Other people's requests that couldn't be got, for the administrator's
+ * indicator: those the administrator didn't ask for too.
+ */
+export function failedQuery(me: Me) {
+  return queryOptions({
+    queryKey: [REQUESTS, "failed"],
+    queryFn: () =>
+      allPages(async (after) => {
+        const query = { all: true, state: "failed" as const, limit: REQUESTS_PAGE, ...(after ? { after } : {}) };
+        const page = await call(api.GET("/api/v1/requests", { params: { query } }));
+        return { items: page.requests, next: page.next ?? undefined };
+      }),
+    select: (requests: RequestView[]) => requests.filter((r) => !askedBy(r, me.profile.id)),
+  });
 }
 
 /** Search everywhere: what TMDB finds for `q` that isn't here. */
@@ -153,6 +196,61 @@ export function useOpenRequest(work: string, me: Me | undefined): RequestView | 
   }).data;
 }
 
+/** `made`, as the list now has it (on its way, ready or not): a card made it, so it follows it. */
+export function useRequestNow(made: RequestView | null, me: Me | undefined): RequestView | null {
+  const options = useRequestOptions();
+  const id = made?.id;
+  const now = useQuery({
+    ...shownRequestsQuery(me, options),
+    enabled: !!id && !!me && requestsListed(options),
+    select: (data) => data.requests.find((r) => r.id === id),
+  }).data;
+  return made && (now ?? made);
+}
+
+/** Whether `profile` asked for `r`: made it, or shares what it wants. */
+export function askedBy(r: Pick<RequestView, "profile" | "by">, profile: string): boolean {
+  return r.profile === profile || r.by.includes(profile);
+}
+
+/**
+ * Whether `profile` has watched all `r` asked for: its own request's
+ * `watched`, or, on everyone's, whether it's among `watched_by`.
+ */
+export function watchedBy(r: Pick<RequestView, "profile" | "watched" | "watched_by">, profile: string): boolean {
+  return r.watched_by ? r.watched_by.includes(profile) : r.profile === profile && r.watched;
+}
+
+/** Whether `r` is on Yours for `profile`: it asked, and hasn't watched it all (web.md#requests-and-the-calendar). */
+export function onYours(r: RequestView, profile: string): boolean {
+  return askedBy(r, profile) && !watchedBy(r, profile);
+}
+
+/** A request for a whole show or its coming episodes: followed, never finished. */
+export function follows(r: Pick<RequestView, "kind" | "episodes">): boolean {
+  return r.kind === "show" && (r.episodes === "all" || r.episodes === "coming");
+}
+
+/**
+ * Your requests, the row on Requests: what couldn't be got, then what's on
+ * its way, then what's ready and not yet watched, each newest first.
+ * Following stays off it, unless it couldn't be got.
+ */
+export function yourRow(requests: RequestView[], profile: string): RequestView[] {
+  const own = requests.filter((r) => onYours(r, profile) && (r.state === "failed" || !follows(r)));
+  const byMade = (a: RequestView, b: RequestView) => b.made - a.made;
+  return [
+    ...own.filter((r) => r.state === "failed").sort(byMade),
+    ...own.filter((r) => r.state !== "failed" && r.state !== "available").sort(byMade),
+    ...own.filter((r) => r.state === "available").sort(byReady),
+  ];
+}
+
+/** Ready to watch's order: by when each arrived, the newest first. */
+export function byReady(a: RequestView, b: RequestView): number {
+  return (b.ready_at ?? b.made) - (a.ready_at ?? a.made);
+}
+
 /** What's asked: a request to make, of a work here or of a title that isn't. */
 export type Asking =
   | { work: string; seasons?: number[]; episodes?: "all" | "coming"; library?: string }
@@ -174,10 +272,7 @@ export function removeRequest(id: string): Promise<void> {
  * changes, the title then among those here.
  */
 export function afterRequest(client: QueryClient) {
-  void client.invalidateQueries({ predicate: (query) => isRequestsQuery(query.queryKey) });
-  // Search everywhere's answers are kept on screen, the card's state its own,
-  // but asked again when next shown: a title requested has a work now.
-  void client.invalidateQueries({ queryKey: [REQUESTS, "everywhere"], refetchType: "none" });
+  refreshRequests(client);
   void client.invalidateQueries({ queryKey: ["work"] });
   void client.invalidateQueries({ queryKey: ["show"] });
   void client.invalidateQueries({ queryKey: ["season"] });
@@ -286,14 +381,19 @@ export function whatAsked(r: Pick<RequestView, "kind" | "episodes" | "seasons">)
   return t("requests:asked.all");
 }
 
+/** "Simon and you": `ids`, of `r`'s askers, by name, the profile's own last as "you". */
+export function namesOf(r: Pick<RequestView, "by" | "names">, ids: string[], me: Me | undefined): string {
+  const own = me?.profile.id;
+  const names = ids
+    .map((id) => (id === own ? null : r.names[r.by.indexOf(id)] || null))
+    .filter((n): n is string => !!n);
+  return andList(own !== undefined && ids.includes(own) ? [...names, t("requests:you")] : names);
+}
+
 /** "Requested by Simon and you", "Requested by you". */
 export function whoAsked(r: Pick<RequestView, "by" | "names">, me: Me | undefined): string {
-  const own = me?.profile.id;
-  const names = r.by.map((id, i) => (id === own ? null : r.names[i] || null)).filter((n): n is string => !!n);
-  const mine = own !== undefined && r.by.includes(own);
-  const list = mine ? [...names, t("requests:you")] : names;
-  if (list.length === 0) return t("requests:requested");
-  return t("requests:requestedBy", { names: andList(list) });
+  const names = namesOf(r, r.by, me);
+  return names ? t("requests:requestedBy", { names }) : t("requests:requested");
 }
 
 /** "Requested by Simon, 2 hours ago". */

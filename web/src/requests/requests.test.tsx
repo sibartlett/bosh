@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { me, serve, start, type Route } from "../testing";
+import { at, me, serve, start, type Route } from "../testing";
 import { goingOfWants, stateWords, whatAsked } from "./data";
 import { missingSeasons } from "./WorkRequest";
 
@@ -170,7 +170,7 @@ test("a profile that may not request sees no Request, and no Requests page", asy
 });
 
 test("a member who may make no more requests keeps the Requests page while it has some", async () => {
-  signedIn(
+  const sent = signedIn(
     {
       "GET /api/v1/requests/options": () => ({
         status: 200,
@@ -192,51 +192,228 @@ test("a member who may make no more requests keeps the Requests page while it ha
   );
   start("/requests");
   expect(await screen.findByRole("heading", { level: 1, name: "Requests" })).toBeTruthy();
-  expect(await screen.findByText("Heat")).toBeTruthy();
+  // The row and its link only: no rows of titles to request.
+  const yours = (await screen.findByRole("heading", { level: 2, name: "Your requests" })).closest("section")!;
+  expect(within(yours).getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
+  expect(screen.queryByRole("region", { name: "To request" })).toBeNull();
+  expect(sent.some((s) => s.route === "GET /api/v1/requests/rows")).toBe(false);
   expect(screen.getAllByRole("link", { name: "Requests" }).length).toBeGreaterThan(0);
-  expect(screen.queryByText("Nothing here")).toBeNull();
+  cleanup();
+  start("/requests/all");
+  expect(await screen.findByRole("heading", { level: 1, name: "All requests" })).toBeTruthy();
   // Asking again would be refused; what's ready can go, so the page can be emptied.
-  expect(screen.getByText("Tron")).toBeTruthy();
+  expect(await screen.findByText("Tron")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Request Tron again" })).toBeNull();
   expect(screen.getByRole("button", { name: "Remove the request for Ronin" })).toBeTruthy();
 });
 
-test("Requests groups what couldn't be got, what's on its way and what's ready, and an administrator sees everyone's", async () => {
-  const others = asked("available", { id: "r3", work: "w3", title: "Ronin", profile: "m", by: ["m"], names: ["Alex"] });
+test("Your requests leads with what couldn't be got, then what's on its way, then what's ready, and leaves out Following and watched", async () => {
   signedIn({
     "GET /api/v1/requests": () => ({
       status: 200,
       body: {
         requests: [
-          asked("downloading", { progress: 0.5 }),
-          asked("failed", { id: "r2", work: "w2", title: "Tron", failure: "download_failed" }),
+          asked("available", { id: "r1", title: "Heat", made: 5 }),
+          asked("downloading", { id: "r2", work: "w2", title: "Tron", progress: 0.42, made: 4 }),
+          asked("failed", { id: "r3", work: "w3", title: "Ronin", made: 3 }),
+          asked("requested", { id: "r4", work: "w4", title: "Silo", kind: "show", episodes: "coming", made: 2 }),
+          asked("available", { id: "r5", work: "w5", title: "Dune", watched: true, watched_by: ["p"], made: 1 }),
+          asked("failed", { id: "r6", work: "w6", title: "Severance", kind: "show", episodes: "all", made: 0 }),
+        ],
+      },
+    }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb: true } }),
+  });
+  start("/requests");
+  const yours = (await screen.findByRole("heading", { level: 2, name: "Your requests" })).closest("section")!;
+  const titles = [...yours.querySelectorAll(".rq-card strong")].map((title) => title.textContent);
+  expect(titles).toEqual(["Ronin", "Severance", "Tron", "Heat"]);
+  expect(within(yours).getByRole("link", { name: "Play Heat" })).toBeTruthy();
+  expect(within(yours).getByText(/On its way · 42/)).toBeTruthy();
+  // Couldn't get it leads to its line on All requests, where why and Request again are.
+  await userEvent.click(within(yours).getByRole("link", { name: "Ronin: couldn’t get it. See why" }));
+  const title = await screen.findByRole("link", { name: /^Ronin/ });
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  expect(title.closest(".rq-row")!.classList.contains("rq-arrived")).toBe(true);
+  expect(at.current).toMatch(/^\/requests\/all\/r/);
+});
+
+test("All requests groups every request, Following too; a watched one leaves Yours and says so on Everyone's", async () => {
+  const others = asked("available", {
+    id: "r3",
+    work: "w3",
+    title: "Ronin",
+    profile: "m",
+    by: ["m"],
+    names: ["Alex"],
+    watched_by: ["m"],
+    ready_at: Date.now() - 4 * 86_400_000,
+  });
+  signedIn({
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: {
+        requests: [
+          asked("downloading", { progress: 0.5, watched_by: [] }),
+          asked("failed", { id: "r2", work: "w2", title: "Tron", failure: "download_failed", watched_by: [] }),
+          asked("requested", { id: "r4", work: "w4", title: "Silo", kind: "show", episodes: "coming", watched_by: [] }),
+          // Followed, with every episode out so far here: it never ends, so it can be removed.
+          asked("available", {
+            id: "r6",
+            work: "w6",
+            title: "Severance",
+            kind: "show",
+            episodes: "all",
+            watched_by: [],
+          }),
+          asked("available", { id: "r5", work: "w5", title: "Dune", watched_by: ["p"] }),
           others,
         ],
       },
     }),
   });
-  start("/requests");
-  expect(await screen.findByRole("heading", { level: 1, name: "Requests" })).toBeTruthy();
+  start("/requests/all");
+  expect(await screen.findByRole("heading", { level: 1, name: "All requests" })).toBeTruthy();
   await screen.findByRole("heading", { level: 2, name: /Couldn’t get/ });
   const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(groups).toEqual(["Couldn’t get1", "On the way1"]);
+  expect(groups).toEqual(["Couldn’t get1", "On the way1", "Following2"]);
+  expect(screen.queryByText("Dune")).toBeNull();
+  expect(screen.getByRole("link", { name: /Yours/ }).textContent).toBe("Yours4");
+  expect(screen.getByRole("button", { name: /Severance/ }).textContent).toBe("Remove");
   expect(screen.getByText("The download failed.")).toBeTruthy();
+  expect(screen.getByText("As each one airs")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Request Tron again" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: /Everyone’s/ })).toBeTruthy();
   await userEvent.click(screen.getByRole("link", { name: /Everyone’s/ }));
   const ready = await screen.findByRole("heading", { level: 2, name: /Ready to watch/ });
-  const row = within(ready.closest("section")!);
-  expect(row.getByText(/Alex,/)).toBeTruthy();
-  expect(row.getByRole("link", { name: "Play" })).toBeTruthy();
+  const rows = within(ready.closest("section")!);
+  // Since when, as its heading says the rest; and who has watched it.
+  expect(rows.getByText("Since 4 days ago · Watched")).toBeTruthy();
+  expect(rows.getByText(/Alex,/)).toBeTruthy();
+  expect(rows.getAllByRole("link", { name: "Play" }).length).toBe(2);
 });
 
-test("an empty Requests page points to Search", async () => {
+test("Requests' rows hold titles to request, and one requested keeps its card", async () => {
+  const card = (tmdb: string, title: string, out?: string) => ({ kind: "movie", tmdb, title, year: 2026, out });
+  let requests: unknown[] = [];
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/requests/rows": () => ({
+      status: 200,
+      body: {
+        tmdb: true,
+        rows: [
+          { kind: "trending", title: "Trending this week", titles: [card("1", "Arrival"), card("2", "Contact")] },
+          { kind: "cinemas", title: "Coming to cinemas", titles: [card("3", "Paper Moons", "2026-12-04")] },
+          { kind: "unknown", title: "Something new", titles: [card("4", "Unknown")] },
+        ],
+      },
+    }),
+    "POST /api/v1/requests": () => {
+      requests = [asked("requested", { work: "w9", title: "Arrival", tmdb: "1" })];
+      return { status: 201, body: requests[0] };
+    },
+  });
+  start("/requests");
+  const region = await screen.findByRole("region", { name: "To request" });
+  expect(
+    within(region)
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent),
+  ).toEqual(["Trending this week", "Coming to cinemas"]);
+  // No "Not here", which every card there would say; Coming to cinemas says when it's out.
+  expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
+  expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
+  expect(within(region).queryByText(/Not here/)).toBeNull();
+  // Nothing in progress: the page leads with the rows.
+  expect(screen.queryByRole("heading", { level: 2, name: "Your requests" })).toBeNull();
+  await userEvent.click(within(region).getByRole("button", { name: "Request Arrival" }));
+  // The request joins Your requests above at once; its card stays, its state where Request was.
+  const yours = (await screen.findByRole("heading", { level: 2, name: "Your requests" })).closest("section")!;
+  expect(within(yours).getByText("Arrival")).toBeTruthy();
+  expect(within(region).getByRole("link", { name: "Arrival, 2026, Requested" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows").length).toBe(1);
+});
+
+test("with nothing in progress, All requests is a button in Requests' head", async () => {
   signedIn({
-    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [asked("available", { watched: true, watched_by: ["p"] })] },
+    }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb: true } }),
+  });
+  start("/requests");
+  // Watched by the profile, but still anyone's for an administrator to list.
+  expect(await screen.findByText("Nothing on its way")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
+});
+
+test("an empty Requests page points to Search, or with no TMDB, an administrator to Connections", async () => {
+  let tmdb = true;
+  let requests: unknown[] = [];
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb } }),
   });
   start("/requests");
   expect(await screen.findByText("Nothing requested yet")).toBeTruthy();
-  expect(await screen.findByRole("link", { name: "Go to Search" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Search" })).toBeTruthy();
+  cleanup();
+  tmdb = false;
+  start("/requests");
+  expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Connections" }).getAttribute("href")).toBe("/settings/connections");
+  // Others' requests to list don't hide it; All requests goes in the head.
+  cleanup();
+  requests = [asked("requested", { profile: "m", by: ["m"], names: ["Alex"] })];
+  start("/requests");
+  expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
+  expect(screen.getByText("Nothing on its way")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
+});
+
+test("with nothing requested, rows that couldn't be had say so in place of the empty page", async () => {
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByText("Nothing requested yet")).toBeNull();
+});
+
+test("what may be requested not had: Requests says so, an administrator's All requests lists anyway", async () => {
+  signedIn({
+    "GET /api/v1/requests/options": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("failed")] } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  cleanup();
+  start("/requests/everyone");
+  expect(await screen.findByRole("link", { name: /^Heat/ }, { timeout: 5000 })).toBeTruthy();
+  expect(at.current).toBe("/requests/all/everyone");
+  expect(await screen.findByRole("button", { name: "Retry" }, { timeout: 5000 })).toBeTruthy();
+});
+
+test("Requests' rows that couldn't be had say so, not that there's nothing", async () => {
+  // A show followed, off Your requests: All requests stays in reach.
+  const followed = asked("requested", { kind: "show", episodes: "coming" });
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [followed] } }),
+    "GET /api/v1/requests/rows": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByText("Nothing on its way")).toBeNull();
+  expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
+});
+
+test("Everyone's old address opens All requests", async () => {
+  signedIn({ "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }) });
+  start("/requests/everyone");
+  expect(await screen.findByText("Nobody has requested anything")).toBeTruthy();
+  expect(at.current).toBe("/requests/all/everyone");
 });
 
 test("every page of requests is read", async () => {
@@ -246,11 +423,52 @@ test("every page of requests is read", async () => {
         ? { status: 200, body: { requests: [asked("failed", { id: "r2", work: "w2", title: "Tron" })] } }
         : { status: 200, body: { requests: [asked("downloading", { progress: 0.5 })], next: "p2" } },
   });
-  start("/requests");
+  start("/requests/all");
   expect(await screen.findByRole("button", { name: "Request Tron again" })).toBeTruthy();
   expect(screen.getByText("Heat")).toBeTruthy();
   const pages = sent.filter((s) => s.route === "GET /api/v1/requests").map((s) => s.url.searchParams.get("limit"));
   expect(pages.slice(0, 2)).toEqual(["200", "200"]);
+});
+
+test("the administrator's indicator lists other people's requests that couldn't be got, each opening its line", async () => {
+  const failed = [
+    asked("failed", { id: "r2", work: "w2", title: "Past Lives", profile: "m", by: ["m"], names: ["Alex"] }),
+    asked("failed", { id: "r3", work: "w3", title: "Tron" }),
+  ];
+  // Alex's on its way too, which the indicator, asking for those that couldn't be got only, leaves out.
+  const going = asked("requested", { id: "r4", work: "w4", title: "Heat", profile: "m", by: ["m"], names: ["Alex"] });
+  const sent = signedIn({
+    "GET /api/v1/requests": (_, url) => ({
+      status: 200,
+      body: { requests: url.searchParams.get("state") === "failed" ? failed : [...failed, going] },
+    }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [], tmdb: true } }),
+  });
+  start("/requests");
+  const indicator = await screen.findByRole("button", { name: "1 thing needs an administrator" });
+  expect(sent.some((s) => s.route === "GET /api/v1/requests" && s.url.searchParams.get("state") === "failed")).toBe(
+    true,
+  );
+  await userEvent.click(indicator);
+  await userEvent.click(await screen.findByRole("link", { name: /Couldn’t get Past Lives/ }));
+  const title = await screen.findByRole("link", { name: /^Past Lives/ });
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  expect(at.current).toBe("/requests/all/everyone/r2");
+});
+
+test("Discover's old address opens Requests with rows to request, else Home", async () => {
+  let rows: unknown[] = [];
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows, tmdb: true } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start("/discover");
+  await waitFor(() => expect(at.current).toBe("/"));
+  cleanup();
+  rows = [{ kind: "trending", title: "Trending this week", titles: [{ kind: "movie", tmdb: "1", title: "Arrival" }] }];
+  start("/discover");
+  await waitFor(() => expect(at.current).toBe("/requests"));
 });
 
 test("Search everywhere leads when nothing here matches, and a title found is requested by its TMDB id", async () => {
