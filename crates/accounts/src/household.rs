@@ -226,6 +226,9 @@ pub struct Account {
     pub granted_admin: bool,
     /// Its two-step sign-in is on (accounts.md#two-step-sign-in).
     pub two_step: bool,
+    /// The server requires two-step sign-in of it: of everyone, and it has
+    /// a password.
+    pub two_step_required: bool,
     /// Its profiles, the main profile first, then by when they were added.
     pub profiles: Vec<Profile>,
 }
@@ -457,7 +460,10 @@ impl Accounts {
                           AS "last_seen!: i64",
                       EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)
                           AS "granted_admin!: bool",
-                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool"
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
+                      a.password_hash IS NOT NULL
+                          AND EXISTS (SELECT 1 FROM sign_in_settings s WHERE s.id = 1 AND s.two_step_required = 1)
+                          AS "two_step_required!: bool"
                FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id"#,
             id,
             now
@@ -482,6 +488,7 @@ impl Accounts {
                     sessions_seen: true,
                     granted_admin: row.granted_admin,
                     two_step: row.two_step,
+                    two_step_required: row.two_step_required,
                     profiles: theirs,
                 }
             })

@@ -233,6 +233,9 @@ pub(crate) struct AccountView {
     /// Its two-step sign-in is on: it has a second step, for Users'
     /// filter.
     two_step: bool,
+    /// The server requires two-step sign-in of it: of everyone, and it has
+    /// a password. Off, it sets it up at its next sign-in; on, it stays on.
+    two_step_required: bool,
     created: String,
     /// When a session or app of it was last used.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,6 +268,7 @@ impl AccountView {
             password_change_needed: a.password_change_needed,
             password: a.password,
             two_step: a.two_step,
+            two_step_required: a.two_step_required,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
             watching,
@@ -1546,6 +1550,7 @@ mod tests {
             sessions_seen: true,
             granted_admin: false,
             two_step: false,
+            two_step_required: false,
             profiles: vec![profile(2), profile(3), profile(4)],
         };
         let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();

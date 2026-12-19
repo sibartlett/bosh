@@ -52,10 +52,10 @@ fn next_code(s: &Setup) {
     s.clock.advance(Duration::from_secs(30));
 }
 
-/// A member, "jo", signed in with the password just now, and the
-/// session's token.
+/// A member, "jo" (Jo Lee to the household), signed in with the password
+/// just now, and the session's token.
 async fn jo(s: &Setup) -> (SessionViewer, String) {
-    s.accounts.make_account(&s.owner, "jo", PASSWORD, None).await.unwrap();
+    s.accounts.make_account(&s.owner, "jo", PASSWORD, Some("Jo Lee")).await.unwrap();
     let signed_in = s.accounts.sign_in("jo", PASSWORD, &device()).await.unwrap();
     let token = signed_in.token.expose().to_owned();
     let jo = s.accounts.session(&token).await.unwrap().unwrap();
@@ -255,9 +255,13 @@ async fn requiring_two_step_signs_out_everyone_without_one_who_sets_it_up_next()
 
     turn_on(&s, &s.owner).await;
     let before = s.accounts.sign_in_settings(&s.owner).await.unwrap();
-    assert_eq!(before.without_second_step.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["jo"]);
+    let names = before.without_second_step.iter().map(|a| a.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, ["Jo Lee"], "as the household knows them, not their sign-in names");
+    let jo_id = before.without_second_step[0].id;
+    assert!(!s.accounts.account(&s.owner, jo_id).await.unwrap().two_step_required);
     let settings = s.accounts.change_sign_in_settings(&s.owner, require).await.unwrap();
     assert!(settings.two_step_required);
+    assert!(s.accounts.account(&s.owner, jo_id).await.unwrap().two_step_required, "its account says so");
     assert!(s.accounts.session(jo_session.token.expose()).await.unwrap().is_none(), "signed out everywhere");
     assert_eq!(s.accounts.ended_why(jo_session.token.expose()).await.unwrap(), Some(Ended::TwoStepRequired));
     assert!(s.accounts.session(&jo_token).await.unwrap().is_none());
@@ -367,7 +371,7 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     let refused = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap_err();
     match refused {
         AccountsError::PasswordOnly(accounts) => {
-            assert_eq!(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["jo"], "never the owner")
+            assert_eq!(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Jo Lee"], "never the owner")
         }
         other => panic!("{other:?}"),
     }
@@ -542,4 +546,53 @@ async fn a_sign_in_its_password_change_stopped_leaves_the_recovery_code_unused()
         .await
         .unwrap();
     assert_eq!(left, 10, "the recovery code is still there to use");
+}
+
+#[tokio::test]
+async fn a_password_changed_while_a_recovery_code_is_taken_leaves_it_unused() {
+    let s = setup().await;
+    let (jo, _) = jo(&s).await;
+    let (_, codes) = turn_on(&s, &jo).await;
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+
+    // The password changes in a write the second step waits on: it reads
+    // the old one, and its code, before that commits.
+    let mut tx = s.db.write().await.unwrap();
+    swap_hash(&mut tx, "jo").await;
+    let accounts = s.accounts.clone();
+    let code = codes[0].clone();
+    let ticket = due.ticket.expose().to_owned();
+    let taking = tokio::spawn(async move { accounts.second_step(&ticket, &code).await });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    tx.commit().await.unwrap();
+    let gone = taking.await.unwrap().unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "{gone:?}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE account_id = ?1")
+        .bind(jo.account)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(left, 10, "used up only with the session, in one write");
+}
+
+#[tokio::test]
+async fn a_sign_in_waits_on_after_a_read_fails() {
+    let s = setup().await;
+    let (jo, _) = jo(&s).await;
+    let (app, _) = turn_on(&s, &jo).await;
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+
+    // The two-step row can't be read for a moment.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE two_step RENAME TO two_step_away").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    next_code(&s);
+    let failed = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
+    assert!(matches!(failed, AccountsError::Db(_)), "{failed:?}");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE two_step_away RENAME TO two_step").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    // The sign-in still waits: its next try signs in.
+    s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap();
 }

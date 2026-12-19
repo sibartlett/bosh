@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT account_id AS \"id!: Uuid\", name AS \"name!: String\" FROM password_only_accounts ORDER BY name",
+  "query": "SELECT o.account_id AS \"id!: Uuid\", p.name FROM password_only_accounts o\n               JOIN profiles p ON p.account_id = o.account_id AND p.main = 1\n               ORDER BY p.name, o.account_id",
   "describe": {
     "columns": [
       {
@@ -15,12 +15,12 @@
         }
       },
       {
-        "name": "name!: String",
+        "name": "name",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "accounts",
+            "table": "profiles",
             "name": "name"
           }
         }
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "376685e195d5c2fe4e5dfac0df6e42075ca3bb5b11fe3bb686affb01aeb6c6af"
+  "hash": "e38e58de9ae6013b7f4aa4d2f401a212d841be2466bdcf15e1647aa82dcda4ec"
 }

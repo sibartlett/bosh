@@ -552,6 +552,8 @@ pub(crate) async fn turn_off(State(state): State<AppState>, headers: HeaderMap, 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct NamedAccount {
     id: Uuid,
+    /// Its main profile's name, as the household knows it; not the
+    /// sign-in name.
     name: String,
 }
 

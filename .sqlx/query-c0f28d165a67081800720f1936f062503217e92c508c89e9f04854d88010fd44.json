@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.id AS \"id!: Uuid\", a.name FROM accounts a\n               WHERE a.password_hash IS NOT NULL\n                 AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)\n               ORDER BY a.name",
+  "query": "SELECT a.id AS \"id!: Uuid\", p.name FROM accounts a\n               JOIN profiles p ON p.account_id = a.id AND p.main = 1\n               WHERE a.password_hash IS NOT NULL\n                 AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)\n               ORDER BY p.name, a.id",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "accounts",
+            "table": "profiles",
             "name": "name"
           }
         }
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "f1f3a2006436b78465cc85e6bb1ed521695147d859c5d6ae282eca39416964c3"
+  "hash": "c0f28d165a67081800720f1936f062503217e92c508c89e9f04854d88010fd44"
 }
