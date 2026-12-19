@@ -1923,7 +1923,7 @@ test("in a grid of titles that aren't here, each card's Request is a stop below 
   }
 });
 
-test("in a grid of titles that aren't here, up and down from a card with no Request skip its neighbours'", () => {
+test("in a grid of titles that aren't here, up and down from a card with no Request skip its neighbors'", () => {
   startTv();
   setTvMode(true);
   // Card 1 is requested: its Request (4) is gone, while 0 and 2 keep theirs (3, 5).

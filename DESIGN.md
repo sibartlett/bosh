@@ -2157,7 +2157,7 @@ request sees its Request.
   titles that aren't here gets Nothing here; a kind the client doesn't
   know opens Requests. On TV, the grid is reached and walked by the
   arrows as any library grid, each card's Request down from its poster
-  (up and down pass a card with none, never landing on a neighbour's);
+  (up and down pass a card with none, never landing on a neighbor's);
   once requested, the poster keeps the focus Request had.
 - **Discover** (built in RQ6) goes: its page, its compass in the
   sidebar and its place at the head of the phones' Libraries sheet;

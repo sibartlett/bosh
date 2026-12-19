@@ -3,7 +3,7 @@ import { across as sideways, edge, type Handler } from "./direction";
 
 // A grid's stops: each card's poster, and the Request under a title that
 // isn't here, a stop below its poster. Up and down reach a Request only
-// in the focused card's column: a neighbour's would take the place of the
+// in the focused card's column: a neighbor's would take the place of the
 // poster below wherever this card has none (requested, or a kind the
 // profile can't ask for).
 const stop = ".entry, .rq-card .rq-control > button";
