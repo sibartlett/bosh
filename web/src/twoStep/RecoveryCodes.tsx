@@ -33,10 +33,10 @@ export function RecoveryCodes(props: { codes: string[]; done: ReactNode; classNa
     <div className={cx("flex flex-col gap-4", props.className)}>
       <ol
         aria-label={t("twoStep.codes.label")}
-        className="recovery-codes grid grid-cols-1 gap-x-8 gap-y-2 rounded-md bg-well px-5 py-4 font-mono text-base tracking-[0.04em] min-[420px]:grid-cols-2"
+        className="recovery-codes grid grid-cols-[repeat(auto-fit,minmax(min(21ch,100%),1fr))] gap-x-8 gap-y-2 rounded-md bg-well px-5 py-4 font-mono text-base tracking-[0.04em]"
       >
         {props.codes.map((code) => (
-          <li key={code} className="[overflow-wrap:anywhere]">
+          <li key={code} className="whitespace-nowrap">
             {code}
           </li>
         ))}

@@ -144,6 +144,7 @@
   },
   "signIn": {
     "line": "How you sign in as <name>{{name}}</name>. Each change here asks for your password.",
+    "lineWithCode": "How you sign in as <name>{{name}}</name>. Each change here asks for your password and a code.",
     "password": "Password",
     "current": "Current password",
     "new": "New password",

@@ -70,7 +70,7 @@ export function SignInArea({ me }: { me: Me }) {
         line={
           <Trans
             ns="account"
-            i18nKey={password || !way ? "signIn.line" : "sso.line"}
+            i18nKey={password || !way ? (me.account.second_step ? "signIn.lineWithCode" : "signIn.line") : "sso.line"}
             values={{ name: me.account.name, provider: way?.name }}
             components={{ name: <span className="font-mono" /> }}
           />

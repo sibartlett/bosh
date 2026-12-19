@@ -55,7 +55,7 @@ export function CodeField(props: {
       onChange={(event) => props.onChange(digits ? spacedCode(event.target.value) : event.target.value)}
       className={cx(
         digits ? DIGITS : MIXED,
-        "[&_input]:placeholder:text-muted [&_input]:placeholder:opacity-100 [&_input]:read-only:bg-well",
+        "[&_input]:placeholder:text-faint [&_input]:placeholder:opacity-100 [&_input]:read-only:bg-well",
       )}
     />
   );
