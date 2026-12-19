@@ -54,6 +54,9 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     // Single sign-on isn't set up in the demo.
     "/api/v1/auth/sso": { ways: [] },
     "/api/v1/account/sign-in": { password: true, links: [] },
+    // Passwords sign in, and nobody has two-step sign-in on.
+    "/api/v1/auth/sign-in-options": { password: true, owner_password: false, home: true },
+    "/api/v1/account/two-step": { on: false, required: false, stopped: false, recovery_codes_left: 0 },
     "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
     "/api/v1/server/settings": {
