@@ -2,15 +2,17 @@
 //! this week, popular movies and shows, and films coming to cinemas in the
 //! server's country, fetched once a day for the server and the same for
 //! everyone, with nothing of a profile's sent
-//! ([`Catalog::keep_tmdb_lists`]). A job looks each hour whether they're
-//! due, as Activity → Tasks shows the other periodic work. Their posters
-//! are kept with them, so Requests' rows never wait on TMDB for one.
+//! ([`Catalog::keep_tmdb_lists`]). Each is kept to its first
+//! [`LIST_PAGES`] pages (100 titles), which a row's See all shows. A job
+//! looks each hour whether they're due, as Activity → Tasks shows the
+//! other periodic work. Their posters are kept with them, each row's first
+//! fetched first, so Requests' rows never wait on TMDB for one.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, Fetched, NewTitle, TmdbLists};
+use catalog::{Catalog, CatalogError, Fetched, NewTitle, REQUESTS_ROW_AT_MOST, TmdbLists};
 use integrations::{Connections, OutsideClient};
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{DiscoverList, MetadataProvider};
@@ -23,8 +25,10 @@ pub const TMDB_LISTS: &str = "tmdb.lists";
 /// How often the job looks: TMDB's lists that couldn't be fetched are
 /// asked for again after an hour.
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
-/// How long each of TMDB's lists may take.
+/// How long each page of TMDB's lists may take.
 const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
+/// How many pages of each of TMDB's lists are kept: 100 titles, 20 a page.
+pub const LIST_PAGES: u32 = 5;
 /// How many of the lists' posters are fetched at once.
 const POSTERS_AT_ONCE: usize = 4;
 
@@ -115,14 +119,16 @@ async fn keep_posters(catalog: &Catalog, blobs: &Blobs, http: &OutsideClient, li
     kept
 }
 
-/// The titles of `lists` that have a poster, each once, in the lists' order.
+/// The titles of `lists` that have a poster, each once, in the lists'
+/// order: the first of each that fill a row, then the rest, so the rows'
+/// are kept first should the job be stopped.
 fn with_posters(lists: &TmdbLists) -> Vec<(&str, &str)> {
+    let all = [&lists.trending, &lists.popular, &lists.upcoming];
+    let firsts = all.iter().flat_map(|list| list.iter().take(REQUESTS_ROW_AT_MOST));
+    let rest = all.iter().flat_map(|list| list.iter().skip(REQUESTS_ROW_AT_MOST));
     let mut seen = HashSet::new();
-    lists
-        .trending
-        .iter()
-        .chain(&lists.popular)
-        .chain(&lists.upcoming)
+    firsts
+        .chain(rest)
         .filter(|t| t.poster_url.is_some())
         .map(|t| (t.kind.as_str(), t.tmdb.as_str()))
         .filter(|title| seen.insert(*title))
@@ -159,18 +165,31 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
     }
 }
 
-/// `list`, as titles to keep, waiting [`LIST_WAITS_AT_MOST`] at most.
+/// `list`'s first [`LIST_PAGES`] pages, as titles to keep, a page at a
+/// time, each waiting [`LIST_WAITS_AT_MOST`] at most: any that fails fails
+/// the list, so yesterday's is kept whole rather than a part of today's.
 async fn asked(
     provider: &dyn MetadataProvider,
     list: DiscoverList,
     language: &str,
     country: &str,
 ) -> Result<Vec<NewTitle>, String> {
-    match tokio::time::timeout(LIST_WAITS_AT_MOST, provider.discover_list(list, language, Some(country))).await {
-        Ok(Ok(found)) => Ok(found.iter().map(new_title).collect()),
-        Ok(Err(err)) => Err(err.to_string()),
-        Err(_) => Err("TMDB took too long".into()),
+    let mut titles = Vec::new();
+    for page in 1..=LIST_PAGES {
+        let found =
+            match tokio::time::timeout(LIST_WAITS_AT_MOST, provider.discover_list(list, page, language, Some(country)))
+                .await
+            {
+                Ok(Ok(found)) => found,
+                Ok(Err(err)) => return Err(err.to_string()),
+                Err(_) => return Err("TMDB took too long".into()),
+            };
+        titles.extend(found.titles.iter().map(new_title));
+        if !found.more {
+            break;
+        }
     }
+    Ok(titles)
 }
 
 /// Popular movies and shows, one of each in turn.
@@ -218,6 +237,23 @@ mod tests {
             with_posters(&lists),
             [("movie", "1"), ("show", "3"), ("movie", "4"), ("movie", "5"), ("show", "1")]
         );
+    }
+
+    #[test]
+    fn the_rows_posters_are_kept_before_the_rest() {
+        let posted = |n: usize| NewTitle {
+            poster_url: Some(format!("https://image.tmdb.org/{n}.jpg")),
+            ..title("movie", &n.to_string())
+        };
+        let lists = TmdbLists {
+            trending: (0..25).map(posted).collect(),
+            popular: (100..125).map(posted).collect(),
+            upcoming: Vec::new(),
+        };
+        let order: Vec<&str> = with_posters(&lists).into_iter().map(|(_, tmdb)| tmdb).collect();
+        let expected: Vec<String> =
+            (0..20).chain(100..120).chain(20..25).chain(120..125).map(|n| n.to_string()).collect();
+        assert_eq!(order, expected);
     }
 
     #[test]

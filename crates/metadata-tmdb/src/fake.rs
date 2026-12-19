@@ -439,6 +439,9 @@ impl FakeTmdb {
     }
 }
 
+/// How many titles a page of the fake's lists holds, as TMDB's.
+const FAKE_PAGE: usize = 20;
+
 fn answer(state: &State, head: &str) -> (u16, Value) {
     state.requests.fetch_add(1, Ordering::SeqCst);
     let target = head.split_whitespace().nth(1).unwrap_or("/");
@@ -496,7 +499,12 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                         .is_none_or(|language| entry["original_language"].as_str() == Some(language.as_str()))
                 })
                 .collect();
-            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+            // Twenty a page, as TMDB's.
+            let total = results.len();
+            let pages = total.div_ceil(FAKE_PAGE).max(1);
+            let page = query("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let results: Vec<Value> = results.into_iter().skip((page - 1) * FAKE_PAGE).take(FAKE_PAGE).collect();
+            (200, json!({"page": page, "total_results": total, "total_pages": pages, "results": results}))
         }
         ["3", "movie", id] if state.failing.lock().unwrap().iter().any(|f| f == id) => {
             (500, json!({"status_code": 11, "status_message": "Internal error."}))
@@ -643,7 +651,12 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                 .collect();
             found.sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
             let results: Vec<Value> = found.into_iter().map(show_result).collect();
-            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+            // Twenty a page, as TMDB's.
+            let total = results.len();
+            let pages = total.div_ceil(FAKE_PAGE).max(1);
+            let page = query("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let results: Vec<Value> = results.into_iter().skip((page - 1) * FAKE_PAGE).take(FAKE_PAGE).collect();
+            (200, json!({"page": page, "total_results": total, "total_pages": pages, "results": results}))
         }
         ["3", "search", "multi"] => {
             let wanted = words(&query("query").unwrap_or_default());
@@ -671,7 +684,12 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             );
             found.sort_by(|a, b| b.0.total_cmp(&a.0));
             let results: Vec<Value> = found.into_iter().map(|(_, v)| v).collect();
-            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+            // Twenty a page, as TMDB's.
+            let total = results.len();
+            let pages = total.div_ceil(FAKE_PAGE).max(1);
+            let page = query("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let results: Vec<Value> = results.into_iter().skip((page - 1) * FAKE_PAGE).take(FAKE_PAGE).collect();
+            (200, json!({"page": page, "total_results": total, "total_pages": pages, "results": results}))
         }
         ["3", "search", "movie"] => {
             let wanted = words(&query("query").unwrap_or_default());
@@ -687,7 +705,12 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                 .collect();
             found.sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
             let results: Vec<Value> = found.into_iter().map(result).collect();
-            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
+            // Twenty a page, as TMDB's.
+            let total = results.len();
+            let pages = total.div_ceil(FAKE_PAGE).max(1);
+            let page = query("page").and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let results: Vec<Value> = results.into_iter().skip((page - 1) * FAKE_PAGE).take(FAKE_PAGE).collect();
+            (200, json!({"page": page, "total_results": total, "total_pages": pages, "results": results}))
         }
         _ => not_found(),
     }

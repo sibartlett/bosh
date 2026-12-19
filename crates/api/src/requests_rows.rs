@@ -2,17 +2,20 @@
 //! rows of titles that aren't here, to request, for a profile that may
 //! request them. TMDB's lists are fetched once a day by a job
 //! (`metadata::tmdb_lists`); what's here and what's requested is left out
-//! on every visit. None of this reaches the Jellyfin-compatible API.
+//! on every visit. Each row's See all is its whole list
+//! ([`list`]). None of this reaches the Jellyfin-compatible API.
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{RequestsRow, RequestsRowKind};
+use catalog::{RequestsRow, RequestsRowKind, RequestsRowTitle};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::AppState;
+use crate::Viewer;
 use crate::error::ApiError;
 use crate::language::Lang;
 use crate::not_here::NotHereCard;
@@ -40,6 +43,19 @@ pub(crate) struct RequestsRowView {
     title: String,
     /// Its titles, 6 to 20.
     titles: Vec<RowTitle>,
+}
+
+/// A row's whole list, for its See all.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestsList {
+    kind: RowKind,
+    /// Its title, in the request's language, as the row's.
+    title: String,
+    /// Its titles that aren't here, in the list's order: at most 100 (60
+    /// of `like_requested`), and none when every one is here or requested.
+    titles: Vec<RowTitle>,
+    /// Whether TMDB is connected: without it an empty list says so.
+    tmdb: bool,
 }
 
 /// The kinds of Requests' rows.
@@ -86,15 +102,8 @@ pub(crate) struct RowTitle {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
-    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
-    let kinds = take!(crate::not_here::shown_kinds(&state, &viewer, &access).await);
-    let tmdb = match metadata::provider(&state.connections).await {
-        Ok(provider) => provider.is_some(),
-        Err(err) => {
-            tracing::warn!("whether TMDB is connected can't be read: {err}");
-            true
-        }
-    };
+    let (viewer, kinds) = take!(viewer_and_kinds(&state, &headers).await);
+    let tmdb = tmdb_connected(&state).await;
     if kinds.is_empty() {
         return Json(RequestsRows { rows: Vec::new(), tmdb }).into_response();
     }
@@ -107,14 +116,94 @@ pub(crate) async fn rows(State(state): State<AppState>, language: Lang, headers:
     }
 }
 
-fn view(language: Lang, row: RequestsRow) -> RequestsRowView {
-    let (kind, title) = match row.kind {
+/// A row's whole list, for its See all (catalog.md#requests-rows): by the
+/// row's rules (titles that aren't here and aren't requested, of the kinds
+/// a library the profile sees takes requests for, only for a profile that
+/// may request them), in the list's own order, at most 100 (60 of More
+/// like what you requested), however few. Not found for a profile that
+/// may not request titles that aren't here, and for a kind there isn't.
+#[utoipa::path(
+    get,
+    path = "/requests/rows/{kind}",
+    operation_id = "get_requests_list",
+    tag = "automation",
+    params(("kind" = String, Path, description = "The row's kind: `trending`, `popular`, `cinemas` or `like_requested`")),
+    responses(
+        (status = 200, description = "The row's whole list", body = RequestsList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No such row, or the profile may not request titles that aren't here", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    kind: Result<Path<String>, PathRejection>,
+) -> Response {
+    let (viewer, kinds) = take!(viewer_and_kinds(&state, &headers).await);
+    let Some(kind) = kind.ok().and_then(|Path(kind)| kind_named(&kind)) else {
+        return ApiError::not_found().into_response();
+    };
+    if kinds.is_empty() {
+        return ApiError::not_found().into_response();
+    }
+    let tmdb = tmdb_connected(&state).await;
+    match state.catalog.requests_list(viewer.profile, &kinds, kind).await {
+        Ok(titles) => {
+            let (kind, title) = named(kind);
+            let titles = titles.into_iter().map(row_title).collect();
+            Json(RequestsList { kind, title: language.t(title), titles, tmdb }).into_response()
+        }
+        Err(err) => internal(&err),
+    }
+}
+
+/// The signed-in profile, and the kinds of titles that aren't here it's
+/// shown: none when it isn't shown them.
+async fn viewer_and_kinds(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Vec<&'static str>), Box<Response>> {
+    let (viewer, access) = crate::profile_limits::viewer_and_access(state, headers).await?;
+    let kinds = crate::not_here::shown_kinds(state, &viewer, &access).await?;
+    Ok((viewer, kinds))
+}
+
+/// Whether TMDB is connected; taken as connected when that can't be read.
+async fn tmdb_connected(state: &AppState) -> bool {
+    match metadata::provider(&state.connections).await {
+        Ok(provider) => provider.is_some(),
+        Err(err) => {
+            tracing::warn!("whether TMDB is connected can't be read: {err}");
+            true
+        }
+    }
+}
+
+/// The row of the kind a path names, as [`RowKind`] serializes it.
+fn kind_named(kind: &str) -> Option<RequestsRowKind> {
+    Some(match kind {
+        "trending" => RequestsRowKind::Trending,
+        "popular" => RequestsRowKind::Popular,
+        "cinemas" => RequestsRowKind::Cinemas,
+        "like_requested" => RequestsRowKind::LikeRequested,
+        _ => return None,
+    })
+}
+
+/// A row's kind as the API gives it, and its title's message.
+fn named(kind: RequestsRowKind) -> (RowKind, &'static str) {
+    match kind {
         RequestsRowKind::Trending => (RowKind::Trending, "requestsRows.trending"),
         RequestsRowKind::Popular => (RowKind::Popular, "requestsRows.popular"),
         RequestsRowKind::Cinemas => (RowKind::Cinemas, "requestsRows.cinemas"),
         RequestsRowKind::LikeRequested => (RowKind::LikeRequested, "requestsRows.likeRequested"),
-    };
-    let titles =
-        row.titles.into_iter().map(|t| RowTitle { card: crate::not_here::card(t.title), out: t.out }).collect();
-    RequestsRowView { kind, title: language.t(title), titles }
+    }
+}
+
+fn row_title(title: RequestsRowTitle) -> RowTitle {
+    RowTitle { card: crate::not_here::card(title.title), out: title.out }
+}
+
+fn view(language: Lang, row: RequestsRow) -> RequestsRowView {
+    let (kind, title) = named(row.kind);
+    RequestsRowView { kind, title: language.t(title), titles: row.titles.into_iter().map(row_title).collect() }
 }

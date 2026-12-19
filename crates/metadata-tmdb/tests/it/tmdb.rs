@@ -224,16 +224,33 @@ async fn discovers_lists_are_one_request_each_in_tmdbs_order() {
     let setup = setup(&fake).await;
     let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
     let before = fake.paths().len();
-    let trending = tmdb.discover_list(DiscoverList::Trending, "en-US", Some("US")).await.unwrap();
-    let found: Vec<(&str, &str)> = trending.iter().map(|t| (t.kind, t.id.as_str())).collect();
+    let trending = tmdb.discover_list(DiscoverList::Trending, 1, "en-US", Some("US")).await.unwrap();
+    assert!(!trending.more, "one page");
+    let found: Vec<(&str, &str)> = trending.titles.iter().map(|t| (t.kind, t.id.as_str())).collect();
     assert_eq!(found, [("show", "7"), ("movie", "949")], "each once, and no people");
-    let upcoming = tmdb.discover_list(DiscoverList::UpcomingMovies, "en-US", Some("US")).await.unwrap();
-    assert_eq!((upcoming[0].kind, upcoming[0].date.as_deref()), ("movie", Some("2027-01-08")));
+    let upcoming = tmdb.discover_list(DiscoverList::UpcomingMovies, 1, "en-US", Some("US")).await.unwrap();
+    assert_eq!((upcoming.titles[0].kind, upcoming.titles[0].date.as_deref()), ("movie", Some("2027-01-08")));
     assert_eq!(&fake.paths()[before..], ["/3/trending/all/week", "/3/movie/upcoming"]);
     assert_eq!(fake.queries("/3/movie/upcoming"), ["language=en-US&region=US"]);
     // Only a country's two letters go as the region.
-    tmdb.discover_list(DiscoverList::UpcomingMovies, "en-US", Some("U&S=1")).await.unwrap();
+    tmdb.discover_list(DiscoverList::UpcomingMovies, 1, "en-US", Some("U&S=1")).await.unwrap();
     assert_eq!(fake.queries("/3/movie/upcoming")[1], "language=en-US");
+}
+
+#[tokio::test]
+async fn discovers_lists_are_asked_for_a_page_at_a_time() {
+    let fake = FakeTmdb::start(KEY, vec![]).await;
+    let trending: Vec<(&str, u64)> = (1..=45).map(|n| ("movie", n)).collect();
+    fake.set_list("trending/all/week", &trending, None);
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let ids = |page: &metadata_api::DiscoverPage| page.titles.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    let first = tmdb.discover_list(DiscoverList::Trending, 1, "en-US", None).await.unwrap();
+    assert_eq!((first.titles.len(), first.more), (20, true));
+    let third = tmdb.discover_list(DiscoverList::Trending, 3, "en-US", None).await.unwrap();
+    assert_eq!((ids(&third), third.more), ((41..=45).map(|n| n.to_string()).collect(), false));
+    // The first page is asked for as TMDB's own, the rest by number.
+    assert_eq!(fake.queries("/3/trending/all/week"), ["language=en-US", "language=en-US&page=3"]);
 }
 
 #[tokio::test]
@@ -255,22 +272,22 @@ async fn popular_is_whats_popular_in_the_language_asked_for() {
     fake.set_list("discover/tv", &[("tv", 9), ("tv", 8), ("tv", 7), ("tv", 10), ("tv", 11)], None);
     let setup = setup(&fake).await;
     let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
-    let movies = tmdb.discover_list(DiscoverList::PopularMovies, "en-US", Some("US")).await.unwrap();
-    assert_eq!(movies.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["949"]);
-    let shows = tmdb.discover_list(DiscoverList::PopularShows, "en-US", Some("US")).await.unwrap();
-    assert_eq!(shows.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["7", "11"]);
+    let movies = tmdb.discover_list(DiscoverList::PopularMovies, 1, "en-US", Some("US")).await.unwrap();
+    assert_eq!(movies.titles.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["949"]);
+    let shows = tmdb.discover_list(DiscoverList::PopularShows, 1, "en-US", Some("US")).await.unwrap();
+    assert_eq!(shows.titles.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["7", "11"]);
     let asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en&region=US";
     assert_eq!(fake.queries("/3/discover/movie"), [asked]);
     let shows_asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en\
                        &without_genres=10763|10764|10766|10767&region=US";
     assert_eq!(fake.queries("/3/discover/tv"), [shows_asked]);
     // Norwegian written either way is TMDB's `no`.
-    tmdb.discover_list(DiscoverList::PopularMovies, "nb-NO", Some("NO")).await.unwrap();
+    tmdb.discover_list(DiscoverList::PopularMovies, 1, "nb-NO", Some("NO")).await.unwrap();
     assert!(fake.queries("/3/discover/movie")[1].contains("with_original_language=no&"));
     // As Hebrew's old code, and Cantonese.
-    tmdb.discover_list(DiscoverList::PopularMovies, "iw-IL", None).await.unwrap();
+    tmdb.discover_list(DiscoverList::PopularMovies, 1, "iw-IL", None).await.unwrap();
     assert!(fake.queries("/3/discover/movie")[2].ends_with("with_original_language=he"));
-    tmdb.discover_list(DiscoverList::PopularMovies, "yue-HK", None).await.unwrap();
+    tmdb.discover_list(DiscoverList::PopularMovies, 1, "yue-HK", None).await.unwrap();
     assert!(fake.queries("/3/discover/movie")[3].ends_with("with_original_language=cn"));
 }
 

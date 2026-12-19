@@ -202,8 +202,8 @@ approval (decided by the owner, #642 and its follow-up):
   places, and the other specs link here rather than list them: Search
   everywhere ([web.md](web.md#search)); a show's missing seasons (Request
   on a missing episode requests its season); a box set's films that
-  aren't here; a person's other work; More like this; Requests' rows
-  ([catalog.md](catalog.md#requests-rows)); and a title that isn't here in My
+  aren't here; a person's other work; More like this; Requests' rows and
+  each row's See all ([catalog.md](catalog.md#requests-rows)); and a title that isn't here in My
   List (shown, like the others, only while the profile sees titles that
   aren't here: one narrowed later keeps the entry, hidden). Only once a
   library takes requests (its import target a Radarr or Sonarr connection;

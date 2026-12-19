@@ -529,12 +529,25 @@
 :is(.rq-yours, .rq-find) .rq-card > :last-child {
   justify-self: start;
 }
-/* A card's state line as tall as Play, so a row's states sit on one line. */
-.rq-yours .rq-card > .rq-line {
+/* A row's See all: its grid's cards keep Request to their foot too, so a
+   line of the grid lines up as a row does. */
+.rq-list > li {
+  display: grid;
+}
+.rq-list .rq-card {
+  grid-template-rows: 1fr auto;
+  align-self: stretch;
+}
+.rq-list .rq-card > :last-child {
+  justify-self: start;
+}
+/* A card's state line as tall as Play (and See all's as Request), so a line
+   of states sits level. */
+:is(.rq-yours, .rq-list) .rq-card > .rq-line {
   min-height: 32px;
 }
 @media (pointer: coarse) {
-  .rq-yours .rq-card > .rq-line {
+  :is(.rq-yours, .rq-list) .rq-card > .rq-line {
     min-height: 44px;
   }
 }

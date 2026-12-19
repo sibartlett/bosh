@@ -154,8 +154,8 @@ pub use shows::{
     EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,
 };
 pub use tmdb_lists::{
-    Fetched, REQUESTS_ROW_AT_LEAST, REQUESTS_ROW_AT_MOST, RequestsRow, RequestsRowKind, RequestsRowTitle,
-    TMDB_LISTS_EVERY_MS, TmdbLists,
+    Fetched, LIKE_REQUESTED_AT_MOST, REQUESTS_LIST_AT_MOST, REQUESTS_ROW_AT_LEAST, REQUESTS_ROW_AT_MOST, RequestsRow,
+    RequestsRowKind, RequestsRowTitle, TMDB_LISTS_EVERY_MS, TmdbLists,
 };
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
 pub use wants::{NewWant, WANT_STATES, WantMade};

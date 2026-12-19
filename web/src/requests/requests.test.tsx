@@ -334,6 +334,84 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows").length).toBe(1);
 });
 
+test("each row's See all opens its whole list as a grid, and one requested there keeps its card", async () => {
+  const card = (tmdb: string, title: string, out?: string) => ({ kind: "movie", tmdb, title, year: 2026, out });
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows": () => ({
+      status: 200,
+      body: {
+        tmdb: true,
+        rows: [{ kind: "cinemas", title: "Coming to cinemas", titles: [card("3", "Paper Moons", "2026-12-04")] }],
+      },
+    }),
+    "GET /api/v1/requests/rows/cinemas": () => ({
+      status: 200,
+      body: {
+        kind: "cinemas",
+        title: "Coming to cinemas",
+        tmdb: true,
+        titles: [card("3", "Paper Moons", "2026-12-04"), card("5", "Low Tide", "2027-01-08")],
+      },
+    }),
+    "POST /api/v1/requests": () => ({
+      status: 201,
+      body: asked("requested", { work: "w9", title: "Low Tide", tmdb: "5" }),
+    }),
+  });
+  start("/requests");
+  const region = await screen.findByRole("region", { name: "To request" });
+  await userEvent.click(within(region).getByRole("link", { name: "See all" }));
+  await waitFor(() => expect(at.current).toBe("/requests/list/cinemas"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Coming to cinemas" })).toBeTruthy();
+  const grid = screen.getByRole("list");
+  expect(within(grid).getAllByRole("listitem").length).toBe(2);
+  // Its date in another year says the year.
+  expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
+  await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));
+  expect(await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows/cinemas").length).toBe(1);
+  // The way back is to Requests.
+  const back = screen.getByRole("heading", { level: 1 }).closest(".library")!.querySelector("a.back");
+  expect(back?.getAttribute("href")).toBe("/requests");
+});
+
+test("a See all with nothing left says so, and without TMDB an administrator is sent to Connections", async () => {
+  let tmdb = true;
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows/trending": () => ({
+      status: 200,
+      body: { kind: "trending", title: "Trending this week", tmdb, titles: [] },
+    }),
+  });
+  start("/requests/list/trending");
+  expect(await screen.findByText("Nothing left to request")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
+  cleanup();
+  tmdb = false;
+  start("/requests/list/trending");
+  expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Connections" }).getAttribute("href")).toBe("/settings/connections");
+  // A kind this client doesn't draw goes to Requests.
+  cleanup();
+  start("/requests/list/genres");
+  await waitFor(() => expect(at.current).toBe("/requests"));
+});
+
+test("a See all is Nothing here for a profile that may not request titles that aren't here", async () => {
+  const sent = signedIn(
+    {
+      "GET /api/v1/requests/options": () => ({ status: 200, body: { ...options, not_here: false } }),
+      "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("requested")] } }),
+    },
+    member,
+  );
+  start("/requests/list/trending");
+  expect(await screen.findByText("Nothing here")).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/requests/rows/trending")).toBe(false);
+});
+
 test("with nothing in progress, All requests is a button in Requests' head", async () => {
   signedIn({
     "GET /api/v1/requests": () => ({

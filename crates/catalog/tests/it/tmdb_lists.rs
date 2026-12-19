@@ -8,7 +8,10 @@
 use std::{sync::Arc, time::Duration};
 
 use Bind::{Id, Int, MaybeInt, Real, Text};
-use catalog::{Catalog, Fetched, NewTitle, RequestsRow, RequestsRowKind, TMDB_LISTS_EVERY_MS, TmdbLists};
+use catalog::{
+    Catalog, Fetched, NewTitle, REQUESTS_LIST_AT_MOST, RequestsRow, RequestsRowKind, RequestsRowTitle,
+    TMDB_LISTS_EVERY_MS, TmdbLists,
+};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -166,6 +169,11 @@ impl Fixture {
         self.catalog.requests_rows(ALEX, kinds).await.unwrap()
     }
 
+    /// A row's whole list's TMDB ids, as its See all gives it.
+    async fn list(&self, kinds: &[&str], kind: RequestsRowKind) -> Vec<String> {
+        listed(&self.catalog.requests_list(ALEX, kinds, kind).await.unwrap())
+    }
+
     /// A request of Alex's for `work`, made at `made`.
     async fn requested(&self, work: Uuid, made: i64) {
         let id = Uuid::from_u128(work.as_u128() + 1_000_000);
@@ -196,6 +204,10 @@ fn kinds(rows: &[RequestsRow]) -> Vec<RequestsRowKind> {
 /// A row's titles' TMDB ids.
 fn shown(row: &RequestsRow) -> Vec<String> {
     row.titles.iter().map(|t| t.title.tmdb.clone()).collect()
+}
+
+fn listed(titles: &[RequestsRowTitle]) -> Vec<String> {
+    titles.iter().map(|t| t.title.tmdb.clone()).collect()
 }
 
 fn ids(ns: impl IntoIterator<Item = u32>) -> Vec<String> {
@@ -363,4 +375,85 @@ async fn coming_to_cinemas_counts_today_in_the_servers_time_zone() {
     assert_eq!(kinds(&f.rows(BOTH).await), [RequestsRowKind::Cinemas], "today, in UTC");
     f.context.set_zone(context::Zone::named("Pacific/Kiritimati").unwrap());
     assert!(f.rows(BOTH).await.is_empty(), "yesterday on Kiritimati");
+}
+
+#[tokio::test]
+async fn see_all_gives_a_rows_whole_list_by_its_rules() {
+    let f = fixture().await;
+    f.films([1005, 1050]).await;
+    // A hundred and fifty listed: a film here and a show among them.
+    let mut trending = titles("movie", 1000..1150, "2026-01-01");
+    trending[20] = title("show", 1020, "2025-01-01");
+    let popular = titles("movie", [1000, 1001], "2026-01-01")
+        .into_iter()
+        .chain(titles("movie", 2001..2007, "2024-01-01"))
+        .collect();
+    let lists = TmdbLists { trending, popular, upcoming: Vec::new() };
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
+    let trending = f.list(&["movie"], RequestsRowKind::Trending).await;
+    assert_eq!(trending.len(), REQUESTS_LIST_AT_MOST, "at most a hundred");
+    let expected: Vec<String> =
+        ids((1000..1150).filter(|n| ![1005, 1020, 1050].contains(n))).into_iter().take(REQUESTS_LIST_AT_MOST).collect();
+    assert_eq!(trending, expected, "nothing here, no shows with only Radarr, in TMDB's order");
+    let row = &f.rows(&["movie"]).await[0];
+    assert_eq!(shown(row), expected[..20], "the row is the list's first 20");
+    // Popular's row moves Trending's first line back; its own list doesn't.
+    let popular = f.list(&["movie"], RequestsRowKind::Popular).await;
+    assert_eq!(popular, ids([1000, 1001].into_iter().chain(2001..2007)));
+    let row = f.rows(&["movie"]).await.into_iter().find(|r| r.kind == RequestsRowKind::Popular).unwrap();
+    assert_eq!(shown(&row), ids((2001..2007).chain([1000, 1001])));
+    // However few: a list too short for a row is still listed.
+    f.films(2001..2004).await;
+    assert!(f.rows(&["movie"]).await.iter().all(|r| r.kind != RequestsRowKind::Popular));
+    assert_eq!(f.list(&["movie"], RequestsRowKind::Popular).await, ids([1000, 1001, 2004, 2005, 2006]));
+    // A kind nothing takes requests for lists nothing.
+    assert!(f.list(&["show"], RequestsRowKind::Popular).await.is_empty());
+}
+
+#[tokio::test]
+async fn see_all_keeps_coming_to_cinemas_soonest_first_with_dates() {
+    let f = server().await;
+    let titles = f.catalog.requests_list(ALEX, BOTH, RequestsRowKind::Cinemas).await.unwrap();
+    assert_eq!(listed(&titles), ids(301..=306), "what's gone by left out");
+    assert!(titles.iter().all(|t| t.out.as_deref() == Some("2026-12-20")));
+    let trending = f.catalog.requests_list(ALEX, BOTH, RequestsRowKind::Trending).await.unwrap();
+    assert!(trending.iter().all(|t| t.out.is_none()));
+}
+
+#[tokio::test]
+async fn see_all_of_more_like_what_you_requested_gathers_sixty() {
+    let f = server().await;
+    let films = f.films(11..=15).await;
+    // Five requests, each with twenty recommendations of its own.
+    for (i, film) in films.iter().enumerate() {
+        let from = 500 + u32::try_from(i).unwrap() * 100;
+        for (position, tmdb) in (from..from + 20).enumerate() {
+            let (position, tmdb) = (i64::try_from(position).unwrap(), tmdb.to_string());
+            f.exec(
+                "INSERT INTO work_related (work_id, list, position, provider, value)
+                 VALUES (?1, 'recommended', ?2, 'tmdb', ?3)",
+                &[Id(film), Int(position), Text(&tmdb)],
+            )
+            .await;
+        }
+        f.catalog.keep_titles(&titles("movie", from..from + 20, "2020-01-01")).await.unwrap();
+        f.requested(*film, f.now_ms() - 10_000 + i64::try_from(i).unwrap()).await;
+    }
+    let like = f.list(BOTH, RequestsRowKind::LikeRequested).await;
+    assert_eq!(like.len(), catalog::LIKE_REQUESTED_AT_MOST);
+    // The latest request's first, then each in turn.
+    assert_eq!(like[..6], ids([900, 800, 700, 600, 500, 901]));
+}
+
+#[tokio::test]
+async fn a_list_is_kept_to_two_hundred() {
+    let f = fixture().await;
+    let lists = TmdbLists { trending: titles("movie", 1000..1300, "2026-01-01"), ..TmdbLists::default() };
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM tmdb_list_entries WHERE list = 'trending'")
+        .fetch_one(f.db.read())
+        .await
+        .unwrap();
+    assert_eq!(kept, 200, "a hundred of each of Popular's kinds, at most, whatever TMDB gives");
+    assert_eq!(f.list(BOTH, RequestsRowKind::Trending).await.len(), REQUESTS_LIST_AT_MOST);
 }

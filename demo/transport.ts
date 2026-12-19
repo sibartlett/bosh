@@ -461,6 +461,12 @@ export function createTransport(
           return json({ requests: [] } satisfies Schema["RequestList"]);
         case "/api/v1/requests/rows":
           return json({ rows: [], tmdb: true } satisfies Schema["RequestsRows"]);
+        // A row's See all, as the server answers a profile that may not request.
+        case "/api/v1/requests/rows/trending":
+        case "/api/v1/requests/rows/popular":
+        case "/api/v1/requests/rows/cinemas":
+        case "/api/v1/requests/rows/like_requested":
+          return missing();
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
           const resume = (id?: string) =>

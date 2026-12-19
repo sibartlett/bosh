@@ -822,4 +822,5 @@ test("Home's Because you watched follows the latest film watched, and the demo h
   expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
   expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
   expect((await get("/requests/rows")).rows).toEqual([]);
+  expect((await fetch(url("/requests/rows/trending"))).status).toBe(404);
 });

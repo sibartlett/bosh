@@ -8,14 +8,16 @@
 // its title and says what was asked, for which library, who asked and when,
 // and its state, with Play, Request again or Remove. A card that couldn't
 // be got, and the administrator's indicator, open All requests at the
-// request's line (`/requests/all/<id>`).
+// request's line (`/requests/all/<id>`). Each row of titles to request
+// has See all, its whole list as a grid (`/requests/list/<kind>`,
+// RequestsList.tsx).
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture, Shelf, ShelfSkeleton } from "../browse";
-import { ago, count, longDate } from "../format";
+import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Spinner, Stale, usePageTitle } from "../ui";
 import {
@@ -38,11 +40,9 @@ import {
   type RequestView,
 } from "./data";
 import { NotHereCardView } from "./NotHere";
+import { KNOWN_ROWS, listPath, outPart, RequestsList } from "./RequestsList";
 import { AgainButton, CardBar, RemoveRequest, RequestLine, StateBar } from "./Request";
 import "./requests.css";
-
-/** Requests' row kinds this client draws. */
-const KNOWN_ROWS = new Set<string>(["trending", "popular", "cinemas", "like_requested"]);
 
 /** `/requests/*`: Requests, or All requests and the line it was opened at. */
 export function RequestsPage({ me }: { me: Me }) {
@@ -58,6 +58,8 @@ export function RequestsPage({ me }: { me: Me }) {
     return <Problem error={asked.error} retry={() => void asked.refetch()} />;
   // A member's page stays while it has requests, though it may make no more.
   if (!admin && options && !requestsListed(options)) return <NothingHere />;
+  // A row's See all, for a profile that may request titles that aren't here.
+  if (first === "list") return <RequestsList me={me} kind={whose ?? ""} options={options} />;
   if (first === "all") {
     const everyone = whose === "everyone";
     if (everyone && !admin) return <Navigate to="/requests/all" replace />;
@@ -260,18 +262,13 @@ function useAnchoredRows(yours: string) {
 function TitlesRow({ row }: { row: RequestsRow }) {
   const { t } = useTranslation("requests");
   return (
-    <Shelf title={row.title}>
+    <Shelf title={row.title} more={{ to: listPath(row.kind), label: t("seeAll.link") }}>
       {row.titles.map((title) => (
         <NotHereCardView
           key={`${title.kind}:${title.tmdb}`}
           card={title}
           plain
-          // Under the year: "2026 · Out December 4"; in another year, the date's own.
-          part={
-            title.out
-              ? t("state.out", { date: longDate(title.out, { year: !title.out.startsWith(`${title.year}-`) }) })
-              : undefined
-          }
+          part={outPart(title, (date) => t("state.out", { date }))}
         />
       ))}
     </Shelf>

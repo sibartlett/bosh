@@ -228,6 +228,15 @@ pub enum DiscoverList {
     UpcomingMovies,
 }
 
+/// A page of one of the provider's lists ([`DiscoverList`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiscoverPage {
+    /// Its movies and shows, in the provider's order.
+    pub titles: Vec<TitleFound>,
+    /// Whether the list goes on past this page.
+    pub more: bool,
+}
+
 /// A person's part in a title, as their own credits list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonTitle {
@@ -427,18 +436,19 @@ pub trait MetadataProvider: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
-    /// The first page of `list`, in the provider's order, in `language`;
-    /// upcoming films as released in `region` (a country's two letters,
-    /// or none for anywhere): one request. None from a provider that keeps
-    /// no such list.
+    /// Page `page` (from 1) of `list`, in the provider's order, in
+    /// `language`; upcoming films as released in `region` (a country's two
+    /// letters, or none for anywhere): one request. None from a provider
+    /// that keeps no such list.
     fn discover_list<'a>(
         &'a self,
         list: DiscoverList,
+        page: u32,
         language: &'a str,
         region: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<Vec<TitleFound>>> {
-        let _ = (list, language, region);
-        Box::pin(async { Ok(Vec::new()) })
+    ) -> BoxFuture<'a, Result<DiscoverPage>> {
+        let _ = (list, page, language, region);
+        Box::pin(async { Ok(DiscoverPage::default()) })
     }
 
     /// The person with the provider's own `id`, with the movies and shows
