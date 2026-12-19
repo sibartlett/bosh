@@ -1852,6 +1852,31 @@
         background: var(--color-tint-soft);
         color: var(--color-primary-strong);
       }
+      .offer-chip.alarm {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+      }
+      /* The key to type: Copy beside it; on a phone, the authenticator app opens with it. */
+      .key-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .key-row .button {
+        flex: none;
+        min-height: 56px;
+      }
+      .open-app {
+        display: none;
+        margin-top: 8px;
+        font: 500 var(--text-sm) var(--font-sans);
+        color: var(--color-ink-soft);
+      }
+      @media (pointer: coarse) {
+        .open-app {
+          display: inline-block;
+        }
+      }
       .offer-chip .icon {
         width: 22px;
         height: 22px;
@@ -1869,11 +1894,11 @@
         display: none;
       }
       @media print {
-        body * {
+        body.printing-codes * {
           visibility: hidden;
         }
-        .recovery-codes,
-        .recovery-codes * {
+        body.printing-codes .recovery-codes,
+        body.printing-codes .recovery-codes * {
           visibility: visible;
         }
         .recovery-codes {
@@ -2479,9 +2504,9 @@
           if (step === "codes")
             return `<div class="panel wide">
    <h1 tabindex="-1">Keep these recovery codes</h1>
-   <p class="lede">Each signs you in once when your phone isn't to hand, and they're shown only now.</p>
+   <p class="lede">Each signs you in once in place of your second step, and they're shown only now.</p>
    <ol class="recovery-codes">${["4F7K-Q2MD", "9XHC-T6LB", "2RWN-8JPA", "7DVM-K3ZE", "5QGT-1YHS", "8LBP-6CUW", "3MZE-9RFX", "6TJA-4WKN", "1HVQ-7DPG", "0CXR-5BME"].map((c) => `<li><code>${c}</code></li>`).join("")}</ol>
-   <div class="actions"><button type="button" class="button ghost" data-copy-codes>${icon("copy")}Copy</button><button type="button" class="button ghost print-codes" onclick="print()">Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
+   <div class="actions"><button type="button" class="button ghost" data-copy-codes>${icon("copy")}Copy</button><button type="button" class="button ghost print-codes" data-print-codes>Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
    ${extra === "required" ? '<div class="aside"><p>Your Jellyfin apps were signed out too. Sign them in again with Quick Connect, in Account.</p></div>' : ""}
    <p class="sr-only" role="status" id="codes-status"></p></div>`;
           // The firm offer: an administrator without two-step, once Bosh is on the internet (remote.md).
@@ -2498,7 +2523,7 @@
    <p class="lede">${extra === "offered" ? "Scan this with an authenticator app, then enter the code it shows." : "This server requires a second step after your password, so set one up to go on."}</p>
    <form id="code-form" novalidate>
     <div class="ts-row">${qr}
-     <div class="field"><label for="ts-key">Or type this key into the app</label><div class="control"><input id="ts-key" class="code" readonly value="JBSW Y3DP EHPK 3PXP"></div></div></div>
+     <div class="field"><label for="ts-key">Or type this key into the app</label><div class="control key-row"><input id="ts-key" class="code" readonly value="JBSW Y3DP EHPK 3PXP"><button type="button" class="button ghost" data-copy-key>${icon("copy")}Copy</button></div><p class="hint" id="ts-key-said" role="status"></p><a class="open-app" href="otpauth://totp/Bosh:simon?secret=JBSWY3DPEHPK3PXP&amp;issuer=Bosh">Open in your authenticator app</a></div></div>
     <div class="field"><label for="otp">The code your app shows</label><div class="control"><input id="otp" class="code otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-describedby="otp-hint"></div><p class="hint" id="otp-hint">Then Bosh gives you ten recovery codes.</p></div>
     <div class="actions"><button class="button">Continue</button>${passkeysHere() ? `<button type="button" class="text-button" data-go="#two-step/setup-passkey/${extra || "required"}">Use a passkey instead</button>` : ""}</div>
    </form>
@@ -2509,7 +2534,7 @@
    <h1 tabindex="-1">Add a passkey</h1>
    <p class="lede">Your browser makes one, unlocked by your fingerprint, face or screen lock.</p>
    <form id="passkey-form" novalidate>
-    ${field({ id: "passkey-name", label: "Its name", value: "Chrome on a Mac", hint: "So you can tell it apart in Account → Sign-in.", extra: 'maxlength="50"' })}
+    ${field({ id: "passkey-name", label: "Name", value: "Chrome on a Mac", hint: "So you can tell it apart in Account → Sign-in.", extra: 'maxlength="50"' })}
     <div class="actions"><button class="button">Add the passkey</button><button type="button" class="text-button" data-go="#two-step/setup${extra === "offered" ? "/offered" : ""}">Use an authenticator app instead</button></div>
    </form>
    <div class="aside">${extra === "offered" ? '<button type="button" class="text-button" data-go="#profiles">Not now</button>' : '<a href="#signin" data-signout>Sign out</a>'}</div></div>`;
@@ -2517,6 +2542,7 @@
           if (step === "used")
             return extra === "stopped"
               ? `<div class="panel">
+   <span class="offer-chip alarm">${icon("alert")}</span>
    <h1 tabindex="-1">Someone may know your password</h1>
    <p class="lede">Codes from your app stopped working after 100 wrong ones in a row, which only happens after the right password.</p>
    <div class="actions"><a class="button" href="index.html#account/sign-in">Change your password</a><button type="button" class="text-button" data-go="#profiles">Not now</button></div>
@@ -2553,9 +2579,9 @@
     ${
       recovery
         ? field({ id: "recovery", label: "Recovery code", auto: "off", extra: plain })
-        : `<div class="field"><label for="otp">Code from your app</label><div class="control"><input id="otp" class="code otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" ${wrong ? 'aria-invalid="true" aria-describedby="otp-error" value="481 930"' : ""}${locked ? ' readonly value="481 930"' : ""}></div>${wrong ? `<p class="field-error" id="otp-error">${icon("alert")}That code didn't work. Codes change every 30 seconds, so enter the newest one.</p>` : ""}</div>`
+        : `<div class="field"><label for="otp">Code from your app</label><div class="control"><input id="otp" class="code otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" ${wrong ? 'aria-invalid="true" aria-describedby="otp-error" value="481 930"' : ""}${locked ? " readonly" : ""}></div>${wrong ? `<p class="field-error" id="otp-error">${icon("alert")}That code didn't work. Codes change every 30 seconds, so enter the newest one.</p>` : ""}</div>`
     }
-    <div class="actions"><button class="button"${locked ? ' aria-disabled="true"' : ""}>Continue</button>${step === "stopped" ? "" : `<button type="button" class="text-button" data-go="${recovery ? "#two-step" : "#two-step/recovery"}">${recovery ? (second === "passkeys" ? "Use your passkey" : "Use a code from your app") : "Use a recovery code"}</button>`}</div>
+    <div class="actions"><button class="button${locked ? " waiting" : ""}"${locked ? ' aria-disabled="true"' : ""}>Continue</button>${step === "stopped" ? "" : `<button type="button" class="text-button" data-go="${recovery ? "#two-step" : "#two-step/recovery"}">${recovery ? (second === "passkeys" ? "Use your passkey" : "Use a code from your app") : "Use a recovery code"}</button>`}</div>
    </form>
    ${passkeyAlt ? `<p class="or">or</p><div class="ways">${passkeyAlt}</div>` : ""}
    ${back}
@@ -3461,6 +3487,18 @@
             else if (second) go("#two-step/pk-cancel");
             else go(o === "unknown" ? "#signin/passkey-unknown" : "#signin/passkey-cancel");
           }, 1400);
+          return;
+        }
+        // Printing the recovery codes prints only them, for this print alone.
+        if (e.target.closest("[data-print-codes]")) {
+          document.body.classList.add("printing-codes");
+          addEventListener("afterprint", () => document.body.classList.remove("printing-codes"), { once: true });
+          print();
+          return;
+        }
+        if (e.target.closest("[data-copy-key]")) {
+          navigator.clipboard?.writeText(document.getElementById("ts-key").value.replace(/\s/g, "")).catch(() => {});
+          document.getElementById("ts-key-said").textContent = "Copied.";
           return;
         }
         if (e.target.closest("[data-copy-codes]")) {

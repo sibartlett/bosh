@@ -54,6 +54,17 @@
   margin-top: 0;
 }
 
+/* The authenticator app opens with the key on a phone, where the QR code can't be scanned. */
+.adm .sx-open-app {
+  display: none;
+  font-size: var(--text-sm);
+}
+@media (pointer: coarse) {
+  .adm .sx-open-app {
+    display: inline-block;
+  }
+}
+
 /* The firm offer, kept on Account → Sign-in. */
 .adm .sx-offer .adm-icon {
   color: var(--color-primary-strong);
@@ -62,6 +73,8 @@
 /* "See who doesn't", after a fact. */
 .adm .sx-dd-link {
   margin-left: 10px;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
   font-size: var(--text-sm);
 }
 
@@ -99,6 +112,9 @@
   .adm .sx-pk-list li {
     flex-wrap: wrap;
   }
+  .adm .sx-pk-list .sess-text {
+    flex: 1 1 calc(100% - 40px);
+  }
   .adm .sx-row-actions {
     margin-left: 54px;
   }
@@ -110,14 +126,14 @@ html.tv .sx-print {
 }
 /* Printing the recovery codes prints only them. */
 @media print {
-  body * {
+  body.printing-codes * {
     visibility: hidden;
   }
-  .rc-list,
-  .rc-list * {
+  body.printing-codes .rc-list,
+  body.printing-codes .rc-list * {
     visibility: visible;
   }
-  .rc-list {
+  body.printing-codes .rc-list {
     position: absolute;
     inset: 0 auto auto 0;
   }

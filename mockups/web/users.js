@@ -482,7 +482,7 @@
       // Only the owner sets the provider up or changes it; others see the tab.
       return x === "provider" && SO().isOwner()
         ? `${A.areaHead("users", { guide: "sign-in", title: SO().SO.provider === "none" ? "Set up single sign-on" : "Change single sign-on", back: ["#settings/users/sign-in", "Sign-in"] })}${SO().providerForm()}`
-        : `${A.areaHead("users", { guide: "sign-in" })}${flash()}${tabs("sign-in")}${window.boshSafety.settingsSections()}${SO().settingsPage()}`;
+        : `${A.areaHead("users", { guide: "sign-in" })}${flash()}${tabs("sign-in")}${window.boshSafety.settingsSections()}${SO().settingsPage()}${window.boshSafety.passwordSection()}`;
     if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }

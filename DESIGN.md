@@ -3812,25 +3812,26 @@ signs in by itself whether two-step is on or not.
   passkey** (primary), or, where passkeys don't work, where to open Bosh.
   Its states: a wrong code drawn on the field (`/wrong`); five wrong in
   15 minutes, a `problem` notice, "Too many wrong codes. Try again in 12
-  minutes.", the field read-only on `well` (`/locked`); after 100 wrong
+  minutes.", the field emptied and read-only on `well`, Continue
+  on `well` too (`/locked`); after 100 wrong
   in a row, only a recovery code, "Codes from your app stopped working
   after too many wrong ones, so enter a recovery code." (`/stopped`); no
   passkey used (`/pk-cancel`). **Back to sign in** under each.
 - **After a recovery code** (`#two-step/used`): "Signed in with a
   recovery code", "You have 7 left, and each works once.", Continue.
   After the app stopped (`/used/stopped`), the panel says what that
-  means: **Someone may know your password**, since 100 wrong codes only
+  means, with an alert chip in `danger` tones: **Someone may know your
+  password**, since 100 wrong codes only
   follow the right password, with **Change your password** (to Account →
   Sign-in) and Not now.
 - **Account → Sign-in** (`index.html#account/sign-in`): Password, then
   **Two-step sign-in**, then **Passkeys**, then the providers'
   sections. Two-step, off: one line on what it is, **Turn on…**
   (primary), and the line about Jellyfin apps. On: an **On** pill (and
-  **Required here** when it is), facts (the app and when it was set up,
+  **Required here** when it is), facts (when the app was set up,
   "Any of your 2 passkeys works in place of a code", "8 of 10 left"),
   and **Move to another app…**, **New recovery codes…** and **Turn
-  off…** (quiet danger; gone while required, with a line saying it can
-  only be moved). With passkeys only, **Add an authenticator app…**
+  off…** (quiet danger; gone while required, with a line saying so). With passkeys only, **Add an authenticator app…**
   replaces Move. Two or fewer recovery codes left: a `trouble` notice,
   and New recovery codes becomes primary. The app stopped: a `problem`
   notice leads ("**Someone may know your password.** …change your
@@ -3839,16 +3840,19 @@ signs in by itself whether two-step is on or not.
 - **Turning it on** is a dialog: with passkeys already, first a
   `.choice` of **An authenticator app** or **Your passkeys** (naming
   them); then, for the app, the steps line (Your app · Recovery codes),
-  the QR code beside the key (with **Copy**), the password and the
-  first code, **Check the code**; then the recovery codes. Moving to
+  the QR code beside the key (with **Copy**, and on a touch screen,
+  where the QR code can't be scanned, **Open in your authenticator
+  app**, an `otpauth:` link), the password and the first code, **Check the code**; then the recovery codes. Moving to
   another app asks the password and the current second step first (a
   recovery code, once the app has stopped), then the new app's code; the
   old app's codes stop once the new one's is checked. Turning off asks
   the password and a code; recovery codes stop, passkeys still sign in.
 - **Recovery codes**, [shown once](#shown-once): ten, in two columns on
-  `well`, mono, in a dialog with **Copy**, **Print** and **I've kept
-  them**. Print prints only the codes (a print stylesheet); a TV has no
-  Print. Nothing saves them to a file. New codes ask the password and a
+  `well`, mono, under one line for every place they're shown ("Each
+  signs you in once in place of your second step, and they're shown only
+  now."), in a dialog with **Copy**, **Print** and **I've kept them**.
+  Print prints only the codes (a print stylesheet applied for that print
+  alone); a TV has no Print. Nothing saves them to a file. New codes ask the password and a
   code first, and say the old ones stopped.
 - **Passkeys** (Account → Sign-in): one line, "Sign in with your
   fingerprint, face or screen lock, with no password or code.", then a
@@ -3861,7 +3865,7 @@ signs in by itself whether two-step is on or not.
   list stays (removing works anywhere).
 - **Adding a passkey** asks the password (and second step), then
   "Waiting for your browser…" while the browser's own window is up,
-  then **Name your passkey**, filled with this browser and system as
+  then **Name your passkey** (its field "Name", as when renaming), filled with this browser and system as
   Sessions name it ("Chrome on a Mac"), and Save. Canceled or timed out:
   "No passkey was made", with Try again. **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
@@ -3880,15 +3884,17 @@ signs in by itself whether two-step is on or not.
   work, the same line says where they do.
 
 **Settings → Users → Sign-in** (`index.html#settings/users/sign-in`)
-gains three sections ahead of single sign-on, each [saving on its
-own](#saving-on-its-own):
+gains Two-step sign-in and Passkeys ahead of single sign-on, and
+Password sign-in after its sections, since it depends on them, each
+[saving on its own](#saving-on-its-own):
 
-- **Two-step sign-in**: "Used by 2 of the 3 accounts with a password",
+- **Two-step sign-in**: "With a second step: 2 of the 3 accounts with
+  a password" (passkeys count),
   with **See who doesn't** (the accounts list filtered to No two-step),
   and the **Require it of everyone** switch, a **Required** pill when on.
   Its hint says what turning it on does (signed out everywhere, set up
-  at the next sign-in, Jellyfin apps then through Quick Connect; accounts
-  with only a provider follow the provider's). An administrator without
+  at the next sign-in, Jellyfin apps then through Quick Connect or an app
+  password). An administrator without
   two-step can't turn it on: the switch is disabled, its hint sending
   them to Account → Sign-in. Turning it on asks first, naming who is
   signed out ("Grandad has no second step, so is signed out everywhere
@@ -3907,13 +3913,15 @@ own](#saving-on-its-own):
   name the server has (the away address first, the default), each the
   name in mono over what it is, owner-only, and a hint: a passkey works
   only at the name it was made at, and how many were made at the chosen
-  one. Choosing another asks first, saying those stop working. With no
+  one. Choosing another asks first, saying those stop working and that accounts
+  whose only second step is a passkey use a recovery code until they add
+  one again. With no
   HTTPS name, one line: passkeys need an away address, in Network.
 
 **An account's page** in Settings → Users: Two-step's fact names its
 second steps ("On, with an authenticator app and 1 passkey", "On, with 2
 passkeys", "Off: sets it up at the next sign-in", "Through Authentik,
-which has its own" with no password), and a quiet **Turn off…** for
+which has its own" with no password), and a quiet danger **Turn off…** for
 someone who's lost their phone and recovery codes: it asks first, signs
 them out everywhere, and offers an unticked "Also remove their passkey".
 Whoever can set the account's password can do it.
@@ -3931,8 +3939,8 @@ provider and passkeys; the owner's password still confirms.
 "This server now requires two-step sign-in, so you were signed out. Sign
 in to set it up." (`#signin/required`). After the password, **Set up
 two-step sign-in** (`#two-step/setup`): "This server requires a second
-step after your password, so set one up to go on.", the QR code and key,
-the first code, Continue, and, where passkeys work, **Use a passkey
+step after your password, so set one up to go on.", the QR code and key (Copy, and Open in your authenticator app on a
+touch screen), the first code, Continue, and, where passkeys work, **Use a passkey
 instead** (`#two-step/setup-passkey`: name it, **Add the passkey**). The
 aside is Sign out. Then the recovery codes, whose aside says the
 Jellyfin apps were signed out too and to sign them in again with Quick

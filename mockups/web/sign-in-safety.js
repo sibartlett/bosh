@@ -189,7 +189,7 @@
               ? '<button type="button" class="btn secondary" data-2s-move>Move to another app…</button>'
               : '<button type="button" class="btn secondary" data-2s-app>Add an authenticator app…</button>'
         }<button type="button" class="btn ${low ? "primary" : "secondary"}" data-2s-codes>New recovery codes…</button>${required() ? "" : '<button type="button" class="btn quiet danger" data-2s-off>Turn off…</button>'}</div>
-        ${required() ? `<p class="hint">This server requires it, so it stays on: move it to another app instead.</p>` : ""}
+        ${required() ? `<p class="hint">This server requires it, so it stays on.</p>` : ""}
         <p class="hint si-apps">Jellyfin apps can't ask for a code, so sign them in with <a href="#account/quick-connect">Quick Connect</a> or an <a href="#account/apps">app password</a>.</p>
       </section>`;
   }
@@ -264,7 +264,7 @@
       <div class="dialog-lede"><p>In your authenticator app, add an account by scanning this, or typing the key.</p></div>
       <form id="ts-form" class="dialog-form" novalidate>
         <div class="ts-pair">${QR}
-          <div class="field"><label for="ts-key">Key</label><div class="copy-row"><input id="ts-key" class="mono" readonly value="JBSW Y3DP EHPK 3PXP"><button type="button" class="btn secondary" data-copy-key>${svg("copy")}Copy</button></div><p class="hint copy-said" id="ts-key-said" role="status"></p></div></div>
+          <div class="field"><label for="ts-key">Key</label><div class="copy-row"><input id="ts-key" class="mono" readonly value="JBSW Y3DP EHPK 3PXP"><button type="button" class="btn secondary" data-copy-key>${svg("copy")}Copy</button></div><p class="hint copy-said" id="ts-key-said" role="status"></p><a class="sx-open-app" href="otpauth://totp/Bosh:simon?secret=JBSWY3DPEHPK3PXP&amp;issuer=Bosh">Open in your authenticator app</a></div></div>
         ${steps ? '<div class="field"><label for="ts-pw">Your password</label><input id="ts-pw" type="password" autocomplete="current-password"></div>' : ""}
         ${codeField("ts-code", "The code your app shows", how === "move" ? "Your old app's codes stop working once this one's checked." : "")}
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Check the code</button></div></form>`,
@@ -311,7 +311,7 @@
       A.openDialog(
         `<h2 id="adm-dialog-title">${fresh ? "Two-step sign-in is on" : "New recovery codes"}</h2>
       ${fresh && K.app === "on" ? '<ol class="steps-line" aria-label="Steps"><li>Your app</li><li aria-current="step">Recovery codes</li></ol>' : ""}
-      <div class="dialog-lede"><p>If your phone is lost, each of these signs you in once, in place of a code. Keep them apart from your password.${fresh ? "" : " Your old codes have stopped working."}</p></div>
+      <div class="dialog-lede"><p>Each signs you in once in place of your second step, and they're shown only now.${fresh ? "" : " Your old codes have stopped working."}</p></div>
       <ol class="rc-list" id="rc-list">${codes.map((c) => `<li class="mono">${c}</li>`).join("")}</ol>
       <p class="copy-said" id="rc-said" role="status"></p>
       <div class="dialog-foot"><button type="button" class="btn secondary" data-rc-copy>${svg("copy")}Copy</button><button type="button" class="btn secondary sx-print" data-rc-print>${svg("printer")}Print</button><button type="button" class="btn primary" data-close>I've kept them</button></div>`,
@@ -325,7 +325,11 @@
           D.querySelector("#rc-said").textContent = "Copied the 10 codes.";
         }
         // Printing shows only the codes (sign-in-safety.css); a TV has no Print.
-        if (e.target.closest("[data-rc-print]")) window.print();
+        if (e.target.closest("[data-rc-print]")) {
+          document.body.classList.add("printing-codes");
+          addEventListener("afterprint", () => document.body.classList.remove("printing-codes"), { once: true });
+          window.print();
+        }
       };
       D.addEventListener(
         "close",
@@ -444,30 +448,13 @@
       req = required();
     const missing = withoutTwoStep(),
       all = withPassword();
-    const provider = SO().SO;
-    const live = provider.provider !== "none";
     const owner = isOwner();
-    const blocked = passwordOnly();
-    const pwHint = (() => {
-      if (live && provider.provider === "off") return `Turn on Sign in with ${esc(provider.name)} first.`;
-      if (K.passwords && blocked.length)
-        return `${list(blocked.map((a) => `<a href="#settings/users/a/${a.id}">${who(a)}</a>`))} ${blocked.length === 1 ? "signs" : "sign"} in only with a password, so it stays on until ${blocked.length === 1 ? "they link" : "each links"} ${esc(provider.name)} or ${blocked.length === 1 ? "add" : "adds"} a passkey.`;
-      return `Off, people sign in with ${esc(provider.name)}, a passkey or Tailscale, and Jellyfin apps with Quick Connect or an app password. ${owner ? "Your" : `${esc(ownerName())}'s`} password, the owner's, still works on the home network.`;
-    })();
     const pkNames = names();
     return `<section class="pb-section" aria-labelledby="sx-2-h">
         <div class="pb-head"><h2 id="sx-2-h">Two-step sign-in</h2>${req ? '<span class="pill ok">Required</span>' : ""}<span class="saved-note" id="saved-sx-2" hidden>${svg("check")}Saved</span></div>
-        <dl class="facts"><div><dt>Used by</dt><dd>${all.length - missing.length} of the ${count(all.length, "account")} with a password${missing.length ? `<a class="sx-dd-link" href="#settings/users" data-sx-filter>See who doesn't</a>` : ""}</dd></div></dl>
-        ${sw("sx-require", "Require it of everyone", req, iUse ? "Accounts without it are signed out everywhere, and set it up at their next sign-in. Their Jellyfin apps then sign in with Quick Connect. Accounts that sign in only with a provider follow the provider's own." : 'Turn it on for your own account first, in <a href="#account/sign-in">Account → Sign-in</a>.', !iUse && !req)}
+        <dl class="facts"><div><dt>With a second step</dt><dd>${all.length - missing.length} of the ${count(all.length, "account")} with a password${missing.length ? `<a class="sx-dd-link" href="#settings/users" data-sx-filter>See who doesn't</a>` : ""}</dd></div></dl>
+        ${sw("sx-require", "Require it of everyone", req, iUse ? "Accounts without a second step are signed out everywhere, and set one up at their next sign-in. Their Jellyfin apps then sign in with Quick Connect or an app password." : 'Turn it on for your own account first, in <a href="#account/sign-in">Account → Sign-in</a>.', !iUse && !req)}
       </section>
-      ${
-        live
-          ? `<section class="pb-section" aria-labelledby="sx-pw-h">
-        <div class="pb-head"><h2 id="sx-pw-h">Password sign-in</h2>${K.passwords ? "" : '<span class="pill">Off</span>'}<span class="saved-note" id="saved-sx-pw" hidden>${svg("check")}Saved</span></div>
-        ${sw("sx-passwords", "Sign in with a password", K.passwords, `${pwHint}${owner ? "" : ` Only ${esc(ownerName())}, the owner, changes it.`}`, !owner || (K.passwords && (blocked.length || provider.provider === "off")))}
-      </section>`
-          : ""
-      }
       <section class="pb-section" aria-labelledby="sx-pk-h">
         <div class="pb-head"><h2 id="sx-pk-h">Passkeys</h2><span class="saved-note" id="saved-sx-pk" hidden>${svg("check")}Saved</span></div>
         ${
@@ -482,6 +469,28 @@
             : `<p class="area-sub">Passkeys need Bosh at an HTTPS address, which an away address gives it, in <a href="#settings/network">Network</a>.</p>`
         }
       </section>`;
+  }
+
+  // After single sign-on's sections, which it depends on: password sign-in, while a provider is set up.
+  function passwordSection() {
+    const provider = SO().SO;
+    const live = provider.provider !== "none";
+    const owner = isOwner();
+    const blocked = passwordOnly();
+    const pwHint = (() => {
+      if (live && provider.provider === "off") return `Turn on Sign in with ${esc(provider.name)} first.`;
+      if (K.passwords && blocked.length)
+        return `${list(blocked.map((a) => `<a href="#settings/users/a/${a.id}">${who(a)}</a>`))} ${blocked.length === 1 ? "signs" : "sign"} in only with a password, so it stays on until ${blocked.length === 1 ? "they link" : "each links"} ${esc(provider.name)} or ${blocked.length === 1 ? "add" : "adds"} a passkey.`;
+      return `When it's off, people sign in with ${esc(provider.name)}, a passkey or Tailscale, and Jellyfin apps with Quick Connect or an app password. ${owner ? "Your" : `${esc(ownerName())}'s`} password, the owner's, still works on the home network.`;
+    })();
+    return `${
+      live
+        ? `<section class="pb-section" aria-labelledby="sx-pw-h">
+        <div class="pb-head"><h2 id="sx-pw-h">Password sign-in</h2>${K.passwords ? "" : '<span class="pill">Off</span>'}<span class="saved-note" id="saved-sx-pw" hidden>${svg("check")}Saved</span></div>
+        ${sw("sx-passwords", "Sign in with a password", K.passwords, `${pwHint}${owner ? "" : ` Only ${esc(ownerName())}, the owner, changes it.`}`, !owner || (K.passwords && (blocked.length || provider.provider === "off")))}
+      </section>`
+        : ""
+    }`;
   }
 
   /* ---------- Settings → Users → an account ---------- */
@@ -501,7 +510,7 @@
             : `On, with ${count(s.passkeys, "passkey")}`;
     const mine = a.id === myAccount().id;
     const canReset = !mine && !a.disabled && (isOwner() || mainOf(a).role !== "owner");
-    return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet small" data-sx-reset="${a.id}" aria-label="Turn off ${who(a)}'s two-step sign-in">Turn off…</button>` : ""}`;
+    return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet danger small" data-sx-reset="${a.id}" aria-label="Turn off ${who(a)}'s two-step sign-in">Turn off…</button>` : ""}`;
   }
 
   /* ---------- The firm offer, once an away address is saved ---------- */
@@ -540,8 +549,8 @@
     if (!a.twoStep) return "";
     const app = stepsOf(a).app === "on";
     return `<div class="field"><label for="confirm-code">${app ? "Code from your authenticator app" : "Recovery code"}</label>
-        <input id="confirm-code" class="${app ? "otp " : ""}mono"${app ? ' inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="one-time-code"' : ' autocomplete="off"'} aria-describedby="confirm-code-hint"${err === "code" ? ' aria-invalid="true"' : ""}>
-        <p class="hint" id="confirm-code-hint">${app ? "A recovery code works too." : "Or confirm with a passkey instead."}</p></div>`;
+        <input id="confirm-code" class="${app ? "otp " : ""}mono"${app ? ' inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="one-time-code"' : ' autocomplete="off"'} ${app ? ' aria-describedby="confirm-code-hint"' : ""}${err === "code" ? ' aria-invalid="true"' : ""}>
+        ${app ? '<p class="hint" id="confirm-code-hint">A recovery code works too.</p>' : ""}</div>`;
   }
   // A passkey confirms by itself; elsewhere, why it can't.
   function confirmPasskey() {
@@ -562,6 +571,7 @@
     passwordNote,
     confirmAsk,
     settingsSections,
+    passwordSection,
     accountFact,
     confirmCode,
     confirmPasskey,
@@ -633,7 +643,7 @@
       if (!K.pkMade) return save();
       return A.askFirst({
         title: `Move passkeys to ${esc(to)}?`,
-        body: `<p>The ${count(K.pkMade, "passkey")} made at <span class="mono">${esc(was)}</span> stop working, and each person adds theirs again at <span class="mono">${esc(to)}</span>.</p>`,
+        body: `<p>The ${count(K.pkMade, "passkey")} made at <span class="mono">${esc(was)}</span> stop working, and each person adds theirs again at <span class="mono">${esc(to)}</span>. Accounts whose only second step is a passkey use a recovery code until then.</p>`,
         confirm: "Move them",
         onConfirm: save,
       });
