@@ -217,9 +217,19 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
             && matches!(route, "/api/v1/account" | "/api/v1/account/profiles" | "/api/v1/profiles/{id}/picture"))
 }
 
+/// What a session whose account must set two-step sign-in up may still
+/// reach: what [`open_before_the_password`] opens, and setting it up.
+fn open_before_two_step(method: &Method, route: &str) -> bool {
+    open_before_the_password(method, route)
+        || matches!(route, "/api/v1/account/two-step" | "/api/v1/account/two-step/app")
+}
+
 /// Refuses the API to a session whose account must change its password
 /// (accounts.md#passwords), but [`open_before_the_password`]: `forbidden`,
-/// with `details.reason` `password_change_needed`. For a request that only
+/// with `details.reason` `password_change_needed`; and then to one whose
+/// account must set two-step sign-in up, now that it's required
+/// (accounts.md#two-step-sign-in), but [`open_before_two_step`]: with
+/// `two_step_setup_needed`. For a request that only
 /// reads (`GET`, `HEAD`), the session found is the one the rest of the
 /// request takes, so it's read once; one with a body reads it again once
 /// the body is in, so a session ended while it came isn't acted on (a
@@ -234,9 +244,13 @@ async fn password_first(State(state): State<AppState>, request: Request, next: N
         return next.run(request).await;
     };
     let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    let setting_up = route.as_deref().is_some_and(|r| open_before_two_step(request.method(), r));
     match state.accounts.session(&token).await {
         Ok(Some(viewer)) if viewer.password_change_needed => {
             crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded))
+        }
+        Ok(Some(viewer)) if viewer.two_step_setup_needed && !setting_up => {
+            crate::auth::error(AccountsError::Forbidden(Forbid::TwoStepSetupNeeded))
         }
         Ok(found) if reads => crate::auth::with_found(&token, found, next.run(request)).await,
         Ok(_) => next.run(request).await,
@@ -246,8 +260,8 @@ async fn password_first(State(state): State<AppState>, request: Request, next: N
 
 /// Says why a request's session opens nothing, when it ended without its
 /// person signing out (accounts.md#sessions): the `unauthorized` that
-/// asks to sign in first gets `details.reason` `server_restored`, for the
-/// sign-in page to say. Asked only once a route answered so.
+/// asks to sign in first gets `details.reason` `server_restored` or
+/// `two_step_required`, for the sign-in page to say. Asked only once a route answered so.
 async fn why_signed_out(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let token =
         crate::auth::session_token(request.headers()).filter(|_| is_api(request.uri().path())).map(str::to_owned);
@@ -259,6 +273,9 @@ async fn why_signed_out(State(state): State<AppState>, request: Request, next: N
     match state.accounts.ended_why(&token).await {
         Ok(Some(Ended::ServerRestored)) => {
             ApiError::unauthorized().with_details(serde_json::json!({ "reason": "server_restored" })).into_response()
+        }
+        Ok(Some(Ended::TwoStepRequired)) => {
+            ApiError::unauthorized().with_details(serde_json::json!({ "reason": "two_step_required" })).into_response()
         }
         Ok(None) => response,
         Err(err) => {

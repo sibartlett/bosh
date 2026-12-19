@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM recovery_codes WHERE account_id = ?1 AND code_hash = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "57a65c9bea92034ba26585f7672dedcfc71aa6a86b645000e9e1900ff659c358"
+}

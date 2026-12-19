@@ -17,14 +17,14 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const PASSWORD: &str = "correct horse battery";
-const ADDRESS: &str = "https://bosh.example";
-const NOW: u64 = 1_795_000_000;
+pub(crate) const PASSWORD: &str = "correct horse battery";
+pub(crate) const ADDRESS: &str = "https://bosh.example";
+pub(crate) const NOW: u64 = 1_795_000_000;
 
 /// A provider that signs in whoever the test says, at once.
 #[derive(Default)]
-struct Fake {
-    who: Mutex<Option<VerifiedIdentity>>,
+pub(crate) struct Fake {
+    pub(crate) who: Mutex<Option<VerifiedIdentity>>,
 }
 
 impl Kind for Fake {
@@ -68,14 +68,14 @@ impl Kind for Fake {
     }
 }
 
-struct Setup {
-    _dir: tempfile::TempDir,
-    api: Api,
-    accounts: Accounts,
-    fake: Arc<Fake>,
+pub(crate) struct Setup {
+    pub(crate) dir: tempfile::TempDir,
+    pub(crate) api: Api,
+    pub(crate) accounts: Accounts,
+    pub(crate) fake: Arc<Fake>,
 }
 
-async fn setup() -> Setup {
+pub(crate) async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -99,11 +99,16 @@ async fn setup() -> Setup {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Setup { _dir: dir, api, accounts, fake }
+    Setup { dir, api, accounts, fake }
 }
 
 /// A request as the web client at the saved address sends it.
-async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Response {
+pub(crate) async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Response {
+    api.router().oneshot(web_request(method, uri, cookies, body)).await.unwrap()
+}
+
+/// A request as the web client at the saved address makes it.
+pub(crate) fn web_request(method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Request<Body> {
     let mut request = Request::builder()
         .method(method)
         .uri(uri)
@@ -120,16 +125,16 @@ async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str], body: Opti
         }
         None => Body::empty(),
     };
-    api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    request.body(body).unwrap()
 }
 
-async fn json(response: Response) -> Value {
+pub(crate) async fn json(response: Response) -> Value {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&body).unwrap_or(Value::Null)
 }
 
 /// The cookies a response sets, each as sent back.
-fn cookies(response: &Response) -> Vec<String> {
+pub(crate) fn cookies(response: &Response) -> Vec<String> {
     response
         .headers()
         .get_all(header::SET_COOKIE)
@@ -138,13 +143,13 @@ fn cookies(response: &Response) -> Vec<String> {
         .collect()
 }
 
-fn location(response: &Response) -> String {
+pub(crate) fn location(response: &Response) -> String {
     response.headers().get(header::LOCATION).unwrap().to_str().unwrap().to_owned()
 }
 
 impl Setup {
     /// The owner, signed in, with the provider set up and on.
-    async fn owner_with_provider(&self) -> (String, Value) {
+    pub(crate) async fn owner_with_provider(&self) -> (String, Value) {
         let code = self.accounts.setup_code().await.unwrap().unwrap();
         let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
         let response = send(&self.api, Method::POST, "/api/v1/auth/setup", &[], Some(body)).await;
@@ -159,7 +164,7 @@ impl Setup {
         (owner, provider)
     }
 
-    fn signs_in(&self, subject: &str, name: &str, groups: &[&str]) {
+    pub(crate) fn signs_in(&self, subject: &str, name: &str, groups: &[&str]) {
         *self.fake.who.lock().unwrap() = Some(VerifiedIdentity {
             subject: subject.to_owned(),
             name: Some(name.to_owned()),
@@ -172,7 +177,7 @@ impl Setup {
 
     /// Starts `purpose` through the provider and comes back: the callback's
     /// answer.
-    async fn through_provider(&self, provider: &Value, purpose: &str, session: Option<&str>) -> Response {
+    pub(crate) async fn through_provider(&self, provider: &Value, purpose: &str, session: Option<&str>) -> Response {
         let body = json!({ "provider": provider["id"], "purpose": purpose });
         let session: Vec<&str> = session.into_iter().collect();
         let started = send(&self.api, Method::POST, "/api/v1/auth/sso/start", &session, Some(body)).await;

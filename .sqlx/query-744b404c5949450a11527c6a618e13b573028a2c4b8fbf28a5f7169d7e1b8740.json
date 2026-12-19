@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      a.password_hash IS NOT NULL AS \"password!: bool\",\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\",\n                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)\n                          AS \"granted_admin!: bool\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
+  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      a.password_hash IS NOT NULL AS \"password!: bool\",\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\",\n                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)\n                          AS \"granted_admin!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"two_step!: bool\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
   "describe": {
     "columns": [
       {
@@ -97,6 +97,12 @@
         "ordinal": 9,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "two_step!: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -112,8 +118,9 @@
       false,
       false,
       null,
+      false,
       false
     ]
   },
-  "hash": "9ed4e6567d20ad83200247e1257d4ac9d6624984b86e4e7d830b8aeeeef3dc35"
+  "hash": "744b404c5949450a11527c6a618e13b573028a2c4b8fbf28a5f7169d7e1b8740"
 }

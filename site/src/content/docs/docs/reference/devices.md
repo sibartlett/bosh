@@ -42,7 +42,9 @@ appear, [enter the server address yourself](/docs/troubleshooting/connections/#a
 Features vary by app.
 
 If the app offers **Quick Connect**, you can sign in without typing
-your password there.
+your password there. Use it, or an app password, if your account has
+two-step sign-in or the server has password sign-in turned off. Your
+own password won't sign an app in then.
 
 1. Choose **Quick Connect** in the app. Keep the six-digit code on screen.
 2. In Bosh, open **Account → Quick Connect**, enter the code and choose

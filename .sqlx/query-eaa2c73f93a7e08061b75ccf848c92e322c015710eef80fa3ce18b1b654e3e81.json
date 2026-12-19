@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_settings SET password_sign_in = ?1 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "eaa2c73f93a7e08061b75ccf848c92e322c015710eef80fa3ce18b1b654e3e81"
+}

@@ -230,7 +230,8 @@ pub(crate) struct AccountView {
     /// have none: it signs in only through its link, and its Jellyfin apps
     /// with Quick Connect or an app password.
     password: bool,
-    /// Two-step sign-in is on (phase 1d: never yet).
+    /// Its two-step sign-in is on: it has a second step, for Users'
+    /// filter.
     two_step: bool,
     created: String,
     /// When a session or app of it was last used.
@@ -263,7 +264,7 @@ impl AccountView {
             disabled: a.disabled.map(rfc3339),
             password_change_needed: a.password_change_needed,
             password: a.password,
-            two_step: false,
+            two_step: a.two_step,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
             watching,
@@ -516,6 +517,10 @@ pub(crate) struct PasswordChange {
     /// until it is).
     #[serde(default)]
     current: String,
+    /// The second step, where the account's two-step sign-in is on: a code
+    /// from the authenticator app, or a recovery code.
+    #[serde(default)]
+    code: Option<String>,
     new: String,
     /// Sign out everywhere else: other sessions and Jellyfin apps. True
     /// unless sent false.
@@ -535,7 +540,7 @@ pub(crate) struct PasswordChange {
         (status = 204, description = "Changed"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the account's main profile, or `confirmation_required` for an account with no password", body = ApiError),
-        (status = 422, description = "`wrong_password`, or the new one can't be used", body = ApiError),
+        (status = 422, description = "`wrong_password`, `wrong_code` where two-step is on, or the new one can't be used", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -551,7 +556,14 @@ pub(crate) async fn change_password(
     done(
         state
             .accounts
-            .change_password(&viewer, &request.current, &request.new, request.sign_out_elsewhere, &device)
+            .change_password(
+                &viewer,
+                &request.current,
+                request.code.as_deref(),
+                &request.new,
+                request.sign_out_elsewhere,
+                &device,
+            )
             .await,
     )
 }
@@ -977,6 +989,9 @@ pub(crate) async fn remove_picture(
 pub(crate) struct OwnershipRequest {
     /// The owner's password.
     password: String,
+    /// The owner's second step, where their two-step sign-in is on.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Hands ownership to this profile: another account's main profile that's
@@ -995,7 +1010,7 @@ pub(crate) struct OwnershipRequest {
         (status = 403, description = "Not the owner, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such profile", body = ApiError),
         (status = 409, description = "`not_an_administrator`, or `disabled`", body = ApiError),
-        (status = 422, description = "`wrong_password`", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code` where the owner's two-step is on", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -1008,7 +1023,8 @@ pub(crate) async fn hand_over(
     Json(request): Json<OwnershipRequest>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    done(state.accounts.hand_over(&viewer, id, &request.password, &device(&headers, address)).await)
+    let device = device(&headers, address);
+    done(state.accounts.hand_over(&viewer, id, &request.password, request.code.as_deref(), &device).await)
 }
 
 // Administrators' accounts ----------------------------------------------------
@@ -1057,7 +1073,7 @@ pub(crate) struct NewAccount {
     responses(
         (status = 201, description = "Made", body = AccountView),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 403, description = "Not an administrator, administration needs confirming, or `password_sign_in_off`: invite them to join through the provider", body = ApiError),
         (status = 422, description = "A name or the password can't be used", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -1529,6 +1545,7 @@ mod tests {
             last_seen: None,
             sessions_seen: true,
             granted_admin: false,
+            two_step: false,
             profiles: vec![profile(2), profile(3), profile(4)],
         };
         let live: HashSet<Uuid> = [Uuid::from_u128(3), Uuid::from_u128(4), Uuid::from_u128(9)].into();

@@ -6,3 +6,4 @@ mod household;
 mod quick_connect;
 mod sign_in;
 mod sso;
+mod two_step;

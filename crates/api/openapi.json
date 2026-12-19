@@ -448,7 +448,7 @@
             }
           },
           "422": {
-            "description": "`wrong_password`, or the new one can't be used",
+            "description": "`wrong_password`, `wrong_code` where two-step is on, or the new one can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -879,6 +879,377 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/two-step": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "The account's two-step sign-in: the main profile's.",
+        "operationId": "get_own_two_step",
+        "responses": {
+          "200": {
+            "description": "The account's two-step sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoStepInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/two-step/app": {
+      "put": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Finishes setting the authenticator app up with its first code: two-step\nturns on with ten recovery codes, or moves to that app.",
+        "operationId": "finish_two_step_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishAppRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "On, or moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSetView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`setup_gone`: start again; `two_step_on`, `two_step_off`: it changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or `wrong_code` (`wrong`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Starts setting an authenticator app up: a new secret, for the app.\nWhile two-step is off, it turns it on once the app's first code comes\n(`PUT`); the password is asked now or then, unless this session signed\nin just now. While it's on, it moves it to another app (or sets the\napp up again after it stopped), and takes the password and the current\nsecond step now. The secret waits 15 minutes, for this session alone.",
+        "operationId": "begin_two_step_app",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The secret, for the app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewAppView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_password`: the account signs in through its provider, whose own second step applies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or `wrong_code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`no_secret_key`: the server has no `secret.key`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/two-step/off": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Turns the account's two-step sign-in off, with the password and a\nsecond step. Not while the server requires it.",
+        "operationId": "turn_off_own_two_step",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProveAllRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Off"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`two_step_off`, or `two_step_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or `wrong_code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/two-step/recovery-codes": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "New recovery codes, with the password and a second step: the old ones\nstop working.",
+        "operationId": "new_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProveAllRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ten new codes, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`two_step_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or `wrong_code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/accounts": {
       "get": {
         "tags": [
@@ -961,7 +1332,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator, or administration needs confirming",
+            "description": "Not an administrator, administration needs confirming, or `password_sign_in_off`: invite them to join through the provider",
             "content": {
               "application/json": {
                 "schema": {
@@ -1672,6 +2043,73 @@
           },
           "404": {
             "description": "No such account, or the owner's or an administrator's to anyone but the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/two-step/off": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Turns another account's two-step sign-in off, for someone who lost both\ntheir app and their recovery codes: whoever can set its password can.\nIt signs the account out everywhere.",
+        "operationId": "turn_off_two_step",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Off; the account is signed out everywhere"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, `owner_only` for an account with an administrator, or `yourself`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`two_step_off`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2500,7 +2938,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Confirms administration in this session with the account's password,\nfor 4 hours from administration's last use\n(accounts.md#confirming-for-administration). Wrong passwords count\ntoward the account's sign-in limits.",
+        "summary": "Confirms administration in this session with the account's password\n(and its second step, where its two-step is on), for 4 hours from administration's last use\n(accounts.md#confirming-for-administration). Wrong passwords count\ntoward the account's sign-in limits.",
         "operationId": "confirm",
         "requestBody": {
           "content": {
@@ -2526,8 +2964,18 @@
               }
             }
           },
+          "403": {
+            "description": "`password_sign_in_off`: confirm through the provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "`wrong_password`",
+            "description": "`wrong_password`, or `wrong_code` (`details.reason` `needed` where the account's two-step is on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2555,7 +3003,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Accepts an invitation: makes its account, with the role, home and\nlimits it carries, and signs in to its main profile. With `tailscale`,\nit's linked to this device's Tailscale user in the same step, under\nthe rules signing in with Tailscale has (`tailscale_off`,\n`tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`,\n`tailscale_routes`; `linked_elsewhere` when that user is linked to\nanother account).",
+        "summary": "Accepts an invitation: makes its account, with the role, home and\nlimits it carries, and signs in to its main profile. With `tailscale`,\nit's linked to this device's Tailscale user in the same step, under\nthe rules signing in with Tailscale has (`tailscale_off`,\n`tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`,\n`tailscale_routes`; `linked_elsewhere` when that user is linked to\nanother account). While password sign-in is off, invitations are\naccepted through the provider alone.",
         "operationId": "accept_invitation",
         "requestBody": {
           "content": {
@@ -2574,6 +3022,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_sign_in_off`: accept it through the provider (`POST /auth/sso/start`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3133,7 +3591,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Signs in with a name and password, as the account's main profile.",
+        "summary": "Signs in with a name and password, as the account's main profile.\nWhere the account's two-step sign-in is on, the sign-in waits for its\nsecond step. While password sign-in is off, only the owner's password\nsigns in, from the home network.",
         "operationId": "sign_in",
         "requestBody": {
           "content": {
@@ -3157,7 +3615,17 @@
             }
           },
           "401": {
-            "description": "The name or password is wrong",
+            "description": "The name or password is wrong; or `two_step`: it was right, and the sign-in waits for its second step (`POST /auth/two-step`), its cookie set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_sign_in_off`: the provider signs in (the owner's password still does from the home network)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3182,6 +3650,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/sign-in-options": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "How this server signs people in: whether passwords do, and whether this\nrequest is from the home network.",
+        "operationId": "sign_in_options",
+        "responses": {
+          "200": {
+            "description": "How this server signs people in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOptionsView"
                 }
               }
             }
@@ -3259,7 +3749,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Where a provider sends the browser back: the flow is finished, and the\nbrowser goes on to the page it's for, `sso` in its query saying how it\nwent (`linked`, `confirmed`, `tried`, `join`, or why it was refused:\n`expired`, `refused`, `denied`, `unreachable`, `off`, `not_linked`,\n`not_in_group`, `taken`, `already_linked`, `disabled`,\n`not_this_account`, `not_fresh`, `invitation_gone`). Signed in, the\nsession's cookie is set and it lands where the sign-in asked.",
+        "summary": "Where a provider sends the browser back: the flow is finished, and the\nbrowser goes on to the page it's for, `sso` in its query saying how it\nwent (`linked`, `confirmed`, `tried`, `join`, `two_step` (on the\nsign-in page, which asks for the second step), or why it was refused:\n`expired`, `refused`, `denied`, `unreachable`, `off`, `not_linked`,\n`not_in_group`, `taken`, `already_linked`, `disabled`,\n`not_this_account`, `not_fresh`, `invitation_gone`). Signed in, the\nsession's cookie is set and it lands where the sign-in asked.",
         "operationId": "sso_callback",
         "responses": {
           "303": {
@@ -3656,7 +4146,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Signs in as this device's Tailscale user, when it's linked to an\naccount here: one click, never by itself. The session isn't confirmed\nfor administration and isn't two-step; it records the link.",
+        "summary": "Signs in as this device's Tailscale user, when it's linked to an\naccount here: one click, never by itself. The session isn't confirmed\nfor administration and isn't two-step: where the account's two-step is\non, the sign-in waits for its second step. It records the link.",
         "operationId": "tailscale_sign_in",
         "responses": {
           "200": {
@@ -3669,8 +4159,110 @@
               }
             }
           },
+          "401": {
+            "description": "`two_step`: the sign-in waits for its second step (`POST /auth/two-step`), its cookie set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
             "description": "`tailscale_off`, `tailscale_not_direct`, `tailscale_not_linked` (with `details.login`), `tailscale_tagged`, `tailscale_shared_in`, `tailscale_routes`, `disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/two-step": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What can follow the password for the sign-in waiting in this browser:\nfor a page opened again mid-sign-in, or one a provider sent back with\n`sso=two_step`.",
+        "operationId": "get_second_step",
+        "responses": {
+          "200": {
+            "description": "What can follow the password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No sign-in waits here (`two_step_expired`): sign in again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Takes the second step of the sign-in waiting in this browser: a code\nfrom the authenticator app or a recovery code. 5 wrong codes in 15\nminutes lock the account's codes for a while.",
+        "operationId": "second_step",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondStepView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No sign-in waits here (`two_step_expired`): sign in again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`two_step_locked`: too many wrong codes; `Retry-After` says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -20340,7 +20932,7 @@
             }
           },
           "422": {
-            "description": "`wrong_password`",
+            "description": "`wrong_password`, or `wrong_code` where the owner's two-step is on",
             "content": {
               "application/json": {
                 "schema": {
@@ -24014,6 +24606,108 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/sign-in/settings": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "How people sign in.",
+        "operationId": "get_sign_in_settings",
+        "responses": {
+          "200": {
+            "description": "How people sign in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Changes how people sign in.",
+        "operationId": "change_sign_in_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in, or `no_second_step`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`sso_off`: password sign-in goes off only while the provider is on; `password_only` (with `accounts`): these sign in only with a password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/streams/{key}/{file}": {
       "get": {
         "tags": [
@@ -26002,7 +26696,10 @@
         "required": [
           "id",
           "name",
-          "password_change_needed"
+          "password_change_needed",
+          "two_step_setup_needed",
+          "second_step",
+          "two_step_offer"
         ],
         "properties": {
           "id": {
@@ -26016,6 +26713,18 @@
           "password_change_needed": {
             "type": "boolean",
             "description": "An administrator set the password: the person chooses their own\n(`POST /account/password`) before anything else."
+          },
+          "second_step": {
+            "type": "boolean",
+            "description": "The account has a second step: its two-step sign-in is on (and,\nonce they come, a passkey)."
+          },
+          "two_step_offer": {
+            "type": "boolean",
+            "description": "Ask this administrator, who has no second step, to turn two-step\nsign-in on, with Not now: while the server has an away address\n(remote.md#being-on-the-internet). The server has none yet, so this\nstays false until it does."
+          },
+          "two_step_setup_needed": {
+            "type": "boolean",
+            "description": "Two-step sign-in is required and the account has no second step:\nit sets one up (`/account/two-step/app`) before anything else, once\nany password change is done."
           }
         }
       },
@@ -26085,7 +26794,7 @@
           },
           "two_step": {
             "type": "boolean",
-            "description": "Two-step sign-in is on (phase 1d: never yet)."
+            "description": "Its two-step sign-in is on: it has a second step, for Users'\nfilter."
           },
           "watching": {
             "type": [
@@ -27198,6 +27907,22 @@
           }
         }
       },
+      "AppSetView": {
+        "type": "object",
+        "description": "Two-step set up, or moved.",
+        "properties": {
+          "recovery_codes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Two-step turned on: its ten recovery codes, shown once. Left out\nwhen it moved to another app, whose codes alone work from now."
+          }
+        }
+      },
       "AppearanceChangeRequest": {
         "type": "object",
         "description": "A change to a profile's appearance: each a name from its list, or left\nout to keep it. A name not in the list is refused, naming the field.",
@@ -27663,6 +28388,27 @@
           "direct",
           "stream"
         ]
+      },
+      "AskedView": {
+        "type": "object",
+        "description": "What can follow the password.",
+        "required": [
+          "ways",
+          "stopped"
+        ],
+        "properties": {
+          "stopped": {
+            "type": "boolean",
+            "description": "The app's codes stopped after 100 wrong in a row: someone may know\nthe password. A recovery code signs in."
+          },
+          "ways": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`totp` (a code from the authenticator app), `recovery` (one of the\nrecovery codes); `passkey` once passkeys come. More may come."
+          }
+        }
       },
       "AtName": {
         "type": "string",
@@ -30876,6 +31622,13 @@
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its second step, where its two-step sign-in is on: a code from the\nauthenticator app, or a recovery code."
+          },
           "password": {
             "type": "string",
             "description": "The account's password."
@@ -32996,6 +33749,7 @@
           "invalid",
           "unauthorized",
           "two_step",
+          "wrong_code",
           "forbidden",
           "insufficient_scope",
           "confirmation_required",
@@ -33189,6 +33943,26 @@
             "format": "int64"
           }
         }
+      },
+      "FinishAppRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The app's first code."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's password, where it wasn't given when the secret was\nasked for (and the session didn't sign in just now)."
+          }
+        },
+        "additionalProperties": false
       },
       "FolderCheck": {
         "type": "object",
@@ -36727,6 +37501,23 @@
           }
         }
       },
+      "NamedAccount": {
+        "type": "object",
+        "description": "An account named.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "NamedRef": {
         "type": "object",
         "description": "Something, as History names it.",
@@ -36876,6 +37667,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "NewAppView": {
+        "type": "object",
+        "description": "A secret for an authenticator app, waiting for its first code.",
+        "required": [
+          "secret",
+          "uri",
+          "expires",
+          "password_needed"
+        ],
+        "properties": {
+          "expires": {
+            "type": "string",
+            "description": "The first code must come before then."
+          },
+          "password_needed": {
+            "type": "boolean",
+            "description": "The first code (`PUT`) needs the password with it."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Base32, to type into the app."
+          },
+          "uri": {
+            "type": "string",
+            "description": "`otpauth://totp/…`: what the QR code says, and a link that opens an\nauthenticator app on this device."
+          }
+        }
       },
       "NewCollectionRequest": {
         "type": "object",
@@ -37761,6 +38580,13 @@
           "password"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's second step, where their two-step sign-in is on."
+          },
           "password": {
             "type": "string",
             "description": "The owner's password."
@@ -37957,6 +38783,13 @@
           "new"
         ],
         "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second step, where the account's two-step sign-in is on: a code\nfrom the authenticator app, or a recovery code."
+          },
           "current": {
             "type": "string",
             "description": "The current password. An account with no password (linked through\nsingle sign-on) sends none: it sets one once its identity was\nconfirmed recently, through the provider (`confirmation_required`\nuntil it is)."
@@ -40639,6 +41472,45 @@
           }
         }
       },
+      "ProveAllRequest": {
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A code from the authenticator app, or a recovery code."
+          },
+          "password": {
+            "type": "string",
+            "description": "The account's password."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProveRequest": {
+        "type": "object",
+        "description": "The password, and the second step where two-step is on.",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A code from the authenticator app, or a recovery code."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's password."
+          }
+        },
+        "additionalProperties": false
+      },
       "ProviderChange": {
         "type": "object",
         "description": "A change to how Live TV uses a provider: what isn't sent stays.",
@@ -42126,6 +42998,22 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "RecoveryCodesView": {
+        "type": "object",
+        "description": "Recovery codes, shown once.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ten codes, each signing in once in place of the app's."
           }
         }
       },
@@ -44584,6 +45472,47 @@
           }
         }
       },
+      "SecondStepRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A code from the authenticator app, or a recovery code."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SecondStepView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MeInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "stopped"
+            ],
+            "properties": {
+              "recovery_codes_left": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Recovery codes left, when one was used: the web client warns at two\nor fewer."
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "The app's codes stopped after 100 wrong in a row: someone may know\nthe password, so the web client offers changing it, then setting\nthe app up again."
+              }
+            }
+          }
+        ],
+        "description": "Signed in with the second step."
+      },
       "Sees": {
         "type": "object",
         "description": "What a profile sees: how many works, of how many, and its limits in\nwords.",
@@ -45606,6 +46535,29 @@
         ],
         "description": "The sign-in: Plex's PIN flow started, or signed in with a token."
       },
+      "SignInOptionsView": {
+        "type": "object",
+        "description": "How this server signs people in, for the sign-in page. The provider's\nbuttons are `GET /auth/sso`'s.",
+        "required": [
+          "password",
+          "owner_password",
+          "home"
+        ],
+        "properties": {
+          "home": {
+            "type": "boolean",
+            "description": "This request is from the home network."
+          },
+          "owner_password": {
+            "type": "boolean",
+            "description": "Password sign-in is off, but this request is from the home network,\nwhere the owner's password still signs in: the page offers it."
+          },
+          "password": {
+            "type": "boolean",
+            "description": "Passwords sign in."
+          }
+        }
+      },
       "SignInRequest": {
         "type": "object",
         "required": [
@@ -45618,6 +46570,77 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "SignInSettingsPatch": {
+        "type": "object",
+        "properties": {
+          "password_sign_in": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Passwords sign in: the owner's to turn off, while the provider is\non and every other account has another way in."
+          },
+          "two_step_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Require two-step sign-in of everyone with a password: for an\nadministrator who has a second step. Accounts without one are\nsigned out everywhere, and set it up at their next sign-in."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignInSettingsView": {
+        "type": "object",
+        "description": "How people sign in, as Settings → Users → Sign-in shows it.",
+        "required": [
+          "two_step_required",
+          "password_sign_in",
+          "provider_on",
+          "with_password",
+          "with_second_step",
+          "without_second_step",
+          "password_only"
+        ],
+        "properties": {
+          "password_only": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedAccount"
+            },
+            "description": "Accounts, other than the owner's, that sign in only with a\npassword: password sign-in can't be turned off while there are any."
+          },
+          "password_sign_in": {
+            "type": "boolean",
+            "description": "Passwords sign in (the owner's always does from the home network)."
+          },
+          "provider_on": {
+            "type": "boolean",
+            "description": "The single sign-on provider is set up and on: password sign-in can\nbe turned off only then."
+          },
+          "two_step_required": {
+            "type": "boolean",
+            "description": "Two-step sign-in is required of everyone with a password."
+          },
+          "with_password": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts with a password."
+          },
+          "with_second_step": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, with a second step."
+          },
+          "without_second_step": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedAccount"
+            },
+            "description": "Accounts with a password and no second step: those requiring it\nsigns out."
           }
         }
       },
@@ -47295,6 +48318,40 @@
             "format": "int32",
             "description": "For a network, its prefix's length; none for one address.",
             "minimum": 0
+          }
+        }
+      },
+      "TwoStepInfo": {
+        "type": "object",
+        "description": "The account's two-step sign-in, as Account → Sign-in shows it.",
+        "required": [
+          "on",
+          "required",
+          "stopped",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "app_added": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the authenticator app was set up; none without one."
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "The server requires it: it can't be turned off, only moved to\nanother app."
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "The app's codes stopped after 100 wrong in a row: set it up again."
           }
         }
       },

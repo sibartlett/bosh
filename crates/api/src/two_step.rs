@@ -1,0 +1,655 @@
+//! Two-step sign-in and how people sign in
+//! ([api.md](../../../specs/api.md#signing-in),
+//! [accounts.md](../../../specs/accounts.md#two-step-sign-in)): the second
+//! step of a sign-in, the sign-in page's options, the account's own
+//! two-step, and the server's sign-in settings.
+
+use accounts::AccountsError;
+use accounts::two_step::{
+    Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, Ticket, TwoStepView,
+};
+use std::net::IpAddr;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::auth::{MeInfo, PeerAddress, cookie, device, error, page_is_https, session, set_cookie};
+use crate::error::{ApiError, ErrorCode};
+
+/// The cookie that holds a sign-in waiting for its second step: as the
+/// session's, no script reads it.
+pub(crate) const TICKET_COOKIE: &str = "bosh_two_step";
+
+/// Whether a request is from the home network, for password sign-in's
+/// exception for the owner: stricter than playing's home, as a proxy or
+/// tunnel that brings everyone from one address must not make them home.
+/// Not home: an address that isn't known; this computer's own (loopback
+/// among them); one on its bridges for containers and virtual machines, or
+/// in its container's own bridge (the gateway and other containers); and a
+/// request through a proxy nobody named, by the headers it adds. Home: the
+/// server's own networks, a link-local address, and in a container's
+/// bridge, which can't see the home's networks, any other private address.
+pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::Client) -> bool {
+    if client.via.is_none() && crate::tailscale::proxied(headers) {
+        return false;
+    }
+    let home = crate::places::home(state);
+    client.address.is_some_and(|ip| {
+        let ip = ip.to_canonical();
+        let on_subnet = home.subnets.iter().any(|s| s.contains(ip));
+        if ip.is_loopback() || home.is_own(ip) || home.bridges.iter().any(|b| b.contains(ip)) {
+            return false;
+        }
+        let link_local = match ip {
+            IpAddr::V4(ip) => ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        };
+        if link_local {
+            return true;
+        }
+        if home.bridged {
+            !on_subnet && places::network::network(ip, &home) == places::Network::Home
+        } else {
+            on_subnet
+        }
+    })
+}
+
+/// Whether the server has an away address (remote.md#being-on-the-internet),
+/// which asks administrators without two-step sign-in to turn it on. None
+/// can be set yet (SEC5).
+pub(crate) fn away_address_set(_: &AppState) -> bool {
+    false
+}
+
+/// What can follow the password.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AskedView {
+    /// `totp` (a code from the authenticator app), `recovery` (one of the
+    /// recovery codes); `passkey` once passkeys come. More may come.
+    ways: Vec<String>,
+    /// The app's codes stopped after 100 wrong in a row: someone may know
+    /// the password. A recovery code signs in.
+    stopped: bool,
+}
+
+impl From<&Asked> for AskedView {
+    fn from(asked: &Asked) -> Self {
+        Self { ways: asked.ways.iter().map(|w| w.name().to_owned()).collect(), stopped: asked.stopped }
+    }
+}
+
+/// `two_step`: the password was right, and the sign-in waits for its
+/// second step.
+pub(crate) fn due_error(asked: &Asked) -> ApiError {
+    asked_error(ErrorCode::TwoStep, "twoStep.due", "two_step", asked)
+}
+
+/// An error that says what can follow the password.
+fn asked_error(code: ErrorCode, words: &'static str, reason: &str, asked: &Asked) -> ApiError {
+    let asked = AskedView::from(asked);
+    ApiError::new(code, words).with_details(serde_json::json!({
+        "reason": reason,
+        "ways": asked.ways,
+        "stopped": asked.stopped,
+    }))
+}
+
+/// The cookie that holds `ticket`, for as long as its sign-in waits.
+pub(crate) fn ticket_cookie(ticket: &Ticket, https: bool) -> HeaderValue {
+    set_cookie(TICKET_COOKIE, ticket.expose(), accounts::two_step::SECOND_STEP_LASTS.as_secs(), https)
+}
+
+/// The answer for a sign-in waiting for its second step: `two_step`, with
+/// the ticket's cookie.
+pub(crate) fn second_step_due(headers: &HeaderMap, due: &SecondStepDue) -> Response {
+    let mut response = due_error(&due.asked).into_response();
+    response.headers_mut().append(header::SET_COOKIE, ticket_cookie(&due.ticket, page_is_https(headers)));
+    response
+}
+
+/// `wrong_code`, saying why.
+pub(crate) fn refused(refused: &CodeRefused) -> ApiError {
+    let (reason, words) = match refused {
+        CodeRefused::Needed(asked) => return asked_error(ErrorCode::WrongCode, "twoStep.needed", "needed", asked),
+        CodeRefused::Wrong => ("wrong", "twoStep.wrong"),
+        CodeRefused::Used => ("used", "twoStep.used"),
+        CodeRefused::Stopped => ("stopped", "twoStep.stopped"),
+        CodeRefused::Unreadable => ("unreadable", "twoStep.unreadable"),
+    };
+    ApiError::new(ErrorCode::WrongCode, words).with_details(serde_json::json!({ "reason": reason }))
+}
+
+/// The ticket the request's cookie holds.
+fn ticket(headers: &HeaderMap) -> Option<&str> {
+    cookie(headers, &[TICKET_COOKIE])
+}
+
+/// Clears the ticket's cookie on `response`.
+fn clear_ticket(headers: &HeaderMap, mut response: Response) -> Response {
+    response.headers_mut().append(header::SET_COOKIE, set_cookie(TICKET_COOKIE, "", 0, page_is_https(headers)));
+    response
+}
+
+// The sign-in page -------------------------------------------------------------
+
+/// How this server signs people in, for the sign-in page. The provider's
+/// buttons are `GET /auth/sso`'s.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SignInOptionsView {
+    /// Passwords sign in.
+    password: bool,
+    /// Password sign-in is off, but this request is from the home network,
+    /// where the owner's password still signs in: the page offers it.
+    owner_password: bool,
+    /// This request is from the home network.
+    home: bool,
+}
+
+/// How this server signs people in: whether passwords do, and whether this
+/// request is from the home network.
+#[utoipa::path(
+    get,
+    path = "/auth/sign-in-options",
+    operation_id = "sign_in_options",
+    tag = "auth",
+    responses((status = 200, description = "How this server signs people in", body = SignInOptionsView)),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn sign_in_options(
+    State(state): State<AppState>,
+    client: proxies::Client,
+    headers: HeaderMap,
+) -> Response {
+    let home = at_home(&state, &headers, &client);
+    match state.accounts.password_sign_in().await {
+        Ok(password) => Json(SignInOptionsView { password, owner_password: !password && home, home }).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+// The second step --------------------------------------------------------------
+
+/// What can follow the password for the sign-in waiting in this browser:
+/// for a page opened again mid-sign-in, or one a provider sent back with
+/// `sso=two_step`.
+#[utoipa::path(
+    get,
+    path = "/auth/two-step",
+    operation_id = "get_second_step",
+    tag = "auth",
+    responses(
+        (status = 200, description = "What can follow the password", body = AskedView),
+        (status = 401, description = "No sign-in waits here (`two_step_expired`): sign in again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn asked(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(ticket) = ticket(&headers) else { return error(AccountsError::SecondStepGone) };
+    match state.accounts.second_step_asked(ticket).await {
+        Ok(asked) => Json(AskedView::from(&asked)).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SecondStepRequest {
+    /// A code from the authenticator app, or a recovery code.
+    code: String,
+}
+
+/// Signed in with the second step.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SecondStepView {
+    #[serde(flatten)]
+    me: MeInfo,
+    /// Recovery codes left, when one was used: the web client warns at two
+    /// or fewer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_codes_left: Option<i64>,
+    /// The app's codes stopped after 100 wrong in a row: someone may know
+    /// the password, so the web client offers changing it, then setting
+    /// the app up again.
+    stopped: bool,
+}
+
+/// Takes the second step of the sign-in waiting in this browser: a code
+/// from the authenticator app or a recovery code. 5 wrong codes in 15
+/// minutes lock the account's codes for a while.
+#[utoipa::path(
+    post,
+    path = "/auth/two-step",
+    operation_id = "second_step",
+    tag = "auth",
+    request_body = SecondStepRequest,
+    responses(
+        (status = 200, description = "Signed in; the session cookie is set", body = SecondStepView),
+        (status = 401, description = "No sign-in waits here (`two_step_expired`): sign in again", body = ApiError),
+        (status = 422, description = "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`", body = ApiError),
+        (status = 429, description = "`two_step_locked`: too many wrong codes; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn take(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<SecondStepRequest>,
+) -> Response {
+    let Some(ticket) = ticket(&headers) else { return error(AccountsError::SecondStepGone) };
+    match state.accounts.second_step(ticket, &request.code).await {
+        Ok(taken) => {
+            let token = taken.signed_in.token;
+            let me = crate::auth::me_info(&state, taken.signed_in.me, address.0).await;
+            let view = SecondStepView {
+                me,
+                recovery_codes_left: taken.taken.recovery_codes_left,
+                stopped: taken.taken.stopped,
+            };
+            let mut response = Json(view).into_response();
+            let cookie = crate::auth::session_cookie(&headers, token.expose(), crate::auth::COOKIE_MAX_AGE.as_secs());
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+            clear_ticket(&headers, response)
+        }
+        Err(err @ AccountsError::SecondStepGone) => clear_ticket(&headers, error(err)),
+        Err(err) => error(err),
+    }
+}
+
+// The account's own --------------------------------------------------------------
+
+/// The account's two-step sign-in, as Account → Sign-in shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TwoStepInfo {
+    on: bool,
+    /// The server requires it: it can't be turned off, only moved to
+    /// another app.
+    required: bool,
+    /// When the authenticator app was set up; none without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app_added: Option<String>,
+    /// The app's codes stopped after 100 wrong in a row: set it up again.
+    stopped: bool,
+    recovery_codes_left: i64,
+}
+
+impl From<TwoStepView> for TwoStepInfo {
+    fn from(view: TwoStepView) -> Self {
+        Self {
+            on: view.on,
+            required: view.required,
+            app_added: view.app_added.map(context::time::rfc3339),
+            stopped: view.stopped,
+            recovery_codes_left: view.recovery_codes_left,
+        }
+    }
+}
+
+/// The account's two-step sign-in: the main profile's.
+#[utoipa::path(
+    get,
+    path = "/account/two-step",
+    operation_id = "get_own_two_step",
+    tag = "household",
+    responses(
+        (status = 200, description = "The account's two-step sign-in", body = TwoStepInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn own(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    match state.accounts.own_two_step(&viewer).await {
+        Ok(view) => Json(TwoStepInfo::from(view)).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// The password, and the second step where two-step is on.
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProveRequest {
+    /// The account's password.
+    #[serde(default)]
+    password: Option<String>,
+    /// A code from the authenticator app, or a recovery code.
+    #[serde(default)]
+    code: Option<String>,
+}
+
+/// A secret for an authenticator app, waiting for its first code.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct NewAppView {
+    /// Base32, to type into the app.
+    secret: String,
+    /// `otpauth://totp/…`: what the QR code says, and a link that opens an
+    /// authenticator app on this device.
+    uri: String,
+    /// The first code must come before then.
+    expires: String,
+    /// The first code (`PUT`) needs the password with it.
+    password_needed: bool,
+}
+
+/// Starts setting an authenticator app up: a new secret, for the app.
+/// While two-step is off, it turns it on once the app's first code comes
+/// (`PUT`); the password is asked now or then, unless this session signed
+/// in just now. While it's on, it moves it to another app (or sets the
+/// app up again after it stopped), and takes the password and the current
+/// second step now. The secret waits 15 minutes, for this session alone.
+#[utoipa::path(
+    post,
+    path = "/account/two-step/app",
+    operation_id = "begin_two_step_app",
+    tag = "household",
+    request_body = ProveRequest,
+    responses(
+        (status = 200, description = "The secret, for the app", body = NewAppView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+        (status = 409, description = "`no_password`: the account signs in through its provider, whose own second step applies", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code`", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+        (status = 503, description = "`no_secret_key`: the server has no `secret.key`", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn begin_app(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<ProveRequest>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let device = device(&headers, address);
+    let begun = state.accounts.begin_app(&viewer, request.password.as_deref(), request.code.as_deref(), &device).await;
+    match begun {
+        Ok(app) => Json(NewAppView {
+            secret: app.secret,
+            uri: app.uri,
+            expires: context::time::rfc3339(app.expires),
+            password_needed: app.password_needed,
+        })
+        .into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FinishAppRequest {
+    /// The app's first code.
+    code: String,
+    /// The account's password, where it wasn't given when the secret was
+    /// asked for (and the session didn't sign in just now).
+    #[serde(default)]
+    password: Option<String>,
+}
+
+/// Recovery codes, shown once.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecoveryCodesView {
+    /// Ten codes, each signing in once in place of the app's.
+    recovery_codes: Vec<String>,
+}
+
+/// Two-step set up, or moved.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AppSetView {
+    /// Two-step turned on: its ten recovery codes, shown once. Left out
+    /// when it moved to another app, whose codes alone work from now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_codes: Option<Vec<String>>,
+}
+
+/// Finishes setting the authenticator app up with its first code: two-step
+/// turns on with ten recovery codes, or moves to that app.
+#[utoipa::path(
+    put,
+    path = "/account/two-step/app",
+    operation_id = "finish_two_step_app",
+    tag = "household",
+    request_body = FinishAppRequest,
+    responses(
+        (status = 200, description = "On, or moved", body = AppSetView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+        (status = 409, description = "`setup_gone`: start again; `two_step_on`, `two_step_off`: it changed meanwhile", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code` (`wrong`)", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn finish_app(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<FinishAppRequest>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let device = device(&headers, address);
+    match state.accounts.finish_app(&viewer, &request.code, request.password.as_deref(), &device).await {
+        Ok(recovery_codes) => Json(AppSetView { recovery_codes }).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProveAllRequest {
+    /// The account's password.
+    password: String,
+    /// A code from the authenticator app, or a recovery code.
+    code: String,
+}
+
+/// New recovery codes, with the password and a second step: the old ones
+/// stop working.
+#[utoipa::path(
+    post,
+    path = "/account/two-step/recovery-codes",
+    operation_id = "new_recovery_codes",
+    tag = "household",
+    request_body = ProveAllRequest,
+    responses(
+        (status = 200, description = "Ten new codes, shown once", body = RecoveryCodesView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+        (status = 409, description = "`two_step_off`", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code`", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn new_recovery_codes(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<ProveAllRequest>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let device = device(&headers, address);
+    match state.accounts.new_recovery_codes(&viewer, &request.password, Some(&request.code), &device).await {
+        Ok(recovery_codes) => Json(RecoveryCodesView { recovery_codes }).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// Turns the account's two-step sign-in off, with the password and a
+/// second step. Not while the server requires it.
+#[utoipa::path(
+    post,
+    path = "/account/two-step/off",
+    operation_id = "turn_off_own_two_step",
+    tag = "household",
+    request_body = ProveAllRequest,
+    responses(
+        (status = 204, description = "Off"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+        (status = 409, description = "`two_step_off`, or `two_step_required`", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code`", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn turn_off_own(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<ProveAllRequest>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let device = device(&headers, address);
+    match state.accounts.turn_off_two_step(&viewer, &request.password, Some(&request.code), &device).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// Turns another account's two-step sign-in off, for someone who lost both
+/// their app and their recovery codes: whoever can set its password can.
+/// It signs the account out everywhere.
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/two-step/off",
+    operation_id = "turn_off_two_step",
+    tag = "household",
+    params(("id" = Uuid, Path, description = "The account")),
+    responses(
+        (status = 204, description = "Off; the account is signed out everywhere"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, `owner_only` for an account with an administrator, or `yourself`", body = ApiError),
+        (status = 404, description = "No such account", body = ApiError),
+        (status = 409, description = "`two_step_off`", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn turn_off(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    match state.accounts.turn_off_two_step_for(&viewer, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => error(err),
+    }
+}
+
+// The server's settings --------------------------------------------------------
+
+/// An account named.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct NamedAccount {
+    id: Uuid,
+    name: String,
+}
+
+/// How people sign in, as Settings → Users → Sign-in shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SignInSettingsView {
+    /// Two-step sign-in is required of everyone with a password.
+    two_step_required: bool,
+    /// Passwords sign in (the owner's always does from the home network).
+    password_sign_in: bool,
+    /// The single sign-on provider is set up and on: password sign-in can
+    /// be turned off only then.
+    provider_on: bool,
+    /// Accounts with a password.
+    with_password: i64,
+    /// Of those, with a second step.
+    with_second_step: i64,
+    /// Accounts with a password and no second step: those requiring it
+    /// signs out.
+    without_second_step: Vec<NamedAccount>,
+    /// Accounts, other than the owner's, that sign in only with a
+    /// password: password sign-in can't be turned off while there are any.
+    password_only: Vec<NamedAccount>,
+}
+
+fn named(accounts: Vec<accounts::two_step::Named>) -> Vec<NamedAccount> {
+    accounts.into_iter().map(|a| NamedAccount { id: a.id, name: a.name }).collect()
+}
+
+impl From<SignInSettings> for SignInSettingsView {
+    fn from(settings: SignInSettings) -> Self {
+        Self {
+            two_step_required: settings.two_step_required,
+            password_sign_in: settings.password_sign_in,
+            provider_on: settings.provider_on,
+            with_password: settings.with_password,
+            with_second_step: settings.with_second_step,
+            without_second_step: named(settings.without_second_step),
+            password_only: named(settings.password_only),
+        }
+    }
+}
+
+/// How people sign in.
+#[utoipa::path(
+    get,
+    path = "/sign-in/settings",
+    operation_id = "get_sign_in_settings",
+    tag = "household",
+    responses(
+        (status = 200, description = "How people sign in", body = SignInSettingsView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration isn't confirmed", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    match state.accounts.sign_in_settings(&viewer).await {
+        Ok(settings) => Json(SignInSettingsView::from(settings)).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SignInSettingsPatch {
+    /// Require two-step sign-in of everyone with a password: for an
+    /// administrator who has a second step. Accounts without one are
+    /// signed out everywhere, and set it up at their next sign-in.
+    #[serde(default)]
+    two_step_required: Option<bool>,
+    /// Passwords sign in: the owner's to turn off, while the provider is
+    /// on and every other account has another way in.
+    #[serde(default)]
+    password_sign_in: Option<bool>,
+}
+
+/// Changes how people sign in.
+#[utoipa::path(
+    patch,
+    path = "/sign-in/settings",
+    operation_id = "change_sign_in_settings",
+    tag = "household",
+    request_body = SignInSettingsPatch,
+    responses(
+        (status = 200, description = "Changed", body = SignInSettingsView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in, or `no_second_step`", body = ApiError),
+        (status = 409, description = "`sso_off`: password sign-in goes off only while the provider is on; `password_only` (with `accounts`): these sign in only with a password", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn change_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(patch): Json<SignInSettingsPatch>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let change =
+        SignInSettingsChange { two_step_required: patch.two_step_required, password_sign_in: patch.password_sign_in };
+    match state.accounts.change_sign_in_settings(&viewer, change).await {
+        Ok(settings) => Json(SignInSettingsView::from(settings)).into_response(),
+        Err(err) => error(err),
+    }
+}

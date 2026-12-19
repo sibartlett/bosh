@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)\n                      AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)\n                      AS \"refused!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "refused!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7b54781b8e6db8edebcc9ce74e41f3cfab483acc176d7a5384e7fa98896c5b88"
+}

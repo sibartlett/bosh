@@ -233,7 +233,8 @@ fn return_path(asked: Option<&str>, default: &str) -> String {
 }
 
 impl Accounts {
-    fn hex<const N: usize>(&self) -> String {
+    /// `N` random bytes, as hex.
+    pub(crate) fn hex<const N: usize>(&self) -> String {
         self.random::<N>().iter().map(|b| format!("{b:02x}")).collect()
     }
 

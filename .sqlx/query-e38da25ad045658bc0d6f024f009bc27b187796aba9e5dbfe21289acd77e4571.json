@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT app_nonce, app_sealed, app_last_step, wrong_in_a_row FROM two_step WHERE account_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "app_nonce",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "app_nonce"
+          }
+        }
+      },
+      {
+        "name": "app_sealed",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "app_sealed"
+          }
+        }
+      },
+      {
+        "name": "app_last_step",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "app_last_step"
+          }
+        }
+      },
+      {
+        "name": "wrong_in_a_row",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "wrong_in_a_row"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e38da25ad045658bc0d6f024f009bc27b187796aba9e5dbfe21289acd77e4571"
+}

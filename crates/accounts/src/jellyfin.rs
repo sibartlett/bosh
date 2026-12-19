@@ -133,7 +133,11 @@ impl Accounts {
     /// profile it was made for, two-step sign-in or not
     /// (accounts.md#apps-and-tools). An account whose password an
     /// administrator set is refused until it's changed in the web client,
-    /// as its sessions are (accounts.md#passwords).
+    /// as its sessions are (accounts.md#passwords). The account's own
+    /// password is refused, once it's found right, while password sign-in
+    /// is off, and where the account has (or must set up) two-step sign-in,
+    /// which an app can't ask for: Quick Connect or an app password signs
+    /// the app in instead (jellyfin.md#signing-in).
     pub async fn jellyfin_sign_in(
         &self,
         name: &str,
@@ -145,6 +149,18 @@ impl Accounts {
             self.right_sign_in(name, password, device, crate::Takes::PasswordOrAppPassword).await?;
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
+        }
+        let second_step = self.has_second_step(account.id).await?;
+        if profile.app_password.is_none() {
+            if !self.password_sign_in().await? {
+                return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+            }
+            if second_step {
+                return Err(AccountsError::Forbidden(Forbid::UseQuickConnect));
+            }
+            if self.sign_in_setting_required().await? {
+                return Err(AccountsError::Forbidden(Forbid::TwoStepRequiredUseQuickConnect));
+            }
         }
         let mut tx = self.inner.db.write().await?;
         // Again in the write, so a password an administrator set since
@@ -189,6 +205,10 @@ impl Accounts {
             password_change_needed: false,
             picture: profile.picture,
             appearance: profile.appearance,
+            // Refused above for the account's password; an app password
+            // signs in whatever the account's two-step.
+            two_step_setup_needed: false,
+            second_step,
         };
         Ok(JellyfinSignedIn { token, id, me })
     }
@@ -499,6 +519,10 @@ impl Accounts {
         if !row.main {
             return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
         }
+        // An app can't ask for the second step it would take.
+        if self.has_second_step(token.account).await? {
+            return Err(AccountsError::Forbidden(Forbid::SecondStepInWebClient));
+        }
         crate::check_password(new, &row.name)?;
         self.own_password(token.account, current, device).await?;
         let hash = self.inner.passwords.hash(new, self.random()).await?;
@@ -516,6 +540,7 @@ impl Accounts {
             .execute(&mut *tx)
             .await?;
         crate::household::end_everything(&mut tx, token.account, None, Some(token.id)).await?;
+        self.forget_waiting(token.account);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         Ok(())

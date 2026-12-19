@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO ended_sessions (token_hash, reason, created, last_used)\n                         SELECT token_hash, 'two_step_required', created, last_used FROM sessions WHERE account_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "370e4c5455af2aee47f432acf76b6c7833690171c8b0f08097ad6881cd8f0425"
+}

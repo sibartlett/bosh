@@ -395,6 +395,7 @@ impl Accounts {
         )
         .execute(&mut *tx)
         .await?;
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider was saved");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
@@ -520,6 +521,7 @@ impl Accounts {
                 .await?;
             }
         }
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider's choices were changed");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
@@ -536,6 +538,7 @@ impl Accounts {
         if removed.rows_affected() == 0 {
             return Err(AccountsError::NotFound);
         }
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         audit(id, None, "the provider was removed, unlinking everyone linked through it");
         Ok(())
@@ -558,6 +561,11 @@ impl Accounts {
         let rows = sqlx::query!(
             r#"SELECT l.provider_id AS "provider!: Uuid", p.kind, p.name AS provider_name, l.name, l.created,
                       l.last_used, a.password_hash IS NOT NULL AS "password!: bool",
+                      a.password_hash IS NOT NULL
+                          AND ((SELECT password_sign_in FROM sign_in_settings WHERE id = 1) = 1
+                               OR EXISTS (SELECT 1 FROM password_sign_in_stays_on)
+                               OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))
+                          AS "password_signs_in!: bool",
                       (SELECT COUNT(*) FROM sessions s WHERE s.link_id = l.id AND (?2 IS NULL OR s.id != ?2)) AS "sessions!: i64"
                FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id JOIN accounts a ON a.id = l.account_id
                WHERE l.account_id = ?1 ORDER BY p.created, p.id"#,
@@ -566,7 +574,8 @@ impl Accounts {
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        // Ways in that count: a password, and links of every kind but
+        // Ways in that count: a password that signs in (password sign-in
+        // is on, or it's the owner's), and links of every kind but
         // Tailscale's, which names a device, not a person.
         let counted = rows.iter().filter(|r| r.kind != "tailscale").count();
         Ok(rows
@@ -579,7 +588,7 @@ impl Accounts {
                 created: r.created,
                 last_used: r.last_used,
                 sessions: r.sessions,
-                can_unlink: r.password || r.kind == "tailscale" || counted > 1,
+                can_unlink: r.password_signs_in || r.kind == "tailscale" || counted > 1,
             })
             .collect())
     }
@@ -635,7 +644,13 @@ impl Accounts {
         let links = self.links(account, None).await?;
         let link = links.iter().find(|l| l.provider == provider).ok_or(AccountsError::NotFound)?;
         if !link.can_unlink {
-            return Err(AccountsError::Conflict(Clash::OnlyWayIn));
+            let password = sqlx::query_scalar!(
+                r#"SELECT password_hash IS NOT NULL AS "password!: bool" FROM accounts WHERE id = ?1"#,
+                account
+            )
+            .fetch_one(self.inner.db.read())
+            .await?;
+            return Err(AccountsError::Conflict(if password { Clash::OnlyWayInWhileOff } else { Clash::OnlyWayIn }));
         }
         let mut tx = self.inner.db.write().await?;
         let id = sqlx::query_scalar!(
@@ -655,6 +670,19 @@ impl Accounts {
             0
         };
         sqlx::query!("DELETE FROM sign_in_links WHERE id = ?1", id).execute(&mut *tx).await?;
+        // While password sign-in is off, every account but the owner's
+        // keeps a way in other than its password.
+        let password_only = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                      AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                      AS "refused!: bool""#,
+            account
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if password_only {
+            return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
+        }
         tx.commit().await?;
         let by = if viewer.account == account { "by the person" } else { "by an administrator" };
         audit(provider, Some(account), &format!("unlinked {by}, signing out {ended} sessions"));

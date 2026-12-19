@@ -47,5 +47,6 @@ mod sso;
 mod tailscale;
 mod task_runs;
 mod trusted_proxies;
+mod two_step;
 mod watched;
 mod works;

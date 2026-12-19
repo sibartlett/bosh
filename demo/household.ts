@@ -158,7 +158,14 @@ export function createHousehold(
 
   function signedIn(id: string): Schema["MeInfo"] {
     return {
-      account: { id: accountId, name: "alex", password_change_needed: false },
+      account: {
+        id: accountId,
+        name: "alex",
+        password_change_needed: false,
+        two_step_setup_needed: false,
+        second_step: false,
+        two_step_offer: false,
+      },
       // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
       server: { owner: "Alex", country: "CA", home: true },

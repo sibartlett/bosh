@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS \"admin_until?: i64\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS \"admin_until?: i64\",\n                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)\n                          AS \"two_step_setup_needed!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"second_step!: bool\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
   "describe": {
     "columns": [
       {
@@ -107,6 +107,18 @@
         "ordinal": 9,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "two_step_setup_needed!: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "second_step!: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -122,8 +134,10 @@
       false,
       false,
       false,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "8bfd8135c758211f1cfc2bb6a12b5f626308295ed91b3ade1ce0c13dd6167c26"
+  "hash": "d27b5a8b2ecb562ae8a5d770ab44242865800e369eab064ff7d6f0eca442eb05"
 }

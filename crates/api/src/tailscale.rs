@@ -36,6 +36,14 @@ use crate::serving::LocalAddress;
 /// Headers a proxy adds, any of which means a request came through one.
 const PROXY_HEADERS: [&str; 3] = ["forwarded", "x-real-ip", "via"];
 
+/// Whether a request came through a proxy, by the headers it adds.
+pub(crate) fn proxied(headers: &HeaderMap) -> bool {
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name.starts_with("x-forwarded-") || PROXY_HEADERS.contains(&name)
+    })
+}
+
 /// The connection a request came on: its peer, the address it arrived at,
 /// and the named proxy it came through, if any.
 pub(crate) struct Connection {
@@ -114,11 +122,7 @@ fn before_asking(connection: &Connection, headers: &HeaderMap) -> Result<(Socket
     if connection.via.is_some() {
         return Err(Indirect::NamedProxy);
     }
-    let proxied = headers.keys().any(|name| {
-        let name = name.as_str();
-        name.starts_with("x-forwarded-") || PROXY_HEADERS.contains(&name)
-    });
-    if proxied {
+    if proxied(headers) {
         return Err(Indirect::ProxyHeaders);
     }
     let asked = headers.get(header::HOST).and_then(|v| v.to_str().ok()).ok_or(Indirect::Host)?;
@@ -399,7 +403,8 @@ pub(crate) async fn device_view(State(state): State<AppState>, connection: Conne
 
 /// Signs in as this device's Tailscale user, when it's linked to an
 /// account here: one click, never by itself. The session isn't confirmed
-/// for administration and isn't two-step; it records the link.
+/// for administration and isn't two-step: where the account's two-step is
+/// on, the sign-in waits for its second step. It records the link.
 #[utoipa::path(
     post,
     path = "/auth/tailscale/sign-in",
@@ -407,6 +412,7 @@ pub(crate) async fn device_view(State(state): State<AppState>, connection: Conne
     tag = "auth",
     responses(
         (status = 200, description = "Signed in; the session cookie is set", body = crate::auth::MeInfo),
+        (status = 401, description = "`two_step`: the sign-in waits for its second step (`POST /auth/two-step`), its cookie set", body = ApiError),
         (status = 409, description = "`tailscale_off`, `tailscale_not_direct`, `tailscale_not_linked` (with `details.login`), `tailscale_tagged`, `tailscale_shared_in`, `tailscale_routes`, `disabled`", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
@@ -421,6 +427,7 @@ pub(crate) async fn sign_in(
     let device = device(&headers, address);
     match state.accounts.direct_sign_in(provider, identity(&user), &device).await {
         Ok(Ok(done)) => crate::auth::signed_in(&state, &headers, device.address, done).await,
+        Err(accounts::AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
         Ok(Err(Refusal::Disabled)) => error(accounts::AccountsError::Conflict(accounts::Clash::Disabled)),
         // Turned off since it was read.
         Ok(Err(Refusal::Off)) => off(),

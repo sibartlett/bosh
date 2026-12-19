@@ -317,6 +317,11 @@ impl Accounts {
         device: &Device,
         linked: Option<(Uuid, crate::sso::VerifiedIdentity)>,
     ) -> Result<SignedIn, AccountsError> {
+        // While password sign-in is off, invitations join through the
+        // provider only (accounts.md#password-sign-in).
+        if !self.password_sign_in().await? {
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+        }
         let waiting = self.waiting_invitation(code, device).await?;
         let linked = match linked {
             Some((provider, identity)) => Some((provider, self.direct_joining(provider, identity).await?)),
@@ -377,7 +382,6 @@ impl Accounts {
         if waiting.role == Role::Member {
             self.limits().apply_invitation(&mut tx, profile, &waiting.limits).await?;
         }
-        let mut role = waiting.role;
         let token = match link {
             // A password chosen as well (a direct kind's link): the session
             // is confirmed as any new account's is, and records the link, so
@@ -389,7 +393,7 @@ impl Accounts {
             }
             Some(link) => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
-                role = crate::sso::effective_role(waiting.role, true, made.admin_until);
+                let role = crate::sso::effective_role(waiting.role, true, made.admin_until);
                 let start = crate::sso::session_start_through(&made, role, link.identity, now);
                 self.insert_session_as(&mut tx, account, profile, device, start).await?
             }
@@ -397,17 +401,9 @@ impl Accounts {
         };
         tx.commit().await?;
         tracing::info!(account = %account, invitation = %waiting.id, "an invitation made an account");
-        let me = crate::Me {
-            account,
-            account_name: name.to_owned(),
-            profile,
-            profile_name,
-            role,
-            main: true,
-            password_change_needed: false,
-            picture: None,
-            appearance: crate::household::Appearance::default(),
-        };
+        // Read back: an account with a password sets two-step sign-in up
+        // first where it's required.
+        let me = self.me(account, profile).await?.ok_or(AccountsError::NotFound)?;
         Ok(SignedIn { token, me })
     }
 }

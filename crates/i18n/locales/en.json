@@ -467,7 +467,11 @@
     "collections": "Collections",
     "playlists": "Playlists",
     "collectionLibrary": "Say which library the collection is in, or give it a work from one.",
-    "playlistsOwn": "A playlist is its profile's alone: it can't be shared."
+    "playlistsOwn": "A playlist is its profile's alone: it can't be shared.",
+    "passwordSignInOff": "Password sign-in is off on this server. Sign this app in with Quick Connect instead.",
+    "twoStepUseQuickConnect": "This account uses two-step sign-in, which apps can't ask for. Sign this app in with Quick Connect instead.",
+    "twoStepRequiredUseQuickConnect": "This server requires two-step sign-in, which apps can't ask for. Sign this app in with Quick Connect instead.",
+    "secondStepInWebClient": "This account uses two-step sign-in: change its password in the server's web client."
   },
   "remote": {
     "notThere": "That player isn't there any more.",
@@ -955,6 +959,7 @@
     "issuerChange": "A new issuer is another provider: it unlinks the {{linked}} accounts linked now. Agree to that to save it.",
     "anyoneUnconfirmed": "Confirm that the provider's own rules limit who reaches this server before making accounts for anyone it signs in.",
     "onlyWayIn": "It's the account's only way to sign in. Set a password before unlinking it.",
+    "onlyWayInWhileOff": "Password sign-in is off, so it's the account's only way to sign in.",
     "noPassword": "That account has no password. The owner always keeps one, so it can't be given ownership.",
     "confirmThroughProvider": "Sign in again through your provider to use Settings: it's what makes you an administrator.",
     "group": "A group's name needs 1 to {{most}} characters, none of them unprintable.",
@@ -1008,5 +1013,25 @@
       "connection": "Pick a Radarr connection for movies, or Sonarr for shows, that takes requests.",
       "rootFolder": "Pick a root folder the connection has."
     }
+  },
+  "twoStep": {
+    "due": "Enter a code from your authenticator app, or a recovery code.",
+    "needed": "Enter a code from your authenticator app, or a recovery code, as well.",
+    "wrong": "That code is wrong.",
+    "used": "That code was used already. Wait for the next one.",
+    "stopped": "Your authenticator app's codes stopped working after too many wrong tries. Enter a recovery code.",
+    "unreadable": "Your authenticator app's codes can't be checked on this server now. Enter a recovery code, then set the app up again.",
+    "locked": "Too many wrong codes. Wait a while, then try again.",
+    "expired": "That sign-in took too long, or was finished already. Sign in again.",
+    "noSecretKey": "The server has no secret.key, so authenticator apps can't be set up.",
+    "passwordOnly": "These accounts sign in only with a password: {{names}}. Link them to your provider first.",
+    "setupGone": "Setting the app up took too long, or was started again elsewhere. Start again.",
+    "alreadyOn": "Two-step sign-in was turned on meanwhile. Start again.",
+    "off": "Two-step sign-in is off for this account.",
+    "required": "Two-step sign-in is required on this server, so it can't be turned off. You can move it to another app.",
+    "yoursFirst": "Turn on two-step sign-in for your own account before requiring it of everyone.",
+    "passwordSignInOff": "Password sign-in is off. Sign in through your provider.",
+    "passwordNeeded": "Enter your password.",
+    "setupNeeded": "Set up two-step sign-in before anything else: this server requires it."
   }
 }

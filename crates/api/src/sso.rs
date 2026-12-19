@@ -405,7 +405,8 @@ pub(crate) async fn start(
 
 /// Where a provider sends the browser back: the flow is finished, and the
 /// browser goes on to the page it's for, `sso` in its query saying how it
-/// went (`linked`, `confirmed`, `tried`, `join`, or why it was refused:
+/// went (`linked`, `confirmed`, `tried`, `join`, `two_step` (on the
+/// sign-in page, which asks for the second step), or why it was refused:
 /// `expired`, `refused`, `denied`, `unreachable`, `off`, `not_linked`,
 /// `not_in_group`, `taken`, `already_linked`, `disabled`,
 /// `not_this_account`, `not_fresh`, `invitation_gone`). Signed in, the
@@ -452,8 +453,14 @@ pub(crate) async fn callback(
         },
     };
     let mut keep_flow_cookie = None;
+    let mut ticket = None;
     let (location, session) = match answered.finished {
         Finished::SignedIn { signed_in, return_to } => (return_to, Some(signed_in.token)),
+        // The sign-in page asks for the second step.
+        Finished::SecondStep { due, .. } => {
+            ticket = Some(due.ticket);
+            (with_outcome("/sign-in", "two_step"), None)
+        }
         Finished::Joining { return_to } => {
             // The join waits 10 minutes from now: so does its cookie.
             keep_flow_cookie = binding.for_https(https);
@@ -468,6 +475,9 @@ pub(crate) async fn callback(
     let cookies = response.headers_mut();
     if let Some(token) = session {
         cookies.append(header::SET_COOKIE, session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
+    }
+    if let Some(ticket) = ticket {
+        cookies.append(header::SET_COOKIE, crate::two_step::ticket_cookie(&ticket, https));
     }
     match keep_flow_cookie {
         Some(binding) => cookies.append(header::SET_COOKIE, flow_cookie(binding, https)),

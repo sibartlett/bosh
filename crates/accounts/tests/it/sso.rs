@@ -18,12 +18,12 @@ use accounts::{Accounts, AccountsError, Clash, Device, Forbid, InvitationLimits,
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
+pub(crate) const PASSWORD: &str = "correct horse battery";
 
 /// A provider that signs in whoever the test says, as `oidc`.
 #[derive(Default)]
-struct Fake {
-    next: Mutex<Option<Result<VerifiedIdentity, KindError>>>,
+pub(crate) struct Fake {
+    pub(crate) next: Mutex<Option<Result<VerifiedIdentity, KindError>>>,
     asked: Mutex<Vec<Ask>>,
 }
 
@@ -81,14 +81,14 @@ impl Kind for Fake {
     }
 }
 
-struct Setup {
+pub(crate) struct Setup {
     _dir: tempfile::TempDir,
-    accounts: Accounts,
-    db: db::Db,
-    clock: Arc<ManualClock>,
-    fake: Arc<Fake>,
-    owner: SessionViewer,
-    provider: Uuid,
+    pub(crate) accounts: Accounts,
+    pub(crate) db: db::Db,
+    pub(crate) clock: Arc<ManualClock>,
+    pub(crate) fake: Arc<Fake>,
+    pub(crate) owner: SessionViewer,
+    pub(crate) provider: Uuid,
 }
 
 /// The browser's flow cookie, as an HTTPS address sets it.
@@ -96,11 +96,11 @@ fn secure(binding: &str) -> Binding<'_> {
     Binding { secure: Some(binding), plain: None }
 }
 
-fn device() -> Device {
+pub(crate) fn device() -> Device {
     Device { user_agent: "Firefox".into(), address: Some("192.168.1.2".parse::<IpAddr>().unwrap()) }
 }
 
-fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedIdentity {
+pub(crate) fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedIdentity {
     VerifiedIdentity {
         subject: subject.into(),
         name: Some(name.into()),
@@ -111,7 +111,7 @@ fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedIdentity {
     }
 }
 
-async fn setup() -> Setup {
+pub(crate) async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -143,7 +143,7 @@ async fn setup() -> Setup {
 
 impl Setup {
     /// Writes to the database as the server never would.
-    async fn tamper(&self, sql: &'static str) {
+    pub(crate) async fn tamper(&self, sql: &'static str) {
         let mut tx = self.db.write().await.unwrap();
         sqlx::query(sql).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
@@ -159,7 +159,7 @@ impl Setup {
 
     /// Starts `start` and finishes it in the same browser, the provider
     /// answering `answer`; `session` is the browser's session, if any.
-    async fn through(
+    pub(crate) async fn through(
         &self,
         start: Start<'_>,
         answer: Result<VerifiedIdentity, KindError>,
@@ -174,7 +174,7 @@ impl Setup {
         (answered.finished, started.binding)
     }
 
-    async fn sign_in(&self, who: VerifiedIdentity) -> Finished {
+    pub(crate) async fn sign_in(&self, who: VerifiedIdentity) -> Finished {
         self.through(Start::SignIn { device: &device() }, Ok(who), None).await.0
     }
 
@@ -206,7 +206,7 @@ impl Setup {
         self.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
     }
 
-    async fn invite(&self) -> String {
+    pub(crate) async fn invite(&self) -> String {
         let new = NewInvitation {
             note: String::new(),
             role: Role::Member,
@@ -226,7 +226,7 @@ fn refused(finished: &Finished) -> Refusal {
     }
 }
 
-fn token(finished: &Finished) -> String {
+pub(crate) fn token(finished: &Finished) -> String {
     let Finished::SignedIn { signed_in, .. } = finished else { panic!("not signed in: {finished:?}") };
     signed_in.token.expose().to_owned()
 }
@@ -432,7 +432,7 @@ async fn a_group_grants_administration_for_four_hours_confirmed_only_through_the
     assert_eq!(signed_in.me.role, Role::Administrator);
     let viewer = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
     assert!(viewer.granted && !viewer.confirmed);
-    let err = s.accounts.confirm(&viewer, PASSWORD, &device()).await.unwrap_err();
+    let err = s.accounts.confirm(&viewer, PASSWORD, None, &device(), false).await.unwrap_err();
     assert!(matches!(err, AccountsError::Forbidden(Forbid::ConfirmThroughProvider)));
 }
 
@@ -560,7 +560,7 @@ async fn a_passwordless_account_sets_a_password_after_the_provider_confirms_it()
     fresh.auth_time = Some(1_795_000_000_000);
     let eve = s.viewer(&s.sign_in(fresh).await).await;
     assert!(eve.confirmed);
-    s.accounts.change_password(&eve, "", "a new long password", false, &device()).await.unwrap();
+    s.accounts.change_password(&eve, "", None, "a new long password", false, &device()).await.unwrap();
     assert!(s.accounts.own_sign_in(&eve).await.unwrap().password);
 }
 
@@ -590,7 +590,7 @@ async fn a_passwordless_account_cant_be_given_ownership() {
     s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
     let fin = s.viewer(&s.sign_in(identity("sub-11", "fin", &[])).await).await;
     s.accounts.set_role(&s.owner, fin.profile, Role::Administrator).await.unwrap();
-    let err = s.accounts.hand_over(&s.owner, fin.profile, PASSWORD, &device()).await.unwrap_err();
+    let err = s.accounts.hand_over(&s.owner, fin.profile, PASSWORD, None, &device()).await.unwrap_err();
     assert!(matches!(err, AccountsError::Conflict(Clash::NoPassword)));
 }
 

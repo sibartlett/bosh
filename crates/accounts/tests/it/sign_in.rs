@@ -275,7 +275,7 @@ async fn a_password_an_administrator_set_holds_the_account_until_its_changed() {
         Err(AccountsError::Forbidden(accounts::Forbid::PasswordChangeNeeded))
     ));
     let grandad = s.accounts.session(&token).await.unwrap().unwrap();
-    s.accounts.change_password(&grandad, given, "a new one of my own", true, &device("10.0.0.9")).await.unwrap();
+    s.accounts.change_password(&grandad, given, None, "a new one of my own", true, &device("10.0.0.9")).await.unwrap();
     assert!(!needed(s.accounts.session(&token).await.unwrap()));
     assert!(s.accounts.jellyfin_sign_in("grandad", "a new one of my own", &app, &device("10.0.0.9")).await.is_ok());
 }
@@ -301,7 +301,7 @@ async fn a_token_of_an_account_holding_for_its_password_opens_nothing() {
     let grandad = s.accounts.sign_in("grandad", "cedar-pebble-73-harbor", &device("10.0.0.9")).await.unwrap();
     let grandad = s.accounts.session(grandad.token.expose()).await.unwrap().unwrap();
     s.accounts
-        .change_password(&grandad, "cedar-pebble-73-harbor", "a new one of my own", true, &device("10.0.0.9"))
+        .change_password(&grandad, "cedar-pebble-73-harbor", None, "a new one of my own", true, &device("10.0.0.9"))
         .await
         .unwrap();
     let app = accounts::AppDevice::default();

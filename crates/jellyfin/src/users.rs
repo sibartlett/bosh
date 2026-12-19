@@ -394,7 +394,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
 /// for the account's main profile, through the server's own sign-in
 /// checks; or, with one of the account's app passwords as `Pw`, for the
 /// profile it was made for (accounts.md#apps-and-tools: Home Assistant,
-/// which sends `username` in lower case, as any key here may be). The body must be JSON, as Jellyfin's is: another site's page
+/// which sends `username` in lower case, as any key here may be). The
+/// account's own password is refused, once found right, while password
+/// sign-in is off, and where the account has two-step sign-in (or must set
+/// it up): the message says to use Quick Connect. The body must be JSON, as
+/// Jellyfin's is: another site's page
 /// can't send JSON here without asking first, and its wrong passwords would
 /// count against the account's limits.
 async fn authenticate(
@@ -425,6 +429,17 @@ async fn authenticate(
             | AccountsError::Invalid { .. }
             | AccountsError::Forbidden(Forbid::PasswordChangeNeeded),
         ) => return Err(JfError::Unauthorized),
+        // The password was right, but the account's password doesn't sign
+        // apps in: they use Quick Connect (or an app password).
+        Err(AccountsError::Forbidden(Forbid::PasswordSignInOff)) => {
+            return Err(JfError::UnauthorizedWhy("jellyfin.passwordSignInOff"));
+        }
+        Err(AccountsError::Forbidden(Forbid::UseQuickConnect)) => {
+            return Err(JfError::UnauthorizedWhy("jellyfin.twoStepUseQuickConnect"));
+        }
+        Err(AccountsError::Forbidden(Forbid::TwoStepRequiredUseQuickConnect)) => {
+            return Err(JfError::UnauthorizedWhy("jellyfin.twoStepRequiredUseQuickConnect"));
+        }
         Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
         Err(AccountsError::Hash(_)) => {
             return Err(JfError::Unavailable("jellyfin.busy".into()));
@@ -595,6 +610,9 @@ async fn password_changed(
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(AccountsError::Forbidden(Forbid::MainProfileOnly)) => {
             Err(JfError::ForbiddenWhy("jellyfin.mainProfileOnly"))
+        }
+        Err(AccountsError::Forbidden(Forbid::SecondStepInWebClient)) => {
+            Err(JfError::ForbiddenWhy("jellyfin.secondStepInWebClient"))
         }
         Err(AccountsError::WrongPassword | AccountsError::WrongNameOrPassword) => Err(JfError::Forbidden),
         Err(AccountsError::Invalid { why: accounts::Refused::Password(weak), .. }) => {

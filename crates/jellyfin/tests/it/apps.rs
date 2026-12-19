@@ -1115,3 +1115,25 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(left, 0, "signed out on that device");
 }
+
+#[tokio::test]
+async fn an_account_with_two_step_sign_in_is_sent_to_quick_connect() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO two_step (account_id, created) SELECT id, 0 FROM accounts")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let wrong = json!({ "Username": "sam", "Pw": "not it" });
+    let refused = s.send(Method::POST, "/Users/AuthenticateByName", Some(wrong), &[("authorization", APP)]).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert!(bytes(refused).await.is_empty(), "a wrong password says nothing more");
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let refused = s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", APP)]).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "the password alone signs no app in");
+    let said = String::from_utf8(bytes(refused).await).unwrap();
+    assert!(said.contains("Quick Connect"), "{said}");
+    let tokens: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(tokens, 0);
+}
