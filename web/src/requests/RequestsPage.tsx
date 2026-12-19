@@ -99,7 +99,7 @@ export function DiscoverGone() {
  * draws: asked for once `options` says the profile may request them.
  */
 function useShownRows(options: RequestOptions | undefined) {
-  const rows = useQuery({ ...rowsQuery, enabled: !!options?.may && !!options.not_here });
+  const rows = useQuery({ ...rowsQuery, enabled: !!options?.may && options.not_here === "on" });
   return { rows, shown: rows.data?.rows.filter((row) => KNOWN_ROWS.has(row.kind)) ?? [] };
 }
 
@@ -169,7 +169,7 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
     );
   }
   if (yours.length === 0 && shown.length === 0) {
-    const noTmdb = admin && options.not_here && !(rows.data?.tmdb ?? true);
+    const noTmdb = admin && options.not_here === "no_tmdb";
     if (anyToList && !noTmdb) {
       // Requests followed, watched or another's, and nothing to request: only the way to them.
       return (
@@ -183,7 +183,7 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
     // Titles to find through Search, or (for an administrator, without TMDB) where to connect it.
     let line: string | null = placesFor(options, "show").length > 0 ? t("empty.lineSeasons") : null;
     let action = null;
-    if (options.not_here && (rows.data?.tmdb ?? true)) {
+    if (options.not_here === "on") {
       line = t("empty.line");
       action = (
         <Link className="empty-link" to="/search">

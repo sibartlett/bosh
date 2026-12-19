@@ -439,14 +439,19 @@ async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     let library = parent_library(&q)?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let mut listed = Vec::new();
-    for coming in catalog.coming_soon(access, caller.token.profile).await? {
-        if !in_library(catalog, access, library, coming.show).await? {
-            continue;
+    let mut coming = Vec::new();
+    for episode in catalog.coming_soon(access, caller.token.profile).await? {
+        if in_library(catalog, access, library, episode.show).await? {
+            coming.push(episode.episode);
         }
-        let Some(tree) = tree(&jellyfin, &caller, coming.show).await? else { continue };
-        listed.extend(tree.episode_listed(coming.episode));
     }
+    // Their rows in one query, not each show's whole tree.
+    let rows = match coming.is_empty() {
+        true => Vec::new(),
+        false => catalog.episodes(access, EpisodesOf::Ids(&coming), false, None).await?,
+    };
+    let mut rows: HashMap<Uuid, Episode> = fold(rows).into_iter().map(|e| (e.row.id, e)).collect();
+    let listed = coming.iter().filter_map(|id| rows.remove(id)).map(|e| episode_listed(&e)).collect();
     page(&jellyfin, &caller, listed, &q).await
 }
 

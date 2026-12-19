@@ -407,13 +407,27 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
 }
 
 /** Skeletons in the shape of a grid of posters. */
-export function GridSkeleton({ count = 12 }: { count?: number }) {
+export function GridSkeleton({
+  count = 12,
+  className,
+  bones,
+}: {
+  count?: number;
+  className?: string;
+  /** Each card's bones under its title's. */
+  bones?: ReactNode;
+}) {
   return (
-    <div className="poster-grid skeleton" data-nav-wait aria-hidden="true">
+    <div
+      className={className ? `poster-grid skeleton ${className}` : "poster-grid skeleton"}
+      data-nav-wait
+      aria-hidden="true"
+    >
       {Array.from({ length: count }, (_, i) => (
         <span key={i} className="entry">
           <Skeleton className="cover" />
           <Skeleton className="line-bone" />
+          {bones}
         </span>
       ))}
     </div>

@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "../api";
 import type { components } from "../schema";
 import { i18n, t } from "../i18n";
+import { refreshRequests } from "../requests/data";
 import { callWithReason, reasonOf } from "./common";
 import tmdbLogo from "./tmdb.svg";
 
@@ -88,6 +89,8 @@ export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => vo
         const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);
         return { ...list, items: [...others, answer.connection] };
       });
+      // What may be requested, and from where, follows TMDB.
+      refreshRequests(client);
       onSaved?.();
     },
   });

@@ -896,3 +896,28 @@ a.rq-line.rq-why span {
   opacity: 0.6;
   cursor: default;
 }
+
+/* A See all still loading (?lists=slow): each card's poster, title, year and
+   Request's pill, as the grid will hold them. */
+.rq-bone-card {
+  display: grid;
+  align-content: start;
+}
+.rq-bone-card .cl-skel.line {
+  margin: 8px 0 0;
+}
+.rq-bone-card .rq-year-bone {
+  width: 36%;
+  height: 12px;
+}
+.rq-bone-card .rq-pill-bone {
+  width: 104px;
+  height: 32px;
+  margin-top: 6px;
+  border-radius: var(--radius-full);
+}
+@media (pointer: coarse) {
+  .rq-bone-card .rq-pill-bone {
+    height: 44px;
+  }
+}

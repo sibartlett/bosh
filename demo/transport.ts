@@ -105,7 +105,7 @@ export function createTransport(
   const state = load(profile);
   let age = ageOfProfile(profile);
   const rebuild = () => {
-    const data = catalog(assets, state, age);
+    const data = catalog(assets, state, age, clock.startedAt);
     return { data, views: mediaViews(data) };
   };
   let { data, views } = rebuild();
@@ -453,14 +453,14 @@ export function createTransport(
         case "/api/v1/requests/options":
           return json({
             may: false,
-            not_here: false,
+            not_here: "off",
             libraries: [],
             requests: false,
           } satisfies Schema["RequestOptions"]);
         case "/api/v1/requests":
           return json({ requests: [] } satisfies Schema["RequestList"]);
         case "/api/v1/requests/rows":
-          return json({ rows: [], tmdb: true } satisfies Schema["RequestsRows"]);
+          return json({ rows: [] } satisfies Schema["RequestsRows"]);
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
           const resume = (id?: string) =>

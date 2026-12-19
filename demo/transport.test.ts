@@ -362,7 +362,9 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
     [1, "llama-drama"],
     [2, "gran-dillama"],
     [3, "llamigos"],
+    [4, "caminandes-episode-4"],
   ]);
+  expect(season.episodes[3]).toMatchObject({ state: "to_air", available: false, copies: 0 });
 
   const play = await fetch(url("/play"), { method: "POST", body: JSON.stringify({ work: "tears-of-steel" }) });
   expect(play.status).toBe(200);
@@ -820,7 +822,23 @@ test("Home's Because you watched follows the latest film watched, and the demo h
   expect(row?.title).toBe("Because you watched Sintel");
   // Not what the carousel features, nor what's watched.
   expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
-  expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
+  expect(await get("/requests/options")).toMatchObject({ may: false, not_here: "off", requests: false });
   expect((await get("/requests/rows")).rows).toEqual([]);
   expect((await fetch(url("/requests/rows/trending"))).status).toBe(404);
+});
+
+test("Home's Coming soon has the show's next episode while the profile follows it", async () => {
+  const clock = createDemoClock(new Date(2026, 11, 19, 12));
+  const fetch = transport(clock);
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const coming = async () =>
+    ((await get("/home")).rows as components["schemas"]["HomeRow"][]).find(({ kind }) => kind === "coming_soon");
+  // An episode watched: the show is followed, and its next airs five days on.
+  const row = await coming();
+  expect(row?.episodes).toMatchObject([
+    { id: "caminandes-episode-4", show: { id: "caminandes" }, season: 1, number: 4, airs: "2026-12-24" },
+  ]);
+  // Its season lists it, yet to air.
+  const season = await get("/shows/caminandes/seasons/1");
+  expect(season.episodes.at(-1)).toMatchObject({ id: "caminandes-episode-4", date: "2026-12-24", state: "to_air" });
 });

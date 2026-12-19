@@ -617,8 +617,6 @@ fn missing(at: &[usize], none: bool) -> RuleProblem {
     RuleProblem::at(at, "values", Text::new(if none { "catalog.rules.valueMissing" } else { "catalog.rules.values" }))
 }
 
-const DAY_MS: i64 = 86_400_000;
-
 /// How far back "in the last `n` `unit`" reaches, in days.
 fn days_back(n: i64, unit: &str) -> i64 {
     match unit {
@@ -1296,7 +1294,10 @@ impl Evaluation<'_> {
                 numbers.into_iter().filter(|(_, v)| v.is_some_and(keep)).map(|(id, _)| id).collect()
             }
             Values::Date | Values::Moment => {
-                let today = catalog.context.now_ms().div_euclid(DAY_MS);
+                // Days in the server's time zone, as Coming soon counts
+                // them: "today" turns at its midnight.
+                let zone = catalog.context.zone();
+                let today = zone.day_at(catalog.context.now_ms());
                 // As day numbers, inclusive.
                 let (from, to) = match condition.op.as_str() {
                     "before" => (None, strings.first().and_then(|d| context::time::day_number(d)).map(|d| d - 1)),
@@ -1326,8 +1327,10 @@ impl Evaluation<'_> {
                         .map(|(id, _)| id)
                         .collect()
                 } else {
-                    let from = from.map(|d| d * DAY_MS);
-                    let to = to.map(|d| (d + 1) * DAY_MS - 1);
+                    // From the first moment of `from` to the last of `to`,
+                    // there.
+                    let from = from.map(|d| zone.at(context::time::date_of(d), 0));
+                    let to = to.map(|d| zone.at(context::time::date_of(d + 1), 0) - 1);
                     self.numbers(spec.name)
                         .await?
                         .into_iter()

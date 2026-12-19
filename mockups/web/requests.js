@@ -1399,7 +1399,7 @@
     view.className = "library rq-requests btn-set";
     const head = `<a class="back" href="#requests">← Requests</a><div class="library-head"><div class="library-name"><h1>${esc(name)}</h1></div></div>`;
     if (lists === "slow") {
-      view.innerHTML = `<a class="back" href="#requests">← Requests</a><div class="library-head" aria-hidden="true"><span class="cl-skel line w30 tall"></span></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
+      view.innerHTML = `<a class="back" href="#requests">← Requests</a><div class="library-head" aria-hidden="true"><span class="cl-skel line w30 tall"></span></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="rq-bone-card"><span class="cl-skel poster"></span><span class="cl-skel line w80"></span><span class="cl-skel line rq-year-bone"></span><span class="cl-skel rq-pill-bone"></span></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
       return;
     }
     const [, , refs, part] = listed().find(([k]) => k === kind) || [];

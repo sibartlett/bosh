@@ -6,7 +6,7 @@
 // then Request or its state, My List and Remove request. Once requested
 // its work is here, placed in its library: the page goes on to the work's.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "../api";
@@ -60,27 +60,9 @@ export function NotHereCardView({
   searchFrom?: string;
 }) {
   const { t } = useTranslation("requests");
-  // Asked for from this card: its state, until the list it's in is asked for again.
-  const [made, setMade] = useState<RequestView | null>(null);
-  const me = useMe();
-  const now = useRequestNow(made, me);
-  // Asked for before this list was drawn (drawn again from its cache, on
-  // Back): its state, not Request.
-  const before = useShownRequests(me).find(
-    (r) => r.kind === card.kind && r.state !== "available" && r.tmdb === card.tmdb,
-  );
-  const asked = now ?? before ?? null;
   // Request pressed: once it gives way to the request's state, the poster
   // takes the focus it had (or lost while busy), so a remote stays here.
-  const box = useRef<HTMLDivElement>(null);
-  const pressed = useRef(false);
-  useLayoutEffect(() => {
-    if (!made || !pressed.current) return;
-    pressed.current = false;
-    const at = document.activeElement;
-    if (at && at !== document.body && !box.current?.contains(at)) return;
-    box.current?.querySelector<HTMLElement>(".entry")?.focus();
-  }, [made]);
+  const { asked, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
   const year = card.year ?? null;
   const said = {
     title: card.title,
@@ -101,13 +83,7 @@ export function NotHereCardView({
   const to = asked ? `/works/${asked.work}` : notHerePath(card);
   const caption = [year, part ?? (asked || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
   return (
-    <div
-      className="rq-card"
-      ref={box}
-      onClickCapture={(e) => {
-        if ((e.target as Element).closest(".rq-control")) pressed.current = true;
-      }}
-    >
+    <div className="rq-card" ref={box} onClickCapture={onClickCapture}>
       <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
         <span className="cover">
           <NotHerePoster card={card} />
@@ -125,7 +101,7 @@ export function NotHereCardView({
           subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}
           size="card"
           show={card.kind === "show" ? { seasons: [] } : undefined}
-          onRequested={setMade}
+          {...ask}
         />
       )}
     </div>
@@ -263,10 +239,53 @@ function BackLink() {
  * known by the film's TMDB id.
  */
 export function MissingFilmRequest({ tmdb, title }: { tmdb: string; title: string }) {
+  // Request gives way to the state line, which takes its focus (or the
+  // focus lost while it was busy), so it isn't left on the page.
+  const { asked, made, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
+  return (
+    <div ref={box} className="contents" onClickCapture={onClickCapture}>
+      {asked ? (
+        <RequestLine request={asked} focusable={!!made} />
+      ) : (
+        <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" {...ask} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A title's request, where Request is pressed for it: asked for here, as
+ * the list now has it (until the list it's in is asked for again), or
+ * before this was drawn (drawn again from its cache, on Back). Once
+ * Request, pressed, gives way to the state, `focus` in `box` takes the
+ * focus it had (or lost while busy); what takes it says the state, so the
+ * request isn't announced as well.
+ */
+function useAskedHere(kind: string, tmdb: string, focus: string) {
   const me = useMe();
   const [made, setMade] = useState<RequestView | null>(null);
-  const shown = useShownRequests(me).find((r) => r.kind === "movie" && r.state !== "available" && r.tmdb === tmdb);
-  const request = made ?? shown;
-  if (request) return <RequestLine request={request} />;
-  return <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" onRequested={setMade} />;
+  const now = useRequestNow(made, me);
+  const before = useShownRequests(me).find((r) => r.kind === kind && r.state !== "available" && r.tmdb === tmdb);
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!made || !pressed.current) return;
+    pressed.current = false;
+    if (focusWithin(box.current)) box.current?.querySelector<HTMLElement>(focus)?.focus();
+  }, [made, focus]);
+  return {
+    asked: now ?? before ?? null,
+    made,
+    box,
+    onClickCapture: (e: MouseEvent) => {
+      if ((e.target as Element).closest(".rq-control")) pressed.current = true;
+    },
+    ask: { onRequested: setMade, saysItself: () => pressed.current && focusWithin(box.current) },
+  };
+}
+
+/** Whether the focus is in `box`, or was lost from it (to the page): where a press there may move it. */
+function focusWithin(box: HTMLElement | null): boolean {
+  const at = document.activeElement;
+  return !at || at === document.body || !!box?.contains(at);
 }

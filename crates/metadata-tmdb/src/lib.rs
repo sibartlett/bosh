@@ -33,9 +33,10 @@ use integrations::{
     OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use metadata_api::{
-    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, DiscoverList, DiscoverPage, LIST_AT_MOST, LONG_TEXT_AT_MOST,
-    MetadataProvider, Movie, MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle,
-    Picture, ProviderError, RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, bounded,
+    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
+    MovieCandidate, MovieSearch, PERSON_TITLES_AT_MOST, PICTURES_AT_MOST, Person, PersonTitle, Picture, ProviderError,
+    RELATED_AT_MOST, Related, SEASONS_AT_MOST, Season, Show, TEXT_AT_MOST, TitleFound, TitleList, TitleListPage,
+    bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -649,19 +650,19 @@ impl MetadataProvider for Client {
         })
     }
 
-    fn discover_list<'a>(
+    fn title_list<'a>(
         &'a self,
-        list: DiscoverList,
+        list: TitleList,
         page: u32,
         language: &'a str,
         region: Option<&'a str>,
-    ) -> BoxFuture<'a, metadata_api::Result<DiscoverPage>> {
+    ) -> BoxFuture<'a, metadata_api::Result<TitleListPage>> {
         Box::pin(async move {
             let (path, kind): (&[&str], _) = match list {
-                DiscoverList::Trending => (&["trending", "all", "week"], None),
-                DiscoverList::PopularMovies => (&["discover", "movie"], Some("movie")),
-                DiscoverList::PopularShows => (&["discover", "tv"], Some("show")),
-                DiscoverList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
+                TitleList::Trending => (&["trending", "all", "week"], None),
+                TitleList::PopularMovies => (&["discover", "movie"], Some("movie")),
+                TitleList::PopularShows => (&["discover", "tv"], Some("show")),
+                TitleList::UpcomingMovies => (&["movie", "upcoming"], Some("movie")),
             };
             let mut asked = vec![("language", language)];
             // TMDB's popular lists are the world's, whatever the region: the
@@ -669,7 +670,7 @@ impl MetadataProvider for Client {
             // subtag, `en` of `en-US`, as TMDB names it) are found instead.
             let original = Some(tmdb_language(primary_language(language)))
                 .filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()));
-            if matches!(list, DiscoverList::PopularMovies | DiscoverList::PopularShows) {
+            if matches!(list, TitleList::PopularMovies | TitleList::PopularShows) {
                 asked.extend([("sort_by", "popularity.desc"), ("include_adult", "false")]);
                 if let Some(original) = original {
                     asked.push(("with_original_language", original));
@@ -677,7 +678,7 @@ impl MetadataProvider for Client {
             }
             // Popular shows are drama, comedy and the like: talk, news,
             // soap and reality TV, which top TMDB's list every day, are left out.
-            if matches!(list, DiscoverList::PopularShows) {
+            if matches!(list, TitleList::PopularShows) {
                 asked.push(("without_genres", POPULAR_SHOWS_WITHOUT));
             }
             // Only a country's two letters go: anything else asks for anywhere.
@@ -693,7 +694,7 @@ impl MetadataProvider for Client {
             let found: Option<ListPage> = self.get_json(path, &asked).await?;
             let more = found.as_ref().is_some_and(|found| page < found.total_pages);
             // People trend too: only movies and shows are kept.
-            Ok(DiscoverPage { titles: titles_listed(found, kind), more })
+            Ok(TitleListPage { titles: titles_listed(found, kind), more })
         })
     }
 

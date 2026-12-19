@@ -559,7 +559,12 @@ the administrator turns it off.
   poster replaced, a composed cover forgotten) leaves the blob store
   only if nothing else names the same bytes. One stored again in the
   last 10 minutes stays though nothing names it yet: what stored it is
-  about to, and removing it would leave that picture gone.
+  about to, and removing it would leave that picture gone. The file's
+  modified time records when it was stored (stored again, once 5
+  minutes have passed, so it isn't written to each time), so a restart
+  keeps this: by that time, one modified in the last 15 minutes stays,
+  as does one modified less than a day ahead of now (the clock set back
+  since).
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.
@@ -1029,7 +1034,8 @@ listed, so its works follow the library:
   (actor, director, writer, producer), content rating, ratings (critics',
   audience's, the person's own), duration, resolution, HDR, edition, audio
   and subtitle languages; with is, is not, contains, before, after,
-  between.
+  between. Days are the server's time zone's, as Coming soon counts them:
+  "today" and a date's day begin at its midnight.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a
@@ -1537,7 +1543,8 @@ RQ9, built in RQ10
   kept, as the rows are: it never waits on TMDB, and nothing of a
   profile's goes out (decided in RQ12 rather than paging TMDB on each
   visit). With no rows (TMDB's lists not
-  fetched yet on a new server, no TMDB connection, or every title
+  fetched yet on a new server, no TMDB connection (the lists kept from
+  before it went aren't shown), or every title
   requested or here), the page is the profile's requests alone, or,
   with none, its empty state.
 - **What goes out**: TMDB's three lists (trending this week, the most

@@ -15,7 +15,7 @@ use std::time::Duration;
 use catalog::{Catalog, CatalogError, Fetched, NewTitle, REQUESTS_LIST_AT_MOST, REQUESTS_ROW_AT_MOST, TmdbLists};
 use integrations::{Connections, OutsideClient};
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
-use metadata_api::{DiscoverList, MetadataProvider};
+use metadata_api::{MetadataProvider, TitleList};
 
 use crate::Blobs;
 use crate::not_here::new_title;
@@ -157,10 +157,10 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
     let language = crate::provider_language(&defaults.language, &defaults.country);
     let ask = |list| asked(provider.as_ref(), list, &language, &defaults.country);
     let lists = tokio::try_join!(
-        ask(DiscoverList::Trending),
-        ask(DiscoverList::PopularMovies),
-        ask(DiscoverList::PopularShows),
-        ask(DiscoverList::UpcomingMovies)
+        ask(TitleList::Trending),
+        ask(TitleList::PopularMovies),
+        ask(TitleList::PopularShows),
+        ask(TitleList::UpcomingMovies)
     );
     match lists {
         Ok((trending, movies, shows, upcoming)) => {
@@ -178,14 +178,14 @@ async fn fetch(catalog: &Catalog, connections: &Connections) -> Result<Fetched, 
 /// the list, so yesterday's is kept whole rather than a part of today's.
 async fn asked(
     provider: &dyn MetadataProvider,
-    list: DiscoverList,
+    list: TitleList,
     language: &str,
     country: &str,
 ) -> Result<Vec<NewTitle>, String> {
     let mut titles = Vec::new();
     for page in 1..=LIST_PAGES {
         let found =
-            match tokio::time::timeout(LIST_WAITS_AT_MOST, provider.discover_list(list, page, language, Some(country)))
+            match tokio::time::timeout(LIST_WAITS_AT_MOST, provider.title_list(list, page, language, Some(country)))
                 .await
             {
                 Ok(Ok(found)) => found,

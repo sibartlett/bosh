@@ -534,6 +534,27 @@
 .rq-list > li {
   display: grid;
 }
+/* See all's grid loading: each card's title, year and Request as bones, the
+   Request's pill as tall as the button it stands for. */
+.rq-list-bones .line-bone {
+  margin-top: 8px;
+}
+.rq-list-bones .rq-year-bone {
+  width: 36%;
+  height: 12px;
+  margin-top: 8px;
+}
+.rq-list-bones .rq-pill-bone {
+  width: 104px;
+  height: 32px;
+  margin-top: 6px;
+  border-radius: var(--radius-full);
+}
+@media (pointer: coarse) {
+  .rq-list-bones .rq-pill-bone {
+    height: 44px;
+  }
+}
 /* A card's state line as tall as Play (and See all's as Request), so a line
    of states sits level. */
 :is(.rq-yours, .rq-list) .rq-card > .rq-line {

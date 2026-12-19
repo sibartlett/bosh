@@ -1198,7 +1198,7 @@ value when it showed.
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
 - **Search everywhere** (phase 7, once a library takes requests through a
-  Radarr or Sonarr connection, for a profile that sees titles that aren't here and may request): an
+  Radarr or Sonarr connection, for a profile that sees titles that aren't here and may request, while TMDB is connected): an
   action below the results looks beyond the libraries, and leads the page
   when nothing here matches. Only then does the query go to TMDB; titles
   that aren't here follow the libraries' results under Not here, each with

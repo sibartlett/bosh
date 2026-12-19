@@ -5,6 +5,7 @@
 // (shell/events.tsx), which asks again for them (but Search everywhere's
 // and Requests' rows, which keep a card requested from them in place).
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useOutletContext } from "react-router";
 import { api, call, isAdmin, type Me } from "../api";
 import { andList, ago, longDate, percent } from "../format";
@@ -211,7 +212,12 @@ export function useOpenRequest(work: string, me: Me | undefined): RequestView | 
   }).data;
 }
 
-/** `made`, as the list now has it (on its way, ready or not): a card made it, so it follows it. */
+/**
+ * `made`, as the list now has it (on its way, ready or not): a card made
+ * it, so it follows it. Until the list has it, as made; once it had it and
+ * hasn't any more (removed elsewhere), none, so the card offers Request
+ * again.
+ */
 export function useRequestNow(made: RequestView | null, me: Me | undefined): RequestView | null {
   const options = useRequestOptions();
   const id = made?.id;
@@ -220,7 +226,12 @@ export function useRequestNow(made: RequestView | null, me: Me | undefined): Req
     enabled: !!id && !!me && requestsListed(options),
     select: (data) => data.requests.find((r) => r.id === id),
   }).data;
-  return made && (now ?? made);
+  // The request the list was last seen to hold.
+  const [listed, setListed] = useState<string | undefined>(undefined);
+  if (now && listed !== now.id) setListed(now.id);
+  if (!made) return null;
+  if (now) return now;
+  return listed === made.id ? null : made;
 }
 
 /** Whether `profile` asked for `r`: made it, or shares what it wants. */

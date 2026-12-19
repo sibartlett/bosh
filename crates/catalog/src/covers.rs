@@ -676,7 +676,7 @@ pub(crate) async fn blob_kept(
 }
 
 /// A day, in milliseconds: how stale a cover's seen may be.
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How long a cover no listing names is kept.
 const FORGET_AFTER_MS: i64 = 30 * DAY_MS;
 

@@ -157,8 +157,16 @@ pub enum Served {
 /// How long a blob just stored is kept from removal: what stored it
 /// names it in the catalog within moments, so one found named by nothing
 /// in the meantime (an old poster with the same bytes as a new one, say)
-/// is being taken up again, not let go.
+/// is being taken up again, not let go. Remembered in memory, and in the
+/// file's modified time, so a restart keeps it.
 pub const STORED_KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// How long after a blob's modified time one stored again marks it anew:
+/// not each time, so one stored often isn't written to each time.
+const MARKED_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// How far ahead of now a blob's modified time still counts as lately.
+const AHEAD_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How many blobs are remembered as just stored before those stored longer
 /// ago than [`STORED_KEPT`] are forgotten.
@@ -204,6 +212,11 @@ impl Stored {
         self.at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Now, as the file's modified time records a blob stored.
+    fn wall(&self) -> std::time::SystemTime {
+        self.context.clock().now()
+    }
+
     /// `hash` is stored now.
     fn stored(&self, hash: &str) {
         let now = self.context.clock().elapsed();
@@ -225,8 +238,12 @@ impl Stored {
     /// Removes the file at `path`, blob `hash`, unless it was stored within
     /// the last [`STORED_KEPT`]: checked and removed at once, so one stored
     /// meanwhile (which says so before it looks for the file) is either
-    /// left or written again.
+    /// left or written again. Before a restart, its modified time says so.
     fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<()> {
+        // Looked at before the lock: a store from now on says so first.
+        if self.modified_lately(path) {
+            return Ok(());
+        }
         let now = self.context.clock().elapsed();
         let kept = self.lock();
         if kept.at.get(hash).is_some_and(|at| now.saturating_sub(*at) < STORED_KEPT) {
@@ -235,6 +252,23 @@ impl Stored {
         match std::fs::remove_file(path) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
+        }
+    }
+
+    /// Whether the file at `path` was modified lately: within the last
+    /// [`STORED_KEPT`], and [`MARKED_AFTER`] more, as a blob stored again
+    /// is marked only that long after.
+    fn modified_lately(&self, path: &Path) -> bool {
+        std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|at| self.within(at, STORED_KEPT + MARKED_AFTER))
+    }
+
+    /// Whether `at` is within `kept` of now, or ahead of it by less than a
+    /// day (a clock set back since): one further ahead was a clock wrong
+    /// then, and doesn't keep a blob for good.
+    fn within(&self, at: std::time::SystemTime, kept: Duration) -> bool {
+        match self.wall().duration_since(at) {
+            Ok(ago) => ago < kept,
+            Err(ahead) => ahead.duration() < AHEAD_AT_MOST,
         }
     }
 }
@@ -476,29 +510,41 @@ fn put(root: &Path, bytes: &[u8], stored: &Stored) -> io::Result<String> {
     // and one before has taken it, so it's written again.
     stored.stored(&hash);
     // One already there is kept only if it's whole: a copy cut short is
-    // written again.
-    if holds(&path, bytes) {
+    // written again. Kept, its modified time says it was stored now, for a
+    // removal after a restart, once it's been [`MARKED_AFTER`].
+    if let Some(there) = holds(&path, bytes) {
+        if !there.modified().is_ok_and(|at| stored.within(at, MARKED_AFTER))
+            && let Err(err) =
+                std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(stored.wall()))
+        {
+            tracing::debug!(hash, "a blob stored again can't be marked so: {err}");
+        }
         return Ok(hash);
     }
     let folder = path.parent().ok_or_else(|| io::Error::other("a blob's path has no folder"))?;
     std::fs::create_dir_all(folder)?;
     let mut file = tempfile::Builder::new().prefix(".new-").tempfile_in(folder)?;
     file.write_all(bytes)?;
+    // Where a modified time can't be set, its own (now, but by the
+    // system's clock) does.
+    if let Err(err) = file.as_file().set_modified(stored.wall()) {
+        tracing::debug!(hash, "a new blob's modified time can't be set: {err}");
+    }
     file.as_file().sync_all()?;
     match file.persist(&path) {
         Ok(_) => Ok(hash),
         // Windows won't rename over a file that's open: another writer of
         // the same picture got there first, or a reader has it. Whole, it's
         // the blob.
-        Err(_) if holds(&path, bytes) => Ok(hash),
+        Err(_) if holds(&path, bytes).is_some() => Ok(hash),
         Err(err) => Err(err.error),
     }
 }
 
-/// Whether the file at `path` is `bytes`, whole.
-fn holds(path: &Path, bytes: &[u8]) -> bool {
-    let same_size = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
-    same_size && std::fs::read(path).is_ok_and(|there| there == bytes)
+/// The file at `path`'s metadata, if it's `bytes`, whole.
+fn holds(path: &Path, bytes: &[u8]) -> Option<std::fs::Metadata> {
+    let there = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() == bytes.len() as u64)?;
+    std::fs::read(path).is_ok_and(|read| read == bytes).then_some(there)
 }
 
 #[cfg(test)]
@@ -529,10 +575,53 @@ mod tests {
         blobs.clone().remove(&hash).await.unwrap();
         assert!(path.is_file(), "stored moments ago, so about to be named");
         // Long after, nothing named it: it goes.
-        clock.advance(STORED_KEPT);
+        clock.advance(STORED_KEPT + MARKED_AFTER);
         blobs.remove(&hash).await.unwrap();
         assert!(!path.exists());
         blobs.remove(&hash).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_blob_stored_lately_isnt_removed_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_800_000_000));
+        let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
+        let blobs = Blobs::new(dir.path().join("blobs")).with_context(context.clone());
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        let path = dir.path().join("blobs/ba").join(&hash);
+        // Stored again long after it was first, then the server restarts.
+        clock.advance(STORED_KEPT * 3);
+        blobs.put(b"abc".to_vec()).await.unwrap();
+        clock.advance(STORED_KEPT / 2);
+        let restarted = Blobs::new(dir.path().join("blobs")).with_context(context);
+        restarted.remove(&hash).await.unwrap();
+        assert!(path.is_file(), "stored moments before the restart, so about to be named");
+        clock.advance(STORED_KEPT / 2 + MARKED_AFTER);
+        restarted.remove(&hash).await.unwrap();
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn a_blob_modified_ahead_of_now_is_kept_for_a_day_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_800_000_000));
+        let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
+        let blobs = Blobs::new(dir.path().join("blobs")).with_context(context.clone());
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        let path = dir.path().join("blobs/ba").join(&hash);
+        let ahead = |by: Duration| {
+            let at = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000) + by;
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        };
+        // Stored by a clock set back since: a restart keeps it.
+        ahead(Duration::from_secs(60 * 60));
+        let restarted = || Blobs::new(dir.path().join("blobs")).with_context(context.clone());
+        restarted().remove(&hash).await.unwrap();
+        assert!(path.is_file(), "an hour ahead: lately");
+        // A clock wrong by more than a day: it can go.
+        ahead(AHEAD_AT_MOST * 2);
+        restarted().remove(&hash).await.unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

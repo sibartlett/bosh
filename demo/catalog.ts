@@ -83,7 +83,17 @@ function once<T>(items: T[]): T[] {
   return [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
 }
 
-export function catalog(assets: Assets, state: State, age: number | null = null) {
+/** The day a time falls on, where the demo runs: `YYYY-MM-DD`. */
+function localDate(at: number): string {
+  const date = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** How many days after the demo starts its show's next episode airs, for Home's Coming soon. */
+const COMING_IN_DAYS = 5;
+
+export function catalog(assets: Assets, state: State, age: number | null = null, startedAt = 0) {
   const movieIds = visibleMovies(age);
   const showVisible = seesShow(age);
   const movieLibrary = { ...movies, works: movieIds.length };
@@ -236,6 +246,14 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
   // The show's Play button and its single Continue Watching card agree.
   const nextEpisode = () => episodes.find((film) => resume(film.id)) ?? episodes.find((film) => !seen(film.id));
 
+  // The show's next episode, yet to air: listed in its season, and on Home's Coming soon.
+  const coming = {
+    id: `${showId}-episode-${episodes.length + 1}`,
+    number: episodes.length + 1,
+    title: `Episode ${episodes.length + 1}`,
+    airs: localDate(startedAt + COMING_IN_DAYS * 86_400_000),
+  };
+
   function show(): Schema["ShowDetail"] {
     const next = nextEpisode() ?? episodes[0]!;
     const watched = watchedEpisodes();
@@ -243,7 +261,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       ...detail(showId)!,
       episode_order: "aired",
       episode_orders: ["aired"],
-      status: "ended",
+      status: "continuing",
       episodes: episodes.length,
       watched_episodes: watched,
       // Its episodes' copies, each different picture and sound once, as the server sums them up.
@@ -257,7 +275,8 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
           id: seasonId,
           number: 1,
           title: "Season 1",
-          episodes: episodes.length,
+          // Its next, yet to air, too.
+          episodes: episodes.length + 1,
           aired: episodes.length,
           copied: episodes.length,
           available: episodes.length,
@@ -286,27 +305,52 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       title: "Season 1",
       number: 1,
       poster: posters.get(showId),
-      episodes: episodes.map((film) => ({
-        id: film.id,
-        number: film.episode!.number,
-        title: film.title,
-        summary: film.summary,
-        date: film.metadata.date,
-        runtime_ms: film.duration,
-        copies: 1,
-        available: true,
-        state: "here",
-        watched: seen(film.id),
-        resume: resume(film.id),
-        still: film.picture,
-      })),
+      episodes: [
+        ...episodes.map((film) => ({
+          id: film.id,
+          number: film.episode!.number,
+          title: film.title,
+          summary: film.summary,
+          date: film.metadata.date,
+          runtime_ms: film.duration,
+          copies: 1,
+          available: true,
+          state: "here" as const,
+          watched: seen(film.id),
+          resume: resume(film.id),
+          still: film.picture,
+        })),
+        // Its next, yet to air.
+        {
+          id: coming.id,
+          number: coming.number,
+          title: coming.title,
+          date: coming.airs,
+          copies: 0,
+          available: false,
+          state: "to_air" as const,
+          watched: false,
+          resume: null,
+        },
+      ],
     };
   }
 
   /**
+   * Coming soon: the show's next episode, while the profile follows it (in
+   * My List, or an episode of it watched or begun), as the server's does.
+   */
+  function comingSoon(): Schema["HomeRow"][] {
+    const follows =
+      showVisible && (state.list.includes(showId) || episodes.some((film) => seen(film.id) || !!resume(film.id)));
+    if (!follows) return [];
+    const episode = { id: coming.id, show: card(showId), title: coming.title, season: 1, number: coming.number };
+    return [{ kind: "coming_soon", title: "Coming soon", items: [], episodes: [{ ...episode, airs: coming.airs }] }];
+  }
+
+  /**
    * Because you watched: the film last watched to the end that has
-   * recommendations, and those of them not watched, begun or featured. The
-   * demo's only show has every episode out, so it has no Coming soon.
+   * recommendations, and those of them not watched, begun or featured.
    */
   function becauseYouWatched(continuing: string[]): Schema["HomeRow"][] {
     const when = (id: string) => state.watch[id]?.at ?? 0;
@@ -340,6 +384,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       rows: [
         { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },
         ...(!library ? becauseYouWatched(continuing.map((film) => film.id)) : []),
+        ...(!library ? comingSoon() : []),
         ...(!library ? [{ kind: "my_list" as const, title: "My List", items: myList() }] : []),
         ...libraries
           .map(({ id }) => id)

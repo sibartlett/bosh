@@ -11,9 +11,9 @@ import { buttonClass, Icon, Problem } from "../ui";
 import { everywhereQuery, useRequestOptions } from "./data";
 import { NotHereCardView } from "./NotHere";
 
-/** Whether the profile may look beyond the libraries. */
+/** Whether the profile may look beyond the libraries: it's shown titles that aren't here, and TMDB is connected. */
 export function useBeyond(): boolean {
-  return !!useRequestOptions()?.not_here;
+  return useRequestOptions()?.not_here === "on";
 }
 
 /** The address of a search that looks everywhere too. */

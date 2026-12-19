@@ -437,8 +437,9 @@ pub(crate) struct RequestOptions {
     /// sees takes requests.
     may: bool,
     /// Whether it's shown titles that aren't here, to request
-    /// (automation.md#titles-that-arent-here).
-    not_here: bool,
+    /// (automation.md#titles-that-arent-here): Search everywhere, Requests'
+    /// rows. Said once here, TMDB's connection with it, so each agrees.
+    not_here: NotHere,
     /// The libraries it sees that take requests, movies' first; none when
     /// it may not request, but for an administrator.
     libraries: Vec<RequestPlace>,
@@ -447,6 +448,20 @@ pub(crate) struct RequestOptions {
     /// whether anyone has: its Requests page stays while it has them,
     /// whether or not it may make more.
     requests: bool,
+}
+
+/// Whether a profile is shown titles that aren't here.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[schema(as = TitlesNotHere)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NotHere {
+    /// Not shown them: its access isn't the whole server, or it may not
+    /// request.
+    Off,
+    /// It would be, but TMDB, which they come from, isn't connected.
+    NoTmdb,
+    /// Shown them.
+    On,
 }
 
 /// A library that takes requests.
@@ -501,8 +516,16 @@ pub(crate) async fn options(State(state): State<AppState>, headers: HeaderMap) -
         Ok(some) => !some.is_empty(),
         Err(err) => return internal_error!("requests.unreadable", "requests can't be read: {err}"),
     };
-    // As not_here::shown tells it, from what's known.
-    Json(RequestOptions { may, not_here: may && access.is_everything(), libraries, requests }).into_response()
+    // As not_here::shown tells it, from what's known; then whether TMDB is
+    // there to give them.
+    let not_here = if !(may && access.is_everything()) {
+        NotHere::Off
+    } else if crate::not_here::tmdb_connected(&state).await {
+        NotHere::On
+    } else {
+        NotHere::NoTmdb
+    };
+    Json(RequestOptions { may, not_here, libraries, requests }).into_response()
 }
 
 /// The profile's requests, or everyone's for administrators (`all=true`),

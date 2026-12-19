@@ -1983,6 +1983,8 @@ request sees its Request.
     when more than one is.
   - *A box set's missing films* (`#box-set/hunger-games`): the empty
     frames stay; Request (or the state) sits under the title and year.
+    Once requested, the state takes Request's focus (it isn't announced
+    as well), so a keyboard or remote isn't sent back to the page's top.
   - *A person's other work* (`#person/jennifer-lawrence`): a **Not here**
     section after their work in the libraries, as the same grid, with
     Request on each.
@@ -2150,8 +2152,10 @@ request sees its Request.
   list's own order: nothing moved back for leading a row above, and
   Coming to cinemas soonest first. A title requested there keeps its
   card, its Request turned to the state, until the page is opened
-  again. Loading: the back link, a title bone and the grid's poster
-  bones. Nothing left (`?lists=done`, also a list of a kind nothing takes
+  again; its label then says the state, so the request isn't announced
+  as well. Loading: the back link, a title bone and the grid's cards as
+  bones: each poster, its title's and year's lines, and Request's pill
+  at its height, so nothing moves as the list arrives. Nothing left (`?lists=done`, also a list of a kind nothing takes
   requests for, or More like what you requested before any request):
   "Nothing to request", "Nothing on this list can be requested now." and
   **Search**. No

@@ -58,6 +58,7 @@ struct State {
     key: String,
     now: i64,
     down: bool,
+    garbled: bool,
     nameless: bool,
     /// The name its status gives in place of its own.
     named: Option<String>,
@@ -106,6 +107,7 @@ impl FakeServarr {
             key: key.to_owned(),
             now,
             down: false,
+            garbled: false,
             nameless: false,
             named: None,
             unread: false,
@@ -166,6 +168,11 @@ impl FakeServarr {
     /// From now on every call fails, as a service that's down.
     pub fn set_down(&self, down: bool) {
         self.state.lock().unwrap().down = down;
+    }
+
+    /// While set, every call answers something that can't be read.
+    pub fn set_garbled(&self, garbled: bool) {
+        self.state.lock().unwrap().garbled = garbled;
     }
 
     /// From now on its health lists issues of these types (`error`,
@@ -266,6 +273,9 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
     }
     if state.down {
         return (StatusCode::INTERNAL_SERVER_ERROR, "").into_response();
+    }
+    if state.garbled {
+        return (StatusCode::OK, [("content-type", "application/json")], "{not json").into_response();
     }
     let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();

@@ -10,6 +10,7 @@ import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Ske
 import { Link } from "react-router";
 import { andList } from "../format";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
+import { refreshRequests } from "../requests/data";
 import { AreaHead, asError, Section, useSay } from "./common";
 import {
   connectionsQuery,
@@ -99,6 +100,8 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
   };
   const save = useSaveTmdbKey(connection, () => done(t("connections.took")));
   const remove = useMutation({
+    // What may be requested, and from where, follows TMDB.
+    onSettled: () => refreshRequests(client),
     mutationFn: async () => {
       if (!connection) return;
       // With Bosh's own key to fall back on, only yours goes; without one,
