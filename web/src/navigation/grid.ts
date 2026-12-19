@@ -24,7 +24,7 @@ export const grid: Handler = ({ from, key, nearest, rail }) => {
   for (const el of list.querySelectorAll<HTMLElement>(stop)) {
     if (el === from) continue;
     const rect = el.getBoundingClientRect();
-    if (!across && el.matches(request) && (rect.right <= origin.left || rect.left >= origin.right)) continue;
+    if (!across && !more && el.matches(request) && (rect.right <= origin.left || rect.left >= origin.right)) continue;
     const delta = rect.top - origin.top;
     const gap = down ? delta : -delta;
     // Rule a card out by its row before the costlier visibility check.

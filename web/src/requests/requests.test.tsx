@@ -337,7 +337,11 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
 test("each row's See all opens its whole list as a grid, and one requested there keeps its card", async () => {
   const card = (tmdb: string, title: string, out?: string) => ({ kind: "movie", tmdb, title, year: 2026, out });
   const sent = signedIn({
-    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    // Asked for before the list was drawn (a cache shown again on Back): its state, not Request.
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [asked("requested", { id: "r7", work: "w7", title: "Old Ask", tmdb: "7" })] },
+    }),
     "GET /api/v1/requests/rows": () => ({
       status: 200,
       body: {
@@ -351,7 +355,11 @@ test("each row's See all opens its whole list as a grid, and one requested there
         kind: "cinemas",
         title: "Coming to cinemas",
         tmdb: true,
-        titles: [card("3", "Paper Moons", "2026-12-04"), card("5", "Low Tide", "2027-01-08")],
+        titles: [
+          card("3", "Paper Moons", "2026-12-04"),
+          card("5", "Low Tide", "2027-01-08"),
+          card("7", "Old Ask", "2027-02-01"),
+        ],
       },
     }),
     "POST /api/v1/requests": () => ({
@@ -365,7 +373,9 @@ test("each row's See all opens its whole list as a grid, and one requested there
   await waitFor(() => expect(at.current).toBe("/requests/list/cinemas"));
   expect(await screen.findByRole("heading", { level: 1, name: "Coming to cinemas" })).toBeTruthy();
   const grid = screen.getByRole("list");
-  expect(within(grid).getAllByRole("listitem").length).toBe(2);
+  expect(within(grid).getAllByRole("listitem").length).toBe(3);
+  expect(await within(grid).findByRole("link", { name: "Old Ask, 2026, Requested" })).toBeTruthy();
+  expect(within(grid).queryByRole("button", { name: "Request Old Ask" })).toBeNull();
   // Its date in another year says the year.
   expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
   await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));

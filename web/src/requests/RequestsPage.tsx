@@ -50,11 +50,7 @@ export function RequestsPage({ me }: { me: Me }) {
   const asked = useQuery(optionsQuery);
   const options = asked.data;
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
-  // Not for See all, which shows none of them.
-  const list = useQuery({
-    ...requestsQuery(admin),
-    enabled: (admin || requestsListed(options)) && first !== "list",
-  });
+  const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
   // Without what it may request, a page that waits on it says why; an
   // administrator's All requests doesn't wait, and says it above the list.

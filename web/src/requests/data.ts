@@ -118,7 +118,7 @@ export function listQuery(kind: string) {
     queryKey: [REQUESTS, "rows", kind],
     queryFn: () => call(api.GET("/api/v1/requests/rows/{kind}", { params: { path: { kind } } })),
     // Kept once left, as the rows are, so Back draws it again at once and
-    // finds its place; asked for again as it's shown.
+    // finds its place; a card asked for meanwhile shows its state.
     refetchOnWindowFocus: false,
   };
 }
