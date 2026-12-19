@@ -68,6 +68,8 @@ async fn requests_rows_hold_titles_that_arent_here_for_those_who_may_request() {
     assert_eq!((&first["kind"], &first["title"]), (&serde_json::json!("movie"), &serde_json::json!("Title 600")));
     assert!(first.get("out").is_none(), "only Coming to cinemas says when");
     assert_eq!(page["rows"][2]["titles"][0]["out"], "2026-12-20");
+    let more: Vec<&Value> = page["rows"].as_array().unwrap().iter().map(|r| &r["more"]).collect();
+    assert_eq!(more, [&json!(false); 3], "no list holds more than its row");
     assert_eq!(s.fake.requests(), asked, "visits don't ask TMDB");
     assert_eq!(page["tmdb"], true);
 
@@ -121,6 +123,7 @@ async fn a_rows_see_all_is_its_whole_list_for_those_who_may_request() {
     assert_eq!(titles(&list), ids(700..744), "every one that isn't here, in TMDB's order");
     let page = s.ok("owner", Method::GET, "/api/v1/requests/rows", None).await;
     assert_eq!(rows(&page)[0].1, ids(700..720), "the row holds twenty");
+    assert_eq!(page["rows"][0]["more"], true, "and its list more");
     assert_eq!(s.fake.requests(), asked, "visits don't ask TMDB");
 
     // Too few for a row, Coming to cinemas still lists them, with their dates.

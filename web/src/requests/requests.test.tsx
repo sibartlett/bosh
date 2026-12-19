@@ -302,9 +302,20 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       body: {
         tmdb: true,
         rows: [
-          { kind: "trending", title: "Trending this week", titles: [card("1", "Arrival"), card("2", "Contact")] },
-          { kind: "cinemas", title: "Coming to cinemas", titles: [card("3", "Paper Moons", "2026-12-04")] },
-          { kind: "unknown", title: "Something new", titles: [card("4", "Unknown")] },
+          // Trending's list holds more than its row; Coming to cinemas' doesn't.
+          {
+            kind: "trending",
+            title: "Trending this week",
+            more: true,
+            titles: [card("1", "Arrival"), card("2", "Contact")],
+          },
+          {
+            kind: "cinemas",
+            title: "Coming to cinemas",
+            more: false,
+            titles: [card("3", "Paper Moons", "2026-12-04")],
+          },
+          { kind: "unknown", title: "Something new", more: true, titles: [card("4", "Unknown")] },
         ],
       },
     }),
@@ -320,6 +331,12 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent),
   ).toEqual(["Trending this week", "Coming to cinemas"]);
+  // See all only where the list holds more than the row.
+  expect(
+    within(region)
+      .getAllByRole("link", { name: "See all" })
+      .map((a) => a.getAttribute("href")),
+  ).toEqual(["/requests/list/trending"]);
   // No "Not here", which every card there would say; Coming to cinemas says when it's out.
   expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
   expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
@@ -346,7 +363,9 @@ test("each row's See all opens its whole list as a grid, and one requested there
       status: 200,
       body: {
         tmdb: true,
-        rows: [{ kind: "cinemas", title: "Coming to cinemas", titles: [card("3", "Paper Moons", "2026-12-04")] }],
+        rows: [
+          { kind: "cinemas", title: "Coming to cinemas", more: true, titles: [card("3", "Paper Moons", "2026-12-04")] },
+        ],
       },
     }),
     "GET /api/v1/requests/rows/cinemas": () => ({
@@ -556,7 +575,14 @@ test("Discover's old address opens Requests with rows to request, else Home", as
   start("/discover");
   await waitFor(() => expect(at.current).toBe("/"));
   cleanup();
-  rows = [{ kind: "trending", title: "Trending this week", titles: [{ kind: "movie", tmdb: "1", title: "Arrival" }] }];
+  rows = [
+    {
+      kind: "trending",
+      title: "Trending this week",
+      more: false,
+      titles: [{ kind: "movie", tmdb: "1", title: "Arrival" }],
+    },
+  ];
   start("/discover");
   await waitFor(() => expect(at.current).toBe("/requests"));
 });

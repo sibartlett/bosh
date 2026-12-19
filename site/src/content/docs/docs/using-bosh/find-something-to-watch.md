@@ -44,7 +44,8 @@ open **Requests** for **Trending this week**, **Popular**, **Coming to
 cinemas** and **More like what you requested**. These rows come from The
 Movie Database (TMDB) and only show titles that aren’t in your libraries
 or requested yet. Choose **Request** on any of them. Choose **See all**
-beside a row’s name to browse its whole list, up to 100 titles. Coming
+beside a row’s name, when its list is longer than the row, to browse
+the whole list, up to 100 titles. Coming
 to cinemas stays in release order.
 
 ## Search by title or person

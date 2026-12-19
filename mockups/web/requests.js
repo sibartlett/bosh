@@ -1152,8 +1152,8 @@
     const rows = beyond() ? findRows() : [];
     const shelves = rows
       .map(
-        ([kind, name, cards]) =>
-          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2><a href="#requests/list/${kind}">See all</a>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+        ([kind, name, cards, more]) =>
+          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${more ? `<a href="#requests/list/${kind}">See all</a>` : ""}${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
       )
       .join("");
     if (!mineRow && !shelves) {
@@ -1355,6 +1355,9 @@
   };
   // A row needs this many cards (one line) to show.
   const LINE = 6;
+  // A row holds at most this many (the server's 20, fewer for the mock's
+  // stock titles); See all shows only when its list holds more.
+  const ROW = 8;
   // Titles requested from the rows, or a row's See all, on this visit keep
   // their card, with its state, until a page is opened again; then they're
   // only in the list above.
@@ -1440,7 +1443,8 @@
     return shown.map(([kind, name, refs, part]) => {
       const order = part ? refs : [...refs.filter((ref) => !led.has(ref)), ...refs.filter((ref) => led.has(ref))];
       order.slice(0, LINE).forEach((ref) => led.add(ref));
-      return [kind, name, order.map((ref) => notHereCard(ref, part?.(ref) || "", true))];
+      const cards = order.slice(0, ROW).map((ref) => notHereCard(ref, part?.(ref) || "", true));
+      return [kind, name, cards, order.length > ROW];
     });
   }
 

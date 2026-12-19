@@ -2114,7 +2114,9 @@ request sees its Request.
   Trending this week, Popular, Coming to cinemas and More like what you
   requested, as Home's shelves (a `subheading`, the arrows, a row that
   scrolls), each heading's **See all** (RQ12) as Home's "All of My
-  List". Every card is a title that isn't here,
+  List", only when the row's list holds more than the row shows
+  (decided by the owner, #675; the mock's rows hold 8, so Trending and
+  Popular have it). Every card is a title that isn't here,
   the "not here" card above with Request but without its "Not here",
   which every card on the page would repeat: the poster, the title and
   the year, or, on Coming to cinemas, the year and the date it's out
@@ -2134,7 +2136,10 @@ request sees its Request.
   page is Your requests alone, or its empty state. Never for a limited profile or one that may not request: as Alex,
   Requests has rows; as Kids, no Requests at all.
 - **See all** (`#requests/list/<kind>`, `?lists=done`, `?tmdb=off`,
-  `?lists=slow`; RQ12, after the owner compared Pley's Discover): a
+  `?lists=slow`; RQ12, after the owner compared Pley's Discover; its
+  taste calls decided by the owner in #675: no count in the title or
+  the link, Search as the empty state's action, no lede and no icon,
+  Request a TV stop of its own, and every list's posters fetched ahead): a
   row's whole list as a grid, up to 100 titles (60 of More like what you
   requested). "← Requests", then the row's title as the page's (no icon,
   no count and no lede: it's a page under Requests, which stays

@@ -1522,8 +1522,9 @@ RQ9, built in RQ10
   a title TMDB has no poster of shows the missing-art card.
 - **Shown when it has a line**: a row with fewer titles than fill one
   line (6) is left out; at most 20 each.
-- **See all** (RQ12, after the owner compared Pley's Discover): each row
-  opens its whole list as a grid, by the row's rules (only titles that
+- **See all** (RQ12, after the owner compared Pley's Discover): a row
+  whose list holds more than the row's 20 (counted by the same rules;
+  each row says whether) opens its whole list as a grid, by the row's rules (only titles that
   aren't here and aren't requested, of a kind a library takes requests
   for, only for a profile that may request them), in the list's own
   order: a title that leads a row above isn't moved back, which is only

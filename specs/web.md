@@ -1700,7 +1700,8 @@ version 1.
   Trending this week, Popular, Coming to cinemas (each card with its
   date, "Out December 4") and More like what you requested
   ([catalog.md](catalog.md#requests-rows)), as Home's shelves. Each row's
-  heading has See all (RQ12), as Home's "All of My List", which opens
+  heading has See all (RQ12) when its list holds more than the row
+  shows, as Home's "All of My List", which opens
   the row's whole list as a grid (`/requests/list/<kind>`, under Requests
   in the navigation, "← Requests" back), each card with Request and
   keeping its state until the page is opened again; with nothing left,

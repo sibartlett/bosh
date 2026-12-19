@@ -43,6 +43,9 @@ pub(crate) struct RequestsRowView {
     title: String,
     /// Its titles, 6 to 20.
     titles: Vec<RowTitle>,
+    /// Whether its whole list (`GET /requests/rows/{kind}`) holds more
+    /// than `titles`: its See all is offered only then.
+    more: bool,
 }
 
 /// A row's whole list, for its See all.
@@ -203,5 +206,10 @@ fn row_title(title: RequestsRowTitle) -> RowTitle {
 
 fn view(language: Lang, row: RequestsRow) -> RequestsRowView {
     let (kind, title) = named(row.kind);
-    RequestsRowView { kind, title: language.t(title), titles: row.titles.into_iter().map(row_title).collect() }
+    RequestsRowView {
+        kind,
+        title: language.t(title),
+        titles: row.titles.into_iter().map(row_title).collect(),
+        more: row.more,
+    }
 }

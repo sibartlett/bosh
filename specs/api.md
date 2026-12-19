@@ -449,7 +449,8 @@ new row needs no client change beyond drawing its type:
   of titles that aren't here ([catalog.md](catalog.md#requests-rows)),
   in order, each with its type (`trending`, `popular`, `cinemas`,
   `like_requested`), title in the request's language and titles, each a
-  reference's card (and `out`, the release date, on Coming to cinemas);
+  reference's card (and `out`, the release date, on Coming to cinemas),
+  and (RQ12) `more`, whether its whole list holds more than the row;
   an empty list for a profile that may not request titles that aren't
   here, and while there's nothing to show; and (RQ11) `tmdb`, whether
   TMDB is connected, so an empty page can say it needs a key rather

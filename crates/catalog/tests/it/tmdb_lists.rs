@@ -474,3 +474,25 @@ async fn coming_to_cinemas_is_tmdbs_most_popular_twenty_put_soonest_first() {
     let list = f.list(BOTH, RequestsRowKind::Cinemas).await;
     assert_eq!(list, ids((501..=520).chain([420]).chain(401..=419)));
 }
+
+#[tokio::test]
+async fn a_row_says_whether_its_list_holds_more_than_it_shows() {
+    let f = fixture().await;
+    // Trending 21 not here, Popular exactly 20, Coming to cinemas 6.
+    let lists = TmdbLists {
+        trending: titles("movie", 1000..1021, "2026-01-01"),
+        popular: titles("movie", 2000..2020, "2024-01-01"),
+        upcoming: titles("movie", 3000..3006, "2026-12-20"),
+    };
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
+    let more = |rows: &[RequestsRow]| rows.iter().map(|r| (r.kind, r.more)).collect::<Vec<_>>();
+    let rows = f.rows(BOTH).await;
+    assert_eq!(
+        more(&rows),
+        [(RequestsRowKind::Trending, true), (RequestsRowKind::Popular, false), (RequestsRowKind::Cinemas, false)]
+    );
+    assert_eq!(rows[0].titles.len(), 20);
+    // One of Trending's arrives: its list is the row's 20, no more.
+    f.film(1003).await;
+    assert!(!f.rows(BOTH).await[0].more);
+}

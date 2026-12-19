@@ -95,6 +95,9 @@ pub struct RequestsRow {
     /// Its titles, at least [`REQUESTS_ROW_AT_LEAST`] and at most
     /// [`REQUESTS_ROW_AT_MOST`].
     pub titles: Vec<RequestsRowTitle>,
+    /// Whether its list holds more than the row shows: its See all is
+    /// offered only then.
+    pub more: bool,
 }
 
 /// A title a row may hold: `movie` or `show`, and TMDB's id.
@@ -209,7 +212,10 @@ impl Catalog {
         let mut led: HashSet<Key> = HashSet::new();
         let mut shown = Vec::new();
         for (kind, keys) in listed.lists {
-            let mut kept = kept(keys, &not_here, REQUESTS_ROW_AT_MOST);
+            // One past the row's 20: whether its list holds more.
+            let mut kept = kept(keys, &not_here, REQUESTS_ROW_AT_MOST + 1);
+            let more = kept.len() > REQUESTS_ROW_AT_MOST;
+            kept.truncate(REQUESTS_ROW_AT_MOST);
             if kept.len() < REQUESTS_ROW_AT_LEAST {
                 continue;
             }
@@ -220,7 +226,7 @@ impl Catalog {
                 kept.sort_by_key(|(key, _)| led.contains(key));
             }
             led.extend(kept.iter().take(REQUESTS_ROW_AT_LEAST).map(|(key, _)| key.clone()));
-            shown.push(RequestsRow { kind, titles: row_titles(kind, kept, &listed.out) });
+            shown.push(RequestsRow { kind, titles: row_titles(kind, kept, &listed.out), more });
         }
         Ok(shown)
     }

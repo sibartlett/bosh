@@ -43168,12 +43168,17 @@
         "required": [
           "kind",
           "title",
-          "titles"
+          "titles",
+          "more"
         ],
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/RequestsRowKind",
             "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether its whole list (`GET /requests/rows/{kind}`) holds more\nthan `titles`: its See all is offered only then."
           },
           "title": {
             "type": "string",
