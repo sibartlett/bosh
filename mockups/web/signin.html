@@ -605,6 +605,17 @@
         letter-spacing: 0.16em;
         text-transform: uppercase;
       }
+      /* A one-time code (DESIGN.md#a-one-time-code-field): sized to "000 000", not the column. */
+      input.code.otp {
+        width: calc(11ch + 34px);
+        height: 64px;
+        font-size: 32px;
+        letter-spacing: 0.06em;
+        font-variant-numeric: tabular-nums;
+      }
+      input.code[readonly]:not(#ts-key) {
+        background: var(--color-well);
+      }
       input.code::placeholder {
         color: var(--color-muted);
         letter-spacing: 0.16em;
@@ -1830,6 +1841,47 @@
         font-size: var(--text-base);
         letter-spacing: 0.04em;
       }
+      /* Signing in safely (SEC2a): the firm offer's chip, the copy icon, printing only the codes. */
+      .offer-chip {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 16px;
+        border-radius: var(--radius-md);
+        background: var(--color-tint-soft);
+        color: var(--color-primary-strong);
+      }
+      .offer-chip .icon {
+        width: 22px;
+        height: 22px;
+      }
+      .mono {
+        font-family: var(--font-mono, ui-monospace, monospace);
+        font-size: 0.94em;
+        overflow-wrap: anywhere;
+      }
+      .panel .or + .ways {
+        margin-top: 16px;
+      }
+      /* A TV has no printer: Copy and I've kept them only. */
+      html.tv .print-codes {
+        display: none;
+      }
+      @media print {
+        body * {
+          visibility: hidden;
+        }
+        .recovery-codes,
+        .recovery-codes * {
+          visibility: visible;
+        }
+        .recovery-codes {
+          position: absolute;
+          inset: 0 auto auto 0;
+          background: none;
+        }
+      }
       @media (max-width: 680px) {
         .ts-row {
           flex-direction: column;
@@ -1899,6 +1951,8 @@
             <option value="profiles">Works, several profiles</option>
             <option value="home">Works, one profile</option>
             <option value="two-step">Asks for a code</option>
+            <option value="required">Two-step required, not set up yet</option>
+            <option value="offer">An administrator without two-step, Bosh on the internet</option>
             <option value="wrong">Wrong name or password</option>
             <option value="locked">Too many tries</option>
             <option value="busy">Server busy</option>
@@ -1931,6 +1985,49 @@
         <a href="#invite/ts">Invitation, joining with Tailscale</a>
         <a href="#signin/elsewhere">Signed out: password changed</a>
         <a href="#signin/elsewhere-admin">Signed out by an administrator</a>
+        <h2>Signing in safely (SEC2a)</h2>
+        <label><input type="checkbox" id="mock-pw-off" /> Password sign-in off (single sign-on on)</label>
+        <label><input type="checkbox" id="mock-home" /> This browser on the home network</label>
+        <a href="#signin/owner">Password sign-in off: the owner's password, at home</a>
+        <label
+          >This page's address
+          <select id="mock-at">
+            <option value="name">Passkeys' name (https://bosh.example.com)</option>
+            <option value="other">Another HTTPS name</option>
+            <option value="plain">Plain HTTP or an IP address</option>
+          </select>
+        </label>
+        <label
+          >A passkey, when asked
+          <select id="mock-passkey">
+            <option value="ok">Signs in</option>
+            <option value="cancel">Canceled, or timed out</option>
+            <option value="unknown">Isn't on any account here</option>
+          </select>
+        </label>
+        <a href="#signin/passkey-cancel">Passkey: none used</a>
+        <a href="#signin/passkey-unknown">Passkey: not on any account</a>
+        <label
+          >The account's second steps
+          <select id="mock-second">
+            <option value="app">An authenticator app</option>
+            <option value="both">An app and passkeys</option>
+            <option value="passkeys">Passkeys only</option>
+          </select>
+        </label>
+        <a href="#two-step">Two-step: the second step</a>
+        <a href="#two-step/wrong">… a wrong code</a>
+        <a href="#two-step/locked">… too many wrong codes (5 in 15 minutes)</a>
+        <a href="#two-step/stopped">… the app stopped (100 wrong in a row)</a>
+        <a href="#two-step/pk-cancel">… no passkey used</a>
+        <a href="#two-step/recovery">… a recovery code</a>
+        <a href="#two-step/used">Signed in with a recovery code</a>
+        <a href="#two-step/used/stopped">… after the app stopped</a>
+        <a href="#signin/required">Signed out: two-step now required</a>
+        <a href="#two-step/setup-passkey/required">… with a passkey instead</a>
+        <a href="#two-step/codes/required">… recovery codes</a>
+        <a href="#two-step/offer">The firm offer: an administrator, Bosh on the internet</a>
+        <a href="#two-step/setup/offered">… setting it up</a>
         <h2>First start</h2>
         <a href="#setup">Setup code</a>
         <a href="#setup/wrong">Setup code, wrong</a>
@@ -1957,9 +2054,6 @@
         <a href="#setup/plex/token">… with an address and token</a>
         <a href="#setup/plex/server">… choosing the server</a>
         <h2>Later phases</h2>
-        <a href="#two-step">Two-step code</a>
-        <a href="#two-step/recovery">Recovery code</a>
-        <a href="#two-step/wrong">Two-step code, wrong</a>
         <a href="#profiles">Choosing a profile</a>
         <a href="#pin/alex">Profile PIN</a>
         <a href="#pin/alex/wrong">Profile PIN, wrong</a>
@@ -1992,6 +2086,8 @@
         copy: "M9 9h11v11H9zM5 15H4V4h11v1",
         back: "M14.5 6l-6 6 6 6",
         enter: "M14 4h5v16h-5M3 12h11M10 8l4 4-4 4",
+        passkey: "M7.5 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM11.5 12H21M18 12v3.5M15 12v2.5",
+        shield: "M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z",
         erase: "M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5",
         chev: "m6 9 6 6 6-6",
         out: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
@@ -2021,6 +2117,12 @@
         );
 
       const mock = { named: true, sso: false, tailnet: "", outcome: "profiles", tmdb: true, hardware: true };
+      // Signing in safely (SEC2a): whether passwords sign in (`pw`, off only while single sign-on is
+      // on), where this page is open (`at`: "name", the HTTPS name passkeys belong to; "other", another
+      // HTTPS name; "plain", plain HTTP or an IP address), whether it's on the home network, the
+      // account's second steps (`second`: "app", "both" an app and passkeys, "passkeys" only), and
+      // what a passkey does when asked (`passkey`: "ok", "cancel", "unknown").
+      Object.assign(mock, { pw: true, at: "name", home: false, second: "app", passkey: "ok" });
       // Single sign-on and Tailscale (accounts.md#single-sign-on). `tailnet` is what Tailscale says of
       // this browser's device: "" (not on the tailnet, or Tailscale sign-in off), "known" (its user is
       // linked to Simon's account), "unknown" (a user not linked here), "tagged" or "shared" (no person).
@@ -2028,7 +2130,18 @@
         const q = new URLSearchParams(location.search);
         mock.sso = q.get("sso") === "1";
         mock.tailnet = q.get("tailnet") || "";
+        mock.pw = q.get("pw") !== "off";
+        mock.at = q.get("at") || "name";
+        mock.home = q.get("home") === "1";
+        mock.second = q.get("second") || "app";
       }
+      // Where passkeys work, and what to say elsewhere (accounts.md#passkeys).
+      const passkeyName = "bosh.example.com";
+      const passkeysHere = () => mock.at === "name";
+      const passkeysElsewhere = () =>
+        mock.at === "plain"
+          ? `Open Bosh at its HTTPS address, <a href="#" class="mono">https://${passkeyName}</a>, to use passkeys.`
+          : `Passkeys here belong to <span class="mono">${passkeyName}</span>. Open Bosh there to use them.`;
       const server = { name: "Simon's server", provider: "Authentik" };
       const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
       const profiles = [
@@ -2279,6 +2392,18 @@
           "info",
           "This device is shared in from another tailnet, so it can't sign in with Tailscale here. Sign in another way.",
         ],
+        // Signing in safely (SEC2a).
+        required: [
+          "trouble",
+          "info",
+          "This server now requires two-step sign-in, so you were signed out. Sign in to set it up.",
+        ],
+        "passkey-cancel": ["trouble", "info", "No passkey was used. Try again, or sign in another way."],
+        "passkey-unknown": [
+          "problem",
+          "alert",
+          "That passkey isn't on any account here. It may have been removed. Sign in another way.",
+        ],
         restored: [
           "good",
           "check",
@@ -2297,7 +2422,7 @@
       const ssoBlock = (invite) => {
         const route = parse(),
           state = route.step || "";
-        const sso = mock.sso || state.startsWith("sso") || route.extra === "sso" || route.step === "sso";
+        const sso = mock.sso || !mock.pw || state.startsWith("sso") || route.extra === "sso" || route.step === "sso";
         const ts =
           mock.tailnet || (state.startsWith("ts") ? (state === "ts-unlinked" ? "unknown" : state.slice(3)) : "");
         const known =
@@ -2305,15 +2430,22 @@
             ? `<button type="button" class="button ts-known" data-ts="known"><span class="avatar tone-1" aria-hidden="true">S</span><span class="ts-known-text"><span>Continue as Simon</span><small>Tailscale: ${esc(tsUser.known)}</small></span></button>`
             : "";
         const provider = sso
-          ? `<button type="button" class="button secondary sso" data-sso>${icon("enter")}${invite ? "Continue" : "Sign in"} with ${esc(server.provider)}</button>`
+          ? `<button type="button" class="button${mock.pw || invite || known ? " secondary" : ""} sso" data-sso>${icon("enter")}${invite ? "Continue" : "Sign in"} with ${esc(server.provider)}</button>`
           : "";
+        // A passkey, where this page is at the name passkeys belong to: it's both steps at once.
+        const passkey =
+          !invite && passkeysHere()
+            ? `<button type="button" class="button secondary sso" data-passkey>${icon("passkey")}Sign in with a passkey</button>`
+            : "";
         // Once Tailscale has said no, it isn't offered again on this page.
         const tailscale =
           (!invite && ts && ts !== "known" && !state.startsWith("ts-")) || (invite && ts === "unknown")
             ? `<button type="button" class="button secondary sso" data-ts="${ts}">${icon("tailnet")}${invite ? `Join as ${esc(tsUser.unknown)} with Tailscale` : "Sign in with Tailscale"}</button>`
             : "";
-        return known || provider || tailscale
-          ? `<div class="ways">${known}${provider}${tailscale}</div><p class="or">or</p>`
+        // With password sign-in off, the ways in are the whole page: no "or", no form under them.
+        const or = invite || mock.pw || state === "owner" ? '<p class="or">or</p>' : "";
+        return known || provider || passkey || tailscale
+          ? `<div class="ways">${known}${provider}${passkey}${tailscale}</div>${or}`
           : "";
       };
 
@@ -2326,48 +2458,107 @@
           // profile sees. The owner can turn it off (Settings → Server).
           return `<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div><div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ""}</h1>
-   ${/^(sso|ts)-/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}
-   <form id="signin-form" novalidate>
-    ${field({ id: "name", label: "Sign-in name", auto: "username", extra: plain + (state === "wrong" ? ' aria-invalid="true" aria-describedby="signin-notice"' : ""), value: state && state !== "elsewhere-admin" && !/^(sso|ts)-/.test(state) ? "simon" : "" })}
+   ${/^(sso|ts|passkey)-|^required$/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}
+   ${
+     // Password sign-in off (single sign-on on): no form, except the owner's, at home, once asked for.
+     mock.pw || state === "owner"
+       ? `<form id="signin-form" novalidate>
+    ${field({ id: "name", label: "Sign-in name", auto: passkeysHere() ? "username webauthn" : "username", extra: plain + (state === "wrong" ? ' aria-invalid="true" aria-describedby="signin-notice"' : ""), value: state === "owner" ? "simon" : state && state !== "elsewhere-admin" && !/^(sso|ts|passkey)-|^required$/.test(state) ? "simon" : "" })}
     ${field({ id: "password", label: "Password", type: "password", auto: "current-password", toggle: true, extra: state === "wrong" ? 'aria-invalid="true" aria-describedby="signin-notice"' : "", value: ["signing", "locked", "busy", "offline"].includes(state) ? "••••••••••" : "" })}
     <div class="actions"><button class="button" id="signin-button"${state === "locked" ? ' aria-disabled="true"' : ""}>Sign in</button></div>
-   </form>
-   <div class="aside"><p><strong>Forgot your password?</strong> Ask an administrator to reset it.</p><p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
+   </form>`
+       : ""
+   }
+   <div class="aside">${mock.pw ? "<p><strong>Forgot your password?</strong> Ask an administrator to reset it.</p>" : mock.home && state !== "owner" ? '<p><button type="button" class="text-button" data-go="#signin/owner">Sign in with the owner\'s password</button></p>' : ""}${passkeysHere() ? "" : `<p>${passkeysElsewhere()}</p>`}<p class="session-note">You stay signed in on this browser for 30 days after you last use it.</p></div>
   </div>`;
         },
         "two-step"(route) {
-          if (route.step === "codes")
+          const { step, extra } = route;
+          const qr = `<span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>`;
+          const back = `<a class="back-link" href="#signin">${icon("back")}Back to sign in</a>`;
+          if (step === "codes")
             return `<div class="panel wide">
    <h1 tabindex="-1">Keep these recovery codes</h1>
-   <p class="lede">Two-step sign-in is on. If your phone isn't to hand, each of these signs you in once. This is the only time they're shown.</p>
+   <p class="lede">Each signs you in once when your phone isn't to hand, and they're shown only now.</p>
    <ol class="recovery-codes">${["4F7K-Q2MD", "9XHC-T6LB", "2RWN-8JPA", "7DVM-K3ZE", "5QGT-1YHS", "8LBP-6CUW", "3MZE-9RFX", "6TJA-4WKN", "1HVQ-7DPG", "0CXR-5BME"].map((c) => `<li><code>${c}</code></li>`).join("")}</ol>
-   <div class="actions"><button type="button" class="button ghost" data-copy-codes>Copy</button><button type="button" class="button ghost" onclick="print()">Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
+   <div class="actions"><button type="button" class="button ghost" data-copy-codes>${icon("copy")}Copy</button><button type="button" class="button ghost print-codes" onclick="print()">Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
+   ${extra === "required" ? '<div class="aside"><p>Your Jellyfin apps were signed out too. Sign them in again with Quick Connect, in Account.</p></div>' : ""}
    <p class="sr-only" role="status" id="codes-status"></p></div>`;
-          if (route.step === "setup")
+          // The firm offer: an administrator without two-step, once Bosh is on the internet (remote.md).
+          if (step === "offer")
+            return `<div class="panel offer">
+   <span class="offer-chip">${icon("shield")}</span>
+   <h1 tabindex="-1">Turn on two-step sign-in?</h1>
+   <p class="lede">Bosh is on the internet at <span class="mono">${passkeyName}</span>, so as an administrator, a stranger with your password could change the whole server.</p>
+   <div class="actions"><button type="button" class="button" data-go="#two-step/setup/offered">Set it up</button><button type="button" class="text-button" data-go="#profiles">Not now</button></div>
+   <div class="aside"><p>Bosh asks again at each sign-in until it's on.</p></div></div>`;
+          if (step === "setup")
             return `<div class="panel wide">
    <h1 tabindex="-1">Set up two-step sign-in</h1>
-   <p class="lede">This server asks everyone for a code from an authenticator app as well as their password. Set it up now to go on.</p>
+   <p class="lede">${extra === "offered" ? "Scan this with an authenticator app, then enter the code it shows." : "This server requires a second step after your password, so set one up to go on."}</p>
    <form id="code-form" novalidate>
-    <div class="ts-row"><span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>
+    <div class="ts-row">${qr}
      <div class="field"><label for="ts-key">Or type this key into the app</label><div class="control"><input id="ts-key" class="code" readonly value="JBSW Y3DP EHPK 3PXP"></div></div></div>
-    <div class="field"><label for="otp">The code your app shows</label><div class="control"><input id="otp" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code"></div><p class="hint">Then Bosh gives you ten recovery codes, for when your phone isn't to hand. The same as turning it on in Account.</p></div>
-    <div class="actions"><button class="button">Continue</button></div>
+    <div class="field"><label for="otp">The code your app shows</label><div class="control"><input id="otp" class="code otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" aria-describedby="otp-hint"></div><p class="hint" id="otp-hint">Then Bosh gives you ten recovery codes.</p></div>
+    <div class="actions"><button class="button">Continue</button>${passkeysHere() ? `<button type="button" class="text-button" data-go="#two-step/setup-passkey/${extra || "required"}">Use a passkey instead</button>` : ""}</div>
    </form>
-   <div class="aside"><a href="#signin" data-signout>Sign out</a></div></div>`;
-          const recovery = route.step === "recovery";
-          const wrong = route.step === "wrong";
+   <div class="aside">${extra === "offered" ? '<button type="button" class="text-button" data-go="#profiles">Not now</button>' : '<a href="#signin" data-signout>Sign out</a>'}</div></div>`;
+          // A passkey as the account's second step, where the page is at passkeys' name.
+          if (step === "setup-passkey")
+            return `<div class="panel">
+   <h1 tabindex="-1">Add a passkey</h1>
+   <p class="lede">Your browser makes one, unlocked by your fingerprint, face or screen lock.</p>
+   <form id="passkey-form" novalidate>
+    ${field({ id: "passkey-name", label: "Its name", value: "Chrome on a Mac", hint: "So you can tell it apart in Account → Sign-in.", extra: 'maxlength="50"' })}
+    <div class="actions"><button class="button">Add the passkey</button><button type="button" class="text-button" data-go="#two-step/setup${extra === "offered" ? "/offered" : ""}">Use an authenticator app instead</button></div>
+   </form>
+   <div class="aside">${extra === "offered" ? '<button type="button" class="text-button" data-go="#profiles">Not now</button>' : '<a href="#signin" data-signout>Sign out</a>'}</div></div>`;
+          // After a recovery code: how many are left; after the app stopped, what that means.
+          if (step === "used")
+            return extra === "stopped"
+              ? `<div class="panel">
+   <h1 tabindex="-1">Someone may know your password</h1>
+   <p class="lede">Codes from your app stopped working after 100 wrong ones in a row, which only happens after the right password.</p>
+   <div class="actions"><a class="button" href="index.html#account/sign-in">Change your password</a><button type="button" class="text-button" data-go="#profiles">Not now</button></div>
+   <div class="aside"><p>Then set up your app again, in the same place. You have 7 recovery codes left.</p></div></div>`
+              : `<div class="panel">
+   <h1 tabindex="-1">Signed in with a recovery code</h1>
+   <p class="lede">You have 7 left, and each works once.</p>
+   <div class="actions"><button type="button" class="button" data-go="#profiles">Continue</button></div></div>`;
+          // The second step: the app's code (or a passkey in its place), a passkey alone, or a recovery code.
+          const second = mock.second;
+          const notice = (kind, ic, text) =>
+            `<div class="notice ${kind}" role="alert" data-say="${esc(`${icon(ic)}<p>${text}</p>`)}"></div>`;
+          const cancelled = step === "pk-cancel";
+          if (second === "passkeys" && !["recovery", "stopped"].includes(step))
+            return `<div class="panel">
+   <h1 tabindex="-1">Two-step sign-in</h1>
+   <p class="lede">${passkeysHere() ? "Confirm it's you with your passkey." : passkeysElsewhere().replace("to use passkeys", "to use your passkey")}</p>
+   ${cancelled ? notice("trouble", "info", "No passkey was used. Try again, or use a recovery code.") : ""}
+   <div class="actions">${passkeysHere() ? `<button type="button" class="button" data-passkey-second>${icon("passkey")}Use your passkey</button>` : ""}<button type="button" class="text-button" data-go="#two-step/recovery">Use a recovery code</button></div>
+   ${back}</div>`;
+          const recovery = step === "recovery" || step === "stopped";
+          const wrong = step === "wrong",
+            locked = step === "locked";
+          const passkeyAlt =
+            second === "both" && passkeysHere()
+              ? `<button type="button" class="button secondary sso" data-passkey-second>${icon("passkey")}Use a passkey instead</button>`
+              : "";
           return `<div class="panel">
    <h1 tabindex="-1">Two-step sign-in</h1>
-   <p class="lede">${recovery ? "Enter one of the recovery codes you saved when you turned on two-step sign-in. Each works once." : "Enter the 6-digit code from your authenticator app."}</p>
-   <form id="code-form" novalidate>
+   <p class="lede">${step === "stopped" ? "Codes from your app stopped working after too many wrong ones, so enter a recovery code." : recovery ? "Enter one of your recovery codes. Each works once." : "Enter the code from your authenticator app."}</p>
+   ${locked ? notice("problem", "alert", "Too many wrong codes. Try again in 12 minutes.") : ""}
+   ${cancelled ? notice("trouble", "info", "No passkey was used. Try again, or enter a code.") : ""}
+   <form id="code-form" novalidate${step === "stopped" ? ' data-stopped="true"' : ""}>
     ${
       recovery
         ? field({ id: "recovery", label: "Recovery code", auto: "off", extra: plain })
-        : `<div class="field"><label for="otp">Code</label><div class="control"><input id="otp" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" ${wrong ? 'aria-invalid="true" aria-describedby="otp-error" value="481 930"' : ""}></div>${wrong ? `<p class="field-error" id="otp-error">${icon("alert")}That code didn't work. Codes change every 30 seconds, so enter the newest one.</p>` : ""}</div>`
+        : `<div class="field"><label for="otp">Code from your app</label><div class="control"><input id="otp" class="code otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="000 000" ${wrong ? 'aria-invalid="true" aria-describedby="otp-error" value="481 930"' : ""}${locked ? ' readonly value="481 930"' : ""}></div>${wrong ? `<p class="field-error" id="otp-error">${icon("alert")}That code didn't work. Codes change every 30 seconds, so enter the newest one.</p>` : ""}</div>`
     }
-    <div class="actions"><button class="button">Continue</button><button type="button" class="text-button" data-go="${recovery ? "#two-step" : "#two-step/recovery"}">${recovery ? "Use a code from your app" : "Use a recovery code"}</button></div>
+    <div class="actions"><button class="button"${locked ? ' aria-disabled="true"' : ""}>Continue</button>${step === "stopped" ? "" : `<button type="button" class="text-button" data-go="${recovery ? "#two-step" : "#two-step/recovery"}">${recovery ? (second === "passkeys" ? "Use your passkey" : "Use a code from your app") : "Use a recovery code"}</button>`}</div>
    </form>
-   <a class="back-link" href="#signin">${icon("back")}Back to sign in</a>
+   ${passkeyAlt ? `<p class="or">or</p><div class="ways">${passkeyAlt}</div>` : ""}
+   ${back}
   </div>`;
         },
         profiles() {
@@ -2909,6 +3100,12 @@
       };
       const later = (fn, ms = 1100) => setTimeout(fn, ms);
       let restoreTimer = null;
+      // A one-time code is formatted as it's typed: digits only, a space after the third.
+      document.addEventListener("input", (event) => {
+        if (event.target.id !== "otp") return;
+        const d = event.target.value.replace(/\D/g, "").slice(0, 6);
+        event.target.value = d.length > 3 ? `${d.slice(0, 3)} ${d.slice(3)}` : d;
+      });
       document.addEventListener("input", (event) => {
         if (!event.target.matches("#conversions, #streams")) return;
         const n = document.getElementById("conversions").value;
@@ -2971,6 +3168,8 @@
             if (o === "profiles") go("#profiles");
             else if (o === "home") enterAs("simon");
             else if (o === "two-step") go("#two-step");
+            else if (o === "required") go("#two-step/setup");
+            else if (o === "offer") go("#two-step/offer");
             else go("#signin/" + o);
           });
         }
@@ -2979,7 +3178,7 @@
           clearFieldError(input);
           const v = input.value.replace(/\s/g, "");
           if (input.id === "otp" && !/^\d{6}$/.test(v)) {
-            showFieldError(input, "Enter all 6 digits of the code.");
+            showFieldError(input, "Type the 6 digits the app shows.");
             input.focus();
             return;
           }
@@ -2989,7 +3188,28 @@
             return;
           }
           setSigning(true, "Checking…");
-          later(() => go(parse().step === "setup" ? "#two-step/codes" : "#profiles"));
+          const r = parse();
+          later(() =>
+            go(
+              r.step === "setup"
+                ? `#two-step/codes/${r.extra || "required"}`
+                : input.id === "recovery"
+                  ? `#two-step/used${form.dataset.stopped ? "/stopped" : ""}`
+                  : "#profiles",
+            ),
+          );
+        }
+        // A passkey as the second step, set up when two-step is required or offered: named, then made.
+        if (form.id === "passkey-form") {
+          const input = form.querySelector("#passkey-name");
+          clearFieldError(input);
+          if (!input.value.trim()) {
+            showFieldError(input, "Give it a name.");
+            input.focus();
+            return;
+          }
+          setSigning(true, "Waiting for your browser…");
+          later(() => go(`#two-step/codes/${parse().extra || "required"}`), 1400);
         }
         if (form.id === "pin-form") {
           const input = form.querySelector("#pin");
@@ -3226,6 +3446,23 @@
           reveal.firstChild.textContent = shown ? "Hide" : "Show";
           return;
         }
+        // A passkey: the browser's own window, then signed in (both steps), or back with why not.
+        const pk = e.target.closest("[data-passkey], [data-passkey-second]");
+        if (pk) {
+          if (pk.getAttribute("aria-disabled") === "true") return;
+          pk.setAttribute("aria-disabled", "true");
+          pk.classList.add("busy");
+          pk.innerHTML = `${spinner}Waiting for your passkey…`;
+          announce("Waiting for your passkey…");
+          const second = pk.hasAttribute("data-passkey-second");
+          later(() => {
+            const o = mock.passkey;
+            if (o === "ok") go("#profiles");
+            else if (second) go("#two-step/pk-cancel");
+            else go(o === "unknown" ? "#signin/passkey-unknown" : "#signin/passkey-cancel");
+          }, 1400);
+          return;
+        }
         if (e.target.closest("[data-copy-codes]")) {
           navigator.clipboard
             ?.writeText([...screen.querySelectorAll(".recovery-codes code")].map((c) => c.textContent).join("\n"))
@@ -3359,6 +3596,22 @@
         mock.tailnet = e.target.value;
         render();
       };
+      // Signing in safely (SEC2a).
+      for (const [id, key, read] of [
+        ["mock-pw-off", "pw", (el) => !el.checked],
+        ["mock-home", "home", (el) => el.checked],
+        ["mock-at", "at", (el) => el.value],
+        ["mock-passkey", "passkey", (el) => el.value],
+        ["mock-second", "second", (el) => el.value],
+      ]) {
+        const el = document.getElementById(id);
+        if (el.type === "checkbox") el.checked = key === "pw" ? !mock.pw : mock[key];
+        else el.value = mock[key];
+        el.onchange = () => {
+          mock[key] = read(el);
+          render();
+        };
+      }
       const tvSwitch = document.getElementById("mock-tv");
       tvSwitch.checked = !!window.boshTV?.on;
       tvSwitch.onchange = () => window.boshTV.set(tvSwitch.checked);

@@ -1,0 +1,124 @@
+/* Signing in safely (SEC2a; sign-in-safety.js): two-step sign-in, passkeys, Require for everyone,
+   password sign-in and the firm offer, in Account → Sign-in, Settings → Users → Sign-in and dialogs. */
+
+/* A one-time code (DESIGN.md#a-one-time-code-field): mono at 32px, 64px tall, sized to "000 000". */
+.adm .field input.otp {
+  width: calc(11ch + 34px);
+  max-width: 100%;
+  height: 64px;
+  font: 500 32px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.adm .field input.otp::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+
+/* Where passkeys can't be used in this browser: one line saying where they can. */
+.adm .sx-elsewhere {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-well);
+  font-size: var(--text-sm);
+  max-width: 820px;
+}
+.adm .sx-elsewhere .adm-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--color-ink-soft);
+}
+
+/* A passkey's row: the key, its name and dates, Rename and Remove. */
+.adm .sx-pk-list li > .adm-icon {
+  width: 22px;
+  height: 22px;
+}
+.adm .sx-row-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+}
+.adm .sx-row-actions .btn {
+  margin-left: 0;
+}
+.adm .sx-pk-list + .btn,
+.adm .sx-pk-list + .btn + .hint {
+  margin-top: 0;
+}
+
+/* The firm offer, kept on Account → Sign-in. */
+.adm .sx-offer .adm-icon {
+  color: var(--color-primary-strong);
+}
+
+/* "See who doesn't", after a fact. */
+.adm .sx-dd-link {
+  margin-left: 10px;
+  font-size: var(--text-sm);
+}
+
+/* Asking it's you: a passkey as the second step, beside a code or a recovery code. */
+.adm .sx-pk-instead {
+  justify-self: start;
+  margin-top: -6px;
+}
+.adm .sx-pk-step {
+  width: 100%;
+  justify-content: center;
+}
+.adm .sx-or {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-align: center;
+}
+.adm .sx-chip {
+  margin-bottom: 12px;
+}
+.adm .sx-confirm-why {
+  margin: 0;
+}
+.adm .confirm-panel .actions #confirm-passkey {
+  order: -1;
+}
+
+/* Which name passkeys belong to: the name in mono, what it is under it. */
+.adm .sx-names .mono {
+  font-size: var(--text-base);
+}
+
+@media (max-width: 680px) {
+  .adm .sx-pk-list li {
+    flex-wrap: wrap;
+  }
+  .adm .sx-row-actions {
+    margin-left: 54px;
+  }
+}
+
+/* A TV has no printer, so recovery codes offer Copy and I've kept them only. */
+html.tv .sx-print {
+  display: none;
+}
+/* Printing the recovery codes prints only them. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .rc-list,
+  .rc-list * {
+    visibility: visible;
+  }
+  .rc-list {
+    position: absolute;
+    inset: 0 auto auto 0;
+  }
+}
