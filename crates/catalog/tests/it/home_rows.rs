@@ -84,7 +84,8 @@ async fn because_you_watched_leaves_out_whats_watched_left_out_or_cant_play() {
     // Watched long ago: watched still, though not what the row is of.
     f.watched(films[1], f.now_ms() - 90 * DAY_MS).await;
     f.exec("UPDATE library_works SET reachable = 0 WHERE work_id = ?1", &[Id(&films[2])]).await;
-    // Without a carousel to leave out, its arrivals are there.
+    // Left out only when the caller names it (the web's Home, for its
+    // carousel); with nothing named, it's there.
     let everything = f.catalog.because_you_watched(&Access::everything(), ALEX, &HashSet::new()).await.unwrap();
     assert!(everything.unwrap().works.contains(&films[3]), "no carousel");
     let carousel = HashSet::from([films[3]]);

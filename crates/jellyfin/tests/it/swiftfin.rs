@@ -2673,14 +2673,9 @@ async fn homes_coming_soon_and_because_you_watched_reach_the_apps() {
     let coming = s.items(&token, &format!("/Shows/Upcoming?parentId={}", hex(s.library))).await;
     assert_eq!(names(&coming), ["Hello, Ms. Cobel"]);
 
-    // TMDB recommends Bluey for Severance; it's here, and one of the latest
-    // arrivals, which only the web's Home leaves out for its carousel.
-    let arrived: Option<i64> = sqlx::query_scalar("SELECT added FROM library_works WHERE work_id = ?1")
-        .bind(bluey)
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
-    assert!(arrived.is_some(), "an arrival");
+    // TMDB recommends Bluey for Severance; it's here, and the latest
+    // arrival, which only the web's Home leaves out for its carousel.
+    run(&s.db, "UPDATE library_works SET added = 4102444800000 WHERE root_id = ?1", bluey).await;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO work_related (work_id, list, position, provider, value) VALUES (?1, 'recommended', 0, 'tmdb', '82728')",

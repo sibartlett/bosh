@@ -25,6 +25,8 @@ use crate::AppState;
 use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::language::Lang;
+use futures_util::FutureExt;
+
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
 use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
@@ -178,16 +180,19 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         }),
         None => None,
     };
-    // The carousel's arrivals first: Because you watched leaves them out.
-    let arrivals = state.catalog.home_arrivals(&access, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
-        tracing::warn!("Home can't feature the latest arrivals: {err}");
-        Vec::new()
-    });
-    let carousel: HashSet<Uuid> = arrivals.iter().map(|a| a.work).collect();
-    let (rows, featured) = tokio::join!(
-        rows(&state, language, viewer.profile, &access, shown, beyond, &carousel),
-        home_features(&state, viewer.profile, &access, arrivals)
-    );
+    // The carousel's arrivals, read once beside the rows: the carousel
+    // shows them, and Because you watched leaves them out.
+    let arrivals = async {
+        state.catalog.home_arrivals(&access, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
+            tracing::warn!("Home can't read the latest arrivals: {err}");
+            Vec::new()
+        })
+    }
+    .shared();
+    let (rows, featured) =
+        tokio::join!(rows(&state, language, viewer.profile, &access, shown, beyond, arrivals.clone()), async {
+            home_features(&state, viewer.profile, &access, arrivals.clone().await).await
+        });
     let featured = featured.unwrap_or_else(|err| {
         tracing::warn!("Home can't feature the latest arrivals: {err}");
         Vec::new()
@@ -242,13 +247,16 @@ async fn rows(
     access: &Access,
     libraries: Vec<catalog::Library>,
     beyond: bool,
-    carousel: &HashSet<Uuid>,
+    carousel: impl Future<Output = Vec<catalog::HomeArrival>>,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     // Each row reads on its own, so they're read together, then put in
     // Home's order.
     let (continuing, because, coming, listed, pinned) = tokio::try_join!(
         continue_watching(state, language, profile, access),
-        because_you_watched(state, language, profile, access, carousel),
+        async {
+            let carousel: HashSet<Uuid> = carousel.await.into_iter().map(|a| a.work).collect();
+            because_you_watched(state, language, profile, access, &carousel).await
+        },
         coming_soon(state, language, profile, access),
         my_list(state, language, profile, access, beyond),
         pinned_rows(state, language, profile, access, &libraries),
