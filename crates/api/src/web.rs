@@ -209,6 +209,8 @@ mod tests {
         assert!(robots.lines().any(|line| line.trim() == "User-agent: *"));
         assert!(robots.lines().any(|line| line.trim() == "Disallow: /"));
         assert!(is_file("robots.txt"));
+        let page = include_str!("../../../web/index.html");
+        assert!(page.contains(r#"<meta name="robots" content="noindex, nofollow" />"#));
 
         let files = List(HashMap::from([("index.html", "<!doctype html>"), ("robots.txt", robots)]));
         assert_eq!(get(&files, "/robots.txt").status(), StatusCode::OK);

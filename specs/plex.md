@@ -52,7 +52,8 @@ Contents: [Shape](#shape) · [Reaching it](#reaching-it) ·
 - **On a port of its own**, optionally (32400, Plex's), for tools that
   assume it. Off unless turned on.
 - Answers are never pages: `Content-Security-Policy: default-src 'none';
-  sandbox`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+  sandbox`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `X-Robots-Tag: noindex, nofollow`.
 
 ## Tokens
 
