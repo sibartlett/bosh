@@ -127,6 +127,30 @@ try {
   await page.click(".sl-menu-button");
   await page.click('.sidebar a[href="/docs/"]');
   await page.waitForURL(origin + "/docs/");
+  // Expose the area Safari shows above the fixed nav, with search scrolled behind it.
+  const header = page.locator(".page > .header");
+  const nav = page.locator(".top");
+  const initial = await nav.boundingBox();
+  await header.evaluate((el) => {
+    el.style.top = "62px";
+    window.scrollBy({
+      top: document.querySelector("#search-docs").getBoundingClientRect().top - 10,
+      behavior: "instant",
+    });
+  });
+  assert(
+    await nav.evaluate(
+      (el) =>
+        document.elementFromPoint(innerWidth / 2, 30) === el &&
+        getComputedStyle(el, "::before").backgroundColor === getComputedStyle(el).backgroundColor,
+    ),
+    "The navigation background should cover the status bar area",
+  );
+  await header.evaluate((el) => {
+    el.style.removeProperty("top");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  assert.deepEqual(await nav.boundingBox(), initial);
   await page.route("**/pagefind/**", (route) => route.abort());
   await page.click("#search-docs");
   await input.fill("movie");
