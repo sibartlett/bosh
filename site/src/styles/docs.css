@@ -47,6 +47,16 @@
   padding: 0;
   border: 0;
 }
+/* Safari can show scrolling content above the fixed header even when
+   safe-area-inset-top is zero. Extend only the navigation background. */
+.page > .header > .top::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: max(5rem, env(safe-area-inset-top, 0px));
+  background: inherit;
+}
 .doc-tools {
   width: min(1320px, 89%);
   height: 52px;
