@@ -14,7 +14,7 @@ import { EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui"
 import { listQuery, type RequestOptions, type RequestsRowTitle } from "./data";
 import { NotHereCardView } from "./NotHere";
 
-/** Requests' row kinds this client draws, each with its See all. */
+/** Requests' row kinds this client draws, each with a See all page. */
 export const KNOWN_ROWS = new Set<string>(["trending", "popular", "cinemas", "like_requested"]);
 
 /** Where a row's See all is. */

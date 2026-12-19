@@ -1357,7 +1357,7 @@
   const LINE = 6;
   // A row holds at most this many (the server's 20, fewer for the mock's
   // stock titles); See all shows only when its list holds more.
-  const ROW = 8;
+  const ROW = 7;
   // Titles requested from the rows, or a row's See all, on this visit keep
   // their card, with its state, until a page is opened again; then they're
   // only in the list above.
@@ -1441,10 +1441,12 @@
     // Coming to cinemas keeps its order, soonest first, though its first line counts below.
     const led = new Set();
     return shown.map(([kind, name, refs, part]) => {
-      const order = part ? refs : [...refs.filter((ref) => !led.has(ref)), ...refs.filter((ref) => led.has(ref))];
+      // The row's own first, then reordered: a row keeps its titles.
+      const row = refs.slice(0, ROW);
+      const order = part ? row : [...row.filter((ref) => !led.has(ref)), ...row.filter((ref) => led.has(ref))];
       order.slice(0, LINE).forEach((ref) => led.add(ref));
-      const cards = order.slice(0, ROW).map((ref) => notHereCard(ref, part?.(ref) || "", true));
-      return [kind, name, cards, order.length > ROW];
+      const cards = order.map((ref) => notHereCard(ref, part?.(ref) || "", true));
+      return [kind, name, cards, refs.length > ROW];
     });
   }
 

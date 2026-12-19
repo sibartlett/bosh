@@ -8,8 +8,8 @@
 // its title and says what was asked, for which library, who asked and when,
 // and its state, with Play, Request again or Remove. A card that couldn't
 // be got, and the administrator's indicator, open All requests at the
-// request's line (`/requests/all/<id>`). Each row of titles to request
-// has See all, its whole list as a grid (`/requests/list/<kind>`,
+// request's line (`/requests/all/<id>`). A row of titles to request whose
+// list holds more than it shows has See all, its whole list as a grid (`/requests/list/<kind>`,
 // RequestsList.tsx).
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";

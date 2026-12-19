@@ -2115,8 +2115,8 @@ request sees its Request.
   requested, as Home's shelves (a `subheading`, the arrows, a row that
   scrolls), each heading's **See all** (RQ12) as Home's "All of My
   List", only when the row's list holds more than the row shows
-  (decided by the owner, #675; the mock's rows hold 8, so Trending and
-  Popular have it). Every card is a title that isn't here,
+  (decided by the owner, #675; the mock's rows hold 7, so Coming to
+  cinemas, which has no more, has none). Every card is a title that isn't here,
   the "not here" card above with Request but without its "Not here",
   which every card on the page would repeat: the poster, the title and
   the year, or, on Coming to cinemas, the year and the date it's out

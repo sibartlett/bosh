@@ -2,8 +2,8 @@
 //! rows of titles that aren't here, to request, for a profile that may
 //! request them. TMDB's lists are fetched once a day by a job
 //! (`metadata::tmdb_lists`); what's here and what's requested is left out
-//! on every visit. Each row's See all is its whole list
-//! ([`list`]). None of this reaches the Jellyfin-compatible API.
+//! on every visit. A row whose list holds more than it shows (`more`)
+//! has See all, its whole list ([`list`]). None of this reaches the Jellyfin-compatible API.
 
 use axum::Json;
 use axum::extract::rejection::PathRejection;
