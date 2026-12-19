@@ -1484,7 +1484,9 @@ RQ9, built in RQ10
   otherwise fill it with talk shows every day, decided by the owner in
   RQ11); Coming to cinemas (the films TMDB says are coming to
   cinemas in the server's country, from today by the server's time
-  zone, the soonest first, each with its date); More like what you requested (TMDB's recommendations for the
+  zone: the 20 most popular, put the soonest first, each with its date;
+  RQ12 keeps 100 of them, and the row stays TMDB's most popular rather
+  than the soonest of the 100); More like what you requested (TMDB's recommendations for the
   titles of the profile's 5 latest requests, a season's being its
   show's, taken from each in turn, a title once).
 - **Only titles that aren't here**: TMDB's lists are matched to works by
@@ -1511,24 +1513,46 @@ RQ9, built in RQ10
 - **Posters kept with the lists**: when TMDB's lists are fetched, their
   titles' posters are fetched and kept too, four at a time, so a row's
   cards never wait on TMDB for one (RQ11, after the owner saw cards
-  still blank). A poster that couldn't be fetched then, and those of More
+  still blank): each list's first 40 first (room for a row whose titles
+  are partly here or of a kind not taken), then the rest of its 100,
+  so See all's cards don't wait either (RQ12); after the first day,
+  only a list's newcomers are fetched. A poster that couldn't be fetched then, and those of More
   like what you requested, are fetched when first shown, as any title's
   that isn't here; until it's there the card shows its cover's color, and
   a title TMDB has no poster of shows the missing-art card.
 - **Shown when it has a line**: a row with fewer titles than fill one
-  line (6) is left out; at most 20 each. With no rows (TMDB's lists not
+  line (6) is left out; at most 20 each.
+- **See all** (RQ12, after the owner compared Pley's Discover): a row
+  whose list holds more than the row's 20 (counted by the same rules;
+  each row says whether) opens its whole list as a grid, by the row's rules (only titles that
+  aren't here and aren't requested, of a kind a library takes requests
+  for, only for a profile that may request them), in the list's own
+  order: a title that leads a row above isn't moved back, which is only
+  across rows, and Coming to cinemas is all of its titles, the soonest
+  first. Up to 100
+  titles from TMDB's lists and 60 of More like what you requested
+  (from the same 5 latest requests, taken in turn), however few: a list
+  too short for a row still has them. A title requested there keeps its
+  card, with its state, until the page is opened again. Read from what's
+  kept, as the rows are: it never waits on TMDB, and nothing of a
+  profile's goes out (decided in RQ12 rather than paging TMDB on each
+  visit). With no rows (TMDB's lists not
   fetched yet on a new server, no TMDB connection, or every title
   requested or here), the page is the profile's requests alone, or,
   with none, its empty state.
 - **What goes out**: TMDB's three lists (trending this week, the most
   popular movies and shows made in the server's language, upcoming
-  films for the server's country), fetched once a day for the server
+  films for the server's country), each its first 5 pages (100 titles;
+  popular movies and shows 100 each, one of each in turn; RQ12, for See
+  all, before which a list was its first page), fetched once a day for the server
   and the same for everyone, in the server's language; a requested
   title is a work, so its recommendations are the TMDB lists its refresh
   keeps ([More like this](#more-like-this)), not asked for per visit. Nothing of a profile's is sent. Their titles are kept
   as references, and kept past a week while the lists name them.
 - **The lists' job** (replaced in RQ9, built in RQ10): `discover.lists`
-  becomes `tmdb.lists` and fetches only TMDB's three lists, a day after
+  becomes `tmdb.lists` and fetches only TMDB's three lists (5 pages each,
+  a page at a time; a page that fails fails the day's lists, so those
+  kept stay whole), a day after
   they were last fetched, looking each hour, the first a minute after
   start (Activity → Tasks shows it as the other upkeep); lists that
   can't be fetched keep those kept, asked for again in an hour, and with

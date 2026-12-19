@@ -154,5 +154,12 @@
   "all": {
     "link": "All requests",
     "title": "All requests"
+  },
+  "seeAll": {
+    "link": "See all",
+    "emptyTitle": "Nothing to request",
+    "emptyLine": "Nothing on this list can be requested now.",
+    "noTmdbTitle": "Nothing to list",
+    "noTmdbMember": "Titles to request need TMDB. Ask whoever runs this server to connect it."
   }
 }

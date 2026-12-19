@@ -1890,13 +1890,15 @@ its rows of titles that aren't here became Requests' rows, its rows of
 what's here Home's Because you watched and Coming soon
 ([Shelf and grid](#shelf-and-grid)), and the rest went. No approvals,
 which come in phase 8. Script `requests.js`, styles `requests.css`. The
-mock's **Requests (RQ1, RQ9)** group links every state below, sets Dune:
+mock's **Requests (RQ1, RQ9, RQ12)** group links every state below, sets Dune:
 Part Two's request to each state, and has See it as Alex (may request,
 sees only their own requests), Kids (limited) and Simon. `?rq=off` is a
 server with no Radarr or Sonarr, `?rq=radarr` one with only Radarr,
 `?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one with no
 requests; `?lists=none` TMDB's lists not fetched yet, `?lists=thin` only
-one row with a line's worth, `?tmdb=off` no TMDB connection. Posters of
+one row with a line's worth, `?lists=done` every title on them here or
+requested, `?lists=slow` a See all still loading, `?tmdb=off` no TMDB
+connection. Posters of
 titles that aren't here are the mockup's stock pictures, lettered with
 the title; Coming to cinemas' films and their dates are made up.
 
@@ -2111,7 +2113,10 @@ request sees its Request.
   requests, for a profile that may request titles that aren't here:
   Trending this week, Popular, Coming to cinemas and More like what you
   requested, as Home's shelves (a `subheading`, the arrows, a row that
-  scrolls), with no "All" link. Every card is a title that isn't here,
+  scrolls), each heading's **See all** (RQ12) as Home's "All of My
+  List", only when the row's list holds more than the row shows
+  (decided by the owner, #675; the mock's rows hold 7, so Coming to
+  cinemas, which has no more, has none). Every card is a title that isn't here,
   the "not here" card above with Request but without its "Not here",
   which every card on the page would repeat: the poster, the title and
   the year, or, on Coming to cinemas, the year and the date it's out
@@ -2130,6 +2135,35 @@ request sees its Request.
   (`?lists=thin`); with none (lists not fetched yet, `?lists=none`) the
   page is Your requests alone, or its empty state. Never for a limited profile or one that may not request: as Alex,
   Requests has rows; as Kids, no Requests at all.
+- **See all** (`#requests/list/<kind>`, `?lists=done`, `?tmdb=off`,
+  `?lists=slow`; RQ12, after the owner compared Pley's Discover; its
+  taste calls decided by the owner in #675: no count in the title or
+  the link, Search as the empty state's action, no lede and no icon,
+  Request a TV stop of its own, and every list's posters fetched ahead): a
+  row's whole list as a grid, up to 100 titles (60 of More like what you
+  requested). "← Requests", then the row's title as the page's (no icon,
+  no count and no lede: it's a page under Requests, which stays
+  highlighted in the navigation, as All requests), then the library
+  grid of the same cards as the row: the poster, the title and the year
+  (on Coming to cinemas, "2026 · Out December 4"), and Request at each
+  card's foot, so a line of the grid lines up as a row does. In the
+  list's own order: nothing moved back for leading a row above, and
+  Coming to cinemas soonest first. A title requested there keeps its
+  card, its Request turned to the state, until the page is opened
+  again. Loading: the back link, a title bone and the grid's poster
+  bones. Nothing left (`?lists=done`, also a list of a kind nothing takes
+  requests for, or More like what you requested before any request):
+  "Nothing to request", "Nothing on this list can be requested now." and
+  **Search**. No
+  TMDB connection (`?tmdb=off`): "Nothing to list", an administrator's
+  "Films and shows to request come from TMDB, which needs a key." and
+  Go to Connections, a member's "Titles to request need TMDB. Ask whoever runs this
+  server to connect it." alone. A profile that may not request
+  titles that aren't here gets Nothing here; a kind the client doesn't
+  know opens Requests. On TV, the grid is reached and walked by the
+  arrows as any library grid, each card's Request down from its poster
+  (up and down pass a card with none, never landing on a neighbor's);
+  once requested, the poster keeps the focus Request had.
 - **Discover** (built in RQ6) goes: its page, its compass in the
   sidebar and its place at the head of the phones' Libraries sheet;
   `#discover` opens Requests for a profile with rows to request, else

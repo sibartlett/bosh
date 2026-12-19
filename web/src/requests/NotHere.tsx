@@ -6,7 +6,7 @@
 // then Request or its state, My List and Remove request. Once requested
 // its work is here, placed in its library: the page goes on to the work's.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "../api";
@@ -62,7 +62,25 @@ export function NotHereCardView({
   const { t } = useTranslation("requests");
   // Asked for from this card: its state, until the list it's in is asked for again.
   const [made, setMade] = useState<RequestView | null>(null);
-  const asked = useRequestNow(made, useMe());
+  const me = useMe();
+  const now = useRequestNow(made, me);
+  // Asked for before this list was drawn (drawn again from its cache, on
+  // Back): its state, not Request.
+  const before = useShownRequests(me).find(
+    (r) => r.kind === card.kind && r.state !== "available" && r.tmdb === card.tmdb,
+  );
+  const asked = now ?? before ?? null;
+  // Request pressed: once it gives way to the request's state, the poster
+  // takes the focus it had (or lost while busy), so a remote stays here.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!made || !pressed.current) return;
+    pressed.current = false;
+    const at = document.activeElement;
+    if (at && at !== document.body && !box.current?.contains(at)) return;
+    box.current?.querySelector<HTMLElement>(".entry")?.focus();
+  }, [made]);
   const year = card.year ?? null;
   const said = {
     title: card.title,
@@ -80,10 +98,16 @@ export function NotHereCardView({
       : part
         ? t(year != null ? "card.part" : "card.partNoYear", said)
         : t(year != null ? "card.label" : "card.labelNoYear", said);
-  const to = made ? `/works/${made.work}` : notHerePath(card);
-  const caption = [year, part ?? (made || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
+  const to = asked ? `/works/${asked.work}` : notHerePath(card);
+  const caption = [year, part ?? (asked || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
   return (
-    <div className="rq-card">
+    <div
+      className="rq-card"
+      ref={box}
+      onClickCapture={(e) => {
+        if ((e.target as Element).closest(".rq-control")) pressed.current = true;
+      }}
+    >
       <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
         <span className="cover">
           <NotHerePoster card={card} />

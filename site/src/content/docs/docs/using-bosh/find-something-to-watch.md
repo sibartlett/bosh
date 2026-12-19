@@ -43,7 +43,10 @@ If you can [request titles outside your libraries](/docs/using-bosh/request-a-ti
 open **Requests** for **Trending this week**, **Popular**, **Coming to
 cinemas** and **More like what you requested**. These rows come from The
 Movie Database (TMDB) and only show titles that aren’t in your libraries
-yet. Choose **Request** on any of them.
+or requested yet. Choose **Request** on any of them. Choose **See all**
+beside a row’s name, when its list is longer than the row, to browse
+the whole list, up to 100 titles. Coming
+to cinemas stays in release order.
 
 ## Search by title or person
 

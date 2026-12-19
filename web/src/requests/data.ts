@@ -19,6 +19,7 @@ export type WantView = components["schemas"]["WantView"];
 export type NotHereCard = components["schemas"]["NotHereCard"];
 export type NotHerePage = components["schemas"]["NotHerePage"];
 export type RequestsRow = components["schemas"]["RequestsRowView"];
+export type RequestsRowTitle = components["schemas"]["RequestsRowTitle"];
 
 /** What every query of requests starts its key with. */
 export const REQUESTS = "requests";
@@ -26,7 +27,7 @@ export const REQUESTS = "requests";
 /**
  * The queries of titles that aren't here that keep a card requested from
  * them in place, in its own state, until they're shown again: Search
- * everywhere's and Requests' rows.
+ * everywhere's, and Requests' rows and each one's See all.
  */
 const KEPT = new Set<unknown>(["everywhere", "rows"]);
 
@@ -107,6 +108,20 @@ export const rowsQuery = {
   queryFn: () => call(api.GET("/api/v1/requests/rows")),
   refetchOnWindowFocus: false,
 };
+
+/**
+ * A row's whole list, for its See all: as {@link rowsQuery}, asked for
+ * when the page is shown, so a title requested from it keeps its card.
+ */
+export function listQuery(kind: string) {
+  return {
+    queryKey: [REQUESTS, "rows", kind],
+    queryFn: () => call(api.GET("/api/v1/requests/rows/{kind}", { params: { path: { kind } } })),
+    // Kept once left, as the rows are, so Back draws it again at once and
+    // finds its place; a card asked for meanwhile shows its state.
+    refetchOnWindowFocus: false,
+  };
+}
 
 /**
  * Other people's requests that couldn't be got, for the administrator's

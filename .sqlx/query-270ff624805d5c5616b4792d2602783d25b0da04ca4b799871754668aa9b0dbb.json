@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT list AS \"list!: String\", kind AS \"kind!: String\", tmdb AS \"tmdb!: String\", date\n               FROM tmdb_list_entries ORDER BY list, position",
+  "query": "SELECT list AS \"list!: String\", kind AS \"kind!: String\", tmdb AS \"tmdb!: String\", date\n               FROM tmdb_list_entries WHERE ?1 IS NULL OR list = ?1 ORDER BY list, position",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "e5b817e1d2302daf0a61c22060383e54a5cb397f04b090a0011c6348056dbd37"
+  "hash": "270ff624805d5c5616b4792d2602783d25b0da04ca4b799871754668aa9b0dbb"
 }

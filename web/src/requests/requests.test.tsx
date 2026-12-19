@@ -302,9 +302,20 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       body: {
         tmdb: true,
         rows: [
-          { kind: "trending", title: "Trending this week", titles: [card("1", "Arrival"), card("2", "Contact")] },
-          { kind: "cinemas", title: "Coming to cinemas", titles: [card("3", "Paper Moons", "2026-12-04")] },
-          { kind: "unknown", title: "Something new", titles: [card("4", "Unknown")] },
+          // Trending's list holds more than its row; Coming to cinemas' doesn't.
+          {
+            kind: "trending",
+            title: "Trending this week",
+            more: true,
+            titles: [card("1", "Arrival"), card("2", "Contact")],
+          },
+          {
+            kind: "cinemas",
+            title: "Coming to cinemas",
+            more: false,
+            titles: [card("3", "Paper Moons", "2026-12-04")],
+          },
+          { kind: "unknown", title: "Something new", more: true, titles: [card("4", "Unknown")] },
         ],
       },
     }),
@@ -320,6 +331,12 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent),
   ).toEqual(["Trending this week", "Coming to cinemas"]);
+  // See all only where the list holds more than the row.
+  expect(
+    within(region)
+      .getAllByRole("link", { name: "See all" })
+      .map((a) => a.getAttribute("href")),
+  ).toEqual(["/requests/list/trending"]);
   // No "Not here", which every card there would say; Coming to cinemas says when it's out.
   expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
   expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
@@ -332,6 +349,98 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   expect(within(yours).getByText("Arrival")).toBeTruthy();
   expect(within(region).getByRole("link", { name: "Arrival, 2026, Requested" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows").length).toBe(1);
+});
+
+test("each row's See all opens its whole list as a grid, and one requested there keeps its card", async () => {
+  const card = (tmdb: string, title: string, out?: string) => ({ kind: "movie", tmdb, title, year: 2026, out });
+  const sent = signedIn({
+    // Asked for before the list was drawn (a cache shown again on Back): its state, not Request.
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [asked("requested", { id: "r7", work: "w7", title: "Old Ask", tmdb: "7" })] },
+    }),
+    "GET /api/v1/requests/rows": () => ({
+      status: 200,
+      body: {
+        tmdb: true,
+        rows: [
+          { kind: "cinemas", title: "Coming to cinemas", more: true, titles: [card("3", "Paper Moons", "2026-12-04")] },
+        ],
+      },
+    }),
+    "GET /api/v1/requests/rows/cinemas": () => ({
+      status: 200,
+      body: {
+        kind: "cinemas",
+        title: "Coming to cinemas",
+        tmdb: true,
+        titles: [
+          card("3", "Paper Moons", "2026-12-04"),
+          card("5", "Low Tide", "2027-01-08"),
+          card("7", "Old Ask", "2027-02-01"),
+        ],
+      },
+    }),
+    "POST /api/v1/requests": () => ({
+      status: 201,
+      body: asked("requested", { work: "w9", title: "Low Tide", tmdb: "5" }),
+    }),
+  });
+  start("/requests");
+  const region = await screen.findByRole("region", { name: "To request" });
+  await userEvent.click(within(region).getByRole("link", { name: "See all" }));
+  await waitFor(() => expect(at.current).toBe("/requests/list/cinemas"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Coming to cinemas" })).toBeTruthy();
+  const grid = screen.getByRole("list");
+  expect(within(grid).getAllByRole("listitem").length).toBe(3);
+  expect(await within(grid).findByRole("link", { name: "Old Ask, 2026, Requested" })).toBeTruthy();
+  expect(within(grid).queryByRole("button", { name: "Request Old Ask" })).toBeNull();
+  // Its date in another year says the year.
+  expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
+  await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));
+  const requested = await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" });
+  // Request gave way to its state: the poster has focus, so a remote stays on the card.
+  expect(document.activeElement).toBe(requested);
+  expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows/cinemas").length).toBe(1);
+  // The way back is to Requests.
+  const back = screen.getByRole("heading", { level: 1 }).closest(".library")!.querySelector("a.back");
+  expect(back?.getAttribute("href")).toBe("/requests");
+});
+
+test("a See all with nothing left says so, and without TMDB an administrator is sent to Connections", async () => {
+  let tmdb = true;
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows/trending": () => ({
+      status: 200,
+      body: { kind: "trending", title: "Trending this week", tmdb, titles: [] },
+    }),
+  });
+  start("/requests/list/trending");
+  expect(await screen.findByText("Nothing to request")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
+  cleanup();
+  tmdb = false;
+  start("/requests/list/trending");
+  expect(await screen.findByText("Films and shows to request come from TMDB, which needs a key.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Connections" }).getAttribute("href")).toBe("/settings/connections");
+  // A kind this client doesn't draw goes to Requests.
+  cleanup();
+  start("/requests/list/genres");
+  await waitFor(() => expect(at.current).toBe("/requests"));
+});
+
+test("a See all is Nothing here for a profile that may not request titles that aren't here", async () => {
+  const sent = signedIn(
+    {
+      "GET /api/v1/requests/options": () => ({ status: 200, body: { ...options, not_here: false } }),
+      "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("requested")] } }),
+    },
+    member,
+  );
+  start("/requests/list/trending");
+  expect(await screen.findByText("Nothing here")).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/requests/rows/trending")).toBe(false);
 });
 
 test("with nothing in progress, All requests is a button in Requests' head", async () => {
@@ -466,7 +575,14 @@ test("Discover's old address opens Requests with rows to request, else Home", as
   start("/discover");
   await waitFor(() => expect(at.current).toBe("/"));
   cleanup();
-  rows = [{ kind: "trending", title: "Trending this week", titles: [{ kind: "movie", tmdb: "1", title: "Arrival" }] }];
+  rows = [
+    {
+      kind: "trending",
+      title: "Trending this week",
+      more: false,
+      titles: [{ kind: "movie", tmdb: "1", title: "Arrival" }],
+    },
+  ];
   start("/discover");
   await waitFor(() => expect(at.current).toBe("/requests"));
 });

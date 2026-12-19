@@ -9,6 +9,7 @@
 //   work's page, with its progress, once it's requested;
 // - Requests (#requests): the profile's requests as a row of cards, then rows
 //   of titles that aren't here to request (RQ9, in Discover's place);
+// - a row's See all (#requests/list/<kind>): its whole list as a grid (RQ12);
 // - All requests (#requests/all, #requests/all/everyone), every request grouped;
 // - and Settings → Automation.
 //
@@ -21,6 +22,9 @@
 //   ?rq=done      Nothing in progress: Simon's requests are watched or followed.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
 //   ?lists=thin   Only one of Requests' rows has a line's worth.
+//   ?lists=done   Every title on TMDB's lists is here or requested: See all's
+//                 empty state.
+//   ?lists=slow   A See all still loading.
 //   ?tmdb=off     No TMDB key: no rows and no titles that aren't here, apart
 //                 from the pages of those already requested; Connections says
 //                 TMDB has no key.
@@ -658,7 +662,10 @@
 
   let seq = Math.max(0, ...R.list.map((r) => +r.id.slice(1)));
   function ask(ref, { library, what } = {}) {
-    if (location.hash.startsWith("#requests")) keptOnRows.add(ref);
+    if (location.hash.startsWith("#requests")) {
+      keptOnRows.add(ref);
+      keptAt = location.hash;
+    }
     const kind = titleOf(ref).kind;
     const libs = targetsFor(kind);
     const lib = library || libs[0]?.id;
@@ -1124,6 +1131,7 @@
     if (!requestsShown()) return notShown();
     if (sub === "everyone") return location.replace("#requests/all/everyone");
     if (sub === "all") return whose === "everyone" ? allRequestsPage("everyone", id) : allRequestsPage("mine", whose);
+    if (sub === "list") return listPage(whose);
     reqView = "mine";
     // Your requests, as cards: what needs a decision, what's coming, what's
     // ready and not yet watched. Following and watched ones stay on All requests.
@@ -1144,8 +1152,8 @@
     const rows = beyond() ? findRows() : [];
     const shelves = rows
       .map(
-        ([name, cards]) =>
-          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+        ([kind, name, cards, more]) =>
+          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${more ? `<a href="#requests/list/${kind}">See all</a>` : ""}${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
       )
       .join("");
     if (!mineRow && !shelves) {
@@ -1347,35 +1355,98 @@
   };
   // A row needs this many cards (one line) to show.
   const LINE = 6;
-  // Titles requested from the rows on this visit keep their card, with its
-  // state, until the page is opened again; then they're only in the list above.
+  // A row holds at most this many (the server's 20, fewer for the mock's
+  // stock titles); See all shows only when its list holds more.
+  const ROW = 7;
+  // Titles requested from the rows, or a row's See all, on this visit keep
+  // their card, with its state, until a page is opened again; then they're
+  // only in the list above.
   const keptOnRows = new Set();
+  let keptAt = "";
   addEventListener("hashchange", () => {
-    if (location.hash !== "#requests") keptOnRows.clear();
+    if (location.hash !== keptAt) keptOnRows.clear();
   });
   const outDate = (ref) => (T[ref]?.[5] > today ? `Out ${dateLabel(T[ref][5])}` : "");
-  function findRows() {
-    if (tmdbOff() || lists === "none") return [];
+  // Each row's kind, its name, and its titles to request: only titles of a kind
+  // some library takes requests for (with only Radarr, no shows), none here or
+  // requested (bar those kept on this visit).
+  const LIST_NAMES = {
+    trending: "Trending this week",
+    popular: "Popular",
+    cinemas: "Coming to cinemas",
+    like_requested: "More like what you requested",
+  };
+  function listed() {
+    if (tmdbOff() || lists === "none" || lists === "done") return [];
     const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
-    // Only titles of a kind some library takes requests for: with only Radarr, no shows.
     const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
-    const named = [
-      ["Trending this week", LISTS.trending],
-      ["Popular", LISTS.popular],
-      ["Coming to cinemas", LISTS.cinemas, outDate],
-      ["More like what you requested", R.list.some(mine) ? LISTS.like : []],
-    ].map(([name, refs, part]) => [name, refs.filter(requestable), part]);
+    return [
+      ["trending", LISTS.trending],
+      ["popular", LISTS.popular],
+      ["cinemas", LISTS.cinemas, outDate],
+      ["like_requested", R.list.some(mine) ? LISTS.like : []],
+    ].map(([kind, refs, part]) => [kind, LIST_NAMES[kind], refs.filter(requestable), part]);
+  }
+  // A row's See all (RQ12): its whole list as a grid, in the list's own order
+  // (nothing moved back for leading a row above), however few. The server keeps
+  // 100 of each of TMDB's lists and 60 of More like what you requested; the mock's
+  // are its stock titles.
+  function listPage(kind) {
+    const name = LIST_NAMES[kind];
+    if (!name) return location.replace("#requests");
+    if (!mayBeyond()) return notShown();
+    document.title = `Bosh · ${name}`;
+    view.className = "library rq-requests btn-set";
+    const head = `<a class="back" href="#requests">← Requests</a><div class="library-head"><div class="library-name"><h1>${esc(name)}</h1></div></div>`;
+    if (lists === "slow") {
+      view.innerHTML = `<a class="back" href="#requests">← Requests</a><div class="library-head" aria-hidden="true"><span class="cl-skel line w30 tall"></span></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
+      return;
+    }
+    const [, , refs, part] = listed().find(([k]) => k === kind) || [];
+    if (tmdbOff()) {
+      view.innerHTML =
+        head +
+        emptyState(
+          P.requests,
+          "Nothing to list",
+          mock.admin
+            ? "Films and shows to request come from TMDB, which needs a key."
+            : "Titles to request need TMDB. Ask whoever runs this server to connect it.",
+          mock.admin ? '<a class="empty-link" href="#settings/connections">Go to Connections</a>' : "",
+        );
+      return;
+    }
+    if (!refs?.length) {
+      view.innerHTML =
+        head +
+        emptyState(
+          P.requests,
+          "Nothing to request",
+          "Nothing on this list can be requested now.",
+          '<a class="empty-link" href="#search">Search</a>',
+        );
+      return;
+    }
+    view.innerHTML =
+      head +
+      `<ul class="grid rq-list" role="list">${refs.map((ref) => `<li>${notHereCard(ref, part?.(ref) || "", true)}</li>`).join("")}</ul>`;
+  }
+  function findRows() {
+    const named = listed();
     // A row with fewer than a line is left out (the mock's ?lists=thin keeps only the first),
     // before working out what leads: a row not shown pushes nothing down.
-    const kept = named.filter(([, refs]) => refs.length >= LINE);
+    const kept = named.filter(([, , refs]) => refs.length >= LINE);
     const shown = lists === "thin" ? kept.slice(0, 1) : kept;
     // Each row leads with its own: a title in the first line of a row above goes to the end.
     // Coming to cinemas keeps its order, soonest first, though its first line counts below.
     const led = new Set();
-    return shown.map(([name, refs, part]) => {
-      const order = part ? refs : [...refs.filter((ref) => !led.has(ref)), ...refs.filter((ref) => led.has(ref))];
+    return shown.map(([kind, name, refs, part]) => {
+      // The row's own first, then reordered: a row keeps its titles.
+      const row = refs.slice(0, ROW);
+      const order = part ? row : [...row.filter((ref) => !led.has(ref)), ...row.filter((ref) => led.has(ref))];
       order.slice(0, LINE).forEach((ref) => led.add(ref));
-      return [name, order.map((ref) => notHereCard(ref, part?.(ref) || "", true))];
+      const cards = order.map((ref) => notHereCard(ref, part?.(ref) || "", true));
+      return [kind, name, cards, refs.length > ROW];
     });
   }
 
@@ -1395,7 +1466,8 @@
     render: () => location.replace(beyond() && findRows().length ? "#requests" : "#home"),
   };
   extraPages.requests = {
-    title: (parts) => (parts[1] === "all" ? "All requests" : "Requests"),
+    title: (parts) =>
+      parts[1] === "all" ? "All requests" : parts[1] === "list" ? LIST_NAMES[parts[2]] || "Requests" : "Requests",
     active: "requests",
     render: requestsPage,
   };
@@ -1969,7 +2041,7 @@
     .map(([v, l]) => `<option value="${v}"${(wantOf("tm-dune-2")?.state || "") === v ? " selected" : ""}>${l}</option>`)
     .join("")}</select></label>`;
   const group = addMock(
-    "Requests (RQ1, RQ9)",
+    "Requests (RQ1, RQ9, RQ12)",
     `
     <a href="${go("", "#requests")}">Requests: your requests as a row, then titles to request</a>
     <a href="${go("rq=done", "#requests")}">Requests: nothing in progress, All requests at the top</a>
@@ -1979,6 +2051,13 @@
     <a href="${go("lists=none", "#requests")}">Requests: lists not fetched yet</a>
     <a href="${go("rq=empty&lists=none", "#requests")}">Requests: none yet, lists not fetched yet</a>
     <a href="${go("rq=empty&tmdb=off", "#requests")}">Requests: none yet, no TMDB</a>
+    <a href="${go("", "#requests/list/trending")}">See all: Trending this week</a>
+    <a href="${go("", "#requests/list/popular")}">See all: Popular, in its own order</a>
+    <a href="${go("", "#requests/list/cinemas")}">See all: Coming to cinemas, with dates</a>
+    <a href="${go("", "#requests/list/like_requested")}">See all: More like what you requested</a>
+    <a href="${go("lists=done", "#requests/list/trending")}">See all: everything here or requested</a>
+    <a href="${go("tmdb=off", "#requests/list/trending")}">See all: no TMDB</a>
+    <a href="${go("lists=slow", "#requests/list/trending")}">See all: loading</a>
     <a href="${go("", "#requests/all/everyone")}">All requests: everyone’s, for administrators, the watched one still there</a>
     <a href="${go("", "#home")}">Home: Because you watched, Coming soon, Top Unwatched</a>
     <a href="${go("", "#tmdb/tm-dune-2")}">A film that isn’t here, requested and on its way</a>

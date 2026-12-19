@@ -256,6 +256,27 @@
   flex: 1;
   align-self: stretch;
 }
+/* A row's See all: in its grid, Request keeps to the card's foot too, so a
+   line of the grid lines up as a row does. */
+.rq-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rq-list > li {
+  display: flex;
+}
+.rq-list .rq-card {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.rq-list .rq-card .entry {
+  flex: 1;
+  align-self: stretch;
+}
 .rq-small {
   display: inline-flex;
   align-items: center;

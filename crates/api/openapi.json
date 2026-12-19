@@ -21478,6 +21478,59 @@
         "x-access": "session"
       }
     },
+    "/api/v1/requests/rows/{kind}": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "A row's whole list, for its See all (catalog.md#requests-rows): by the\nrow's rules (titles that aren't here and aren't requested, of the kinds\na library the profile sees takes requests for, only for a profile that\nmay request them), in the list's own order, at most 100 (60 of More\nlike what you requested), however few. Not found for a profile that\nmay not request titles that aren't here, and for a kind there isn't.",
+        "operationId": "get_requests_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The row's kind: `trending`, `popular`, `cinemas` or `like_requested`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row's whole list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestsList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such row, or the profile may not request titles that aren't here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/requests/{id}": {
       "delete": {
         "tags": [
@@ -43049,6 +43102,36 @@
           }
         }
       },
+      "RequestsList": {
+        "type": "object",
+        "description": "A row's whole list, for its See all.",
+        "required": [
+          "kind",
+          "title",
+          "titles",
+          "tmdb"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RequestsRowKind"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title, in the request's language, as the row's."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestsRowTitle"
+            },
+            "description": "Its titles that aren't here, in the list's order: at most 100 (60\nof `like_requested`), and none when every one is here or requested."
+          },
+          "tmdb": {
+            "type": "boolean",
+            "description": "Whether TMDB is connected: without it an empty list says so."
+          }
+        }
+      },
       "RequestsRowKind": {
         "type": "string",
         "description": "The kinds of Requests' rows.",
@@ -43085,12 +43168,17 @@
         "required": [
           "kind",
           "title",
-          "titles"
+          "titles",
+          "more"
         ],
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/RequestsRowKind",
             "description": "What the row is: a list that grows, and a client skips a kind it\ndoesn't know."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether its whole list (`GET /requests/rows/{kind}`) holds more\nthan `titles`: its See all is offered only then."
           },
           "title": {
             "type": "string",

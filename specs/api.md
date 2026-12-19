@@ -449,11 +449,19 @@ new row needs no client change beyond drawing its type:
   of titles that aren't here ([catalog.md](catalog.md#requests-rows)),
   in order, each with its type (`trending`, `popular`, `cinemas`,
   `like_requested`), title in the request's language and titles, each a
-  reference's card (and `out`, the release date, on Coming to cinemas);
+  reference's card (and `out`, the release date, on Coming to cinemas),
+  and (RQ12) `more`, whether its whole list holds more than the row;
   an empty list for a profile that may not request titles that aren't
   here, and while there's nothing to show; and (RQ11) `tmdb`, whether
   TMDB is connected, so an empty page can say it needs a key rather
-  than that its lists are to come. It replaces Discover's
+  than that its lists are to come.
+  `GET /api/v1/requests/rows/{kind}` (RQ12) answers a row's See all: the
+  same kind, title and `tmdb`, and its whole list's titles by the
+  row's rules, in the list's own order, at most 100 (60 of
+  `like_requested`), unpaged, and empty rather than missing when every
+  one is here or requested; not found for a kind there isn't and for a
+  profile that may not request titles that aren't here. Requests' rows
+  replace Discover's
   `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
   RQ6), which went in RQ10: Requests' place in the navigation is decided as
   before, by whether the profile may request or has requests.

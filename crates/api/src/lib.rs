@@ -1150,6 +1150,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(requests::remove))
         .routes(routes!(requests::options))
         .routes(routes!(requests_rows::rows))
+        .routes(routes!(requests_rows::list))
         .routes(routes!(requests::wanted))
         .routes(routes!(requests::get_import_target, requests::set_import_target, requests::clear_import_target))
         .routes(routes!(play::report))
