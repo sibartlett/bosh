@@ -190,7 +190,8 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
     refetchOnWindowFocus: false,
   });
   const options = useQuery(signInOptionsQuery);
-  const ways = useQuery(waysQuery);
+  // Asked once: the page waits for it.
+  const ways = useQuery({ ...waysQuery, retry: false });
   if (unusable(preview.error)) return <Unusable error={preview.error} />;
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
   if (preview.error) {
@@ -517,6 +518,8 @@ function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => vo
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+  // With password sign-in off, joining stays on sign-in's card.
+  const passwordOff = useQuery(signInOptionsQuery).data?.password === false;
   const [name, setName] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | undefined>();
   const join = useSignIn(
@@ -546,7 +549,7 @@ function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => vo
   const fieldWords = missing ?? failure?.fields.name;
   const other = failure && !failure.fields.name && failure.status !== 404 ? failure.message : undefined;
   return (
-    <Door screen="invite-sso">
+    <Door screen="invite-sso" art={passwordOff ? null : undefined}>
       <PageTitle />
       <Panel>
         <Title>{title}</Title>
@@ -631,7 +634,7 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
   useShownAgain(again.reset);
   const name = way?.name ?? t("sso.yourProvider");
   return (
-    <Door screen="invite-sso-taken">
+    <Door screen="invite-sso-taken" art={passwordOn === false ? null : undefined}>
       <PageTitle />
       <Panel>
         <Title>{t("invite.takenTitle", { name })}</Title>

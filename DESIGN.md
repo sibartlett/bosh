@@ -3945,7 +3945,8 @@ password**, which brings the form back under the `or`
 action, with no name and password and no Tailscale join (which chooses a
 password); "Choose a password instead" goes too. It sits on sign-in's
 card over the night, as signing in does, since the provider's button is
-the same way in. Account → Sign-in's
+the same way in, and so does choosing the sign-in name after it
+(`#invite/sso`, `#invite/sso-taken`). Account → Sign-in's
 Password section says password
 sign-in is off ("…except yours on the home network" for the owner) and
 that the password is kept. Confirming for administration offers the

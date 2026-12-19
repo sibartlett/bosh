@@ -524,9 +524,9 @@ async fn a_password_changed_while_the_second_step_waits_stops_its_sign_in() {
     let mut tx = s.db.write().await.unwrap();
     swap_hash(&mut tx, "jo").await;
     tx.commit().await.unwrap();
-    next_code(&s);
-    let gone = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
-    assert!(matches!(gone, AccountsError::SecondStepGone), "the old password's sign-in starts again: {gone:?}");
+    // Said before anything about the code: a used one too.
+    let used = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
+    assert!(matches!(used, AccountsError::SecondStepGone), "the old password's sign-in starts again: {used:?}");
 }
 
 #[tokio::test]

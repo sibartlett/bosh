@@ -206,7 +206,7 @@ test("required, at the next sign-in: the app, its first code, then the recovery 
       return { status: 200, body: { recovery_codes: codes } };
     },
   });
-  start("/");
+  const { client } = start("/");
   expect(await screen.findByRole("heading", { name: "Set up two-step sign-in" })).toBeTruthy();
   expect(await screen.findByRole("img", { name: "A code to scan, for the key beside it" })).toBeTruthy();
   expect(screen.getByLabelText("Or type this key into the app").textContent).toBe(
@@ -217,6 +217,11 @@ test("required, at the next sign-in: the app, its first code, then the recovery 
   await user.type(screen.getByLabelText("The code your app shows"), "123456");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Keep these recovery codes" })).toBeTruthy();
+  // Read again (back from a password manager), `me` no longer asks for setup: the codes stay till they're kept.
+  const reads = sentTo(sent, "GET /api/v1/me").length;
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/me").length).toBeGreaterThan(reads));
+  expect(screen.getByRole("heading", { name: "Keep these recovery codes" })).toBeTruthy();
   const list = screen.getByRole("list", { name: "Recovery codes" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(10);
   expect(screen.getByRole("button", { name: "Print" })).toBeTruthy();

@@ -107,8 +107,11 @@ export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, show
   }, [shown, field]);
   return (error: unknown) => {
     if (!codeNeeded(error)) return;
-    void client.invalidateQueries({ queryKey: ["me"] });
     if (!shown) waiting.current = true;
+    // Only as `me` comes back: a field that shows later, or for another form, isn't this one's.
+    void client
+      .invalidateQueries({ queryKey: ["me"] })
+      .finally(() => requestAnimationFrame(() => (waiting.current = false)));
   };
 }
 

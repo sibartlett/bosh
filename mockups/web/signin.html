@@ -440,7 +440,8 @@
       .door:has(.door-art) main {
         grid-column: 1/-1;
       }
-      .panel.signin {
+      .panel.signin,
+      .panel.card {
         justify-self: center;
         padding: clamp(24px, 4vw, 40px);
         border-radius: var(--radius-lg);
@@ -2998,10 +2999,13 @@
         screen.classList.toggle("steps-page", route.page === "setup" || route.page === "restore");
         screen.innerHTML = screens[route.page](route);
         screen.firstElementChild.classList.add("enter");
-        // The second step and setting it up, and an invitation that joins through the provider alone, sit on
-        // sign-in's card over the night, so the way in reads as one.
-        if (route.page === "two-step" || (route.page === "invite" && !route.step && !mock.pw)) {
-          screen.firstElementChild.classList.add("signin");
+        // The second step and setting it up, and an invitation that joins through the provider alone (and its
+        // return from it), sit on sign-in's card over the night, so the way in reads as one.
+        if (
+          route.page === "two-step" ||
+          (route.page === "invite" && !["expired", "used", "ts"].includes(route.step) && !mock.pw)
+        ) {
+          screen.firstElementChild.classList.add("card");
           screen.insertAdjacentHTML("afterbegin", doorArt);
         }
         const titles = {

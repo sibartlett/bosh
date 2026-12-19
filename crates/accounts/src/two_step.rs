@@ -477,6 +477,13 @@ impl Accounts {
             Ok(None) => return Err(AccountsError::SecondStepGone),
             Err(err) => return Err(self.wait_on(hash, waiting, err)),
         };
+        // Ended, its password changed, or the rest, before the code is
+        // looked at: the sign-in starts again. Asked again in the write.
+        match self.waits_still(account, &waiting, self.inner.db.read()).await {
+            Ok(true) => {}
+            Ok(false) => return Err(AccountsError::SecondStepGone),
+            Err(err) => return Err(self.wait_on(hash, waiting, err)),
+        }
         // Read before the write, which holds only what's written: a code
         // the limits or the row refuse never waits for it.
         let read = self.code_given(account, &row, Some(code)).and_then(|code| self.read_code(account, &row, code));
@@ -492,6 +499,7 @@ impl Accounts {
         .await;
         match written {
             Ok((taken, token)) => {
+                self.code_used(account, taken);
                 tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
                 let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
                 let return_to = waiting.then.return_to;
@@ -520,15 +528,23 @@ impl Accounts {
         // changed since it was checked, or the provider's link (for a
         // sign-in through one) removed: before a code is used, so a
         // recovery code isn't used up by a sign-in that can't start.
-        if self.two_step().waiting().ended(account) != waiting.ended
-            || !still_waits(&mut **tx, account, waiting).await?
-        {
+        if !self.waits_still(account, waiting, &mut **tx).await? {
             return Err(AccountsError::SecondStepGone);
         }
         let taken = self.spend_code(tx, account, row, entered, counted).await?;
         let token =
             self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
         Ok((taken, token))
+    }
+
+    /// Whether the sign-in `waiting` can still start: not ended (its
+    /// sessions or two-step, which end it in their write), and as
+    /// [`still_waits`] reads it in `db`.
+    async fn waits_still<'e, E>(&self, account: Uuid, waiting: &Waiting, db: E) -> Result<bool, AccountsError>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    {
+        Ok(self.two_step().waiting().ended(account) == waiting.ended && still_waits(db, account, waiting).await?)
     }
 
     /// Puts a claimed sign-in back to wait on, after `err` (a code refused,
@@ -568,8 +584,19 @@ impl Accounts {
         let code = self.code_given(account, &row, code)?;
         let (entered, counted) = self.read_code(account, &row, code)?;
         let mut tx = self.inner.db.write().await?;
-        let taken = self.spend_code(&mut tx, account, &row, entered, counted).await;
-        settle(tx, taken).await
+        let spent = self.spend_code(&mut tx, account, &row, entered, counted).await;
+        let taken = settle(tx, spent).await?;
+        self.code_used(account, taken);
+        Ok(taken)
+    }
+
+    /// A code was used, and its write committed: the wrong ones before it
+    /// are forgotten.
+    fn code_used(&self, account: Uuid, taken: CodeTaken) {
+        self.attempts().two_step_codes.forget(&account);
+        if let Some(left) = taken.recovery_codes_left {
+            tracing::info!(account = %account, left, "a recovery code was used");
+        }
     }
 
     /// The code given, trimmed; refused as needed when there's none.
@@ -615,7 +642,8 @@ impl Accounts {
     }
 
     /// Writes what `entered` uses up in `tx`, or a wrong code's count, as
-    /// [`Self::take_code`] does; [`settle`] commits it.
+    /// [`Self::take_code`] does; [`settle`] commits it, and
+    /// [`Self::code_used`] follows a code used.
     async fn spend_code(
         &self,
         tx: &mut Tx,
@@ -637,7 +665,6 @@ impl Accounts {
                 .await?;
                 if used.rows_affected() == 1 {
                     drop(counted);
-                    self.attempts().two_step_codes.forget(&account);
                     return Ok(CodeTaken { recovery_codes_left: None, stopped: false });
                 }
                 // The app's own code, used already: no guess, so it isn't
@@ -663,8 +690,6 @@ impl Accounts {
                             .fetch_one(&mut **tx)
                             .await?;
                     drop(counted);
-                    self.attempts().two_step_codes.forget(&account);
-                    tracing::info!(account = %account, left, "a recovery code was used");
                     return Ok(CodeTaken { recovery_codes_left: Some(left), stopped: row.stopped() });
                 }
             }
@@ -1001,7 +1026,7 @@ impl Accounts {
                JOIN profiles p ON p.account_id = a.id AND p.main = 1
                WHERE a.password_hash IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
-               ORDER BY p.name, a.id"#
+               ORDER BY p.name COLLATE NOCASE, a.id"#
         )
         .fetch_all(self.inner.db.read())
         .await?;
@@ -1022,7 +1047,7 @@ impl Accounts {
         let rows = sqlx::query!(
             r#"SELECT o.account_id AS "id!: Uuid", p.name FROM password_only_accounts o
                JOIN profiles p ON p.account_id = o.account_id AND p.main = 1
-               ORDER BY p.name, o.account_id"#
+               ORDER BY p.name COLLATE NOCASE, o.account_id"#
         )
         .fetch_all(self.inner.db.read())
         .await?;

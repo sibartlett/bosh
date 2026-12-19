@@ -55,7 +55,13 @@ export function useNewApp(asking = true) {
  * The app's QR code, key and first code, then the codes: `kept` once
  * they're kept. `aside` is what's under it (Sign out, or Not now).
  */
-export function SetUpApp(props: { offered?: boolean; aside: ReactNode; onKept: () => void }) {
+export function SetUpApp(props: {
+  offered?: boolean;
+  aside: ReactNode;
+  /** The recovery codes are shown: they stay until they're kept. */
+  onCodes?: () => void;
+  onKept: () => void;
+}) {
   const { t } = useTranslation("signin");
   const app = useNewApp();
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -92,7 +98,10 @@ export function SetUpApp(props: { offered?: boolean; aside: ReactNode; onKept: (
           app={app.app}
           codeHint={t("twoStep.thenCodes")}
           submit={t("twoStep.continue")}
-          onSet={(answer) => setCodes(answer.recovery_codes ?? [])}
+          onSet={(answer) => {
+            props.onCodes?.();
+            setCodes(answer.recovery_codes ?? []);
+          }}
           onStartAgain={app.again}
         />
       )}
@@ -235,7 +244,7 @@ export function AppForm(props: {
  * refuses the rest until it's done. Kept, in to the pages as anyone
  * signing in goes.
  */
-export function TwoStepSetUpPage({ me }: { me: Me }) {
+export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -246,6 +255,7 @@ export function TwoStepSetUpPage({ me }: { me: Me }) {
       client.invalidateQueries({ queryKey: meQuery.queryKey }),
     ]);
     navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
+    onCodes(false);
   };
   return (
     <Door art={null} screen="two-step-setup">
@@ -254,6 +264,7 @@ export function TwoStepSetUpPage({ me }: { me: Me }) {
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         <SetUpApp
+          onCodes={() => onCodes(true)}
           onKept={() => void kept()}
           aside={
             <>
