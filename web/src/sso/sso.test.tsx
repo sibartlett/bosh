@@ -1053,3 +1053,54 @@ test("Account → Sign-in has the provider's section and Tailscale's together", 
   expect(await screen.findByRole("heading", { name: "Tailscale" })).toBeTruthy();
   expect(screen.getByText(/Any browser on a device signed in to Tailscale as that user/)).toBeTruthy();
 });
+
+const signInSettings = (more: Record<string, unknown> = {}) => ({
+  two_step_required: false,
+  password_sign_in: true,
+  provider_on: true,
+  with_password: 2,
+  with_second_step: 1,
+  without_second_step: [{ id: "a2", name: "jordan" }],
+  password_only: [],
+  ...more,
+});
+
+test("Settings → Users → Sign-in: password sign-in stays on while someone has only a password, naming them", async () => {
+  server({
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: provider() } }),
+    "GET /api/v1/sign-in/settings": () => ({
+      status: 200,
+      body: signInSettings({ password_only: [{ id: "a2", name: "jordan" }] }),
+    }),
+  });
+  start("/settings/users/sign-in");
+  const toggle = await screen.findByRole("switch", { name: "Sign in with a password" });
+  expect((toggle as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("link", { name: "jordan" }).getAttribute("href")).toBe("/settings/users/a/a2");
+  expect(screen.getByText(/signs in only with a password, so it stays on until they link Authentik/)).toBeTruthy();
+});
+
+test("Settings → Users → Sign-in: the owner turns password sign-in off, asked first; the provider's going turns it back on", async () => {
+  let now = signInSettings();
+  const sent = server({
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: provider() } }),
+    "GET /api/v1/sign-in/settings": () => ({ status: 200, body: now }),
+    "PATCH /api/v1/sign-in/settings": (body) => {
+      now = { ...now, ...(body as object) };
+      return { status: 200, body: now };
+    },
+  });
+  start("/settings/users/sign-in");
+  const user = userEvent.setup();
+  const toggle = await screen.findByRole("switch", { name: "Sign in with a password" });
+  await user.click(toggle);
+  const dialog = await screen.findByRole("dialog", { name: "Turn off password sign-in?" });
+  expect(within(dialog).getByText(/your password still signs you in on the home network/)).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+  expect(sentTo(sent, "PATCH /api/v1/sign-in/settings")[0]?.body).toEqual({ password_sign_in: false });
+  const section = screen.getByRole("heading", { name: "Password sign-in" }).closest("section")!;
+  expect(within(section).getByText("Off")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /^Remove/ }));
+  expect(await screen.findByText(/Password sign-in turns back on/)).toBeTruthy();
+});

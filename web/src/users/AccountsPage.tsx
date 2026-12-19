@@ -7,7 +7,7 @@
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Fragment, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
 import { caseless } from "../caseless";
 import { useHeldOpen } from "../account/parts";
@@ -28,6 +28,7 @@ import {
   Skeleton,
   Segmented,
 } from "../ui";
+import { signInOptionsQuery } from "../twoStep/data";
 import { accountsQuery, mainOf, mayManage, nameOf, seesSessions, newPassword, passes, rank, type Filter } from "./data";
 import { AddProfileDialog, DisabledPill, HomeNetwork, RolePill, TwoStepPill, UsersTabs } from "./parts";
 
@@ -38,7 +39,12 @@ export function AccountsPage({ me }: { me: Me }) {
   const { t } = useTranslation("users");
   const accounts = useQuery(accountsQuery);
   const flash = useFlash();
-  const [filter, setFilter] = useState<Filter>("all");
+  // "See who doesn't", from Sign-in, comes with its filter.
+  const location = useLocation();
+  const [filter, setFilter] = useState<Filter>(() => (location.state as { filter?: Filter } | null)?.filter ?? "all");
+  // With password sign-in off, people join through the provider: no account made with a password.
+  const options = useQuery(signInOptionsQuery);
+  const passwords = options.data?.password !== false;
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<Account | null>(null);
   const [making, setMaking] = useState(false);
@@ -144,12 +150,14 @@ export function AccountsPage({ me }: { me: Me }) {
                 </button>
               </p>
             )}
-            <div className="flex flex-col items-start gap-1">
-              <Button kind="quiet" icon="plus" onClick={() => setMaking(true)}>
-                {t("make.open")}
-              </Button>
-              <p className="max-w-[44rem] text-sm text-muted">{t("make.line")}</p>
-            </div>
+            {passwords && (
+              <div className="flex flex-col items-start gap-1">
+                <Button kind="quiet" icon="plus" onClick={() => setMaking(true)}>
+                  {t("make.open")}
+                </Button>
+                <p className="max-w-[44rem] text-sm text-muted">{t("make.line")}</p>
+              </div>
+            )}
           </>
         )}
       </div>

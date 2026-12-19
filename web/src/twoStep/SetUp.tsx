@@ -1,0 +1,288 @@
+// Setting two-step sign-in up on the way in (DESIGN.md#signing-in-safely,
+// "Required, at the next sign-in" and "The firm offer"; mockups/web/signin.html
+// `#two-step/setup`): the QR code and key, the app's first code and
+// Continue, then the recovery codes. Required, the aside is Sign out, and
+// the server refuses everything else until it's done (`two_step_setup_needed`);
+// offered to an administrator once Bosh is on the internet, it's Not now.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { api, call, Failure, type Me } from "../api";
+import { landing } from "../account/quickConnectLink";
+import { Door, Lede, Panel, Title } from "../signin/Door";
+import { meQuery, picksQuery } from "../signin/session";
+import { useSignOut } from "../signin/signOut";
+import { Button, cx, Field, Icon, Notice, Problem, Skeleton, WindowTitle, asError } from "../ui";
+import { AppKey } from "./AppKey";
+import { CodeField } from "./CodeField";
+import {
+  codeProblem,
+  useLockedFor,
+  lockedWords,
+  sixDigits,
+  sendable,
+  wrongPassword,
+  type AppSet,
+  type NewApp,
+} from "./data";
+import { RecoveryCodes } from "./RecoveryCodes";
+import { NotNow } from "./SecondStep";
+
+/** A new secret for the app, asked for once as the screen (or dialog) opens, while two-step is off. */
+export const newAppQuery = {
+  queryKey: ["account", "two-step", "new-app"],
+  queryFn: () => call(api.POST("/api/v1/account/two-step/app", { body: {} })),
+  staleTime: Infinity,
+  gcTime: 0,
+  retry: false,
+};
+
+/**
+ * The app's QR code, key and first code, then the codes: `kept` once
+ * they're kept. `aside` is what's under it (Sign out, or Not now).
+ */
+export function SetUpApp(props: { offered?: boolean; aside: ReactNode; onKept: () => void }) {
+  const { t } = useTranslation("signin");
+  const client = useQueryClient();
+  const app = useQuery(newAppQuery);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  if (codes)
+    return (
+      <>
+        <Title>{t("twoStep.keepTitle")}</Title>
+        <Lede>{t("twoStep.codes.lede")}</Lede>
+        <RecoveryCodes
+          className="mt-8"
+          codes={codes}
+          done={
+            <Button kind="primary" onClick={props.onKept}>
+              {t("twoStep.codes.kept")}
+            </Button>
+          }
+        />
+        {!props.offered && (
+          <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
+        )}
+      </>
+    );
+  return (
+    <>
+      <Title>{t("twoStep.setUpTitle")}</Title>
+      <Lede>{props.offered ? t("twoStep.setUpOffered") : t("twoStep.setUpRequired")}</Lede>
+      {app.error ? (
+        <Problem className="mt-8" error={asError(app.error)} retry={() => void app.refetch()} />
+      ) : !app.data ? (
+        <Skeleton className="mt-8 h-44 w-full" />
+      ) : (
+        <AppForm
+          className="mt-8"
+          app={app.data}
+          codeHint={t("twoStep.thenCodes")}
+          submit={t("twoStep.continue")}
+          onSet={(answer) => setCodes(answer.recovery_codes ?? [])}
+          onStartAgain={() => void client.resetQueries({ queryKey: newAppQuery.queryKey })}
+        />
+      )}
+      <div className="mt-8 text-base">{props.aside}</div>
+    </>
+  );
+}
+
+/**
+ * The app's key and its first code (with the password where it's
+ * needed), sent to finish setting it up: on the way in, a large Continue;
+ * in a dialog, Cancel and the action at its end.
+ */
+export function AppForm(props: {
+  app: NewApp;
+  submit: string;
+  codeHint?: string;
+  /** In a dialog: Cancel beside the action. */
+  cancel?: ReactNode;
+  className?: string;
+  onSet: (answer: AppSet) => void;
+  /** The secret has gone (started again elsewhere, or too long): a new one, or proving it again first. */
+  onStartAgain: () => void;
+}) {
+  const { t } = useTranslation("signin");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
+  const field = useRef<HTMLInputElement>(null);
+  const finish = useMutation({
+    mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
+    onSuccess: props.onSet,
+    onError: (error) => {
+      if (wrongPassword(error)) return setProblems({ password: (error as Failure).message });
+      const wrong = codeProblem(error);
+      if (wrong) {
+        setCode("");
+        setProblems({ code: wrong });
+        requestAnimationFrame(() => field.current?.focus());
+      }
+    },
+  });
+  const failure = finish.error instanceof Failure ? finish.error : null;
+  const wait = useLockedFor(failure, finish.reset);
+  const gone = failure?.reason === "setup_gone";
+  const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
+  const other = finish.error && !said && !problems.code && !problems.password ? finish.error : null;
+  const needed = props.app.password_needed;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (finish.isPending) return;
+    const now = {
+      password: needed && !password ? t("enterPassword") : undefined,
+      code: sixDigits(code) ? undefined : t("twoStep.sixDigits"),
+    };
+    setProblems(now);
+    if (now.password || now.code) return;
+    finish.mutate({ code: sendable(code), ...(needed ? { password } : {}) });
+  };
+  const button = (
+    <Button
+      type="submit"
+      kind="primary"
+      busy={finish.isPending && t("twoStep.checking")}
+      aria-disabled={wait !== null || undefined}
+      className={props.cancel ? undefined : "min-h-12 px-6 text-base max-wide:w-full"}
+    >
+      {props.submit}
+    </Button>
+  );
+  return (
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-busy={finish.isPending || undefined}
+      className={cx("flex flex-col gap-6", props.className)}
+    >
+      <AppKey app={props.app} keyLabel={t("twoStep.keyInstead")} />
+      {needed && (
+        <Field
+          label={t("password")}
+          type="password"
+          name="password"
+          autoComplete="current-password"
+          value={password}
+          error={problems.password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setProblems((was) => ({ ...was, password: undefined }));
+          }}
+        />
+      )}
+      <CodeField
+        ref={field}
+        label={t("twoStep.appShows")}
+        hint={props.codeHint}
+        digits
+        value={code}
+        error={problems.code}
+        busy={finish.isPending}
+        onChange={(value) => {
+          setCode(value);
+          setProblems((was) => ({ ...was, code: undefined }));
+        }}
+      />
+      <div role="alert" className="empty:hidden">
+        {said && (
+          <Notice tone="problem" title={said} live={false}>
+            {gone && (
+              <Button
+                kind="secondary"
+                className="mt-2"
+                onClick={() => {
+                  finish.reset();
+                  setCode("");
+                  props.onStartAgain();
+                }}
+              >
+                {t("twoStep.startAgain")}
+              </Button>
+            )}
+          </Notice>
+        )}
+      </div>
+      {other && <Problem error={asError(other)} />}
+      {props.cancel ? (
+        <div className="flex flex-wrap justify-end gap-3">
+          {props.cancel}
+          {button}
+        </div>
+      ) : (
+        <div>{button}</div>
+      )}
+    </form>
+  );
+}
+
+/**
+ * Required, at the next sign-in: before anything else, as the server
+ * refuses the rest until it's done. Kept, in to the pages as anyone
+ * signing in goes.
+ */
+export function TwoStepSetUpPage({ me }: { me: Me }) {
+  const { t } = useTranslation("signin");
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const signOut = useSignOut();
+  const kept = async () => {
+    const [picks] = await Promise.all([
+      client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []),
+      client.invalidateQueries({ queryKey: meQuery.queryKey }),
+    ]);
+    navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
+  };
+  return (
+    <Door screen="two-step-setup">
+      <WindowTitle title={t("twoStep.setUpTitle")} />
+      <Panel width="wider">
+        {/* For password managers: whose code this is. */}
+        <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
+        <SetUpApp
+          onKept={() => void kept()}
+          aside={
+            <>
+              <button
+                type="button"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-primary-strong hover:underline"
+                onClick={() => signOut.mutate()}
+              >
+                <Icon name="left" className="size-5" />
+                {t("twoStep.signOut")}
+              </button>
+              {signOut.error && <Problem className="mt-3" error={signOut.error} />}
+            </>
+          }
+        />
+      </Panel>
+    </Door>
+  );
+}
+
+/**
+ * The firm offer at sign-in (an administrator without a second step, once
+ * Bosh is on the internet): it asks, never forces. Set it up, or Not now,
+ * which goes on in.
+ */
+export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
+  const { t } = useTranslation("signin");
+  return (
+    <>
+      <span className="mb-5 inline-flex size-12 items-center justify-center rounded-full bg-tint text-primary-strong">
+        <Icon name="shield" className="size-6" />
+      </span>
+      <Title>{t("twoStep.offerTitle")}</Title>
+      <Lede>{t("twoStep.offerLede")}</Lede>
+      <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Button kind="primary" autoFocus onClick={props.onSetUp} className="min-h-12 px-6 text-base max-wide:w-full">
+          {t("twoStep.setItUp")}
+        </Button>
+        <NotNow onClick={props.onNotNow} />
+      </div>
+      <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.offerAside")}</p>
+    </>
+  );
+}

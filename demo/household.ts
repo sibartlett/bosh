@@ -231,6 +231,17 @@ export function createHousehold(
         } satisfies Schema["AppsView"];
       case "/api/v1/accounts":
         return accounts;
+      // Both accounts sign in with a password, and neither has two-step sign-in on.
+      case "/api/v1/sign-in/settings":
+        return {
+          two_step_required: false,
+          password_sign_in: true,
+          provider_on: false,
+          with_password: accounts.length,
+          with_second_step: 0,
+          without_second_step: accounts.map(({ id, name }) => ({ id, name })),
+          password_only: [],
+        } satisfies Schema["SignInSettingsView"];
       case "/api/v1/invitations":
         return [
           {

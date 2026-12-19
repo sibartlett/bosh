@@ -1,0 +1,78 @@
+---
+title: Use two-step sign-in
+description: Ask for a code from your phone after your password, so a password alone can’t get in.
+sidebar:
+  order: 4
+---
+
+## Turn it on
+
+You’ll need an authenticator app on your phone, such as 1Password, Google
+Authenticator or Aegis, and your Bosh password. Accounts that sign in only
+through single sign-on use their provider’s own second step instead.
+
+1. Open **Account → Sign-in** and choose **Turn on…** under
+   **Two-step sign-in**.
+2. In your authenticator app, add an account by scanning the code Bosh
+   shows. On a phone, choose **Open in your authenticator app**, or copy
+   the key and paste it into the app.
+3. Enter your password and the 6-digit code your app shows, then choose
+   **Check the code**.
+4. Keep the ten recovery codes Bosh shows. Copy them into your password
+   manager, or choose **Print**. Bosh shows them only once.
+
+Two-step sign-in now shows **On**. The next time you sign in, Bosh asks
+for the code from your app after your password.
+
+## Sign in with a code
+
+After your password, enter the code your authenticator app shows for
+Bosh and choose **Continue**. Codes change every 30 seconds, so if one
+doesn’t work, wait for the next one.
+
+If your phone isn’t with you, choose **Use a recovery code** and enter one
+of your recovery codes. Each works once. Bosh then says how many you have
+left. Make new ones in **Account → Sign-in** before they run out.
+
+Jellyfin apps can’t ask for a code. Sign them in with
+[Quick Connect](/docs/reference/devices/#jellyfin-apps), or give the app
+an app password from **Account → Apps and devices**.
+
+## Move to a new phone
+
+1. In **Account → Sign-in**, choose **Move to another app…**.
+2. Enter your password and a code from your current app, or a recovery
+   code.
+3. Scan the new code with the app on your new phone, then enter the code
+   it shows and choose **Check the code**.
+
+Only the new app’s codes work after that. Your recovery codes still work.
+
+## If your app stopped working
+
+After 100 wrong codes in a row, Bosh stops accepting your app’s codes.
+That only happens after someone entered your password, so they may know
+it. Sign in with a recovery code, change your password in
+**Account → Sign-in**, then choose **Set up your app again…**.
+
+If you’ve lost your phone and your recovery codes, ask an administrator
+to turn off your two-step sign-in. You can then sign in with your password
+and turn it on again.
+
+## Require it of everyone
+
+Administrators can require two-step sign-in once their own is on.
+
+1. Open **Settings → Users → Sign-in**. **Two-step sign-in** shows how
+   many accounts with a password have a second step. Choose
+   **See who doesn’t** to list the others.
+2. Turn on **Require it of everyone**. Bosh names who will be signed out
+   and asks before going ahead.
+
+People without a second step are signed out everywhere, including their
+Jellyfin apps. At their next sign-in, Bosh asks them to set up an
+authenticator app before anything else.
+
+To turn it off for someone who lost their phone and recovery codes, open
+their account in **Settings → Users**, then choose **Turn off…** beside
+**Two-step sign-in**. They’re signed out everywhere.

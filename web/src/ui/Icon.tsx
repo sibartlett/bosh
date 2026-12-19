@@ -48,6 +48,8 @@ const paths = {
   info: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1",
   skip: "M5 12h10M12 8l4 4-4 4M19 6v12",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  // Printing recovery codes.
+  printer: "M7 9V4h10v5M7 17H4.5V9h15v8H17M7 14h10v6H7z",
   upload: "M12 15V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5",
   // A backup's keys, and what keeps the server safe.
   key: "M11 15.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z M10 13 20 3 M16 7l2.5 2.5 M18.5 4.5 21 7",

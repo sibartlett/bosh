@@ -28,5 +28,7 @@
     "off": "{{provider}} sign-in is turned off.",
     "notConfirmed": "Nothing was confirmed.",
     "tryAgain": "Try again."
-  }
+  },
+  "enterCode": "Type the 6 digits the app shows, or a recovery code.",
+  "recoveryWorks": "A recovery code works too."
 }

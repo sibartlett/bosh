@@ -119,11 +119,11 @@ export function forgetScreens() {
  * Whose screens a `me` answer makes them: its account and profile, under
  * the limits it sees by (their fingerprint), so a profile whose limits
  * change never sees what it saw before; or no one's while a password must
- * change first, or the limits couldn't be read.
+ * change first (or two-step sign-in be set up), or the limits couldn't be read.
  */
 function ownerOf(me: Me): string | null {
   const limits = me.profile.limits;
-  if (me.account.password_change_needed === true || !limits) return null;
+  if (me.account.password_change_needed === true || me.account.two_step_setup_needed === true || !limits) return null;
   return `${me.account.id}/${me.profile.id}/${limits}`;
 }
 

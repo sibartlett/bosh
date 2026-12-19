@@ -277,8 +277,9 @@ questions](#open-questions)
   than the session's; a provider's callback goes to `/sign-in?sso=two_step`
   with it. `GET /api/v1/auth/two-step` says what can follow;
   `POST /api/v1/auth/two-step` (`code`) takes the second step, answering as
-  a sign-in does, with `recovery_codes_left` when a recovery code was used
-  and `stopped`, and clears the cookie. Wrong codes answer `wrong_code`;
+  a sign-in does, with `recovery_codes_left` when a recovery code was used,
+  `stopped`, and, after a provider's sign-in, the `return_to` it started
+  with, and clears the cookie. Wrong codes answer `wrong_code`;
   5 in 15 minutes, `429` with `details.reason` `two_step_locked`; a
   ticket that's gone, `401` with `two_step_expired`. The account's own:
   `GET /api/v1/account/two-step`; setting the app up,

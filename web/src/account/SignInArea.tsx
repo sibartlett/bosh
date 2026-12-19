@@ -17,6 +17,17 @@ import { ownSignInQuery } from "./data";
 import { Button, CheckRow, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { AccountHead, useHeldOpen } from "./parts";
 import { TailscalePart } from "./TailscalePart";
+import { TwoStepSection } from "../twoStep/AccountSection";
+import { CodeField } from "../twoStep/CodeField";
+import {
+  codeNowNeeded,
+  codeProblem,
+  lockedWords,
+  ownTwoStepQuery,
+  sendable,
+  signInOptionsQuery,
+  useLockedFor,
+} from "../twoStep/data";
 
 /** Codes that come back from linking, whoever's trip it was. */
 const LINKING = ["linked", "taken", "already_linked"];
@@ -67,7 +78,7 @@ export function SignInArea({ me }: { me: Me }) {
         line={
           <Trans
             ns="account"
-            i18nKey={password || !way ? "signIn.line" : "sso.line"}
+            i18nKey={password || !way ? (me.account.second_step ? "signIn.lineWithCode" : "signIn.line") : "sso.line"}
             values={{ name: me.account.name, provider: way?.name }}
             components={{ name: <span className="font-mono" /> }}
           />
@@ -81,7 +92,8 @@ export function SignInArea({ me }: { me: Me }) {
         <Skeleton className="h-64 w-full max-w-[44rem]" />
       ) : password ? (
         <>
-          <PasswordPart name={me.account.name} />
+          <PasswordPart me={me} />
+          <TwoStepSection me={me} onDone={setFlash} />
           {provider}
           {!lost && <TailscalePart />}
         </>
@@ -186,10 +198,18 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
   );
 }
 
-type Problems = { current?: string; new?: string };
+type Problems = { current?: string; new?: string; code?: string };
 
-function PasswordPart({ name }: { name: string }) {
-  const { t } = useTranslation("account");
+function PasswordPart({ me }: { me: Me }) {
+  const { t } = useTranslation(["account", "signin"]);
+  const name = me.account.name;
+  // With two-step on, a change asks for the second step too: the app's code, or a recovery code.
+  const second = me.account.second_step;
+  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
+  const stopped = twoStep.data?.stopped ?? false;
+  const options = useQuery(signInOptionsQuery);
+  const passwordOff = options.data?.password === false;
+  const [code, setCode] = useState("");
   const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
   const rulesId = useId();
@@ -200,24 +220,30 @@ function PasswordPart({ name }: { name: string }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
-    mutationFn: (body: { current: string; new: string; sign_out_elsewhere: boolean }) =>
+    mutationFn: (body: { current: string; new: string; sign_out_elsewhere: boolean; code?: string }) =>
       call(api.POST("/api/v1/account/password", { body })),
     onMutate: () => setDone(null),
     onSuccess: (_answer, body) => {
       setCurrent("");
       setNext("");
+      setCode("");
       setTurnedDown(null);
       setDone(body.sign_out_elsewhere ? t("signIn.changedOut") : t("signIn.changedStay"));
       void client.invalidateQueries({ queryKey: ["account"] });
       void client.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (error, body) => {
+      codeNowNeeded(client, error);
       if (!(error instanceof Failure) || error.status !== 422) return;
-      // The new one refused says so for its field; else the current one was wrong.
+      // The new one refused says so for its field; a code, for its own; else the current one was wrong.
       const refused = error.fields.password;
+      const wrongCode = codeProblem(error, stopped);
       if (refused) {
         setTurnedDown(body.new);
         setProblems({ new: refused });
+      } else if (wrongCode) {
+        setCode("");
+        setProblems({ code: wrongCode });
       } else setProblems({ current: error.message });
       requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
@@ -227,17 +253,28 @@ function PasswordPart({ name }: { name: string }) {
     const now: Problems = {
       current: current ? undefined : t("signIn.enterCurrent"),
       new: newPasswordProblem(next, name),
+      code:
+        !second || sendable(code) ? undefined : stopped ? t("twoStep.enterRecovery") : t("signin:twoStep.sixDigits"),
     };
     setProblems(now);
-    if (now.current || now.new) {
+    if (now.current || now.new || now.code) {
       requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
       return;
     }
-    change.mutate({ current, new: next, sign_out_elsewhere: out });
+    change.mutate({ current, new: next, sign_out_elsewhere: out, ...(second ? { code: sendable(code) } : {}) });
   };
-  const other = change.error && !(change.error instanceof Failure && change.error.status === 422) ? change.error : null;
+  const wait = useLockedFor(change.error, change.reset);
+  const other =
+    change.error && wait === null && !(change.error instanceof Failure && change.error.status === 422)
+      ? change.error
+      : null;
   return (
     <Section id="sign-in-password" title={t("signIn.password")}>
+      {passwordOff && (
+        <p className="max-w-[36rem] text-base [text-wrap:pretty] text-ink-soft">
+          {me.profile.role === "owner" ? t("signIn.offOwner") : t("signIn.off")}
+        </p>
+      )}
       <form ref={form} noValidate onSubmit={submit} className="flex max-w-[29rem] flex-col gap-4">
         <Field
           label={t("signIn.current")}
@@ -251,6 +288,20 @@ function PasswordPart({ name }: { name: string }) {
             if (problems.current) setProblems({ ...problems, current: undefined });
           }}
         />
+        {second && (
+          <CodeField
+            label={stopped ? t("signin:twoStep.recoveryLabel") : t("signin:twoStep.appLabel")}
+            hint={stopped ? undefined : t("twoStep.recoveryWorks")}
+            value={code}
+            error={problems.code}
+            locked={wait !== null}
+            busy={change.isPending}
+            onChange={(value) => {
+              setCode(value);
+              if (problems.code) setProblems({ ...problems, code: undefined });
+            }}
+          />
+        )}
         <div>
           <Field
             label={t("signIn.new")}
@@ -275,6 +326,9 @@ function PasswordPart({ name }: { name: string }) {
         />
         <div role="status" className="empty:absolute">
           {done && <Notice tone="good" live={false} title={done} />}
+        </div>
+        <div role="alert" className="empty:hidden">
+          {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
         </div>
         {other && <Problem error={asError(other)} />}
         <div>

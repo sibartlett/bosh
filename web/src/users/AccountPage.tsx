@@ -47,6 +47,7 @@ import {
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
 import { providerQuery, type Link as SignInLink } from "../sso/data";
 import { SignOutToo } from "../sso/parts";
+import { signInSettingsQuery } from "../twoStep/data";
 
 export function AccountPage({ me, id }: { me: Me; id: string }) {
   const { t } = useTranslation(["users", "common", "limits"]);
@@ -274,7 +275,9 @@ function SigningIn({
         <dt className="text-ink-soft">{t("signing.name")}</dt>
         <dd className="font-mono">{account.name}</dd>
         <dt className="text-ink-soft">{t("signing.twoStep")}</dt>
-        <dd>{account.two_step ? t("signing.twoStepOn") : t("signing.twoStepOff")}</dd>
+        <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <TwoStepFact account={account} manage={manage} own={own} provider={providerName} />
+        </dd>
         <dt className="text-ink-soft">{t("signing.password")}</dt>
         <dd className="flex flex-col items-start gap-1">
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
@@ -334,6 +337,64 @@ function SigningIn({
         />
       )}
     </Section>
+  );
+}
+
+/**
+ * Two-step sign-in, on or off; through the provider, its own. On, an
+ * administrator who manages the account turns it off for someone who's
+ * lost their phone and recovery codes, signing them out everywhere.
+ */
+function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; provider: string }) {
+  const { t } = useTranslation(["users", "signin"]);
+  const client = useQueryClient();
+  const say = useSay();
+  const { account } = props;
+  const name = nameOf(account);
+  const settings = useQuery({ ...signInSettingsQuery, enabled: props.manage });
+  const required = settings.data?.two_step_required ?? false;
+  const [asking, setAsking] = useState(false);
+  const off = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/accounts/{id}/two-step/off", { params: { path: { id: account.id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
+      say(t("signing.twoStepOffSaid", { name }));
+      setAsking(false);
+    },
+  });
+  if (account.password === false)
+    return <>{t("signing.twoStepProvider", { provider: props.provider || t("signin:sso.yourProvider") })}</>;
+  if (!account.two_step) return <>{required ? t("signing.twoStepOffRequired") : t("signing.twoStepOff")}</>;
+  return (
+    <>
+      <span className="inline-flex items-center gap-1.5">
+        <Icon name="check" className="size-4 stroke-[2.2] text-accent" />
+        {t("signing.twoStepOn")}
+      </span>
+      {props.manage && !props.own && !account.disabled && (
+        <Button
+          kind="quiet-danger"
+          className="min-h-9 px-3"
+          aria-label={t("signing.turnOffLabel", { name })}
+          onClick={() => setAsking(true)}
+        >
+          {t("signing.turnOff")}
+        </Button>
+      )}
+      {asking && (
+        <AskFirst
+          title={t("signing.turnOffTitle", { name })}
+          confirm={t("signing.turnItOff")}
+          busy={off.isPending && t("signing.turningOff")}
+          error={off.error}
+          onConfirm={() => off.mutate()}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{t(required ? "signing.turnOffLineRequired" : "signing.turnOffLine", { name })}</p>
+        </AskFirst>
+      )}
+    </>
   );
 }
 

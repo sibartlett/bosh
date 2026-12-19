@@ -22,6 +22,7 @@ import { goThrough, oidcWay, trimSlash, useArrival, useShownAgain, waysQuery, ty
 import { wayClass } from "../sso/parts";
 import { signInAnswer } from "../sso/SignInWays";
 import { Door, Lede, Panel, Title, Ways } from "./Door";
+import { signInOptionsQuery } from "../twoStep/data";
 import { nowWatching, serverQuery, useSignIn } from "./session";
 import { tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 import "./profiles.css";
@@ -229,6 +230,9 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
   const { t } = useTranslation(["signin", "setup"]);
   const ways = useQuery(waysQuery);
   const oidc = oidcWay(ways.data);
+  // With password sign-in off, people join through the provider alone.
+  const options = useQuery(signInOptionsQuery);
+  const passwordOff = options.data?.password === false && oidc !== undefined;
   const navigate = useNavigate();
   const client = useQueryClient();
   const [name, setName] = useState("");
@@ -314,9 +318,9 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         : undefined;
   const by = preview.made_by;
   // With another way in on offer, the lede leaves choosing a password to the form.
-  const only = oidc || login;
+  const only = oidc || (login && !options.isPending) || passwordOff;
   const lede = only ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
-  const tailscale = login && (
+  const tailscale = login && !passwordOff && !options.isPending && (
     <TailscaleButton
       label={t("tailscale.joinAs", { login })}
       onClick={() => {
@@ -344,7 +348,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         </Lede>
         {!joining &&
           (oidc ? (
-            <ContinueWith way={oidc} code={code} answer={answer}>
+            <ContinueWith way={oidc} code={code} answer={answer} only={passwordOff}>
               {tailscale}
             </ContinueWith>
           ) : (
@@ -353,58 +357,60 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
-        <form
-          ref={form}
-          onSubmit={submit}
-          noValidate
-          aria-busy={accept.isPending || undefined}
-          className="mt-8 flex flex-col gap-5"
-        >
-          <Field
-            label={t("setup:account.name")}
-            name="name"
-            autoComplete="username"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={name}
-            readOnly={accept.isPending}
-            error={problems.name}
-            hint={t("setup:account.nameHint")}
-            onChange={(event) => {
-              setName(event.target.value);
-              setProblems((was) => ({ ...was, name: undefined }));
-            }}
-          />
-          <div>
+        {!passwordOff && !options.isPending && (
+          <form
+            ref={form}
+            onSubmit={submit}
+            noValidate
+            aria-busy={accept.isPending || undefined}
+            className="mt-8 flex flex-col gap-5"
+          >
             <Field
-              label={t("setup:account.password")}
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              value={password}
+              label={t("setup:account.name")}
+              name="name"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={name}
               readOnly={accept.isPending}
-              error={problems.password}
-              describedBy={rulesId}
+              error={problems.name}
+              hint={t("setup:account.nameHint")}
               onChange={(event) => {
-                setPassword(event.target.value);
-                setProblems((was) => ({ ...was, password: undefined }));
+                setName(event.target.value);
+                setProblems((was) => ({ ...was, name: undefined }));
               }}
             />
-            <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
-          </div>
-          <div className="mt-3">
-            <Button
-              type="submit"
-              kind="primary"
-              busy={accept.isPending && t("invite.creating")}
-              aria-disabled={waitUntil !== null || undefined}
-              className="min-h-12 px-6 text-base max-wide:w-full"
-            >
-              {t("invite.create")}
-            </Button>
-          </div>
-        </form>
+            <div>
+              <Field
+                label={t("setup:account.password")}
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                readOnly={accept.isPending}
+                error={problems.password}
+                describedBy={rulesId}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  setProblems((was) => ({ ...was, password: undefined }));
+                }}
+              />
+              <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
+            </div>
+            <div className="mt-3">
+              <Button
+                type="submit"
+                kind="primary"
+                busy={accept.isPending && t("invite.creating")}
+                aria-disabled={waitUntil !== null || undefined}
+                className="min-h-12 px-6 text-base max-wide:w-full"
+              >
+                {t("invite.create")}
+              </Button>
+            </div>
+          </form>
+        )}
         {joining && (
           <button
             type="button"
@@ -431,11 +437,14 @@ function ContinueWith({
   way,
   code,
   answer,
+  only,
   children,
 }: {
   way: Way;
   code: string;
   answer: string | null;
+  /** The only way to join (password sign-in is off): primary, and no "or" below it. */
+  only?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("signin");
@@ -457,10 +466,10 @@ function ContinueWith({
           </Notice>
         )}
       </div>
-      <Ways>
+      <Ways or={!only}>
         {way.here ? (
           <Button
-            kind="secondary"
+            kind={only ? "primary" : "secondary"}
             icon="enter"
             busy={(start.isPending || start.isSuccess) && t("sso.opening", { name: way.name })}
             onClick={() => start.mutate()}
@@ -602,6 +611,9 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
   const { t } = useTranslation("signin");
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
+  const options = useQuery(signInOptionsQuery);
+  // Held until it's known that passwords sign in.
+  const passwordOn = options.data !== undefined ? options.data.password : options.isError;
   const again = useMutation({
     mutationFn: (provider: string) =>
       goThrough(provider, "invitation", { invitation: code, returnTo: `/invite/${code}`, again: true }),
@@ -629,9 +641,11 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
               {t("invite.useAnother", { name })}
             </Button>
           )}
-          <button type="button" className={wayClass} onClick={onBack}>
-            {t("invite.choosePassword")}
-          </button>
+          {passwordOn && (
+            <button type="button" className={wayClass} onClick={onBack}>
+              {t("invite.choosePassword")}
+            </button>
+          )}
         </div>
         <BackTo to="/sign-in">{t("invite.signInLinked")}</BackTo>
       </Panel>

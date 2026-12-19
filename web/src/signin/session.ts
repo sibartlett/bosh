@@ -50,6 +50,9 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   });
 }
 
+/** Reasons a session ended without its person, said even to a page load that never saw it in use. */
+const endedForEveryone = new Set(["server_restored", "two_step_required"]);
+
 /**
  * What the sign-in page is told on the way there: why a session that was
  * in use ended (the server's `details.reason`, if it gives one); nothing
@@ -57,8 +60,9 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
  */
 export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
   const reason = me.error instanceof Failure ? me.error.reason : undefined;
-  // A restore ended a session this browser had, though this page load never saw it in use.
-  if (reason === "server_restored") return { signedOut: reason };
+  // A restore, or two-step sign-in coming to be required, ended a session this browser had,
+  // though this page load never saw it in use.
+  if (typeof reason === "string" && endedForEveryone.has(reason)) return { signedOut: reason };
   if (!me.data) return undefined;
   return { signedOut: reason || true };
 }

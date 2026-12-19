@@ -452,3 +452,94 @@ async fn password_sign_in_stays_on_while_the_provider_is_off() {
     let refused = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap_err();
     assert!(matches!(refused, AccountsError::Conflict(Clash::ProviderOff)), "{refused:?}");
 }
+
+#[tokio::test]
+async fn a_providers_sign_in_goes_on_where_it_was_going_after_the_second_step() {
+    let s = setup().await;
+    let (jo, token) = jo(&s).await;
+    link(&s, &jo, &token).await;
+    let (app, _) = turn_on(&s, &jo).await;
+
+    let here = device();
+    let start = Start::SignIn { device: &here };
+    let started = s.accounts.sso_start(s.provider, start, Some("/library/films"), false).await.unwrap();
+    *s.fake.next.lock().unwrap() = Some(Ok(identity("sub-jo", "jo", &[])));
+    let state = started.address.split("state=").nth(1).unwrap().to_owned();
+    let callback = accounts::sso::Callback { params: vec![("state".into(), state), ("code".into(), "c".into())] };
+    let binding = accounts::sso::Binding { secure: Some(&started.binding), plain: None };
+    let answered = s.accounts.sso_finish(&callback, binding, None, &device()).await.unwrap();
+    let Finished::SecondStep { due: waits, .. } = answered.finished else { panic!("{:?}", answered.finished) };
+    next_code(&s);
+    let taken = s.accounts.second_step(waits.ticket.expose(), &app.code(&s)).await.unwrap();
+    assert_eq!(taken.return_to.as_deref(), Some("/library/films"), "kept with the ticket");
+
+    // A password's sign-in has nowhere it was going.
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+    next_code(&s);
+    let taken = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap();
+    assert_eq!(taken.return_to, None);
+}
+
+/// Sets `name`'s password hash to the owner's, as a password set by an
+/// administrator would change it, without ending anything.
+async fn swap_hash(executor: &mut sqlx::SqliteConnection, name: &str) {
+    sqlx::query(
+        "UPDATE accounts SET password_hash = (SELECT password_hash FROM accounts WHERE name = 'owner') WHERE name = ?1",
+    )
+    .bind(name)
+    .execute(executor)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_password_changed_mid_sign_in_stops_the_old_one_signing_in() {
+    let s = setup().await;
+    let (_, _) = jo(&s).await;
+
+    // The old password is checked, and its session waits for the write:
+    // the new password's is written first.
+    let mut tx = s.db.write().await.unwrap();
+    swap_hash(&mut tx, "jo").await;
+    let accounts = s.accounts.clone();
+    let signing_in = tokio::spawn(async move { accounts.sign_in("jo", JOS, &device()).await });
+    // Long enough for the old password to be read and checked (outside
+    // the write); were it read after, it's wrong anyway.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    tx.commit().await.unwrap();
+    let refused = signing_in.await.unwrap().unwrap_err();
+    assert!(matches!(refused, AccountsError::WrongNameOrPassword), "{refused:?}");
+}
+
+#[tokio::test]
+async fn a_password_changed_while_the_second_step_waits_stops_its_sign_in() {
+    let s = setup().await;
+    let (jo, _) = jo(&s).await;
+    let (app, _) = turn_on(&s, &jo).await;
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+    let mut tx = s.db.write().await.unwrap();
+    swap_hash(&mut tx, "jo").await;
+    tx.commit().await.unwrap();
+    next_code(&s);
+    let gone = s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "the old password's sign-in starts again: {gone:?}");
+}
+
+#[tokio::test]
+async fn a_sign_in_its_password_change_stopped_leaves_the_recovery_code_unused() {
+    let s = setup().await;
+    let (jo, _) = jo(&s).await;
+    let (_, codes) = turn_on(&s, &jo).await;
+    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
+    let mut tx = s.db.write().await.unwrap();
+    swap_hash(&mut tx, "jo").await;
+    tx.commit().await.unwrap();
+    let gone = s.accounts.second_step(due.ticket.expose(), &codes[0]).await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "{gone:?}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE account_id = ?1")
+        .bind(jo.account)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(left, 10, "the recovery code is still there to use");
+}

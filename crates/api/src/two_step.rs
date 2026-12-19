@@ -218,6 +218,10 @@ pub(crate) struct SecondStepView {
     /// the password, so the web client offers changing it, then setting
     /// the app up again.
     stopped: bool,
+    /// Where a single sign-on provider's sign-in was going, which waited
+    /// for this step: the page goes on there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    return_to: Option<String>,
 }
 
 /// Takes the second step of the sign-in waiting in this browser: a code
@@ -252,6 +256,7 @@ pub(crate) async fn take(
                 me,
                 recovery_codes_left: taken.taken.recovery_codes_left,
                 stopped: taken.taken.stopped,
+                return_to: taken.return_to,
             };
             let mut response = Json(view).into_response();
             let cookie = crate::auth::session_cookie(&headers, token.expose(), crate::auth::COOKIE_MAX_AGE.as_secs());

@@ -118,7 +118,8 @@ export function passes(account: Account, filter: Filter): boolean {
     case "admins":
       return !account.disabled && mainOf(account)?.role !== "member";
     case "no-two-step":
-      return !account.disabled && !account.two_step;
+      // Those a password alone signs in: through the provider, its own second step applies.
+      return !account.disabled && account.password && !account.two_step;
     case "away":
       return !account.disabled && !account.home;
     case "disabled":

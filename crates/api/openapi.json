@@ -45504,6 +45504,13 @@
                 "format": "int64",
                 "description": "Recovery codes left, when one was used: the web client warns at two\nor fewer."
               },
+              "return_to": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where a single sign-on provider's sign-in was going, which waited\nfor this step: the page goes on there."
+              },
               "stopped": {
                 "type": "boolean",
                 "description": "The app's codes stopped after 100 wrong in a row: someone may know\nthe password, so the web client offers changing it, then setting\nthe app up again."

@@ -207,6 +207,19 @@ test("opening the page after a restore ended this browser's session says the ser
   expect(await screen.findByText("The server was restored from a backup, and everyone was signed out.")).toBeTruthy();
 });
 
+test("opening the page after two-step sign-in came to be required says why it signed out", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({
+      status: 401,
+      body: { code: "unauthorized", message: "Sign in first.", details: { reason: "two_step_required" } },
+    }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
+  });
+  start("/");
+  expect(await screen.findByText("This server now requires two-step sign-in, so you were signed out.")).toBeTruthy();
+});
+
 test("a session that ended for no reason given says it ended", async () => {
   endsSession();
   expect(await screen.findByText("You were signed out of this browser.")).toBeTruthy();
