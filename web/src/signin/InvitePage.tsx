@@ -225,18 +225,24 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
       </Door>
     );
   }
-  return <Accept code={code} preview={preview.data} answer={answer} />;
+  const oidc = oidcWay(ways.data);
+  // With password sign-in off, people join through the provider alone.
+  const passwordOff = options.data?.password === false && oidc !== undefined;
+  return <Accept code={code} preview={preview.data} answer={answer} oidc={oidc} passwordOff={passwordOff} />;
 }
 
 type Preview = components["schemas"]["InvitationPreviewView"];
 
-function Accept({ code, preview, answer }: { code: string; preview: Preview; answer: string | null }) {
+function Accept(props: {
+  code: string;
+  preview: Preview;
+  answer: string | null;
+  oidc: Way | undefined;
+  /** Password sign-in is off: the provider alone, on sign-in's card. */
+  passwordOff: boolean;
+}) {
+  const { code, preview, answer, oidc, passwordOff } = props;
   const { t } = useTranslation(["signin", "setup"]);
-  const ways = useQuery(waysQuery);
-  const oidc = oidcWay(ways.data);
-  // With password sign-in off, people join through the provider alone.
-  const options = useQuery(signInOptionsQuery);
-  const passwordOff = options.data?.password === false && oidc !== undefined;
   const navigate = useNavigate();
   const client = useQueryClient();
   const [name, setName] = useState("");
@@ -336,7 +342,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
   return (
     <Door screen={joining ? "invite-tailscale" : "invite"} art={passwordOff ? null : undefined}>
       <PageTitle />
-      <Panel card={passwordOff}>
+      <Panel>
         <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
         <Lede>
           {joining ? (

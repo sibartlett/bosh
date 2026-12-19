@@ -250,7 +250,7 @@ export function TwoStepSetUpPage({ me }: { me: Me }) {
   return (
     <Door art={null} screen="two-step-setup">
       <WindowTitle title={t("twoStep.setUpTitle")} />
-      <Panel card width="wider">
+      <Panel width="wider">
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         <SetUpApp

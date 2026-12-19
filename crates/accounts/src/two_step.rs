@@ -34,8 +34,8 @@ use zeroize::Zeroizing;
 use crate::household::end_everything;
 use crate::sso::SessionStart;
 use crate::{
-    Accounts, AccountsError, Clash, Device, Forbid, Refused, Role, SessionToken, SessionViewer, SignedIn, TOKEN_LEN,
-    hash_token,
+    Accounts, AccountsError, Clash, Counted, Device, Forbid, Refused, Role, SessionToken, SessionViewer, SignedIn,
+    TOKEN_LEN, hash_token,
 };
 
 /// Seconds a code lasts.
@@ -321,6 +321,24 @@ impl Row {
 
 type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
+/// A code as it reads, before anything is written.
+enum Entered {
+    /// The app's code for this step, newer than the last one used.
+    App(i64),
+    /// A recovery code's hash, if it's one left.
+    Recovery(Vec<u8>),
+    Wrong,
+}
+
+/// Commits `tx` where `result` wrote what lasts: a code taken (and what
+/// came with it), or a wrong one counted; anything else is rolled back.
+async fn settle<T>(tx: Tx, result: Result<T, AccountsError>) -> Result<T, AccountsError> {
+    if matches!(result, Ok(_) | Err(AccountsError::CodeRefused(_))) {
+        tx.commit().await?;
+    }
+    result
+}
+
 impl Accounts {
     /// Seals authenticator apps' secrets with a key from the server's
     /// `secret.key`. Without it, apps can't be set up or their codes
@@ -459,55 +477,55 @@ impl Accounts {
             Ok(None) => return Err(AccountsError::SecondStepGone),
             Err(err) => return Err(self.wait_on(hash, waiting, err)),
         };
-        let code = match self.code_given(account, &row, Some(code)) {
-            Ok(code) => code,
+        // Read before the write, which holds only what's written: a code
+        // the limits or the row refuse never waits for it.
+        let read = self.code_given(account, &row, Some(code)).and_then(|code| self.read_code(account, &row, code));
+        let (entered, counted) = match read {
+            Ok(read) => read,
             Err(err) => return Err(self.wait_on(hash, waiting, err)),
         };
-        let mut tx = match self.inner.db.write().await {
-            Ok(tx) => tx,
-            Err(err) => return Err(self.wait_on(hash, waiting, err.into())),
-        };
-        let err = match self.take_second_step(&mut tx, &row, code, &waiting).await {
-            Ok((taken, token)) => match tx.commit().await {
-                Ok(()) => {
-                    tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
-                    let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
-                    let return_to = waiting.then.return_to;
-                    return Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken, return_to });
-                }
-                Err(err) => err.into(),
-            },
-            Err(AccountsError::SecondStepGone) => return Err(AccountsError::SecondStepGone),
-            // A wrong code is counted.
-            Err(err @ AccountsError::CodeRefused(_)) => tx.commit().await.map_or_else(Into::into, |()| err),
-            Err(err) => err,
-        };
-        Err(self.wait_on(hash, waiting, err))
+        let written = async {
+            let mut tx = self.inner.db.write().await?;
+            let taken = self.take_second_step(&mut tx, &row, entered, counted, &waiting).await;
+            settle(tx, taken).await
+        }
+        .await;
+        match written {
+            Ok((taken, token)) => {
+                tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
+                let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
+                let return_to = waiting.then.return_to;
+                Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken, return_to })
+            }
+            Err(AccountsError::SecondStepGone) => Err(AccountsError::SecondStepGone),
+            Err(err) => Err(self.wait_on(hash, waiting, err)),
+        }
     }
 
-    /// Takes `code` for the sign-in `waiting`, and writes its session, in
-    /// `tx`: the code is used up only with the session, in one write, so
+    /// Uses `entered` up for the sign-in `waiting`, and writes its session,
+    /// in `tx`: the code is used up only with the session, in one write, so
     /// nothing that stops the sign-in (its sessions ended, its two-step
     /// turned off, its password changed) commits between.
     async fn take_second_step(
         &self,
         tx: &mut Tx,
         row: &Row,
-        code: &str,
+        entered: Entered,
+        counted: Counted<'_>,
         waiting: &Waiting,
     ) -> Result<(CodeTaken, SessionToken), AccountsError> {
         let account = waiting.account;
         // Ended (its sessions ended, or its two-step: those end it in their
         // write, which this one follows), disabled or gone, its password
         // changed since it was checked, or the provider's link (for a
-        // sign-in through one) removed: before a code is checked, so a
+        // sign-in through one) removed: before a code is used, so a
         // recovery code isn't used up by a sign-in that can't start.
         if self.two_step().waiting().ended(account) != waiting.ended
             || !still_waits(&mut **tx, account, waiting).await?
         {
             return Err(AccountsError::SecondStepGone);
         }
-        let taken = self.check_code(tx, account, row, code).await?;
+        let taken = self.spend_code(tx, account, row, entered, counted).await?;
         let token =
             self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
         Ok((taken, token))
@@ -548,12 +566,10 @@ impl Accounts {
     pub(crate) async fn take_code(&self, account: Uuid, code: Option<&str>) -> Result<CodeTaken, AccountsError> {
         let Some(row) = self.two_step_row(account).await? else { return Ok(CodeTaken::default()) };
         let code = self.code_given(account, &row, code)?;
+        let (entered, counted) = self.read_code(account, &row, code)?;
         let mut tx = self.inner.db.write().await?;
-        let taken = self.check_code(&mut tx, account, &row, code).await;
-        if matches!(taken, Ok(_) | Err(AccountsError::CodeRefused(_))) {
-            tx.commit().await?;
-        }
-        taken
+        let taken = self.spend_code(&mut tx, account, &row, entered, counted).await;
+        settle(tx, taken).await
     }
 
     /// The code given, trimmed; refused as needed when there's none.
@@ -563,12 +579,11 @@ impl Accounts {
             .ok_or_else(|| AccountsError::CodeRefused(CodeRefused::Needed(self.asked(account, row))))
     }
 
-    /// Checks `code` against `account`'s two-step `row`, as
-    /// [`Self::take_code`] does, in `tx`: what it uses up, or a wrong
-    /// code's count. The caller commits it, when it's taken or refused.
-    async fn check_code(&self, tx: &mut Tx, account: Uuid, row: &Row, code: &str) -> Result<CodeTaken, AccountsError> {
-        // Counted before it's checked; taken back if it was right,
-        // couldn't be checked, or the request was dropped meanwhile.
+    /// Reads `code` against `account`'s two-step `row`, counted against the
+    /// limits (taken back if it's right, can't be checked, or the request
+    /// is dropped meanwhile), with nothing written: the limits, an app
+    /// that stopped or won't open, and a code used already refuse it here.
+    fn read_code<'a>(&'a self, account: Uuid, row: &Row, code: &str) -> Result<(Entered, Counted<'a>), AccountsError> {
         let at = self.elapsed();
         let counted = self
             .count_attempt(
@@ -580,62 +595,81 @@ impl Accounts {
                 AccountsError::TooManyAttempts { retry_after } => AccountsError::CodesLocked { retry_after },
                 err => err,
             })?;
-        let refused = if let Some(entered) = digits(code) {
+        let entered = if let Some(entered) = digits(code) {
             if row.stopped() {
                 return Err(AccountsError::CodeRefused(CodeRefused::Stopped));
             }
             let secret = row.app.as_ref().and_then(|app| self.open_app(account, app));
             let Some(secret) = secret else { return Err(AccountsError::CodeRefused(CodeRefused::Unreadable)) };
             match matching_step(&secret, entered, self.now().div_euclid(1000)) {
-                Some(step) if step > row.last_step => {
-                    // Once only, also against another sign-in with it now.
-                    let used = sqlx::query!(
-                        "UPDATE two_step SET app_last_step = ?2, wrong_in_a_row = 0
-                         WHERE account_id = ?1 AND app_last_step < ?2",
-                        account,
-                        step
-                    )
-                    .execute(&mut **tx)
-                    .await?;
-                    if used.rows_affected() == 1 {
-                        drop(counted);
-                        self.attempts().two_step_codes.forget(&account);
-                        return Ok(CodeTaken { recovery_codes_left: None, stopped: false });
-                    }
-                    // The app's own code, used already: no guess, so it
-                    // isn't counted (the next one works).
-                    return Err(AccountsError::CodeRefused(CodeRefused::Used));
-                }
+                Some(step) if step > row.last_step => Entered::App(step),
                 Some(_) => return Err(AccountsError::CodeRefused(CodeRefused::Used)),
-                None => CodeRefused::Wrong,
+                None => Entered::Wrong,
             }
         } else if let Some(normalized) = recovery_code(code) {
-            let hash = recovery_hash(account, &normalized);
-            let used =
-                sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1 AND code_hash = ?2", account, hash)
-                    .execute(&mut **tx)
-                    .await?;
-            if used.rows_affected() == 1 {
-                // The app's codes stay stopped until it's set up again.
-                sqlx::query!(
-                    "UPDATE two_step SET wrong_in_a_row = 0 WHERE account_id = ?1 AND wrong_in_a_row < ?2",
+            Entered::Recovery(recovery_hash(account, &normalized))
+        } else {
+            Entered::Wrong
+        };
+        Ok((entered, counted))
+    }
+
+    /// Writes what `entered` uses up in `tx`, or a wrong code's count, as
+    /// [`Self::take_code`] does; [`settle`] commits it.
+    async fn spend_code(
+        &self,
+        tx: &mut Tx,
+        account: Uuid,
+        row: &Row,
+        entered: Entered,
+        counted: Counted<'_>,
+    ) -> Result<CodeTaken, AccountsError> {
+        match entered {
+            Entered::App(step) => {
+                // Once only, also against another sign-in with it now.
+                let used = sqlx::query!(
+                    "UPDATE two_step SET app_last_step = ?2, wrong_in_a_row = 0
+                     WHERE account_id = ?1 AND app_last_step < ?2",
                     account,
-                    WRONG_IN_A_ROW
+                    step
                 )
                 .execute(&mut **tx)
                 .await?;
-                let left = sqlx::query_scalar!("SELECT COUNT(*) FROM recovery_codes WHERE account_id = ?1", account)
-                    .fetch_one(&mut **tx)
-                    .await?;
-                drop(counted);
-                self.attempts().two_step_codes.forget(&account);
-                tracing::info!(account = %account, left, "a recovery code was used");
-                return Ok(CodeTaken { recovery_codes_left: Some(left), stopped: row.stopped() });
+                if used.rows_affected() == 1 {
+                    drop(counted);
+                    self.attempts().two_step_codes.forget(&account);
+                    return Ok(CodeTaken { recovery_codes_left: None, stopped: false });
+                }
+                // The app's own code, used already: no guess, so it isn't
+                // counted (the next one works).
+                return Err(AccountsError::CodeRefused(CodeRefused::Used));
             }
-            CodeRefused::Wrong
-        } else {
-            CodeRefused::Wrong
-        };
+            Entered::Recovery(hash) => {
+                let used =
+                    sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1 AND code_hash = ?2", account, hash)
+                        .execute(&mut **tx)
+                        .await?;
+                if used.rows_affected() == 1 {
+                    // The app's codes stay stopped until it's set up again.
+                    sqlx::query!(
+                        "UPDATE two_step SET wrong_in_a_row = 0 WHERE account_id = ?1 AND wrong_in_a_row < ?2",
+                        account,
+                        WRONG_IN_A_ROW
+                    )
+                    .execute(&mut **tx)
+                    .await?;
+                    let left =
+                        sqlx::query_scalar!("SELECT COUNT(*) FROM recovery_codes WHERE account_id = ?1", account)
+                            .fetch_one(&mut **tx)
+                            .await?;
+                    drop(counted);
+                    self.attempts().two_step_codes.forget(&account);
+                    tracing::info!(account = %account, left, "a recovery code was used");
+                    return Ok(CodeTaken { recovery_codes_left: Some(left), stopped: row.stopped() });
+                }
+            }
+            Entered::Wrong => {}
+        }
         counted.keep();
         let wrong = sqlx::query_scalar!(
             "UPDATE two_step SET wrong_in_a_row = wrong_in_a_row + 1 WHERE account_id = ?1 RETURNING wrong_in_a_row",
@@ -646,7 +680,7 @@ impl Accounts {
         if wrong == Some(WRONG_IN_A_ROW) {
             tracing::warn!(account = %account, "{WRONG_IN_A_ROW} wrong two-step codes in a row: the app's codes stopped");
         }
-        Err(AccountsError::CodeRefused(refused))
+        Err(AccountsError::CodeRefused(CodeRefused::Wrong))
     }
 
     /// Checks it's the person: the account's password, by the sign-in

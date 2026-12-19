@@ -235,7 +235,7 @@ export function SignInPage() {
     return (
       <Door art={null} screen={screen.kind}>
         <WindowTitle title={t("pageTitle", { server: server.data?.name || "Bosh" })} />
-        <Panel card width={screen.kind === "setup" ? "wider" : undefined}>
+        <Panel width={screen.kind === "setup" ? "wider" : undefined}>
           {screen.kind === "second" && (
             <SecondStep
               asked={screen.asked}
@@ -350,7 +350,7 @@ export function SignInPage() {
   return (
     <Door art={null}>
       <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
-      <Panel card>
+      <Panel>
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
         {/* Tailscale's answer leads, above the ways in: there from when it's offered, so what fills it is heard. */}
         {offered && (

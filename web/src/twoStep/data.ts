@@ -33,10 +33,15 @@ export const signInSettingsQuery = {
   queryFn: () => call(api.GET("/api/v1/sign-in/settings")),
 };
 
+/** Whether a refusal asks for a code none was sent with. */
+function codeNeeded(error: unknown): boolean {
+  return error instanceof Failure && error.code === "wrong_code" && error.reason === "needed";
+}
+
 /** What can follow the password, where an answer says a second step is due (`two_step`) or needed with it. */
 export function askedOf(error: unknown): Asked | null {
   if (!(error instanceof Failure)) return null;
-  if (error.code !== "two_step" && !(error.code === "wrong_code" && error.reason === "needed")) return null;
+  if (error.code !== "two_step" && !codeNeeded(error)) return null;
   const ways = error.details.ways;
   return {
     ways: Array.isArray(ways) ? ways.filter((w): w is string => typeof w === "string") : [],
@@ -101,7 +106,7 @@ export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, show
     field.current?.focus();
   }, [shown, field]);
   return (error: unknown) => {
-    if (!(error instanceof Failure && error.code === "wrong_code" && error.reason === "needed")) return;
+    if (!codeNeeded(error)) return;
     void client.invalidateQueries({ queryKey: ["me"] });
     if (!shown) waiting.current = true;
   };
