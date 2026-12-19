@@ -37679,9 +37679,8 @@
         ],
         "properties": {
           "expires": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The first code must come before then (milliseconds since 1970)."
+            "type": "string",
+            "description": "The first code must come before then."
           },
           "password_needed": {
             "type": "boolean",

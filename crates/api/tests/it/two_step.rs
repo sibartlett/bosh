@@ -31,6 +31,33 @@ async fn send_from(
     s.api.router().oneshot(request).await.unwrap()
 }
 
+/// `s` with the server's home network known: 192.168.1.0/24.
+async fn with_home(mut s: Setup) -> Setup {
+    let db = db::Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    let context = context::Context::new(
+        std::sync::Arc::new(context::ManualClock::at_unix_secs(NOW)),
+        std::sync::Arc::new(context::SeededRandom::new(5)),
+    );
+    // Nowhere to download from: places stay off, which home doesn't need.
+    let http = integrations::OutsideClient::new(
+        context.clone(),
+        integrations::Reach::Public,
+        integrations::Budget::new(context.clone(), integrations::Limits::default()),
+        integrations::Redactor::default(),
+    )
+    .unwrap();
+    let home = places::Home {
+        subnets: vec![places::Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
+        own: vec!["192.168.1.10".parse().unwrap()],
+        ..places::Home::default()
+    };
+    let options = places::Options { home: Some(home), ..places::Options::new(s.dir.path().join("places")) };
+    let places = places::Places::new(context, db, http, options);
+    places.load().await.unwrap();
+    s.api = s.api.with_places(places);
+    s
+}
+
 /// The cookie named `name` a response sets, as sent back.
 fn named(response: &Response, name: &str) -> Option<String> {
     cookies(response).into_iter().find(|c| c.starts_with(&format!("{name}=")))
@@ -184,7 +211,7 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
 
 #[tokio::test]
 async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at_home() {
-    let s = setup().await;
+    let s = with_home(setup().await).await;
     let (owner, _) = s.owner_with_provider().await;
     let off = json!({ "password_sign_in": false });
     let changed = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(off)).await;
@@ -197,7 +224,7 @@ async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at
     };
     let away = options("203.0.113.9").await;
     assert_eq!((away["password"].as_bool(), away["owner_password"].as_bool()), (Some(false), Some(false)));
-    let home = options("127.0.0.1").await;
+    let home = options("192.168.1.5").await;
     assert_eq!((home["owner_password"].as_bool(), home["home"].as_bool()), (Some(true), Some(true)));
 
     let body = json!({ "name": "Sam", "password": PASSWORD });
@@ -206,13 +233,19 @@ async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at
     assert_eq!(json(away).await["details"]["reason"], "password_sign_in_off");
     let unknown = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone())).await;
     assert_eq!(unknown.status(), StatusCode::FORBIDDEN, "an address that isn't known isn't home");
-    // Through a proxy nobody named, on this computer: everyone looks home.
+    // Through a proxy nobody named, on the home network: everyone looks
+    // home.
     let mut proxied = web_request(Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()));
-    proxied.headers_mut().insert("x-forwarded-for", "203.0.113.9".parse().unwrap());
-    let peer: std::net::SocketAddr = "127.0.0.1:50000".parse().unwrap();
+    proxied.headers_mut().insert("x-real-ip", "203.0.113.9".parse().unwrap());
+    let peer: std::net::SocketAddr = "192.168.1.5:50000".parse().unwrap();
     proxied.extensions_mut().insert(axum::extract::ConnectInfo(peer));
     let proxied = s.api.router().oneshot(proxied).await.unwrap();
     assert_eq!(proxied.status(), StatusCode::FORBIDDEN, "a proxy nobody named isn't home");
-    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "127.0.0.1").await;
+    // Nor this computer: a proxy or tunnel on it brings everyone from it.
+    for own in ["127.0.0.1", "192.168.1.10"] {
+        let from = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()), own).await;
+        assert_eq!(from.status(), StatusCode::FORBIDDEN, "{own}");
+    }
+    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "192.168.1.5").await;
     assert_eq!(home.status(), StatusCode::OK);
 }

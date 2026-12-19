@@ -25,16 +25,22 @@ use crate::error::{ApiError, ErrorCode};
 pub(crate) const TICKET_COOKIE: &str = "bosh_two_step";
 
 /// Whether a request is from the home network, for password sign-in's
-/// exception for the owner: from one of the server's own networks, and
-/// not through a proxy nobody named, which forwards everyone from its own
-/// address (often this computer's). Stricter than playing's home: an
-/// address that isn't known, or a private one elsewhere, isn't.
+/// exception for the owner: from an address on one of the server's own
+/// networks. Stricter than playing's home: an address that isn't known
+/// isn't, nor a private one elsewhere, nor this computer's own (loopback
+/// among them), where a proxy or tunnel on it would bring everyone from;
+/// nor a request through a proxy nobody named, which forwards everyone
+/// from its own address.
 pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::Client) -> bool {
-    let forwarded = headers.contains_key("x-forwarded-for") || headers.contains_key(header::FORWARDED);
+    let forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"].iter().any(|h| headers.contains_key(*h));
     if forwarded && client.via.is_none() {
         return false;
     }
-    client.address.is_some_and(|ip| places::network::network(ip, &crate::places::home(state)) == places::Network::Home)
+    let home = crate::places::home(state);
+    client.address.is_some_and(|ip| {
+        let ip = ip.to_canonical();
+        !ip.is_loopback() && !home.is_own(ip) && home.subnets.iter().any(|s| s.contains(ip))
+    })
 }
 
 /// Whether the server has an away address (remote.md#being-on-the-internet),
@@ -309,8 +315,8 @@ pub(crate) struct NewAppView {
     /// `otpauth://totp/…`: what the QR code says, and a link that opens an
     /// authenticator app on this device.
     uri: String,
-    /// The first code must come before then (milliseconds since 1970).
-    expires: i64,
+    /// The first code must come before then.
+    expires: String,
     /// The first code (`PUT`) needs the password with it.
     password_needed: bool,
 }
@@ -351,7 +357,7 @@ pub(crate) async fn begin_app(
         Ok(app) => Json(NewAppView {
             secret: app.secret,
             uri: app.uri,
-            expires: app.expires,
+            expires: context::time::rfc3339(app.expires),
             password_needed: app.password_needed,
         })
         .into_response(),

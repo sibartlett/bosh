@@ -813,11 +813,12 @@ step covers everyone:
 - **The sign-in page** learns it's off from the server's public sign-in
   options ([api.md](api.md#signing-in)), and then shows only the other
   ways in, with the owner's password offered on the home network.
-- **Home** is a request from one of the server's own networks (stricter
-  than playing's home: a private address elsewhere isn't); a request whose
-  address isn't known isn't home, nor one through a proxy nobody named
-  ([remote.md](remote.md#setting-it-up)), which forwards everyone from its
-  own address. Away from home no password is checked
+- **Home** is a request from an address on one of the server's own
+  networks (stricter than playing's home: a private address elsewhere
+  isn't). Not home: a request whose address isn't known; one from this
+  computer itself (loopback or its own addresses), where a proxy or tunnel
+  would bring everyone from; and one through a proxy nobody named
+  ([remote.md](remote.md#setting-it-up)), seen by its forwarding headers. Away from home no password is checked
   at all while it's off; at home, any other account's right password is
   refused as off, a wrong one as wrong.
 - **Accounts** can't be made with a password by an administrator while

@@ -235,6 +235,24 @@ struct Waiting {
     device: Device,
     start: SessionStart,
     since: i64,
+    /// The account's [`Waits::ended`] when it began.
+    ended: u64,
+}
+
+/// Sign-ins waiting for their second step.
+#[derive(Default)]
+struct Waits {
+    /// By their tickets' hashes.
+    tickets: HashMap<Vec<u8>, Waiting>,
+    /// How many times each account's waiting sign-ins were ended: one
+    /// claimed while they were doesn't come back, nor sign in.
+    ended: HashMap<Uuid, u64>,
+}
+
+impl Waits {
+    fn ended(&self, account: Uuid) -> u64 {
+        self.ended.get(&account).copied().unwrap_or_default()
+    }
 }
 
 /// A secret shown to set an authenticator app up.
@@ -256,14 +274,14 @@ struct Setup {
 #[derive(Default)]
 pub(crate) struct TwoStep {
     sealer: OnceLock<seal::Sealer>,
-    /// Sign-ins waiting for their second step, by their tickets' hashes.
-    waiting: Mutex<HashMap<Vec<u8>, Waiting>>,
+    /// Sign-ins waiting for their second step.
+    waiting: Mutex<Waits>,
     /// Secrets shown to set an app up, by account.
     setups: Mutex<HashMap<Uuid, Setup>>,
 }
 
 impl TwoStep {
-    fn waiting(&self) -> MutexGuard<'_, HashMap<Vec<u8>, Waiting>> {
+    fn waiting(&self) -> MutexGuard<'_, Waits> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -357,7 +375,9 @@ impl Accounts {
         let asked = self.asked(account, &row);
         let ticket = self.hex::<TOKEN_LEN>();
         let now = self.now();
-        let mut waiting = self.two_step().waiting();
+        let mut waits = self.two_step().waiting();
+        let ended = waits.ended(account);
+        let waiting = &mut waits.tickets;
         waiting.retain(|_, w| now - w.since < ms(SECOND_STEP_LASTS));
         // The oldest goes past the most: the account's own first, so one
         // account's sign-ins can't push out everyone else's.
@@ -372,7 +392,10 @@ impl Accounts {
                 waiting.remove(&oldest);
             }
         }
-        waiting.insert(hash_token(&ticket), Waiting { account, profile, device: device.clone(), start, since: now });
+        waiting.insert(
+            hash_token(&ticket),
+            Waiting { account, profile, device: device.clone(), start, since: now, ended },
+        );
         tracing::info!(account = %account, "a sign-in waits for its second step");
         Ok(Some(SecondStepDue { ticket: Ticket(ticket), asked }))
     }
@@ -382,7 +405,7 @@ impl Accounts {
     fn waiting_account(&self, ticket: &str) -> Option<Uuid> {
         let hash = crate::session_hash(ticket)?;
         let now = self.now();
-        let mut waiting = self.two_step().waiting();
+        let waiting = &mut self.two_step().waiting().tickets;
         match waiting.get(&hash) {
             Some(w) if now - w.since < ms(SECOND_STEP_LASTS) => Some(w.account),
             Some(_) => {
@@ -413,21 +436,27 @@ impl Accounts {
         let account = waiting.account;
         // Turned off meanwhile (by an administrator, for someone who lost
         // their app): the sign-in starts again, with the password.
-        if !self.has_second_step(account).await? {
-            return Err(AccountsError::SecondStepGone);
-        }
-        let taken = match self.take_code(account, Some(code)).await {
+        let row = self.two_step_row(account).await?.ok_or(AccountsError::SecondStepGone)?;
+        let taken = match self.check_code(account, &row, Some(code)).await {
             Ok(taken) => taken,
             Err(err) => {
-                self.two_step().waiting().insert(hash, waiting);
+                let mut waits = self.two_step().waiting();
+                if waits.ended(account) == waiting.ended {
+                    waits.tickets.insert(hash, waiting);
+                }
                 return Err(err);
             }
         };
         let mut tx = self.inner.db.write().await?;
-        // Still the account's: not disabled or gone, and the provider's
-        // link (for a sign-in through one) still there.
+        // Ended meanwhile (its sessions ended, or its two-step: those end
+        // it in their write, which this one follows), disabled or gone, or
+        // the provider's link (for a sign-in through one) removed.
+        if self.two_step().waiting().ended(account) != waiting.ended {
+            return Err(AccountsError::SecondStepGone);
+        }
         let still = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
+                   AND EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
                    AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id)))
                AS "still!: bool""#,
             account,
@@ -449,23 +478,35 @@ impl Accounts {
     /// waits.
     fn claim_waiting(&self, hash: &[u8]) -> Option<Waiting> {
         let now = self.now();
-        self.two_step().waiting().remove(hash).filter(|w| now - w.since < ms(SECOND_STEP_LASTS))
+        self.two_step().waiting().tickets.remove(hash).filter(|w| now - w.since < ms(SECOND_STEP_LASTS))
     }
 
     /// Forgets `account`'s sign-ins waiting for their second step: its
     /// sessions ended (a password set, signing out everywhere, disabling),
     /// and so do they.
+    /// Called within the write that ends them, so a sign-in finishing
+    /// meanwhile, whose write follows, finds them ended.
     pub(crate) fn forget_waiting(&self, account: Uuid) {
-        self.two_step().waiting().retain(|_, w| w.account != account);
+        let mut waits = self.two_step().waiting();
+        *waits.ended.entry(account).or_default() += 1;
+        waits.tickets.retain(|_, w| w.account != account);
     }
 
     /// Checks `code` as `account`'s second step, by the limits: 5 wrong in
     /// 15 minutes, and the app's codes stopping after 100 wrong in a row.
     /// Nothing is asked of an account whose two-step is off.
     pub(crate) async fn take_code(&self, account: Uuid, code: Option<&str>) -> Result<CodeTaken, AccountsError> {
-        let Some(row) = self.two_step_row(account).await? else { return Ok(CodeTaken::default()) };
+        match self.two_step_row(account).await? {
+            Some(row) => self.check_code(account, &row, code).await,
+            None => Ok(CodeTaken::default()),
+        }
+    }
+
+    /// Checks `code` against `account`'s two-step `row`, as
+    /// [`Self::take_code`] does.
+    async fn check_code(&self, account: Uuid, row: &Row, code: Option<&str>) -> Result<CodeTaken, AccountsError> {
         let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else {
-            return Err(AccountsError::CodeRefused(CodeRefused::Needed(self.asked(account, &row))));
+            return Err(AccountsError::CodeRefused(CodeRefused::Needed(self.asked(account, row))));
         };
         // Counted before it's checked; taken back if it was right,
         // couldn't be checked, or the request was dropped meanwhile.
@@ -790,6 +831,7 @@ impl Accounts {
         self.prove(viewer.account, password, code, device).await?;
         let mut tx = self.inner.db.write().await?;
         turn_off(&mut tx, viewer.account).await?;
+        self.forget_waiting(viewer.account);
         tx.commit().await?;
         self.two_step().setups().remove(&viewer.account);
         tracing::info!(account = %viewer.account, "two-step sign-in was turned off");

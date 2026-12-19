@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0\n                   AND EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)\n                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id)))\n               AS \"still!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "still!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0ca605913fab1480c8f092d5a65bd170a7a02adc21d79a2e3868e6cc3a095a6b"
+}

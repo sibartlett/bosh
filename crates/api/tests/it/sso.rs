@@ -69,7 +69,7 @@ impl Kind for Fake {
 }
 
 pub(crate) struct Setup {
-    _dir: tempfile::TempDir,
+    pub(crate) dir: tempfile::TempDir,
     pub(crate) api: Api,
     pub(crate) accounts: Accounts,
     pub(crate) fake: Arc<Fake>,
@@ -99,7 +99,7 @@ pub(crate) async fn setup() -> Setup {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Setup { _dir: dir, api, accounts, fake }
+    Setup { dir, api, accounts, fake }
 }
 
 /// A request as the web client at the saved address sends it.

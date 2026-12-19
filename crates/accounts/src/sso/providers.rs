@@ -563,6 +563,7 @@ impl Accounts {
                       l.last_used, a.password_hash IS NOT NULL AS "password!: bool",
                       a.password_hash IS NOT NULL
                           AND ((SELECT password_sign_in FROM sign_in_settings WHERE id = 1) = 1
+                               OR EXISTS (SELECT 1 FROM password_sign_in_stays_on)
                                OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))
                           AS "password_signs_in!: bool",
                       (SELECT COUNT(*) FROM sessions s WHERE s.link_id = l.id AND (?2 IS NULL OR s.id != ?2)) AS "sessions!: i64"
