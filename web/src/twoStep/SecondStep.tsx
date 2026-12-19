@@ -62,7 +62,8 @@ export function SecondStep(props: {
       setRecovery(true);
     }
     setCode("");
-    setProblem(codeProblem(failure, recovery) ?? failure.message);
+    // Anything else is said once, above the form.
+    setProblem(codeProblem(failure, recovery) ?? (failure.status === 422 ? failure.message : undefined));
     requestAnimationFrame(() => field.current?.focus());
     // Once for each answer.
   }, [failure]);

@@ -451,28 +451,26 @@ impl Accounts {
         let account = waiting.account;
         // Turned off meanwhile (by an administrator, for someone who lost
         // their app): the sign-in starts again, with the password.
-        let row = self.two_step_row(account).await?.ok_or(AccountsError::SecondStepGone)?;
-        // Its password changed, or the rest, before a code is checked: a
-        // recovery code isn't used up by a sign-in that can't start. Asked
-        // again in the session's write, for what changes meanwhile.
+        let row = match self.two_step_row(account).await {
+            Ok(Some(row)) => row,
+            Ok(None) => return Err(AccountsError::SecondStepGone),
+            Err(err) => return Err(self.wait_on(hash, waiting, err)),
+        };
+        // Ended, its password changed, or the rest, before a code is
+        // checked: a recovery code isn't used up by a sign-in that can't
+        // start. Asked again in the session's write, for what changes
+        // meanwhile.
+        if self.two_step().waiting().ended(account) != waiting.ended {
+            return Err(AccountsError::SecondStepGone);
+        }
         match still_waits(self.inner.db.read(), account, &waiting).await {
             Ok(true) => {}
             Ok(false) => return Err(AccountsError::SecondStepGone),
-            // Not known: it waits on, for another try.
-            Err(err) => {
-                self.two_step().waiting().tickets.insert(hash, waiting);
-                return Err(err.into());
-            }
+            Err(err) => return Err(self.wait_on(hash, waiting, err.into())),
         }
         let taken = match self.check_code(account, &row, Some(code)).await {
             Ok(taken) => taken,
-            Err(err) => {
-                let mut waits = self.two_step().waiting();
-                if waits.ended(account) == waiting.ended {
-                    waits.tickets.insert(hash, waiting);
-                }
-                return Err(err);
-            }
+            Err(err) => return Err(self.wait_on(hash, waiting, err)),
         };
         let mut tx = self.inner.db.write().await?;
         // Ended meanwhile (its sessions ended, or its two-step: those end
@@ -490,6 +488,17 @@ impl Accounts {
         tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
         let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
         Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken, return_to: waiting.then.return_to })
+    }
+
+    /// Puts a claimed sign-in back to wait on, after `err` (a code refused,
+    /// or a read that failed), unless its account's sign-ins were ended
+    /// meanwhile; gives back `err`.
+    fn wait_on(&self, hash: Vec<u8>, waiting: Waiting, err: AccountsError) -> AccountsError {
+        let mut waits = self.two_step().waiting();
+        if waits.ended(waiting.account) == waiting.ended {
+            waits.tickets.insert(hash, waiting);
+        }
+        err
     }
 
     /// Takes the sign-in waiting by the ticket's `hash` out, if it still

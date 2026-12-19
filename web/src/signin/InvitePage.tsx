@@ -318,7 +318,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
         : undefined;
   const by = preview.made_by;
   // With another way in on offer, the lede leaves choosing a password to the form.
-  const only = oidc || login || passwordOff;
+  const only = oidc || (login && !options.isPending) || passwordOff;
   const lede = only ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
   const tailscale = login && !passwordOff && !options.isPending && (
     <TailscaleButton
@@ -611,7 +611,9 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
   const { t } = useTranslation("signin");
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
-  const passwordOff = useQuery(signInOptionsQuery).data?.password === false;
+  const options = useQuery(signInOptionsQuery);
+  // Held until it's known that passwords sign in.
+  const passwordOn = options.data !== undefined ? options.data.password : options.isError;
   const again = useMutation({
     mutationFn: (provider: string) =>
       goThrough(provider, "invitation", { invitation: code, returnTo: `/invite/${code}`, again: true }),
@@ -639,7 +641,7 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
               {t("invite.useAnother", { name })}
             </Button>
           )}
-          {!passwordOff && (
+          {passwordOn && (
             <button type="button" className={wayClass} onClick={onBack}>
               {t("invite.choosePassword")}
             </button>
