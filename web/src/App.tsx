@@ -33,6 +33,7 @@ import { useTvFocus, useTvMode } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { ChoosePasswordPage } from "./signin/ChoosePassword";
+import { TwoStepSetUpPage } from "./twoStep/SetUp";
 import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
@@ -106,8 +107,9 @@ function SharedEvents({ children }: { children: ReactNode }) {
   // Only read here: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false });
   const { pathname } = useLocation();
-  // Not while a password an administrator set waits to be changed: the server refuses the rest until then.
-  const waits = me.data?.account.password_change_needed === true;
+  // Not while a password an administrator set waits to be changed, or two-step sign-in to be set up
+  // where it's required: the server refuses the rest until then.
+  const waits = me.data?.account.password_change_needed === true || me.data?.account.two_step_setup_needed === true;
   const profile = noStream.test(pathname) || signedOut(me.error) || waits ? undefined : me.data?.profile.id;
   return <Events profile={profile}>{children}</Events>;
 }
@@ -334,6 +336,8 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then).
   if (me.data.account.password_change_needed) return <ChoosePasswordPage me={me.data} />;
+  // Then two-step sign-in, where the server requires it and the account has no second step.
+  if (me.data.account.two_step_setup_needed) return <TwoStepSetUpPage me={me.data} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
       {children(me.data)}

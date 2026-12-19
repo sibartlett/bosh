@@ -1,0 +1,17 @@
+/* Printing recovery codes prints only them (DESIGN.md#signing-in-safely): the rest of the page, and
+   the dialog around them, are hidden for that print alone. */
+@media print {
+  body.printing-codes * {
+    visibility: hidden;
+  }
+  body.printing-codes .recovery-codes,
+  body.printing-codes .recovery-codes * {
+    visibility: visible;
+  }
+  body.printing-codes .recovery-codes {
+    position: fixed;
+    inset: 0 auto auto 0;
+    background: none;
+    color: #000;
+  }
+}

@@ -1,0 +1,111 @@
+// What two-step sign-in and how people sign in ask the server
+// (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
+// and what a refused code says.
+import { api, call, Failure, tryAgainIn } from "../api";
+import { t } from "../i18n";
+import type { components } from "../schema";
+
+export type Asked = components["schemas"]["AskedView"];
+export type TwoStep = components["schemas"]["TwoStepInfo"];
+export type NewApp = components["schemas"]["NewAppView"];
+export type SignInSettings = components["schemas"]["SignInSettingsView"];
+export type SecondStepTaken = components["schemas"]["SecondStepView"];
+export type AppSet = components["schemas"]["AppSetView"];
+
+/** How this server signs people in (public): whether passwords do, and whether this browser is at home. */
+export const signInOptionsQuery = {
+  queryKey: ["sign-in-options"],
+  queryFn: () => call(api.GET("/api/v1/auth/sign-in-options")),
+  retry: false,
+};
+
+/** The account's own two-step sign-in, for its main profile. */
+export const ownTwoStepQuery = {
+  queryKey: ["account", "two-step"],
+  queryFn: () => call(api.GET("/api/v1/account/two-step")),
+};
+
+/** How people sign in, server-wide (administrators). */
+export const signInSettingsQuery = {
+  queryKey: ["sign-in", "settings"],
+  queryFn: () => call(api.GET("/api/v1/sign-in/settings")),
+};
+
+/** What can follow the password, where an answer says a second step is due (`two_step`) or needed with it. */
+export function askedOf(error: unknown): Asked | null {
+  if (!(error instanceof Failure)) return null;
+  if (error.code !== "two_step" && !(error.code === "wrong_code" && error.reason === "needed")) return null;
+  const ways = error.details.ways;
+  return {
+    ways: Array.isArray(ways) ? ways.filter((w): w is string => typeof w === "string") : [],
+    stopped: error.details.stopped === true,
+  };
+}
+
+/** A code as it's sent: what was typed, without the spaces and dashes the field or a paste put in. */
+export function sendable(typed: string): string {
+  return typed.replace(/[\s-]/g, "");
+}
+
+/** Whether a field that takes only the app's code has its six digits. */
+export function sixDigits(typed: string): boolean {
+  return /^\d{6}$/.test(sendable(typed));
+}
+
+/** `123 456`, as the app shows it: digits only, a space after the third. */
+export function spacedCode(typed: string): string {
+  const digits = typed.replace(/\D/g, "").slice(0, 6);
+  return digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+}
+
+/** The app's key as it's typed into an app: groups of four. */
+export function groupedKey(secret: string): string {
+  return secret.replace(/(.{4})(?=.)/g, "$1 ");
+}
+
+/**
+ * What a refused answer says about the code given, for its field: a
+ * wrong code, one already used, the app stopped; none when it was about
+ * something else.
+ */
+export function codeProblem(error: unknown, recovery = false): string | undefined {
+  if (!(error instanceof Failure) || error.code !== "wrong_code") return undefined;
+  switch (error.reason) {
+    case "needed":
+      return t("signin:twoStep.codeNeeded");
+    case "wrong":
+      return recovery ? t("signin:twoStep.wrongRecovery") : t("signin:twoStep.wrong");
+    case "used":
+      return t("signin:twoStep.used");
+    case "stopped":
+      return t("signin:twoStep.stoppedField");
+    default:
+      return error.message;
+  }
+}
+
+/** Whether a refused answer means the password was wrong. */
+export function wrongPassword(error: unknown): boolean {
+  return error instanceof Failure && error.code === "wrong_password";
+}
+
+/** Too many wrong codes, or tries: how long to wait, in seconds, where the server said. */
+export function lockedFor(error: unknown): number | null {
+  if (!(error instanceof Failure) || error.status !== 429) return null;
+  const said = typeof error.details.retry_after === "number" ? error.details.retry_after : undefined;
+  return error.retryAfter ?? said ?? 60;
+}
+
+/** "Too many wrong codes. Try again in 12 minutes." */
+export function lockedWords(seconds: number): string {
+  return `${t("signin:twoStep.locked")} ${tryAgainIn(seconds)}`;
+}
+
+/**
+ * Where a provider's sign-in was going, once its second step is taken:
+ * a path on this server only, never another site.
+ */
+export function returnPath(to: string | null | undefined): string | null {
+  if (!to || !to.startsWith("/") || to.startsWith("//") || to.startsWith("/\\")) return null;
+  return to;
+}

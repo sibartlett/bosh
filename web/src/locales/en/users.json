@@ -36,7 +36,7 @@
     "legend": "Show",
     "all": "Everyone",
     "admins": "Administrators",
-    "noTwoStep": "No two-step",
+    "noTwoStep": "No second step",
     "away": "Away from home",
     "disabled": "Disabled",
     "withCount": "{{name}} {{count}}",
@@ -121,7 +121,17 @@
     "password": "Password",
     "changeNeeded": "Set by an administrator: they choose their own at their next sign-in.",
     "setNew": "Set a new password…",
-    "own": "Change yours in Account → Sign-in."
+    "own": "Change yours in Account → Sign-in.",
+    "twoStepOffRequired": "Off: sets it up at the next sign-in",
+    "twoStepProvider": "Through {{provider}}, which has its own",
+    "turnOff": "Turn off…",
+    "turnOffLabel": "Turn off {{name}}'s two-step sign-in",
+    "turnOffTitle": "Turn off {{name}}'s two-step sign-in?",
+    "turnOffLine": "For when {{name}} has lost their phone and recovery codes. {{name}} is signed out everywhere, and their password alone signs them in until they set it up again.",
+    "turnOffLineRequired": "For when {{name}} has lost their phone and recovery codes. {{name}} is signed out everywhere, and sets it up again at the next sign-in.",
+    "turnItOff": "Turn it off",
+    "turningOff": "Turning off…",
+    "twoStepOffSaid": "{{name}}'s two-step sign-in is off, and they're signed out everywhere."
   },
   "password": {
     "title": "A new password for {{name}}",
@@ -238,7 +248,9 @@
     "passwordNeeded": "Enter your password.",
     "confirm": "Hand over ownership",
     "handing": "Handing over…",
-    "done": "{{name}} owns the server now. You're an administrator."
+    "done": "{{name}} owns the server now. You're an administrator.",
+    "recoveryWorks": "A recovery code works too.",
+    "codeNeeded": "Type the 6 digits the app shows, or a recovery code."
   },
   "pin": {
     "title": "PIN",
@@ -557,6 +569,42 @@
       "unlinked": "Unlinked from {{name}}'s account.",
       "unlinkedOut_one": "Unlinked from {{name}}'s account. That browser is signed out.",
       "unlinkedOut_other": "Unlinked from {{name}}'s account. Those {{count}} browsers are signed out."
-    }
+    },
+    "passwordsBack": "Password sign-in is on again.",
+    "passwordsBackAsk": "Password sign-in turns back on, so people sign in with their passwords again."
+  },
+  "safety": {
+    "twoStep": "Two-step sign-in",
+    "required": "Required",
+    "withSecond": "With a second step",
+    "ofWithPassword_one": "{{n}} of the 1 account with a password",
+    "ofWithPassword_other": "{{n}} of the {{count}} accounts with a password",
+    "seeWho": "See who doesn't",
+    "require": "Require it of everyone",
+    "requireHint": "Accounts without a second step are signed out everywhere, and set one up at their next sign-in. Their Jellyfin apps then sign in with Quick Connect or an app password.",
+    "yoursFirst": "Turn it on for your own account first, in <go>Account → Sign-in</go>.",
+    "requireTitle": "Require two-step sign-in?",
+    "requireIt": "Require it",
+    "signsOut_one": "{{names}} has no second step, so is signed out everywhere now, Jellyfin apps too, and sets one up at the next sign-in.",
+    "signsOut_other": "{{names}} have no second step, so are signed out everywhere now, Jellyfin apps too, and each set one up at the next sign-in.",
+    "nobodyOut": "Everyone with a password has a second step, so nobody is signed out.",
+    "requiredSaid": "Two-step sign-in is required. Saved.",
+    "notRequiredSaid": "Two-step sign-in isn't required now. Saved.",
+    "passwords": "Password sign-in",
+    "off": "Off",
+    "passwordSwitch": "Sign in with a password",
+    "providerFirst": "Turn on Sign in with {{provider}} first.",
+    "passwordOnly_one": "<names></names> signs in only with a password, so it stays on until they link {{provider}}.",
+    "passwordOnly_other": "<names></names> sign in only with a password, so it stays on until each links {{provider}}.",
+    "and": " and ",
+    "whenOffYours": "When it's off, people sign in with {{provider}} or Tailscale, and Jellyfin apps with Quick Connect or an app password. Your password, the owner's, still works on the home network.",
+    "whenOff": "When it's off, people sign in with {{provider}} or Tailscale, and Jellyfin apps with Quick Connect or an app password. {{owner}}'s password, the owner's, still works on the home network.",
+    "ownerChanges": "Only {{owner}}, the owner, changes it.",
+    "offTitle": "Turn off password sign-in?",
+    "offBody": "The sign-in page offers only {{provider}} and Tailscale, and Jellyfin apps sign in with Quick Connect or an app password. Browsers and apps signed in now stay signed in.",
+    "offHome": "If {{provider}} is down, your password still signs you in on the home network.",
+    "turnItOff": "Turn it off",
+    "passwordsOnSaid": "Password sign-in is on. Saved.",
+    "passwordsOffSaid": "Password sign-in is off. People sign in with {{provider}}."
   }
 }

@@ -1,0 +1,379 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetDoorShown } from "../signin/Door";
+import { at, serve, start, type Handler } from "../testing";
+
+beforeEach(() => forgetDoorShown());
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+
+const accountOf = (more: Record<string, unknown> = {}) => ({
+  id: ACCOUNT,
+  name: "simon",
+  password_change_needed: false,
+  second_step: false,
+  two_step_offer: false,
+  two_step_setup_needed: false,
+  ...more,
+});
+const meWith = (more: Record<string, unknown> = {}, role = "owner") => ({
+  account: accountOf(more),
+  profile: { id: SIMON, name: "Simon", role, main: true },
+});
+
+const signedOut: ReturnType<Handler> = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+const options = (more: Record<string, unknown> = {}) => ({
+  status: 200,
+  body: { password: true, owner_password: false, home: true, ...more },
+});
+
+/** Signed out, with the sign-in page's reads and `more`; signed in once `signedIn()` says so. */
+function signInServer(more: Record<string, Handler> = {}, who: () => unknown = () => meWith()) {
+  let inNow = false;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => (inNow ? { status: 200, body: who() } : signedOut),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
+    "GET /api/v1/auth/sign-in-options": () => options(),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "POST /api/v1/auth/sign-in": () => ({
+      status: 401,
+      body: {
+        code: "two_step",
+        message: "Enter the code from your authenticator app.",
+        details: { reason: "two_step", ways: ["totp", "recovery"], stopped: false },
+      },
+    }),
+    ...more,
+  });
+  return { sent, signIn: () => (inNow = true) };
+}
+
+async function signInWithPassword() {
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Sign-in name"), "simon");
+  await user.type(screen.getByLabelText("Password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  return user;
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+test("after the password, the app's code: a wrong one is said and cleared, the right one goes in", async () => {
+  let right = false;
+  const server = signInServer({
+    "POST /api/v1/auth/two-step": () => {
+      if (!right)
+        return {
+          status: 422,
+          body: { code: "wrong_code", message: "That code isn't right.", details: { reason: "wrong" } },
+        };
+      server.signIn();
+      return { status: 200, body: { ...meWith({ second_step: true }), stopped: false } };
+    },
+  });
+  start("/sign-in");
+  const user = await signInWithPassword();
+  expect(await screen.findByRole("heading", { name: "Two-step sign-in" })).toBeTruthy();
+  const field = screen.getByLabelText("Code from your app") as HTMLInputElement;
+  expect(field.getAttribute("autocomplete")).toBe("one-time-code");
+  expect(field.getAttribute("inputmode")).toBe("numeric");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Type the 6 digits the app shows.")).toBeTruthy();
+  expect(sentTo(server.sent, "POST /api/v1/auth/two-step")).toHaveLength(0);
+  await user.type(field, "123456");
+  expect(field.value).toBe("123 456");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/Codes change every 30 seconds/)).toBeTruthy();
+  expect(field.value).toBe("");
+  right = true;
+  await user.type(field, "654321");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(sentTo(server.sent, "POST /api/v1/auth/two-step").at(-1)?.body).toEqual({ code: "654321" });
+});
+
+test("too many wrong codes says how long to wait", async () => {
+  signInServer({
+    "POST /api/v1/auth/two-step": () => ({
+      status: 429,
+      body: { code: "two_step_locked", message: "Too many wrong codes.", details: { retry_after: 900 } },
+      headers: { "Retry-After": "900" },
+    }),
+  });
+  start("/sign-in");
+  const user = await signInWithPassword();
+  await user.type(await screen.findByLabelText("Code from your app"), "123456");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Too many wrong codes.");
+  expect(screen.getByRole("alert").textContent).toContain("15 minutes");
+});
+
+test("a recovery code instead, then how many are left", async () => {
+  const server = signInServer({
+    "POST /api/v1/auth/two-step": () => {
+      server.signIn();
+      return { status: 200, body: { ...meWith({ second_step: true }), recovery_codes_left: 3, stopped: false } };
+    },
+  });
+  start("/sign-in");
+  const user = await signInWithPassword();
+  await user.click(await screen.findByRole("button", { name: "Use a recovery code" }));
+  const field = screen.getByLabelText("Recovery code");
+  await user.type(field, "7k2m-q9xd-4hpt-3vwr");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Signed in with a recovery code" })).toBeTruthy();
+  expect(screen.getByText("You have 3 left, and each works once.")).toBeTruthy();
+  expect(sentTo(server.sent, "POST /api/v1/auth/two-step")[0]?.body).toEqual({ code: "7k2mq9xd4hpt3vwr" });
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+});
+
+test("with the app stopped, only a recovery code, then that someone may know the password", async () => {
+  const server = signInServer({
+    "POST /api/v1/auth/sign-in": () => ({
+      status: 401,
+      body: {
+        code: "two_step",
+        message: "Enter a recovery code.",
+        details: { reason: "two_step", ways: ["recovery"], stopped: true },
+      },
+    }),
+    "POST /api/v1/auth/two-step": () => {
+      server.signIn();
+      return { status: 200, body: { ...meWith({ second_step: true }), recovery_codes_left: 9, stopped: true } };
+    },
+  });
+  start("/sign-in");
+  const user = await signInWithPassword();
+  expect(await screen.findByText(/stopped working after too many wrong ones/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use a code from your app" })).toBeNull();
+  await user.type(screen.getByLabelText("Recovery code"), "7k2m-q9xd-4hpt-3vwr");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Someone may know your password" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Change your password" }).getAttribute("href")).toBe("/account/sign-in");
+});
+
+test("an administrator is offered two-step at sign-in, once Bosh is on the internet: Not now goes in", async () => {
+  const server = signInServer({
+    "POST /api/v1/auth/sign-in": () => {
+      server.signIn();
+      return { status: 200, body: meWith({ two_step_offer: true }) };
+    },
+  });
+  start("/sign-in");
+  const user = await signInWithPassword();
+  expect(await screen.findByRole("heading", { name: "Turn on two-step sign-in?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Set it up" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Not now" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+});
+
+const newApp = {
+  secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+  uri: "otpauth://totp/Bosh:simon?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Bosh",
+  expires: "2026-12-19T12:15:00Z",
+  password_needed: false,
+};
+const codes = Array.from({ length: 10 }, (_, n) => `7k2m-q9xd-4hpt-3vw${n}`);
+
+test("required, at the next sign-in: the app, its first code, then the recovery codes, and in", async () => {
+  let needed = true;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({
+      status: 200,
+      body: meWith({ two_step_setup_needed: needed, second_step: !needed }),
+    }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+    "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+    "PUT /api/v1/account/two-step/app": () => {
+      needed = false;
+      return { status: 200, body: { recovery_codes: codes } };
+    },
+  });
+  start("/");
+  expect(await screen.findByRole("heading", { name: "Set up two-step sign-in" })).toBeTruthy();
+  expect(await screen.findByRole("img", { name: "A code to scan, for the key beside it" })).toBeTruthy();
+  expect(screen.getByLabelText("Or type this key into the app").textContent).toBe(
+    "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP",
+  );
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("The code your app shows"), "123456");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Keep these recovery codes" })).toBeTruthy();
+  const list = screen.getByRole("list", { name: "Recovery codes" });
+  expect(within(list).getAllByRole("listitem")).toHaveLength(10);
+  expect(screen.getByRole("button", { name: "Print" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /download/i })).toBeNull();
+  expect(sentTo(sent, "PUT /api/v1/account/two-step/app")[0]?.body).toEqual({ code: "123456" });
+  await user.click(screen.getByRole("button", { name: "I've kept them" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Keep these recovery codes" })).toBeNull());
+});
+
+/** Signed in as `who`, on Account's pages. */
+function accountServer(two: Record<string, unknown>, more: Record<string, Handler> = {}, who = meWith()) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/account": () => ({
+      status: 200,
+      body: { id: ACCOUNT, name: "simon", home: true, password: true, two_step: false, profiles: [] },
+    }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
+    "GET /api/v1/auth/sign-in-options": () => options(),
+    "GET /api/v1/account/two-step": () => ({
+      status: 200,
+      body: { on: false, required: false, stopped: false, recovery_codes_left: 0, ...two },
+    }),
+    ...more,
+  });
+}
+
+test("Account → Sign-in: turning two-step on, the app and then the recovery codes", async () => {
+  let on = false;
+  const sent = accountServer(
+    {},
+    {
+      "GET /api/v1/account/two-step": () => ({
+        status: 200,
+        body: {
+          on,
+          required: false,
+          stopped: false,
+          recovery_codes_left: on ? 10 : 0,
+          app_added: on ? new Date().toISOString() : null,
+        },
+      }),
+      "POST /api/v1/account/two-step/app": () => ({ status: 200, body: { ...newApp, password_needed: true } }),
+      "PUT /api/v1/account/two-step/app": () => {
+        on = true;
+        return { status: 200, body: { recovery_codes: codes } };
+      },
+    },
+  );
+  start("/account/sign-in");
+  const section = (await screen.findByRole("heading", { name: "Two-step sign-in" })).closest("section")!;
+  expect(await within(section).findByText("Off")).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(within(section).getByRole("button", { name: "Turn on…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Turn on two-step sign-in" });
+  expect(within(dialog).getByRole("list", { name: "Steps" })).toBeTruthy();
+  await within(dialog).findByLabelText("The code your app shows");
+  await user.click(within(dialog).getByRole("button", { name: "Check the code" }));
+  expect(within(dialog).getByText("Enter your password.")).toBeTruthy();
+  await user.type(within(dialog).getByLabelText("Password"), "a long password");
+  await user.type(within(dialog).getByLabelText("The code your app shows"), "123456");
+  await user.click(within(dialog).getByRole("button", { name: "Check the code" }));
+  expect(await screen.findByRole("dialog", { name: "Two-step sign-in is on" })).toBeTruthy();
+  expect(sentTo(sent, "PUT /api/v1/account/two-step/app")[0]?.body).toEqual({
+    code: "123456",
+    password: "a long password",
+  });
+  await user.click(screen.getByRole("button", { name: "I've kept them" }));
+  expect(await screen.findByText("Two-step sign-in is on.")).toBeTruthy();
+  expect(await within(section).findByText("On")).toBeTruthy();
+  expect(within(section).getByText("10 of 10 left. Each works once, in place of a code.")).toBeTruthy();
+});
+
+test("Account → Sign-in: turning it off asks for the password and a code; not while it's required", async () => {
+  const sent = accountServer(
+    { on: true, recovery_codes_left: 2, app_added: "2026-10-02T09:20:00Z" },
+    {
+      "POST /api/v1/account/two-step/off": (body) =>
+        (body as { code: string }).code === "123456"
+          ? { status: 204 }
+          : { status: 422, body: { code: "wrong_code", message: "Wrong.", details: { reason: "wrong" } } },
+    },
+    meWith({ second_step: true }),
+  );
+  start("/account/sign-in");
+  const section = (await screen.findByRole("heading", { name: "Two-step sign-in" })).closest("section")!;
+  expect(
+    await within(section).findByText("Only 2 recovery codes left. Make new ones before they run out."),
+  ).toBeTruthy();
+  // The password's change asks for the code too.
+  expect(screen.getAllByLabelText("Code from your app").length).toBeGreaterThan(0);
+  const user = userEvent.setup();
+  await user.click(within(section).getByRole("button", { name: "Turn off…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Turn off two-step sign-in?" });
+  await user.type(within(dialog).getByLabelText("Your password"), "a long password");
+  await user.type(within(dialog).getByLabelText("Code from your app"), "111111");
+  await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
+  expect(await within(dialog).findByText(/Codes change every 30 seconds/)).toBeTruthy();
+  await user.type(within(dialog).getByLabelText("Code from your app"), "123456");
+  await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
+  expect(await screen.findByText("Two-step sign-in is off.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/two-step/off").at(-1)?.body).toEqual({
+    password: "a long password",
+    code: "123456",
+  });
+  cleanup();
+
+  accountServer({ on: true, required: true, recovery_codes_left: 10 }, {}, meWith({ second_step: true }));
+  start("/account/sign-in");
+  expect(await screen.findByText("This server requires it, so it stays on.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
+});
+
+test("Account → Sign-in: with the app stopped, someone may know the password, and a recovery code sets it up again", async () => {
+  accountServer(
+    { on: true, stopped: true, recovery_codes_left: 9 },
+    { "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }) },
+    meWith({ second_step: true }),
+  );
+  start("/account/sign-in");
+  expect(await screen.findByText("Someone may know your password.")).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Set up your app again…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Set up your app again" });
+  expect(within(dialog).getByLabelText("Recovery code")).toBeTruthy();
+  await user.type(within(dialog).getByLabelText("Your password"), "a long password");
+  await user.type(within(dialog).getByLabelText("Recovery code"), "7k2m-q9xd-4hpt-3vwr");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(await within(dialog).findByLabelText("The code your app shows")).toBeTruthy();
+});
+
+test("Account → Sign-in: the offer, for an administrator once Bosh is on the internet", async () => {
+  accountServer({}, {}, meWith({ two_step_offer: true }));
+  start("/account/sign-in");
+  expect(await screen.findByText(/a stranger with your password could change the whole server/)).toBeTruthy();
+});
+
+test("Account → Sign-in: with password sign-in off, the password is kept for when it's on again", async () => {
+  accountServer({}, { "GET /api/v1/auth/sign-in-options": () => options({ password: false, owner_password: true }) });
+  start("/account/sign-in");
+  expect(await screen.findByText(/except yours on the home network/)).toBeTruthy();
+});
+
+test("the sign-in page with password sign-in off: the provider, and the owner's quiet way at home", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => signedOut,
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
+    "GET /api/v1/auth/sign-in-options": () => options({ password: false, owner_password: true }),
+    "GET /api/v1/auth/sso": () => ({
+      status: 200,
+      body: {
+        ways: [{ kind: "oidc", provider: "oidc", name: "Authentik", here: true, address: "https://bosh.example" }],
+      },
+    }),
+  });
+  start("/sign-in");
+  expect(await screen.findByRole("button", { name: "Sign in with the owner's password" })).toBeTruthy();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByText(/Forgot/)).toBeNull();
+});

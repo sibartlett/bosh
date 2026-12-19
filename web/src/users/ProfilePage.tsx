@@ -20,6 +20,9 @@ import { AskFirst, Button, Dialog, Field, Notice, Problem, Skeleton, Segmented }
 import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
+import { meQuery } from "../signin/session";
+import { CodeField } from "../twoStep/CodeField";
+import { codeProblem, lockedFor, lockedWords, sendable } from "../twoStep/data";
 
 export function ProfilePage({
   me,
@@ -268,15 +271,27 @@ function RolePart({
 
 /** Handing ownership to another account's main profile that's an administrator, with the owner's password. */
 function HandOver({ profile }: { profile: Profile }) {
-  const { t } = useTranslation(["users", "common"]);
+  const { t } = useTranslation(["users", "common", "signin"]);
   const client = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
+  // With two-step on, the owner's second step too.
+  const second = useQuery({ ...meQuery, enabled: false }).data?.account.second_step ?? false;
+  const [code, setCode] = useState("");
+  const [codeNeeded, setCodeNeeded] = useState(false);
   const hand = useMutation({
     mutationFn: () =>
-      call(api.POST("/api/v1/profiles/{id}/ownership", { params: { path: { id: profile.id } }, body: { password } })),
+      call(
+        api.POST("/api/v1/profiles/{id}/ownership", {
+          params: { path: { id: profile.id } },
+          body: { password, ...(second ? { code: sendable(code) } : {}) },
+        }),
+      ),
+    onError: (error) => {
+      if (error instanceof Failure && error.code === "wrong_code") setCode("");
+    },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: ["me"] });
@@ -288,20 +303,23 @@ function HandOver({ profile }: { profile: Profile }) {
   const close = () => {
     setOpen(false);
     setPassword("");
+    setCode("");
     setProblem(undefined);
+    setCodeNeeded(false);
     hand.reset();
   };
   const held = useHeldOpen(hand.isPending, close);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!password) {
-      setProblem(t("hand.passwordNeeded"));
-      return;
-    }
-    setProblem(undefined);
+    setProblem(password ? undefined : t("hand.passwordNeeded"));
+    setCodeNeeded(second && !sendable(code));
+    if (!password || (second && !sendable(code))) return;
     hand.mutate();
   };
-  const wrong = hand.error instanceof Failure && hand.error.status === 422 ? hand.error.message : undefined;
+  const failure = hand.error instanceof Failure ? hand.error : null;
+  const wrongCode = codeProblem(failure);
+  const wrong = failure?.status === 422 && !wrongCode ? failure.message : undefined;
+  const wait = lockedFor(failure);
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-line p-4">
       <p className="text-base text-ink-soft">
@@ -329,7 +347,25 @@ function HandOver({ profile }: { profile: Profile }) {
               error={problem ?? wrong}
               onChange={(event) => setPassword(event.target.value)}
             />
-            {hand.error && !wrong && <Problem error={asError(hand.error)} />}
+            {second && (
+              <CodeField
+                label={t("signin:twoStep.appLabel")}
+                hint={t("hand.recoveryWorks")}
+                value={code}
+                error={codeNeeded ? t("hand.codeNeeded") : wrongCode}
+                locked={wait !== null}
+                busy={hand.isPending}
+                onChange={(value) => {
+                  setCode(value);
+                  setCodeNeeded(false);
+                }}
+              />
+            )}
+            {wait !== null ? (
+              <Notice tone="problem" title={lockedWords(wait)} alert />
+            ) : (
+              hand.error && !wrong && !wrongCode && <Problem error={asError(hand.error)} />
+            )}
             <div className="flex flex-wrap justify-end gap-3">
               <Button kind="quiet" onClick={close} disabled={hand.isPending}>
                 {t("cancel")}

@@ -189,10 +189,15 @@ export function Lede({ children, className }: { children: ReactNode; className?:
   return <p className={cx("mt-3 text-lg [text-wrap:pretty] text-ink-soft", className)}>{children}</p>;
 }
 
-/** The ways in above a form (Tailscale's), and "or" between them and it; nothing without any. */
-export function Ways({ children }: { children: ReactNode }) {
+/**
+ * The ways in above a form (Tailscale's), and "or" between them and it;
+ * nothing without any. With no form under them (password sign-in off),
+ * no "or".
+ */
+export function Ways({ children, or = true }: { children: ReactNode; or?: boolean }) {
   const { t } = useTranslation("signin");
   if (Children.toArray(children).length === 0) return null;
+  if (!or) return <div className="mt-5 grid gap-3">{children}</div>;
   return (
     <>
       <div className="mt-5 grid gap-3">{children}</div>

@@ -19,6 +19,8 @@ import { confirmAnswer } from "../sso/answers";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
+import { CodeField } from "../twoStep/CodeField";
+import { codeProblem, sendable } from "../twoStep/data";
 import {
   confirmAdministration,
   isAsking,
@@ -33,7 +35,7 @@ const CONFIRMING = ["confirmed", "not_this_account", "not_fresh"];
 
 /** The prompt, open while a request waits on the password. */
 export function ConfirmAdmin() {
-  const { t } = useTranslation("confirm");
+  const { t } = useTranslation(["confirm", "signin"]);
   const open = useSyncExternalStore(subscribe, isAsking);
   // Where the person is: a read the page makes asks only on an administration page.
   const { pathname } = useLocation();
@@ -42,6 +44,11 @@ export function ConfirmAdmin() {
   /** Who's signed in, as the page knows it; not asked for here. */
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
   const [password, setPassword] = useState("");
+  /** With two-step on, the second step too: the app's code, or a recovery code. */
+  const second = account?.second_step ?? false;
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | undefined>();
+  const codeField = useRef<HTMLInputElement>(null);
   /** What's wrong with the password: none given, or not the account's. */
   const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
   /** Each error said again in the alert, though the words are the same. */
@@ -118,6 +125,8 @@ export function ConfirmAdmin() {
     round.current += 1;
     if (!open) return;
     setPassword("");
+    setCode("");
+    setCodeError(undefined);
     setFieldError(null);
     setChecking(false);
     if (locked.current && lockedFor.current === account?.id) return heading.current?.focus();
@@ -143,14 +152,20 @@ export function ConfirmAdmin() {
     event.preventDefault();
     if (checking || lockedUntil !== null) return;
     if (!password) return fail("empty");
+    if (second && !sendable(code)) {
+      setCodeError(t("enterCode"));
+      codeField.current?.focus();
+      return;
+    }
     setChecking(true);
     setProblem(null);
     const mine = round.current;
     try {
-      await call(api.POST("/api/v1/auth/confirm", { body: { password } }));
+      await call(api.POST("/api/v1/auth/confirm", { body: { password, ...(second ? { code: sendable(code) } : {}) } }));
       if (round.current === mine) {
         setChecking(false);
         setPassword("");
+        setCode("");
       }
       settleConfirmation(true);
       // Once the dialog has closed and the page outside it is heard again;
@@ -171,6 +186,7 @@ export function ConfirmAdmin() {
         void client.invalidateQueries({ queryKey: meQuery.queryKey });
       } else if (failure?.status === 429) {
         setPassword("");
+        setCode("");
         setFieldError(null);
         const wait = failure.retryAfter;
         setProblem(wait ? t("tooMany", { wait: tryAgainIn(wait) }) : t("tooManyNow"));
@@ -181,10 +197,17 @@ export function ConfirmAdmin() {
         if (isAsking()) heading.current?.focus();
       } else if (!current) {
         return;
-      } else if (failure?.reason === "confirm_through_provider") {
+      } else if (failure?.reason === "confirm_through_provider" || failure?.code === "password_sign_in_off") {
         setPassword("");
         setFieldError(null);
         setThroughProvider(true);
+      } else if (failure?.code === "wrong_code") {
+        // The code alone was wrong: the password stays, and focus goes to the code.
+        setCode("");
+        setFieldError(null);
+        setCodeError(codeProblem(failure));
+        setErrors((n) => n + 1);
+        codeField.current?.focus();
       } else if (failure?.status === 422) {
         // The password is cleared, and focus stays with it.
         setPassword("");
@@ -239,9 +262,9 @@ export function ConfirmAdmin() {
           {problem ? (
             <Notice tone="problem" title={problem} live={false} />
           ) : (
-            fieldWords && (
+            (fieldWords || codeError) && (
               <span key={errors} className="sr-only">
-                {fieldWords}
+                {fieldWords ?? codeError}
               </span>
             )
           )}
@@ -279,6 +302,21 @@ export function ConfirmAdmin() {
                   }}
                 />
               </div>
+              {second && (
+                <CodeField
+                  ref={codeField}
+                  label={t("signin:twoStep.appLabel")}
+                  hint={t("recoveryWorks")}
+                  value={code}
+                  error={codeError}
+                  locked={lockedUntil !== null}
+                  busy={checking}
+                  onChange={(value) => {
+                    setCode(value);
+                    setCodeError(undefined);
+                  }}
+                />
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="submit"

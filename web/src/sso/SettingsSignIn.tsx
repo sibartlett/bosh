@@ -17,6 +17,7 @@ import { AskFirst, Badge, Button, buttonClass, cx, Field, Icon, Notice, Problem,
 import { accountsQuery, isOwner, ownerName } from "../users/data";
 import { ageLimit, InviteAge, InviteLibraries, type AgeDraft } from "../users/Invitations";
 import { failedTrip, type Said } from "./answers";
+import { signInOptionsQuery, signInSettingsQuery } from "../twoStep/data";
 import type { components } from "../schema";
 import {
   goThrough,
@@ -88,6 +89,9 @@ function useChange() {
     onMutate: () => setSaved(false),
     onSuccess: (answer) => {
       providerChanged(client, answer);
+      // Turned off, password sign-in comes back on.
+      void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
+      void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
       setSaved(true);
     },
   });
@@ -130,6 +134,8 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
   const change = useChange();
   const name = provider.name;
   const [removing, setRemoving] = useState(false);
+  // Password sign-in off: turning the provider off turns it back on, and says so.
+  const passwordsOff = useQuery(signInSettingsQuery).data?.password_sign_in === false;
   const arrival = useArrival((a) => a.purpose === "try" || a.code === "tried");
   const [tried, setTried] = useState(arrival?.code === "tried");
   const triedFailed: Said | null =
@@ -203,7 +209,14 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
         onChange={(enabled) =>
           change.mutate(
             { enabled },
-            { onSuccess: () => say(enabled ? t("signIn.turnedOn", { name }) : t("signIn.turnedOff", { name })) },
+            {
+              onSuccess: () =>
+                say(
+                  enabled
+                    ? t("signIn.turnedOn", { name })
+                    : `${t("signIn.turnedOff", { name })}${passwordsOff ? ` ${t("signIn.passwordsBack")}` : ""}`,
+                ),
+            },
           )
         }
       />
@@ -434,13 +447,16 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
   const client = useQueryClient();
   const say = useSay();
   const name = provider.name;
+  const passwordsOff = useQuery(signInSettingsQuery).data?.password_sign_in === false;
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/sign-in/providers/{kind}", providerPath)),
     onSuccess: () => {
       client.setQueryData(providerQuery.queryKey, null);
       void client.invalidateQueries({ queryKey: ["sso"] });
       void client.invalidateQueries({ queryKey: ["accounts"] });
-      say(t("signIn.removed", { name }));
+      void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
+      void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
+      say(`${t("signIn.removed", { name })}${passwordsOff ? ` ${t("signIn.passwordsBack")}` : ""}`);
       onClose();
     },
   });
@@ -455,6 +471,7 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
       onCancel={onClose}
     >
       <p>{t("signIn.removeLine", { count: provider.linked })}</p>
+      {passwordsOff && <p>{t("signIn.passwordsBackAsk")}</p>}
       {stuck.length > 0 && (
         <p>
           <strong>{t("signIn.noPasswordNames", { names: andList(stuck), count: stuck.length })}</strong>
