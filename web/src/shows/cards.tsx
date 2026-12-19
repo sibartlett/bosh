@@ -95,7 +95,7 @@ export function ComingCard({ episode }: { episode: Coming }) {
   const to = episode.season != null ? episodePath(show.id, episode.season, episode.number) : `/works/${show.id}`;
   return (
     <Link className="resume-card" to={to} aria-label={t("card.coming", { show: show.title, line, when })}>
-      <ResumeArt picture={show.backdrop ?? show.poster} place={null} kind="tv" />
+      <ResumeArt picture={episode.still ?? show.backdrop ?? show.poster} place={null} kind="tv" />
       <strong>
         <bdi>{show.title}</bdi>
       </strong>

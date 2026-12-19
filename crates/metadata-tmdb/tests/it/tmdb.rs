@@ -245,19 +245,25 @@ async fn popular_is_whats_popular_in_the_language_asked_for() {
     .await;
     fake.add_show(FakeShow { original_language: "ko", ..FakeShow::new(8, "Squid Game", "2021-09-17") });
     fake.add_show(FakeShow::new(7, "Heat Street", "2016-03-01"));
+    // Talk, news, soap and reality TV aren't Popular's.
+    fake.add_show(FakeShow { genres: &["Talk"], ..FakeShow::new(9, "Late Night", "2014-02-17") });
+    fake.add_show(FakeShow { genres: &["Comedy", "Reality"], ..FakeShow::new(10, "Bake Off", "2010-08-17") });
+    fake.add_show(FakeShow { genres: &["Drama"], ..FakeShow::new(11, "The Wire", "2002-06-02") });
     // TMDB's popular lists are the world's: Bosh asks for those made in
     // its language instead.
     fake.set_list("discover/movie", &[("movie", 80), ("movie", 949)], None);
-    fake.set_list("discover/tv", &[("tv", 8), ("tv", 7)], None);
+    fake.set_list("discover/tv", &[("tv", 9), ("tv", 8), ("tv", 7), ("tv", 10), ("tv", 11)], None);
     let setup = setup(&fake).await;
     let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
     let movies = tmdb.discover_list(DiscoverList::PopularMovies, "en-US", Some("US")).await.unwrap();
     assert_eq!(movies.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["949"]);
     let shows = tmdb.discover_list(DiscoverList::PopularShows, "en-US", Some("US")).await.unwrap();
-    assert_eq!(shows.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["7"]);
+    assert_eq!(shows.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["7", "11"]);
     let asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en&region=US";
     assert_eq!(fake.queries("/3/discover/movie"), [asked]);
-    assert_eq!(fake.queries("/3/discover/tv"), [asked]);
+    let shows_asked = "language=en-US&sort_by=popularity.desc&include_adult=false&with_original_language=en\
+                       &without_genres=10763|10764|10766|10767&region=US";
+    assert_eq!(fake.queries("/3/discover/tv"), [shows_asked]);
     // Norwegian written either way is TMDB's `no`.
     tmdb.discover_list(DiscoverList::PopularMovies, "nb-NO", Some("NO")).await.unwrap();
     assert!(fake.queries("/3/discover/movie")[1].contains("with_original_language=no&"));

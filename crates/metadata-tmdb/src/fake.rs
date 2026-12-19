@@ -470,8 +470,20 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             drop(lists);
             // Trending lists say what each is; the others are of one kind.
             let typed = path.starts_with("trending");
+            // Genres left out, any of them (`|`), by TMDB's ids for shows' genres.
+            let without: Vec<u64> = query("without_genres")
+                .map(|ids| ids.split(['|', ',']).filter_map(|id| id.parse().ok()).collect())
+                .unwrap_or_default();
+            let shows = state.shows.lock().unwrap().clone();
+            let left_out = |kind: &str, id: u64| {
+                kind == "tv"
+                    && shows.iter().find(|s| s.id == id).is_some_and(|show| {
+                        show.genres.iter().filter_map(|name| tv_genre_id(name)).any(|g| without.contains(&g))
+                    })
+            };
             let results: Vec<Value> = titles
                 .iter()
+                .filter(|(kind, id)| !left_out(kind, *id))
                 .map(|(kind, id)| {
                     let mut entry = listed_or_made_up(state, kind, *id, date);
                     if !typed && let Some(entry) = entry.as_object_mut() {
@@ -917,4 +929,16 @@ fn season_details(show: &FakeShow, season: &FakeSeason) -> Value {
             "crew": [],
         })).collect::<Vec<Value>>(),
     })
+}
+
+/// TMDB's id for a show's genre the fake knows by name: those Popular
+/// leaves out.
+fn tv_genre_id(name: &str) -> Option<u64> {
+    match name {
+        "News" => Some(10763),
+        "Reality" => Some(10764),
+        "Soap" => Some(10766),
+        "Talk" => Some(10767),
+        _ => None,
+    }
 }

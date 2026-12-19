@@ -45,6 +45,9 @@ use url::Url;
 
 /// Where TMDB's API is.
 pub const API: &str = "https://api.themoviedb.org/3/";
+/// TMDB's genres of shows Popular leaves out, any of them (`|`): News
+/// (10763), Reality (10764), Soap (10766) and Talk (10767).
+const POPULAR_SHOWS_WITHOUT: &str = "10763|10764|10766|10767";
 /// The films of one box set kept, at most.
 const BOX_SET_PARTS_AT_MOST: usize = 200;
 /// Where TMDB's pictures are, by size.
@@ -670,6 +673,11 @@ impl MetadataProvider for Client {
                 if let Some(original) = original {
                     asked.push(("with_original_language", original));
                 }
+            }
+            // Popular shows are drama, comedy and the like: talk, news,
+            // soap and reality TV, which top TMDB's list every day, are left out.
+            if matches!(list, DiscoverList::PopularShows) {
+                asked.push(("without_genres", POPULAR_SHOWS_WITHOUT));
             }
             // Only a country's two letters go: anything else asks for anywhere.
             if let Some(region) = region.filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic())) {

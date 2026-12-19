@@ -282,7 +282,18 @@ test("Home's Because you watched is the library's posters, and Coming soon its e
             kind: "coming_soon",
             title: "Coming soon",
             items: [],
-            episodes: [{ id: "e7", show: silo, title: "Old Ghosts", season: 2, number: 7, airs }],
+            episodes: [
+              { id: "e7", show: silo, title: "Old Ghosts", season: 2, number: 7, airs },
+              {
+                id: "e8",
+                show: { ...silo, id: "s2", title: "Severance" },
+                still: { address: "/art/cold-harbor", width: 1920, height: 1080, hash: "ef" },
+                title: "Cold Harbor",
+                season: 2,
+                number: 10,
+                airs,
+              },
+            ],
           },
         ],
       },
@@ -303,6 +314,10 @@ test("Home's Because you watched is the library's posters, and Coming soon its e
   const card = within(coming).getByRole("link", { name: "Silo, S2 E7 · Old Ghosts, Airs tomorrow" });
   expect(card.getAttribute("href")).toBe("/works/s1/season-2/episode-7");
   expect(within(card).getByText("Airs tomorrow")).toBeTruthy();
+  // 16:9: the show's backdrop, not its poster, where the episode has no still; its still where it has.
+  expect(card.querySelector("img")!.getAttribute("src")).toContain("/art/silo-backdrop");
+  const still = within(coming).getByRole("link", { name: /^Severance, S2 E10/ });
+  expect(still.querySelector("img")!.getAttribute("src")).toContain("/art/cold-harbor");
 });
 
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {

@@ -104,8 +104,12 @@ pub(crate) struct HomeRow {
 pub(crate) struct ComingEpisodeCard {
     /// The episode.
     id: Uuid,
-    /// Its show's card.
+    /// Its show's card, with its backdrop: the card's picture where the
+    /// episode has no still, the poster only where there's no backdrop.
     show: WorkInfo,
+    /// The episode's own still, where it has one: the card's picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    still: Option<PictureInfo>,
     /// Its season's number, as aired: 0 for specials.
     #[serde(skip_serializing_if = "Option::is_none")]
     season: Option<i64>,
@@ -346,14 +350,22 @@ async fn coming_soon(
         return Ok(None);
     }
     let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect();
-    let shows: HashMap<Uuid, WorkInfo> =
-        crate::collections::in_order(state, profile, access, &shows).await?.into_iter().map(|w| (w.id, w)).collect();
+    // Shows' cards with their backdrops: a card is 16:9, as Continue Watching's.
+    let summaries = state.catalog.work_summaries(access, &shows).await?.into_values().collect();
+    let shows: HashMap<Uuid, WorkInfo> = crate::libraries::cards(state, profile, access, summaries, true)
+        .await?
+        .into_iter()
+        .map(|w| (w.id, w))
+        .collect();
+    let ids: Vec<Uuid> = coming.iter().map(|c| c.episode).collect();
+    let mut stills = state.catalog.chosen_pictures(&ids, "thumb").await?;
     let episodes: Vec<ComingEpisodeCard> = coming
         .into_iter()
         .filter_map(|c| {
             Some(ComingEpisodeCard {
                 id: c.episode,
                 show: shows.get(&c.show)?.clone(),
+                still: stills.remove(&c.episode).map(|p| PictureInfo::new(c.episode, p)),
                 season: c.season,
                 number: c.number,
                 title: c.title,

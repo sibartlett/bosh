@@ -30534,7 +30534,18 @@
           },
           "show": {
             "$ref": "#/components/schemas/WorkInfo",
-            "description": "Its show's card."
+            "description": "Its show's card, with its backdrop: the card's picture where the\nepisode has no still, the poster only where there's no backdrop."
+          },
+          "still": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The episode's own still, where it has one: the card's picture."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string"
