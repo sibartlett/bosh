@@ -37674,13 +37674,18 @@
         "required": [
           "secret",
           "uri",
-          "expires"
+          "expires",
+          "password_needed"
         ],
         "properties": {
           "expires": {
             "type": "integer",
             "format": "int64",
             "description": "The first code must come before then (milliseconds since 1970)."
+          },
+          "password_needed": {
+            "type": "boolean",
+            "description": "The first code (`PUT`) needs the password with it."
           },
           "secret": {
             "type": "string",
@@ -48329,10 +48334,9 @@
         "properties": {
           "app_added": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int64",
             "description": "When the authenticator app was set up; none without one."
           },
           "on": {

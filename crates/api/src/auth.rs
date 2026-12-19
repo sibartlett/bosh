@@ -589,6 +589,7 @@ pub(crate) fn error(err: AccountsError) -> Response {
                 Clash::IssuerChange => ("issuer_change", Text::new("signIn.issuerChange").with("linked", "")),
                 Clash::AnyoneUnconfirmed => ("anyone_unconfirmed", Text::new("signIn.anyoneUnconfirmed")),
                 Clash::OnlyWayIn => ("only_way_in", Text::new("signIn.onlyWayIn")),
+                Clash::OnlyWayInWhileOff => ("only_way_in", Text::new("signIn.onlyWayInWhileOff")),
                 Clash::NoPassword => ("no_password", Text::new("signIn.noPassword")),
                 Clash::SetupGone => ("setup_gone", Text::new("twoStep.setupGone")),
                 Clash::TwoStepOn => ("two_step_on", Text::new("twoStep.alreadyOn")),
@@ -663,6 +664,7 @@ fn refused(why: Refused) -> Text {
         Refused::Kind => Text::new("signIn.kind"),
         Refused::Address => Text::new("signIn.address"),
         Refused::NewIssuerSecret => Text::new("signIn.newIssuerSecret"),
+        Refused::PasswordNeeded => Text::new("twoStep.passwordNeeded"),
     }
 }
 
@@ -688,6 +690,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::PasswordSignInOff => "twoStep.passwordSignInOff",
         Forbid::TwoStepSetupNeeded => "twoStep.setupNeeded",
         Forbid::UseQuickConnect => "jellyfin.twoStepUseQuickConnect",
+        Forbid::TwoStepRequiredUseQuickConnect => "jellyfin.twoStepRequiredUseQuickConnect",
         Forbid::SecondStepInWebClient => "jellyfin.secondStepInWebClient",
     })
 }
@@ -715,6 +718,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::PasswordSignInOff => "password_sign_in_off",
         Forbid::TwoStepSetupNeeded => "two_step_setup_needed",
         Forbid::UseQuickConnect => "use_quick_connect",
+        Forbid::TwoStepRequiredUseQuickConnect => "use_quick_connect",
         Forbid::SecondStepInWebClient => "second_step_in_web_client",
     }
 }
@@ -852,11 +856,12 @@ pub(crate) struct SignInRequest {
 pub(crate) async fn sign_in(
     State(state): State<AppState>,
     address: PeerAddress,
+    client: proxies::Client,
     headers: HeaderMap,
     Json(request): Json<SignInRequest>,
 ) -> Response {
     let device = device(&headers, address);
-    let home = crate::two_step::at_home(&state, device.address);
+    let home = crate::two_step::at_home(&state, &headers, &client);
     match state.accounts.sign_in_from(&request.name, &request.password, &device, home).await {
         Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
@@ -989,12 +994,13 @@ pub(crate) struct ConfirmRequest {
 pub(crate) async fn confirm(
     State(state): State<AppState>,
     address: PeerAddress,
+    client: proxies::Client,
     headers: HeaderMap,
     Json(request): Json<ConfirmRequest>,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
-    let home = crate::two_step::at_home(&state, device.address);
+    let home = crate::two_step::at_home(&state, &headers, &client);
     match state.accounts.confirm(&viewer, &request.password, request.code.as_deref(), &device, home).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),

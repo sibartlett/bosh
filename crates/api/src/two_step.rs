@@ -4,8 +4,6 @@
 //! step of a sign-in, the sign-in page's options, the account's own
 //! two-step, and the server's sign-in settings.
 
-use std::net::IpAddr;
-
 use accounts::AccountsError;
 use accounts::two_step::{
     Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, Ticket, TwoStepView,
@@ -26,11 +24,17 @@ use crate::error::{ApiError, ErrorCode};
 /// session's, no script reads it.
 pub(crate) const TICKET_COOKIE: &str = "bosh_two_step";
 
-/// Whether a request from `address` is from the home network, as playing
-/// tells it: an address that isn't known isn't (password sign-in's
-/// exception for the owner needs it to be).
-pub(crate) fn at_home(state: &AppState, address: Option<IpAddr>) -> bool {
-    address.is_some_and(|ip| places::network::at_home(ip, &crate::places::home(state)))
+/// Whether a request is from the home network, for password sign-in's
+/// exception for the owner: from one of the server's own networks, and
+/// not through a proxy nobody named, which forwards everyone from its own
+/// address (often this computer's). Stricter than playing's home: an
+/// address that isn't known, or a private one elsewhere, isn't.
+pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::Client) -> bool {
+    let forwarded = headers.contains_key("x-forwarded-for") || headers.contains_key(header::FORWARDED);
+    if forwarded && client.via.is_none() {
+        return false;
+    }
+    client.address.is_some_and(|ip| places::network::network(ip, &crate::places::home(state)) == places::Network::Home)
 }
 
 /// Whether the server has an away address (remote.md#being-on-the-internet),
@@ -134,8 +138,12 @@ pub(crate) struct SignInOptionsView {
     responses((status = 200, description = "How this server signs people in", body = SignInOptionsView)),
     extensions(("x-access" = json!("public"))),
 )]
-pub(crate) async fn sign_in_options(State(state): State<AppState>, address: PeerAddress) -> Response {
-    let home = at_home(&state, address.0);
+pub(crate) async fn sign_in_options(
+    State(state): State<AppState>,
+    client: proxies::Client,
+    headers: HeaderMap,
+) -> Response {
+    let home = at_home(&state, &headers, &client);
     match state.accounts.password_sign_in().await {
         Ok(password) => Json(SignInOptionsView { password, owner_password: !password && home, home }).into_response(),
         Err(err) => error(err),
@@ -242,7 +250,7 @@ pub(crate) struct TwoStepInfo {
     required: bool,
     /// When the authenticator app was set up; none without one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    app_added: Option<i64>,
+    app_added: Option<String>,
     /// The app's codes stopped after 100 wrong in a row: set it up again.
     stopped: bool,
     recovery_codes_left: i64,
@@ -253,7 +261,7 @@ impl From<TwoStepView> for TwoStepInfo {
         Self {
             on: view.on,
             required: view.required,
-            app_added: view.app_added,
+            app_added: view.app_added.map(context::time::rfc3339),
             stopped: view.stopped,
             recovery_codes_left: view.recovery_codes_left,
         }
@@ -303,6 +311,8 @@ pub(crate) struct NewAppView {
     uri: String,
     /// The first code must come before then (milliseconds since 1970).
     expires: i64,
+    /// The first code (`PUT`) needs the password with it.
+    password_needed: bool,
 }
 
 /// Starts setting an authenticator app up: a new secret, for the app.
@@ -338,7 +348,13 @@ pub(crate) async fn begin_app(
     let device = device(&headers, address);
     let begun = state.accounts.begin_app(&viewer, request.password.as_deref(), request.code.as_deref(), &device).await;
     match begun {
-        Ok(app) => Json(NewAppView { secret: app.secret, uri: app.uri, expires: app.expires }).into_response(),
+        Ok(app) => Json(NewAppView {
+            secret: app.secret,
+            uri: app.uri,
+            expires: app.expires,
+            password_needed: app.password_needed,
+        })
+        .into_response(),
         Err(err) => error(err),
     }
 }

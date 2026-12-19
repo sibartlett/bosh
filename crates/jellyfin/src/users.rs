@@ -437,6 +437,9 @@ async fn authenticate(
         Err(AccountsError::Forbidden(Forbid::UseQuickConnect)) => {
             return Err(JfError::UnauthorizedWhy("jellyfin.twoStepUseQuickConnect"));
         }
+        Err(AccountsError::Forbidden(Forbid::TwoStepRequiredUseQuickConnect)) => {
+            return Err(JfError::UnauthorizedWhy("jellyfin.twoStepRequiredUseQuickConnect"));
+        }
         Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
         Err(AccountsError::Hash(_)) => {
             return Err(JfError::Unavailable("jellyfin.busy".into()));

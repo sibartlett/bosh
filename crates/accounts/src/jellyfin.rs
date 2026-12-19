@@ -155,8 +155,11 @@ impl Accounts {
             if !self.password_sign_in().await? {
                 return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
             }
-            if second_step || self.sign_in_setting_required().await? {
+            if second_step {
                 return Err(AccountsError::Forbidden(Forbid::UseQuickConnect));
+            }
+            if self.sign_in_setting_required().await? {
+                return Err(AccountsError::Forbidden(Forbid::TwoStepRequiredUseQuickConnect));
             }
         }
         let mut tx = self.inner.db.write().await?;
@@ -537,6 +540,7 @@ impl Accounts {
             .execute(&mut *tx)
             .await?;
         crate::household::end_everything(&mut tx, token.account, None, Some(token.id)).await?;
+        self.forget_waiting(token.account);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         Ok(())

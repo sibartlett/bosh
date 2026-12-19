@@ -191,6 +191,12 @@ async fn turning_it_on_asks_for_the_password_unless_just_signed_in() {
     assert!(matches!(wrong, AccountsError::WrongPassword), "{wrong:?}");
     let wrong = s.accounts.finish_app(&s.owner, "000000", Some(PASSWORD), &device()).await.unwrap_err();
     assert!(matches!(wrong, AccountsError::CodeRefused(CodeRefused::Wrong)), "{wrong:?}");
+    assert!(new.password_needed);
+    let left_out = s.accounts.finish_app(&s.owner, &app.code(&s), None, &device()).await.unwrap_err();
+    assert!(
+        matches!(left_out, AccountsError::Invalid { field: "password", .. }),
+        "asked for, not counted as wrong: {left_out:?}"
+    );
     let codes = s.accounts.finish_app(&s.owner, &app.code(&s), Some(PASSWORD), &device()).await.unwrap();
     assert_eq!(codes.map(|c| c.len()), Some(10));
     let gone = s.accounts.finish_app(&s.owner, &app.code(&s), None, &device()).await.unwrap_err();
@@ -295,14 +301,17 @@ async fn an_administrator_turns_someones_two_step_off_and_signs_them_out() {
     let s = setup().await;
     let (jo, _) = jo(&s).await;
     let (_, codes) = turn_on(&s, &jo).await;
-    let due = due(s.accounts.sign_in("jo", JOS, &device()).await);
-    let signed_in = s.accounts.second_step(due.ticket.expose(), &codes[0]).await.unwrap();
+    let first = due(s.accounts.sign_in("jo", JOS, &device()).await);
+    let signed_in = s.accounts.second_step(first.ticket.expose(), &codes[0]).await.unwrap();
+    let waiting = due(s.accounts.sign_in("jo", JOS, &device()).await);
     let yourself = s.accounts.turn_off_two_step_for(&s.owner, s.owner.account).await.unwrap_err();
     assert!(matches!(yourself, AccountsError::Forbidden(Forbid::Yourself)), "{yourself:?}");
     s.accounts.turn_off_two_step_for(&s.owner, jo.account).await.unwrap();
     assert!(s.accounts.session(signed_in.signed_in.token.expose()).await.unwrap().is_none(), "signed out everywhere");
     assert!(!s.accounts.has_second_step(jo.account).await.unwrap());
     assert!(!s.accounts.account(&s.owner, jo.account).await.unwrap().two_step);
+    let gone = s.accounts.second_step(waiting.ticket.expose(), "000000").await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "a sign-in waiting meanwhile starts again: {gone:?}");
     s.accounts.sign_in("jo", JOS, &device()).await.unwrap();
     let again = s.accounts.turn_off_two_step_for(&s.owner, jo.account).await.unwrap_err();
     assert!(matches!(again, AccountsError::Conflict(Clash::TwoStepOff)), "{again:?}");
@@ -325,6 +334,25 @@ async fn a_provider_without_its_own_second_step_waits_for_bosh_s() {
     }
     let with_its_own = VerifiedIdentity { second_factor: true, ..identity("sub-jo", "jo", &[]) };
     assert!(matches!(s.sign_in(with_its_own).await, Finished::SignedIn { .. }), "its own second step counts");
+}
+
+#[tokio::test]
+async fn a_providers_session_gives_the_password_to_turn_two_step_on() {
+    let s = setup().await;
+    let (jo, token) = jo(&s).await;
+    link(&s, &jo, &token).await;
+    let signed_in = match s.sign_in(identity("sub-jo", "jo", &[])).await {
+        Finished::SignedIn { signed_in, .. } => signed_in,
+        other => panic!("{other:?}"),
+    };
+    let through = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    let new = s.accounts.begin_app(&through, None, None, &device()).await.unwrap();
+    assert!(new.password_needed, "signed in just now, but not with the password");
+    let app = App(base32_decode(&new.secret).unwrap());
+    let left_out = s.accounts.finish_app(&through, &app.code(&s), None, &device()).await.unwrap_err();
+    assert!(matches!(left_out, AccountsError::Invalid { field: "password", .. }), "{left_out:?}");
+    let codes = s.accounts.finish_app(&through, &app.code(&s), Some(JOS), &device()).await.unwrap();
+    assert!(codes.is_some());
 }
 
 #[tokio::test]
@@ -386,8 +414,9 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     assert!(matches!(made, Err(AccountsError::Forbidden(Forbid::PasswordSignInOff))), "{made:?}");
 
     // Jo can't unlink the provider: it's the only way in now.
+    assert!(!s.accounts.own_sign_in(&jo).await.unwrap().links[0].can_unlink);
     let unlink = s.accounts.unlink(&jo, jo.account, s.provider, false).await;
-    assert!(matches!(unlink, Err(AccountsError::Conflict(Clash::OnlyWayIn))), "{unlink:?}");
+    assert!(matches!(unlink, Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff))), "{unlink:?}");
 
     // Turning the provider off turns password sign-in back on.
     let change = ProviderChange { enabled: Some(false), ..ProviderChange::default() };

@@ -33,7 +33,9 @@ use zeroize::Zeroizing;
 
 use crate::household::end_everything;
 use crate::sso::SessionStart;
-use crate::{Accounts, AccountsError, Clash, Device, Forbid, Role, SessionViewer, SignedIn, TOKEN_LEN, hash_token};
+use crate::{
+    Accounts, AccountsError, Clash, Device, Forbid, Refused, Role, SessionViewer, SignedIn, TOKEN_LEN, hash_token,
+};
 
 /// Seconds a code lasts.
 const STEP_SECS: i64 = 30;
@@ -62,6 +64,8 @@ const SETUP_LASTS: Duration = Duration::from_secs(15 * 60);
 const SETUP_TRIES: u32 = 5;
 /// Sign-ins waiting for their second step, at most: a bound on memory.
 const TICKETS_AT_MOST: usize = 1000;
+/// Of those, an account's at most.
+const TICKETS_AN_ACCOUNT: usize = 5;
 /// A session this new was signed in just now, with the password (or a
 /// provider): setting an app up in it asks for no password again.
 const FRESH_SESSION: Duration = Duration::from_secs(10 * 60);
@@ -179,6 +183,8 @@ pub struct NewApp {
     pub uri: String,
     /// The first code must come before then.
     pub expires: i64,
+    /// The first code needs the password with it.
+    pub password_needed: bool,
 }
 
 impl std::fmt::Debug for NewApp {
@@ -353,8 +359,15 @@ impl Accounts {
         let now = self.now();
         let mut waiting = self.two_step().waiting();
         waiting.retain(|_, w| now - w.since < ms(SECOND_STEP_LASTS));
-        if waiting.len() >= TICKETS_AT_MOST {
-            let oldest = waiting.iter().min_by_key(|(_, w)| w.since).map(|(hash, _)| hash.clone());
+        // The oldest goes past the most: the account's own first, so one
+        // account's sign-ins can't push out everyone else's.
+        let account_has = waiting.values().filter(|w| w.account == account).count();
+        if account_has >= TICKETS_AN_ACCOUNT || waiting.len() >= TICKETS_AT_MOST {
+            let oldest = waiting
+                .iter()
+                .filter(|(_, w)| account_has < TICKETS_AN_ACCOUNT || w.account == account)
+                .min_by_key(|(_, w)| w.since)
+                .map(|(hash, _)| hash.clone());
             if let Some(oldest) = oldest {
                 waiting.remove(&oldest);
             }
@@ -384,29 +397,66 @@ impl Accounts {
     /// for a page opened again mid-sign-in, or sent back by a provider.
     pub async fn second_step_asked(&self, ticket: &str) -> Result<Asked, AccountsError> {
         let account = self.waiting_account(ticket).ok_or(AccountsError::SecondStepGone)?;
-        match self.two_step_row(account).await? {
-            Some(row) => Ok(self.asked(account, &row)),
-            // Turned off meanwhile: any code goes on.
-            None => Ok(Asked { ways: vec![Way::Recovery], stopped: false }),
-        }
+        // Turned off meanwhile: the sign-in starts again.
+        let row = self.two_step_row(account).await?.ok_or(AccountsError::SecondStepGone)?;
+        Ok(self.asked(account, &row))
     }
 
     /// Takes the second step of the sign-in waiting with `ticket`: a code
     /// from the app or a recovery code, by the code limits. Right, it
     /// starts the session the password (or the provider) began.
     pub async fn second_step(&self, ticket: &str, code: &str) -> Result<SecondStepTaken, AccountsError> {
-        let account = self.waiting_account(ticket).ok_or(AccountsError::SecondStepGone)?;
-        let taken = self.take_code(account, Some(code)).await?;
-        // Taken once: a second request with the ticket finds it gone.
         let hash = crate::session_hash(ticket).ok_or(AccountsError::SecondStepGone)?;
-        let waiting = self.two_step().waiting().remove(&hash).ok_or(AccountsError::SecondStepGone)?;
+        // Claimed before the code is checked, so two requests with it don't
+        // both use a code up; back while the code is refused.
+        let waiting = self.claim_waiting(&hash).ok_or(AccountsError::SecondStepGone)?;
+        let account = waiting.account;
+        // Turned off meanwhile (by an administrator, for someone who lost
+        // their app): the sign-in starts again, with the password.
+        if !self.has_second_step(account).await? {
+            return Err(AccountsError::SecondStepGone);
+        }
+        let taken = match self.take_code(account, Some(code)).await {
+            Ok(taken) => taken,
+            Err(err) => {
+                self.two_step().waiting().insert(hash, waiting);
+                return Err(err);
+            }
+        };
         let mut tx = self.inner.db.write().await?;
-        let token =
-            self.insert_session_as(&mut tx, waiting.account, waiting.profile, &waiting.device, waiting.start).await?;
+        // Still the account's: not disabled or gone, and the provider's
+        // link (for a sign-in through one) still there.
+        let still = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
+                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id)))
+               AS "still!: bool""#,
+            account,
+            waiting.start.link
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !still {
+            return Err(AccountsError::SecondStepGone);
+        }
+        let token = self.insert_session_as(&mut tx, account, waiting.profile, &waiting.device, waiting.start).await?;
         tx.commit().await?;
         tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
-        let me = self.me(waiting.account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
+        let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
         Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken })
+    }
+
+    /// Takes the sign-in waiting by the ticket's `hash` out, if it still
+    /// waits.
+    fn claim_waiting(&self, hash: &[u8]) -> Option<Waiting> {
+        let now = self.now();
+        self.two_step().waiting().remove(hash).filter(|w| now - w.since < ms(SECOND_STEP_LASTS))
+    }
+
+    /// Forgets `account`'s sign-ins waiting for their second step: its
+    /// sessions ended (a password set, signing out everywhere, disabling),
+    /// and so do they.
+    pub(crate) fn forget_waiting(&self, account: Uuid) {
+        self.two_step().waiting().retain(|_, w| w.account != account);
     }
 
     /// Checks `code` as `account`'s second step, by the limits: 5 wrong in
@@ -454,9 +504,11 @@ impl Accounts {
                         self.attempts().two_step_codes.forget(&account);
                         return Ok(CodeTaken { recovery_codes_left: None, stopped: false });
                     }
-                    CodeRefused::Used
+                    // The app's own code, used already: no guess, so it
+                    // isn't counted (the next one works).
+                    return Err(AccountsError::CodeRefused(CodeRefused::Used));
                 }
-                Some(_) => CodeRefused::Used,
+                Some(_) => return Err(AccountsError::CodeRefused(CodeRefused::Used)),
                 None => CodeRefused::Wrong,
             }
         } else if let Some(normalized) = recovery_code(code) {
@@ -559,7 +611,8 @@ impl Accounts {
         let row = sqlx::query!(
             r#"SELECT a.name, a.password_hash IS NOT NULL AS "password!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "on!: bool",
-                      (SELECT s.created FROM sessions s WHERE s.id = ?2) AS "session_began?: i64"
+                      (SELECT s.created FROM sessions s WHERE s.id = ?2 AND s.link_id IS NULL)
+                          AS "password_session_began?: i64"
                FROM accounts a WHERE a.id = ?1"#,
             viewer.account,
             viewer.session
@@ -575,15 +628,18 @@ impl Accounts {
         if self.two_step().sealer.get().is_none() {
             return Err(AccountsError::NoSecretKey);
         }
+        let password = password.filter(|p| !p.is_empty());
         let proven = if row.on {
-            self.prove(viewer.account, password.unwrap_or_default(), code, device).await?;
+            self.prove(viewer.account, needed(password)?, code, device).await?;
             true
         } else if let Some(password) = password {
             self.own_password(viewer.account, password, device).await?;
             true
         } else {
-            let fresh = row.session_began.is_some_and(|began| self.now() - began <= ms(FRESH_SESSION));
-            fresh || viewer.two_step_setup_needed
+            // Only a session the password began (not a provider's, nor
+            // Tailscale's): it was typed just now, or must be set up first.
+            row.password_session_began
+                .is_some_and(|began| self.now() - began <= ms(FRESH_SESSION) || viewer.two_step_setup_needed)
         };
         let secret: Zeroizing<[u8; SECRET_BYTES]> = Zeroizing::new(self.random());
         let issuer = match self.server_name().await? {
@@ -597,7 +653,7 @@ impl Accounts {
             viewer.account,
             Setup { secret, session: viewer.session, since: now, wrong: 0, proven, was_on: row.on },
         );
-        Ok(NewApp { secret: encoded, uri, expires: now + ms(SETUP_LASTS) })
+        Ok(NewApp { secret: encoded, uri, expires: now + ms(SETUP_LASTS), password_needed: !proven })
     }
 
     /// Checks the first code from the app [`Accounts::begin_app`] showed:
@@ -622,7 +678,7 @@ impl Accounts {
             (setup.secret.clone(), setup.proven, setup.was_on)
         };
         if !proven {
-            self.own_password(viewer.account, password.unwrap_or_default(), device).await?;
+            self.own_password(viewer.account, needed(password.filter(|p| !p.is_empty()))?, device).await?;
         }
         let step = digits(code).and_then(|entered| matching_step(secret.as_ref(), entered, now.div_euclid(1000)));
         let Some(step) = step else {
@@ -754,6 +810,7 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::TwoStepOff));
         }
         end_everything(&mut tx, id, None, None).await?;
+        self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         self.two_step().setups().remove(&id);
@@ -950,6 +1007,12 @@ async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, AccountsError> {
     let removed = sqlx::query!("DELETE FROM two_step WHERE account_id = ?1", account).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(removed.rows_affected() > 0)
+}
+
+/// The password given, or why it's needed: one left out isn't checked,
+/// so it counts as no wrong one.
+fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
+    password.ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
 }
 
 /// The account's own sign-in pages are its main profile's.

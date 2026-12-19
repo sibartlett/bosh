@@ -333,6 +333,8 @@ pub enum Refused {
     Address,
     #[error("another issuer needs its own client secret")]
     NewIssuerSecret,
+    #[error("the password is needed")]
+    PasswordNeeded,
 }
 
 /// Why something isn't allowed, for the API to say.
@@ -383,9 +385,11 @@ pub enum Forbid {
     /// anything else.
     TwoStepSetupNeeded,
     /// The account's password signs in to the Jellyfin-compatible API no
-    /// more (two-step sign-in, or password sign-in off): apps use Quick
-    /// Connect or an app password.
+    /// more, as its two-step sign-in is on: apps use Quick Connect or an
+    /// app password.
     UseQuickConnect,
+    /// Likewise, as the server requires two-step sign-in.
+    TwoStepRequiredUseQuickConnect,
     /// The account's two-step sign-in is on: what takes its second step
     /// (changing its password) is done in the web client, not an app.
     SecondStepInWebClient,
@@ -426,6 +430,9 @@ pub enum Clash {
     AnyoneUnconfirmed,
     /// The link is the account's only way in: it gets a password first.
     OnlyWayIn,
+    /// The link is the account's only way in while password sign-in is
+    /// off, though it has a password.
+    OnlyWayInWhileOff,
     /// The account has no password: it can't be given ownership, or set
     /// two-step sign-in up (its provider's own second step applies).
     NoPassword,

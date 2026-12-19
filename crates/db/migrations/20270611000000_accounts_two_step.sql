@@ -50,11 +50,12 @@ WHERE s.two_step_required = 1 AND a.password_hash IS NOT NULL
 
 -- The accounts, other than the owner's, that sign in only with a password:
 -- no link through a provider that's on. Password sign-in stays on while
--- there are any, so nobody is locked out.
+-- there are any, so nobody is locked out. A disabled account signs in no
+-- way, so it doesn't count.
 CREATE VIEW password_only_accounts AS
 SELECT a.id AS account_id, a.name
 FROM accounts a
-WHERE a.password_hash IS NOT NULL
+WHERE a.password_hash IS NOT NULL AND a.disabled = 0
   AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1)
   AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers sp ON sp.id = l.provider_id
                   WHERE l.account_id = a.id AND sp.enabled = 1);

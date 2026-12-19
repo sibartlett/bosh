@@ -197,7 +197,7 @@ async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at
     };
     let away = options("203.0.113.9").await;
     assert_eq!((away["password"].as_bool(), away["owner_password"].as_bool()), (Some(false), Some(false)));
-    let home = options("192.168.1.5").await;
+    let home = options("127.0.0.1").await;
     assert_eq!((home["owner_password"].as_bool(), home["home"].as_bool()), (Some(true), Some(true)));
 
     let body = json!({ "name": "Sam", "password": PASSWORD });
@@ -206,6 +206,13 @@ async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at
     assert_eq!(json(away).await["details"]["reason"], "password_sign_in_off");
     let unknown = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone())).await;
     assert_eq!(unknown.status(), StatusCode::FORBIDDEN, "an address that isn't known isn't home");
-    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "192.168.1.5").await;
+    // Through a proxy nobody named, on this computer: everyone looks home.
+    let mut proxied = web_request(Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()));
+    proxied.headers_mut().insert("x-forwarded-for", "203.0.113.9".parse().unwrap());
+    let peer: std::net::SocketAddr = "127.0.0.1:50000".parse().unwrap();
+    proxied.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    let proxied = s.api.router().oneshot(proxied).await.unwrap();
+    assert_eq!(proxied.status(), StatusCode::FORBIDDEN, "a proxy nobody named isn't home");
+    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "127.0.0.1").await;
     assert_eq!(home.status(), StatusCode::OK);
 }

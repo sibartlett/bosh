@@ -470,6 +470,7 @@
     "playlistsOwn": "A playlist is its profile's alone: it can't be shared.",
     "passwordSignInOff": "Password sign-in is off on this server. Sign this app in with Quick Connect instead.",
     "twoStepUseQuickConnect": "This account uses two-step sign-in, which apps can't ask for. Sign this app in with Quick Connect instead.",
+    "twoStepRequiredUseQuickConnect": "This server requires two-step sign-in, which apps can't ask for. Sign this app in with Quick Connect instead.",
     "secondStepInWebClient": "This account uses two-step sign-in: change its password in the server's web client."
   },
   "remote": {
@@ -958,6 +959,7 @@
     "issuerChange": "A new issuer is another provider: it unlinks the {{linked}} accounts linked now. Agree to that to save it.",
     "anyoneUnconfirmed": "Confirm that the provider's own rules limit who reaches this server before making accounts for anyone it signs in.",
     "onlyWayIn": "It's the account's only way to sign in. Set a password before unlinking it.",
+    "onlyWayInWhileOff": "Password sign-in is off, so it's the account's only way to sign in.",
     "noPassword": "That account has no password. The owner always keeps one, so it can't be given ownership.",
     "confirmThroughProvider": "Sign in again through your provider to use Settings: it's what makes you an administrator.",
     "group": "A group's name needs 1 to {{most}} characters, none of them unprintable.",
@@ -1029,6 +1031,7 @@
     "required": "Two-step sign-in is required on this server, so it can't be turned off. You can move it to another app.",
     "yoursFirst": "Turn on two-step sign-in for your own account before requiring it of everyone.",
     "passwordSignInOff": "Password sign-in is off. Sign in through your provider.",
+    "passwordNeeded": "Enter your password.",
     "setupNeeded": "Set up two-step sign-in before anything else: this server requires it."
   }
 }

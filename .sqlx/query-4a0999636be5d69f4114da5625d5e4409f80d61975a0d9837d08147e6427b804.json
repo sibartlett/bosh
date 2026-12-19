@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name, a.password_hash IS NOT NULL AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"on!: bool\",\n                      (SELECT s.created FROM sessions s WHERE s.id = ?2) AS \"session_began?: i64\"\n               FROM accounts a WHERE a.id = ?1",
+  "query": "SELECT a.name, a.password_hash IS NOT NULL AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"on!: bool\",\n                      (SELECT s.created FROM sessions s WHERE s.id = ?2 AND s.link_id IS NULL)\n                          AS \"password_session_began?: i64\"\n               FROM accounts a WHERE a.id = ?1",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
         "origin": "Expression"
       },
       {
-        "name": "session_began?: i64",
+        "name": "password_session_began?: i64",
         "ordinal": 3,
         "type_info": "Integer",
         "origin": {
@@ -48,5 +48,5 @@
       true
     ]
   },
-  "hash": "53121e5c478445954ed6681ca7da8927440ceb5adc97681c9262f45891ff5047"
+  "hash": "4a0999636be5d69f4114da5625d5e4409f80d61975a0d9837d08147e6427b804"
 }

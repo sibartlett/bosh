@@ -774,6 +774,7 @@ impl Accounts {
                     .execute(&mut *tx)
                     .await?;
                 end_everything(&mut tx, id, None, None).await?;
+                self.forget_waiting(id);
             }
             Some(false) => {
                 sqlx::query!("UPDATE accounts SET disabled = 0, disabled_at = NULL WHERE id = ?1", id)
@@ -829,6 +830,7 @@ impl Accounts {
             .execute(&mut *tx)
             .await?;
         end_everything(&mut tx, id, None, None).await?;
+        self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
@@ -1218,6 +1220,7 @@ impl Accounts {
         let keep = (viewer.account == account).then_some(viewer.session);
         let mut tx = self.inner.db.write().await?;
         end_everything(&mut tx, account, keep, None).await?;
+        self.forget_waiting(account);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         Ok(())
@@ -1281,6 +1284,7 @@ impl Accounts {
         .await?;
         if sign_out_elsewhere {
             end_everything(&mut tx, viewer.account, Some(viewer.session), None).await?;
+            self.forget_waiting(viewer.account);
         } else {
             sqlx::query!(
                 "UPDATE sessions SET confirmed_until = 0 WHERE account_id = ?1 AND id != ?2",

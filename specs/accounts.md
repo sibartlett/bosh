@@ -798,9 +798,10 @@ step covers everyone:
 - **Passwords are kept**, and can still be changed, for when it's on
   again. Confirming for administration takes the provider or a passkey
   (the owner's password too).
-- **It can't be turned off** while any account, other than the owner's,
-  signs in only with a password (no provider link, passkey or Tailscale
-  link): the setting names them. Nor while the provider is turned off.
+- **It can't be turned off** while any account, other than the owner's
+  and disabled ones, signs in only with a password (no provider link,
+  passkey or Tailscale link): the setting names them. Nor while the
+  provider is turned off.
 - **Turning the provider off, or removing it**, turns password sign-in
   back on.
 - Sessions and tokens signed in by a password stay signed in when it's
@@ -812,8 +813,11 @@ step covers everyone:
 - **The sign-in page** learns it's off from the server's public sign-in
   options ([api.md](api.md#signing-in)), and then shows only the other
   ways in, with the owner's password offered on the home network.
-- **Home** is the request's address as playing tells it; a request whose
-  address isn't known isn't home. Away from home no password is checked
+- **Home** is a request from one of the server's own networks (stricter
+  than playing's home: a private address elsewhere isn't); a request whose
+  address isn't known isn't home, nor one through a proxy nobody named
+  ([remote.md](remote.md#setting-it-up)), which forwards everyone from its
+  own address. Away from home no password is checked
   at all while it's off; at home, any other account's right password is
   refused as off, a wrong one as wrong.
 - **Accounts** can't be made with a password by an administrator while
@@ -1022,14 +1026,20 @@ How it's built:
   rather than a session, in an `HttpOnly` cookie of its own; the sign-in
   waits 10 minutes in memory, and the second step turns it into a session
   as the password would have started it ([api.md](api.md#signing-in)).
-  A restart means signing in again. The wrong-code limit is the account's,
-  whichever sign-in the codes come to.
+  A restart means signing in again, and so does anything that ends the
+  account's sessions (a password set, signing out everywhere, disabling)
+  or its two-step. A ticket is claimed while its code is checked, so two
+  requests with it use one code at most. The wrong-code limit is the
+  account's, whichever sign-in the codes come to; an app's code used
+  already isn't counted as wrong.
 - **Setting the app up**: a secret is shown and waits 15 minutes, for the
   session that asked alone, until a code from the app turns two-step on
   (with ten recovery codes) or moves it to that app. Five wrong first
-  codes drop it. Turning it on asks for the password with the first code,
-  unless the session signed in within the last 10 minutes or must set it
-  up before anything else. An account without a password can't set it up:
+  codes drop it. Turning it on asks for the password with the first code
+  (the secret's answer says whether, `password_needed`), unless the
+  session signed in with the password within the last 10 minutes or must
+  set it up before anything else; a provider's or Tailscale's session
+  always gives it. An account without a password can't set it up:
   its provider's second step applies.
 - **What asks for the second step**, where two-step is on, with the
   password: confirming for administration, changing the password, handing
