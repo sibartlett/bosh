@@ -3,7 +3,7 @@
 // and what a refused code says.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
-import { api, call, Failure, tryAgainIn } from "../api";
+import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
 
@@ -108,10 +108,10 @@ export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, show
   return (error: unknown) => {
     if (!codeNeeded(error)) return;
     if (!shown) waiting.current = true;
-    // Only as `me` comes back: a field that shows later, or for another form, isn't this one's.
-    void client
-      .invalidateQueries({ queryKey: ["me"] })
-      .finally(() => requestAnimationFrame(() => (waiting.current = false)));
+    // `me` back without a second step: no field comes, and one that shows later is another form's.
+    void client.invalidateQueries({ queryKey: ["me"] }).finally(() => {
+      if (!client.getQueryData<Me>(["me"])?.account.second_step) waiting.current = false;
+    });
   };
 }
 

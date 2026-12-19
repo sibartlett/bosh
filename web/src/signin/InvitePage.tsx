@@ -53,8 +53,13 @@ function Arrived({ code }: { code: string }) {
   const [answer, setAnswer] = useState(arrival?.code ?? null);
   // Back to the invitation as it was: the same address, so it's this page's to show.
   const back = () => setAnswer(null);
-  if (answer === "join") return <ChooseName onTaken={() => setAnswer("taken")} onBack={back} />;
-  if (answer === "taken") return <AlreadyHere code={code} onBack={back} />;
+  // With password sign-in off, the provider's way in stays on sign-in's card: known before either is drawn.
+  const options = useQuery(signInOptionsQuery);
+  const passwordOff = options.data?.password === false;
+  if ((answer === "join" || answer === "taken") && !options.isFetched) return <Loading />;
+  if (answer === "join")
+    return <ChooseName passwordOff={passwordOff} onTaken={() => setAnswer("taken")} onBack={back} />;
+  if (answer === "taken") return <AlreadyHere code={code} passwordOff={passwordOff} onBack={back} />;
   if (answer === "invitation_gone") return <Unusable error={gone()} />;
   return <Invitation code={code} answer={answer} />;
 }
@@ -171,6 +176,18 @@ function Unusable({ error }: { error: Failure }) {
   );
 }
 
+/** Waiting for what the invitation shows. */
+function Loading() {
+  return (
+    <Door screen="invite-loading">
+      <PageTitle />
+      <p className="flex justify-center" aria-busy="true">
+        <Spinner />
+      </p>
+    </Door>
+  );
+}
+
 /** Whether the server refused the invitation itself: a wrong code, or one used, withdrawn, expired or unreadable. */
 function unusable(error: unknown): error is Failure {
   return (
@@ -190,8 +207,7 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
     refetchOnWindowFocus: false,
   });
   const options = useQuery(signInOptionsQuery);
-  // Asked once: the page waits for it.
-  const ways = useQuery({ ...waysQuery, retry: false });
+  const ways = useQuery(waysQuery);
   if (unusable(preview.error)) return <Unusable error={preview.error} />;
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
   if (preview.error) {
@@ -216,16 +232,7 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
   }
   // How people join (password sign-in off: through the provider alone, on sign-in's card) is known first:
   // answered once, as reading it again (on an error) mustn't take the invitation away.
-  if (!preview.data || !options.isFetched || !ways.isFetched) {
-    return (
-      <Door screen="invite-loading">
-        <PageTitle />
-        <p className="flex justify-center" aria-busy="true">
-          <Spinner />
-        </p>
-      </Door>
-    );
-  }
+  if (!preview.data || !options.isFetched || !ways.isFetched) return <Loading />;
   const oidc = oidcWay(ways.data);
   // With password sign-in off, people join through the provider alone.
   const passwordOff = options.data?.password === false && oidc !== undefined;
@@ -506,7 +513,16 @@ function ContinueWith({
 }
 
 /** Back from the provider: only the sign-in name is chosen, then in to the new account. */
-function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => void }) {
+function ChooseName({
+  passwordOff,
+  onTaken,
+  onBack,
+}: {
+  /** Password sign-in is off: on sign-in's card, and no password to go back to. */
+  passwordOff: boolean;
+  onTaken: () => void;
+  onBack: () => void;
+}) {
   const { t } = useTranslation(["signin", "setup"]);
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
@@ -518,8 +534,6 @@ function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => vo
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  // With password sign-in off, joining stays on sign-in's card.
-  const passwordOff = useQuery(signInOptionsQuery).data?.password === false;
   const [name, setName] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | undefined>();
   const join = useSignIn(
@@ -613,14 +627,16 @@ function ChooseName({ onTaken, onBack }: { onTaken: () => void; onBack: () => vo
             </form>
           </>
         )}
-        <BackTo onClick={onBack}>{lost ? t("invite.startAgain") : t("invite.usePassword")}</BackTo>
+        {(lost || !passwordOff) && (
+          <BackTo onClick={onBack}>{lost ? t("invite.startAgain") : t("invite.usePassword")}</BackTo>
+        )}
       </Panel>
     </Door>
   );
 }
 
 /** The provider's account is linked to another one here: another of its accounts, or a password instead. */
-function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
+function AlreadyHere({ code, passwordOff, onBack }: { code: string; passwordOff: boolean; onBack: () => void }) {
   const { t } = useTranslation("signin");
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
@@ -634,7 +650,7 @@ function AlreadyHere({ code, onBack }: { code: string; onBack: () => void }) {
   useShownAgain(again.reset);
   const name = way?.name ?? t("sso.yourProvider");
   return (
-    <Door screen="invite-sso-taken" art={passwordOn === false ? null : undefined}>
+    <Door screen="invite-sso-taken" art={passwordOff ? null : undefined}>
       <PageTitle />
       <Panel>
         <Title>{t("invite.takenTitle", { name })}</Title>
