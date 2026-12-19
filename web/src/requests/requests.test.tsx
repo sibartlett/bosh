@@ -372,6 +372,30 @@ test("an empty Requests page points to Search, or with no TMDB, an administrator
   expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
 });
 
+test("with nothing requested, rows that couldn't be had say so in place of the empty page", async () => {
+  signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests/rows": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByText("Nothing requested yet")).toBeNull();
+});
+
+test("what may be requested not had: Requests says so, an administrator's All requests lists anyway", async () => {
+  signedIn({
+    "GET /api/v1/requests/options": () => ({ status: 500, body: { code: "internal", message: "no" } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("failed")] } }),
+  });
+  start("/requests");
+  expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
+  cleanup();
+  start("/requests/everyone");
+  expect(await screen.findByRole("link", { name: /^Heat/ }, { timeout: 5000 })).toBeTruthy();
+  expect(at.current).toBe("/requests/all/everyone");
+  expect(await screen.findByRole("button", { name: "Retry" }, { timeout: 5000 })).toBeTruthy();
+});
+
 test("Requests' rows that couldn't be had say so, not that there's nothing", async () => {
   // A show followed, off Your requests: All requests stays in reach.
   const followed = asked("requested", { kind: "show", episodes: "coming" });

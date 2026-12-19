@@ -51,16 +51,26 @@ export function RequestsPage({ me }: { me: Me }) {
   const options = asked.data;
   const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
-  // Without what it may request, a page that waits on it says why: an administrator's All requests doesn't.
+  if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
+  // Without what it may request, a page that waits on it says why; an
+  // administrator's All requests doesn't wait, and says it above the list.
   if (asked.error && !options && !(admin && first === "all"))
     return <Problem error={asked.error} retry={() => void asked.refetch()} />;
   // A member's page stays while it has requests, though it may make no more.
   if (!admin && options && !requestsListed(options)) return <NothingHere />;
-  if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
   if (first === "all") {
     const everyone = whose === "everyone";
     if (everyone && !admin) return <Navigate to="/requests/all" replace />;
-    return <AllRequests me={me} options={options} list={list} everyone={everyone} line={everyone ? line : whose} />;
+    return (
+      <AllRequests
+        me={me}
+        options={options}
+        optionsFailed={asked.error && !options ? { error: asked.error, retry: () => void asked.refetch() } : null}
+        list={list}
+        everyone={everyone}
+        line={everyone ? line : whose}
+      />
+    );
   }
   if (first) return <Navigate to="/requests" replace />;
   return <Requests me={me} options={options} list={list} />;
@@ -75,9 +85,9 @@ export function DiscoverGone() {
   const asked = useQuery(optionsQuery);
   const options = asked.data;
   const { rows, shown } = useShownRows(options);
-  // Requests says why, if what the profile may request can't be had.
-  if (asked.error && !options) return <Navigate to="/requests" replace />;
-  const settled = options && (!rows.isEnabled || rows.data || rows.error);
+  // Requests says why, if what the profile may request, or its rows, can't be had.
+  if ((asked.error && !options) || (rows.error && !rows.data)) return <Navigate to="/requests" replace />;
+  const settled = options && (!rows.isEnabled || rows.data);
   if (!settled) return <Spinner />;
   return <Navigate to={shown.length > 0 ? "/requests" : "/"} replace />;
 }
@@ -344,12 +354,15 @@ function groupOf(r: RequestView): Group {
 function AllRequests({
   me,
   options,
+  optionsFailed,
   list,
   everyone,
   line,
 }: {
   me: Me;
   options: RequestOptions | undefined;
+  /** What the profile may request, not had: Request again and Remove wait on it. */
+  optionsFailed: { error: Error; retry: () => void } | null;
   list: RequestsList;
   everyone: boolean;
   /** The request whose line to open at, from a card or the indicator. */
@@ -391,7 +404,14 @@ function AllRequests({
           </nav>
         )}
       </div>
-      <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
+      <Stale
+        className="mb-4"
+        error={list.isRefetchError ? list.error : (optionsFailed?.error ?? null)}
+        retry={() => {
+          if (list.isRefetchError) void list.refetch();
+          optionsFailed?.retry();
+        }}
+      />
       {!list.data ? (
         <div aria-busy="true">
           <Skeleton className="h-24" />
