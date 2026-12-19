@@ -34,6 +34,7 @@
     passwords: true,
     // Which name passkeys belong to: the away address by default.
     pkName: "bosh.example.com",
+    awayName: "bosh.example.com", // the away address's name, which the firm offer names
     pkMade: 5, // passkeys made at that name, on every account
     addOutcome: "ok", // ok | cancel: what the browser does when asked to make a passkey
     // Others' second steps, for Settings → Users: an app, and how many passkeys.
@@ -60,9 +61,11 @@
   const who = (a) => esc(mainOf(a).name);
   const hasPassword = (a) => SO().hasPassword(a);
   // An account's second steps: its app (on, off, stopped) and its passkeys.
+  // The person's passkeys that work: those made at the name passkeys belong to now.
+  const working = () => K.passkeys.filter((p) => (p.at || "bosh.example.com") === K.pkName);
   const stepsOf = (a) =>
     a.id === myAccount().id
-      ? { app: a.twoStep ? K.app : "off", passkeys: K.passkeys.length }
+      ? { app: a.twoStep ? K.app : "off", passkeys: working().length }
       : { app: a.twoStep ? (K.others[a.id]?.app ?? "on") : "off", passkeys: K.others[a.id]?.passkeys ?? 0 };
   // Why passkeys can't be added or used in this browser, or "" where they can.
   const elsewhere = () =>
@@ -99,7 +102,7 @@
   const QR = `<span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>`;
   // A one-time code field (DESIGN.md#a-one-time-code-field).
   const codeField = (id, label, hint = "") =>
-    `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="otp mono" inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="one-time-code"${hint ? ` aria-describedby="${id}-hint"` : ""}>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+    `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="sx-code mono" maxlength="9" placeholder="000 000" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters"${hint ? ` aria-describedby="${id}-hint"` : ""}>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
 
   /* ---------- Asking it's you, before a change to sign-in ---------- */
 
@@ -128,10 +131,12 @@
       done();
     };
     D.querySelector("[data-ask-passkey]")?.addEventListener("click", (e) => {
+      if (e.currentTarget.getAttribute("aria-disabled") === "true") return;
       const pw = D.querySelector("#ask-pw");
       if (!pw.value) return fieldError(pw, "Enter your password.");
       busy(e.currentTarget, "Waiting for your passkey…");
-      setTimeout(() => D.open && finish(), 1200);
+      const form = D.querySelector("#ask-form");
+      setTimeout(() => D.open && D.contains(form) && finish(), 1200);
     });
     D.querySelector("#ask-form").onsubmit = (ev) => {
       ev.preventDefault();
@@ -155,7 +160,7 @@
     // The firm offer, kept on the page: an administrator without it, with Bosh on the internet.
     const offer =
       !on && isAdmin() && K.away
-        ? `<div class="notice trouble sx-offer">${svg("shield")}<p>Bosh is on the internet at <span class="mono">${esc(K.pkName)}</span>, so as an administrator, a stranger with your password could change the whole server.</p></div>`
+        ? `<div class="notice trouble sx-offer">${svg("shield")}<p>Bosh is on the internet at <span class="mono">${esc(K.awayName)}</span>, so as an administrator, a stranger with your password could change the whole server.</p></div>`
         : "";
     if (!on)
       return `<section class="pb-section" aria-labelledby="si-2-h">
@@ -200,9 +205,10 @@
     const n = K.passkeys.length,
       why = elsewhere();
     const rows = K.passkeys
-      .map(
-        (p) =>
-          `<li id="pk-${p.id}">${svg("passkey")}<span class="sess-text"><strong>${esc(p.name)}</strong><small>Added ${A.when(p.added)} · ${p.last === "now" ? "used to sign in here" : p.last ? `last used ${A.when(p.last)}` : "not used yet"}</small></span><span class="sx-row-actions"><button type="button" class="btn quiet small" data-pk-rename="${p.id}" aria-label="Rename ${esc(p.name)}">Rename…</button><button type="button" class="btn quiet small" data-pk-remove="${p.id}" aria-label="Remove ${esc(p.name)}">Remove…</button></span></li>`,
+      .map((p) =>
+        (p.at || "bosh.example.com") !== K.pkName
+          ? `<li id="pk-${p.id}">${svg("passkey")}<span class="sess-text"><strong>${esc(p.name)}</strong><small>Made at <span class="mono">${esc(p.at || "bosh.example.com")}</span>, so it no longer works</small></span><span class="sx-row-actions"><button type="button" class="btn quiet small" data-pk-remove="${p.id}" aria-label="Remove ${esc(p.name)}">Remove…</button></span></li>`
+          : `<li id="pk-${p.id}">${svg("passkey")}<span class="sess-text"><strong>${esc(p.name)}</strong><small>Added ${A.when(p.added)} · ${p.last === "now" ? "used to sign in here" : p.last ? `last used ${A.when(p.last)}` : "not used yet"}</small></span><span class="sx-row-actions"><button type="button" class="btn quiet small" data-pk-rename="${p.id}" aria-label="Rename ${esc(p.name)}">Rename…</button><button type="button" class="btn quiet small" data-pk-remove="${p.id}" aria-label="Remove ${esc(p.name)}">Remove…</button></span></li>`,
       )
       .join("");
     return `<section class="pb-section" aria-labelledby="si-pk-h">
@@ -230,13 +236,19 @@
 
   // Turning on: with passkeys already, a choice of which second step; otherwise the app.
   function turnOn() {
-    if (!K.passkeys.length) return appDialog("on");
+    if (!working().length) return appDialog("on");
     A.openDialog(
       `<h2 id="adm-dialog-title">Turn on two-step sign-in</h2>
       <form id="sx-way-form" class="dialog-form" novalidate>
         <fieldset class="choice"><legend>After your password, confirm it's you with</legend>
           <label><input type="radio" name="sx-way" value="app" checked><span>An authenticator app<small>A code from 1Password, Google Authenticator, Aegis or the like.</small></span></label>
-          <label><input type="radio" name="sx-way" value="passkeys"><span>Your passkeys<small>${K.passkeys.map((p) => esc(p.name)).join(" or ")}, here or on any device that has one.</small></span></label>
+          <label><input type="radio" name="sx-way" value="passkeys"${usable() ? "" : " disabled"}><span>Your passkeys<small>${
+            usable()
+              ? `${working()
+                  .map((p) => esc(p.name))
+                  .join(" or ")}, here or on any device that has one.`
+              : elsewhere()
+          }</small></span></label>
         </fieldset>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Continue</button></div></form>`,
       false,
@@ -247,10 +259,20 @@
       ev.preventDefault();
       if (D.querySelector("[name=sx-way]:checked").value === "app") return appDialog("on");
       A.closeDialog();
-      confirmAsk("Use your passkeys?", "After your password, Bosh asks for one of your passkeys.", "Turn it on", () => {
-        myAccount().twoStep = true;
-        K.app = "off";
-        recoveryCodes(true);
+      confirmAsk("Use your passkeys?", "Next, use one of them, to check it works.", "Continue", () => {
+        A.openDialog(
+          `<h2 id="adm-dialog-title">Use your passkey</h2><div class="dialog-lede" id="pk-wait"><p>${svg("busy", "spin")} Waiting for your passkey…</p></div>
+          <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button></div>`,
+          false,
+        );
+        A.say("Waiting for your passkey…");
+        setTimeout(() => {
+          const D2 = A.dialogEl();
+          if (!D2.open || !D2.querySelector("#pk-wait")) return;
+          myAccount().twoStep = true;
+          K.app = "off";
+          recoveryCodes(true);
+        }, 1400);
       });
     };
   }
@@ -331,14 +353,16 @@
           window.print();
         }
       };
-      D.addEventListener(
-        "close",
-        () => {
-          K.recoveryLeft = 10;
-          if (fresh) flash("Two-step sign-in is on.");
-          if (location.hash.startsWith("#account/sign-in")) rerender("h1");
-        },
-        { once: true },
+      setTimeout(() =>
+        D.addEventListener(
+          "close",
+          () => {
+            K.recoveryLeft = 10;
+            if (fresh) flash("Two-step sign-in is on.");
+            if (location.hash.startsWith("#account/sign-in")) rerender("h1");
+          },
+          { once: true },
+        ),
       );
     };
     if (fresh) show();
@@ -358,14 +382,14 @@
   function addPasskey() {
     confirmAsk("Add a passkey?", "Next, your browser asks to make one.", "Continue", () => {
       A.openDialog(
-        `<h2 id="adm-dialog-title">Add a passkey</h2><div class="dialog-lede"><p>${svg("busy", "spin")} Waiting for your browser…</p></div>
+        `<h2 id="adm-dialog-title">Add a passkey</h2><div class="dialog-lede" id="pk-wait"><p>${svg("busy", "spin")} Waiting for your browser…</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button></div>`,
         false,
       );
       A.say("Waiting for your browser…");
       setTimeout(() => {
         const D = A.dialogEl();
-        if (!D.open) return;
+        if (!D.open || !D.querySelector("#pk-wait")) return;
         if (K.addOutcome === "cancel") {
           A.redrawDialog(`<h2 id="adm-dialog-title">No passkey was made</h2><div class="dialog-lede"><p>The browser's window was closed, or timed out.</p></div>
             <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Close</button><button type="button" class="btn primary" data-pk-again>Try again</button></div>`);
@@ -397,7 +421,7 @@
       const v = input.value.trim();
       if (!v) return fieldError(input, "Give it a name.");
       if (p) p.name = v;
-      else K.passkeys.push({ id: `pk${Date.now()}`, name: v, added: "2026-11-24T20:05", last: "" });
+      else K.passkeys.push({ id: `pk${Date.now()}`, name: v, added: "2026-11-24T20:05", last: "", at: K.pkName });
       A.closeDialog();
       flash(
         p
@@ -411,7 +435,7 @@
     const a = myAccount(),
       s = stepsOf(a);
     // The last passkey of an account whose only second step is passkeys.
-    const last = a.twoStep && s.app !== "on" && K.passkeys.length === 1;
+    const last = a.twoStep && s.app !== "on" && s.passkeys === 1 && working().includes(p);
     if (last && required())
       return A.openDialog(
         `<h2 id="adm-dialog-title">${esc(p.name)} is your only second step</h2><div class="dialog-lede"><p>This server requires one, so add an authenticator app or another passkey before removing it.</p></div>
@@ -435,7 +459,8 @@
 
   // Accounts that sign in with a password, and those of them without a second step.
   const withPassword = () => accounts.filter((a) => !a.disabled && hasPassword(a));
-  const withoutTwoStep = () => withPassword().filter((a) => !a.twoStep && !stepsOf(a).passkeys);
+  const hasSecond = (a) => a.twoStep || stepsOf(a).passkeys > 0;
+  const withoutTwoStep = () => withPassword().filter((a) => !hasSecond(a));
   // Accounts that only a password signs in: no provider link, passkey or Tailscale link (the owner
   // keeps a password at home, so isn't counted).
   const passwordOnly = () =>
@@ -444,7 +469,7 @@
       return mainOf(a).role !== "owner" && !l.sso && !stepsOf(a).passkeys && !(SO().SO.ts === "on" && l.ts);
     });
   function settingsSections() {
-    const iUse = myAccount().twoStep,
+    const iUse = hasSecond(myAccount()),
       req = required();
     const missing = withoutTwoStep(),
       all = withPassword();
@@ -509,7 +534,7 @@
             ? `On, with an authenticator app${s.passkeys ? ` and ${count(s.passkeys, "passkey")}` : ""}`
             : `On, with ${count(s.passkeys, "passkey")}`;
     const mine = a.id === myAccount().id;
-    const canReset = !mine && !a.disabled && (isOwner() || mainOf(a).role !== "owner");
+    const canReset = a.twoStep && !mine && !a.disabled && (isOwner() || mainOf(a).role !== "owner");
     return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet danger small" data-sx-reset="${a.id}" aria-label="Turn off ${who(a)}'s two-step sign-in">Turn off…</button>` : ""}`;
   }
 
@@ -528,7 +553,7 @@
       );
     A.openDialog(
       `<span class="confirm-chip sx-chip">${svg("shield")}</span><h2 id="adm-dialog-title">Turn on two-step sign-in?</h2>
-      <div class="dialog-lede"><p>Bosh is on the internet at <span class="mono">${esc(K.pkName)}</span> now, so as an administrator, a stranger with your password could change the whole server.</p>${rest}</div>
+      <div class="dialog-lede"><p>Bosh is on the internet at <span class="mono">${esc(K.awayName)}</span> now, so as an administrator, a stranger with your password could change the whole server.</p>${rest}</div>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Not now</button><button type="button" class="btn primary" data-sx-offer-go>Turn it on…</button></div>`,
       false,
     );
@@ -549,12 +574,12 @@
     if (!a.twoStep) return "";
     const app = stepsOf(a).app === "on";
     return `<div class="field"><label for="confirm-code">${app ? "Code from your authenticator app" : "Recovery code"}</label>
-        <input id="confirm-code" class="${app ? "otp " : ""}mono"${app ? ' inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="one-time-code"' : ' autocomplete="off"'} ${app ? ' aria-describedby="confirm-code-hint"' : ""}${err === "code" ? ' aria-invalid="true"' : ""}>
-        ${app ? '<p class="hint" id="confirm-code-hint">A recovery code works too.</p>' : ""}</div>`;
+        <input id="confirm-code" class="${app ? "sx-code " : ""}mono"${app ? ' maxlength="9" placeholder="000 000" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters"' : ' autocomplete="off"'} ${app ? ' aria-describedby="confirm-code-hint"' : ""}${err === "code" ? ' aria-invalid="true"' : ""}>
+        ${err === "code" ? `<p class="field-error" role="alert">${svg("alert")}${app ? "Type the 6 digits the app shows, or a recovery code." : "Enter a recovery code."}</p>` : ""}${app ? '<p class="hint" id="confirm-code-hint">A recovery code works too.</p>' : ""}</div>`;
   }
   // A passkey confirms by itself; elsewhere, why it can't.
   function confirmPasskey() {
-    if (!K.passkeys.length) return "";
+    if (!working().length) return "";
     const why = elsewhere();
     return why
       ? `<p class="hint sx-confirm-why">${why}</p>`
@@ -572,6 +597,7 @@
     confirmAsk,
     settingsSections,
     passwordSection,
+    lacksSecond: (a) => !a.disabled && hasPassword(a) && !hasSecond(a),
     accountFact,
     confirmCode,
     confirmPasskey,
@@ -592,15 +618,22 @@
       }
       t.checked = false;
       const out = withoutTwoStep();
+      // Accounts with passkeys but two-step off: their passkeys become their second step.
+      const turned = withPassword().filter((a) => !a.twoStep && stepsOf(a).passkeys);
       return A.askFirst({
         title: "Require two-step sign-in?",
         body: out.length
           ? `<p>${list(out.map(who))} ${out.length === 1 ? "has" : "have"} no second step, so ${out.length === 1 ? "is" : "are"} signed out everywhere now, Jellyfin apps too, and ${out.length === 1 ? "sets one" : "each set one"} up at the next sign-in.</p>`
-          : "<p>Everyone with a password already uses it, so nobody is signed out.</p>",
+          : "<p>Everyone with a password has a second step, so nobody is signed out.</p>",
         confirm: "Require it",
         danger: false,
         onConfirm: () => {
           U().twoStepAll = true;
+          turned.forEach((a) => {
+            a.twoStep = true;
+            if (a.id === myAccount().id) K.app = "off";
+            else K.others[a.id] = { ...K.others[a.id], app: "off" };
+          });
           U().flash = out.length
             ? `Required. ${list(out.map(who))} ${out.length === 1 ? "sets it up" : "set it up"} at the next sign-in.`
             : "Required.";
@@ -650,7 +683,8 @@
     }
   });
   document.addEventListener("input", (e) => {
-    if (!e.target.classList?.contains("otp")) return;
+    // A code is formatted as it's typed (a space after the third digit); a recovery code is left as typed.
+    if (!e.target.classList?.contains("sx-code") || /[^\d\s]/.test(e.target.value)) return;
     const d = e.target.value.replace(/\D/g, "").slice(0, 6);
     e.target.value = d.length > 3 ? `${d.slice(0, 3)} ${d.slice(3)}` : d;
   });

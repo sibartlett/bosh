@@ -2576,6 +2576,15 @@
         view.querySelector("#confirm-password").focus();
         return;
       }
+      // The second step, where two-step is on (sign-in-safety.js).
+      const code = form.querySelector("#confirm-code");
+      if (code && !code.value.trim()) {
+        const typed = pw.value;
+        view.innerHTML = confirmPanel({ error: "code" });
+        view.querySelector("#confirm-password").value = typed;
+        view.querySelector("#confirm-code").focus();
+        return;
+      }
       const btn = form.querySelector("#confirm-button");
       btn.classList.add("busy");
       btn.setAttribute("aria-disabled", "true");

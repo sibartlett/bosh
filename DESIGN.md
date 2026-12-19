@@ -3839,7 +3839,9 @@ signs in by itself whether two-step is on or not.
   again…** is primary.
 - **Turning it on** is a dialog: with passkeys already, first a
   `.choice` of **An authenticator app** or **Your passkeys** (naming
-  them); then, for the app, the steps line (Your app · Recovery codes),
+  them, and disabled where passkeys don't work, with the line saying
+  where they do); with passkeys, the password and then one of them, to
+  check it works; then, for the app, the steps line (Your app · Recovery codes),
   the QR code beside the key (with **Copy**, and on a touch screen,
   where the QR code can't be scanned, **Open in your authenticator
   app**, an `otpauth:` link), the password and the first code, **Check the code**; then the recovery codes. Moving to
@@ -3861,8 +3863,9 @@ signs in by itself whether two-step is on or not.
   "not used yet"), **Rename…** and **Remove…** (quiet). Under them
   **Add a passkey…** and "2 of 10."; at ten it's disabled, "10 is the
   most. Remove one to add another." Elsewhere than passkeys' name, a
-  `well` line says where to open Bosh in place of the button, and the
-  list stays (removing works anywhere).
+  `well` line says where to open Bosh in place of the button, and the list stays (removing works anywhere). A passkey made at a name
+  passkeys no longer belong to reads "Made at bosh.example.com, so it
+  no longer works", with Remove only.
 - **Adding a passkey** asks the password (and second step), then
   "Waiting for your browser…" while the browser's own window is up,
   then **Name your passkey** (its field "Name", as when renaming), filled with this browser and system as
@@ -3898,7 +3901,10 @@ Password sign-in after its sections, since it depends on them, each
   two-step can't turn it on: the switch is disabled, its hint sending
   them to Account → Sign-in. Turning it on asks first, naming who is
   signed out ("Grandad has no second step, so is signed out everywhere
-  now, Jellyfin apps too…"), with **Require it**; turning it off saves.
+  now, Jellyfin apps too…"), with **Require it**; an account with
+  passkeys and two-step off isn't signed out: its passkeys become its
+  second step. Turning it off saves. "See who doesn't" filters the
+  accounts list by the same rule.
 - **Password sign-in**, only while single sign-on is set up: the **Sign
   in with a password** switch, an **Off** pill when off, owner-only.
   Its hint says what off means: people sign in with the provider, a
@@ -3921,7 +3927,8 @@ Password sign-in after its sections, since it depends on them, each
 **An account's page** in Settings → Users: Two-step's fact names its
 second steps ("On, with an authenticator app and 1 passkey", "On, with 2
 passkeys", "Off: sets it up at the next sign-in", "Through Authentik,
-which has its own" with no password), and a quiet danger **Turn off…** for
+which has its own" with no password), and, while it's on, a quiet
+danger **Turn off…** for
 someone who's lost their phone and recovery codes: it asks first, signs
 them out everywhere, and offers an unticked "Also remove their passkey".
 Whoever can set the account's password can do it.
@@ -3930,7 +3937,10 @@ Whoever can set the account's password can do it.
 whole page, the provider's button primary, with no `or` and no form.
 On the home network the aside offers **Sign in with the owner's
 password**, which brings the form back under the `or`
-(`#signin/owner`). Account → Sign-in's Password section says password
+(`#signin/owner`). An invitation offers only the provider's button, as the panel's primary
+action, with no name and password and no Tailscale join (which chooses a
+password); "Choose a password instead" goes too. Account → Sign-in's
+Password section says password
 sign-in is off ("…except yours on the home network" for the owner) and
 that the password is kept. Confirming for administration offers the
 provider and passkeys; the owner's password still confirms.

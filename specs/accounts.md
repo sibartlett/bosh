@@ -803,6 +803,10 @@ step covers everyone:
   back on.
 - Sessions and tokens signed in by a password stay signed in when it's
   turned off.
+- **Invitations** join through the provider only while it's off, making
+  an account without a password ([Accounts without a
+  password](#accounts-without-a-password)); joining with Tailscale, which
+  chooses a password, isn't offered.
 - **The sign-in page** learns it's off from the server's public sign-in
   options ([api.md](api.md#signing-in)), and then shows only the other
   ways in, with the owner's password offered on the home network.
@@ -943,7 +947,9 @@ As Pley's:
   While two-step is on, any of them follows the password.
 - **Turning it on** takes the password and a first code from the app, or,
   for an account that already has passkeys, the password and a passkey;
-  either way it ends with ten recovery codes. **Off** takes the password
+  either way it ends with ten recovery codes. Passkeys work only at the
+  name they belong to ([Passkeys](#passkeys)); one made at a name they
+  no longer belong to stops working, and isn't a second step. **Off** takes the password
   and a second step; the recovery codes stop working, and passkeys still
   sign in by themselves. **Moving to another app** takes the password and
   the current second step (a recovery code, once the app has stopped),
@@ -964,7 +970,8 @@ As Pley's:
   sessions, app grants, Jellyfin tokens and app passwords) and set it up
   at their next sign-in, after the password and before anything else,
   with an app or a passkey. An account with passkeys meets it already:
-  its second step is a passkey. It can't be turned off while required,
+  its two-step turns on with its passkeys as the second step, and it
+  isn't signed out. It can't be turned off while required,
   only moved to another app, and an account's last passkey can't be
   removed while it's the account's only second step. Accounts without a
   password (single sign-on) follow the provider's own second step.

@@ -117,7 +117,7 @@
             : U.filter === "away"
               ? !a.home && !a.disabled
               : U.filter === "no-two-step"
-                ? !a.twoStep && !a.disabled
+                ? window.boshSafety.lacksSecond(a)
                 : !!a.disabled),
       )
       .filter((a) => !q || a.sign.includes(q) || a.profiles.some((id) => profiles[id].name.toLowerCase().includes(q)))
@@ -166,7 +166,7 @@
           : k === "away"
             ? !a.home && !a.disabled
             : k === "no-two-step"
-              ? !a.twoStep && !a.disabled
+              ? window.boshSafety.lacksSecond(a)
               : k === "disabled"
                 ? !!a.disabled
                 : true,

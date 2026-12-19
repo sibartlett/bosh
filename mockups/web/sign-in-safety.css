@@ -2,7 +2,7 @@
    password sign-in and the firm offer, in Account → Sign-in, Settings → Users → Sign-in and dialogs. */
 
 /* A one-time code (DESIGN.md#a-one-time-code-field): mono at 32px, 64px tall, sized to "000 000". */
-.adm .field input.otp {
+.adm .field input.sx-code {
   width: calc(11ch + 34px);
   max-width: 100%;
   height: 64px;
@@ -10,7 +10,7 @@
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
 }
-.adm .field input.otp::placeholder {
+.adm .field input.sx-code::placeholder {
   color: var(--color-muted);
   opacity: 1;
 }
