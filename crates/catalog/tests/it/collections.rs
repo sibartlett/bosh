@@ -18,7 +18,7 @@ const MOVIES: Uuid = Uuid::from_u128(1000);
 const OTHER: Uuid = Uuid::from_u128(1001);
 const NOLAN: Uuid = Uuid::from_u128(3000);
 const PROFILE: Uuid = Uuid::from_u128(4000);
-/// 2026-11-16, in seconds.
+/// 2026-11-18, 11:06 UTC, in seconds.
 const NOW: u64 = 1_795_000_000;
 
 struct Fixture {
@@ -591,6 +591,42 @@ async fn a_shuffle_lasts_the_day_in_the_servers_time_zone() {
     assert_eq!(before.len(), 4);
     f.clock.advance(std::time::Duration::from_secs(3600));
     assert_eq!(order().await, before, "the same day in New York");
+}
+
+#[tokio::test]
+async fn rule_dates_count_days_in_the_servers_time_zone() {
+    let mut f = fixture().await;
+    // Now is 11:06 UTC on 2026-11-18, 01:06 on the 19th in Kiritimati
+    // (UTC+14): one film arrived half an hour ago, on the 19th there, the
+    // other two hours ago, on the 18th there.
+    let lately = f.movie("Lately", 2026, &["Drama"], 7.0, MOVIES, 0).await;
+    let earlier = f.movie("Earlier", 2026, &["Drama"], 7.0, MOVIES, 0).await;
+    let now_ms = i64::try_from(NOW).unwrap() * 1000;
+    let mut tx = f.db.write().await.unwrap();
+    for (id, ago_ms) in [(lately, 30 * 60_000), (earlier, 2 * 3_600_000)] {
+        sqlx::query("UPDATE library_works SET added = ?2 WHERE work_id = ?1")
+            .bind(id)
+            .bind(now_ms - ago_ms)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let context = Context::new(f.clock.clone(), Arc::new(SeededRandom::new(7)));
+    context.set_zone(context::Zone::named("Pacific/Kiritimati").unwrap());
+    let catalog = Catalog::new(context, f.db.clone());
+    let all = Access::everything();
+    let found = async |rule: serde_json::Value| -> Vec<Uuid> {
+        let rule = SmartRule::parse(&rule).unwrap();
+        let found = catalog.evaluate_rule(&all, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
+        found.items.into_iter().map(|w| w.id).collect()
+    };
+    let on_the_19th = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "added", "op": "between", "values": ["2026-11-19", "2026-11-19"] } ] } });
+    assert_eq!(found(on_the_19th).await, vec![lately], "the 19th there began at its midnight");
+    let before = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "added", "op": "before", "values": ["2026-11-19"] } ] } });
+    assert_eq!(found(before).await, vec![earlier], "the 18th there");
 }
 
 #[tokio::test]

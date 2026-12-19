@@ -590,7 +590,7 @@ test("only an administrator lets a profile request, once a library takes request
   const server = limitsServer(KIDS, {});
   const takes = {
     may: true,
-    not_here: true,
+    not_here: "on",
     libraries: [{ library: "l1", name: "Movies", kind: "movies", connection: "Radarr", reachable: true }],
   };
   const sent = signedIn({ ...server.routes, "GET /api/v1/requests/options": () => ({ status: 200, body: takes }) });
@@ -608,7 +608,7 @@ test("only an administrator lets a profile request, once a library takes request
 
 test("with no library taking requests, there's nothing to let a profile request", async () => {
   const server = limitsServer(KIDS, {});
-  const none = { may: true, not_here: false, libraries: [] };
+  const none = { may: true, not_here: "off", libraries: [] };
   signedIn({ ...server.routes, "GET /api/v1/requests/options": () => ({ status: 200, body: none }) });
   start(`${kidsPage}/can-do`);
   await screen.findByRole("region", { name: "Downloads" });

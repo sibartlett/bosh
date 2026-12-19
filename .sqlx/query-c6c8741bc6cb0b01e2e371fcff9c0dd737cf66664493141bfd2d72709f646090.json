@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: i64\", title_id, work_id AS \"work!: Uuid\", episodes, seasons, tmdb, tvdb, imdb\n               FROM requests_released WHERE connection_id = ?1 ORDER BY id",
+  "query": "SELECT id AS \"id!: i64\", title_id, work_id AS \"work!: Uuid\", episodes, seasons, tmdb, tvdb, imdb,\n                      coalesce(retry_at > ?2, 0) AS \"waiting!: bool\"\n               FROM requests_released WHERE connection_id = ?1\n               ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -90,10 +90,16 @@
             "name": "imdb"
           }
         }
+      },
+      {
+        "name": "waiting!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -103,8 +109,9 @@
       true,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "3c4f5e2b449ab64b07ca85f3725239e11ed7e6354be37cae2866bcf3a2b35321"
+  "hash": "c6c8741bc6cb0b01e2e371fcff9c0dd737cf66664493141bfd2d72709f646090"
 }

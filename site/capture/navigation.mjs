@@ -198,7 +198,7 @@ async function journey(browser, scenario, path, tv, run) {
   }
 }
 
-async function shelf({ page, focus, key, pad }) {
+async function shelf({ page, focus, key, pad, until }) {
   await page.locator(".resume-card").first().waitFor();
   if (await page.locator("html.tv").count()) await focus(".resume-card");
   else await key("ArrowDown", ".resume-card");
@@ -209,7 +209,8 @@ async function shelf({ page, focus, key, pad }) {
   assert.notEqual(await details.getAttribute("href"), original);
   await key("ArrowLeft", ".detail-link");
   assert.equal(await details.getAttribute("href"), original);
-  await key("ArrowDown", ".poster-row .entry");
+  // Rows such as Coming soon may sit between the carousel and the first poster row.
+  await until("ArrowDown", ".poster-row .entry", 4);
   const card = page.locator(".poster-row .entry:focus");
   const title = () => card.getAttribute("href");
   const visible = () =>
@@ -319,11 +320,11 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
       await key("ArrowRight", ".library-sections a");
     });
-    await journey(browser, "tab after pointer", "", false, async ({ page, key }) => {
+    await journey(browser, "tab after pointer", "", false, async ({ page, key, until }) => {
       await page.locator(".resume-card").first().waitFor();
       await key("ArrowDown", ".resume-card");
       await key("ArrowDown", ".detail-link");
-      await key("ArrowDown", ".poster-row .entry");
+      await until("ArrowDown", ".poster-row .entry", 4);
       await key("ArrowRight", ".poster-row .entry");
       await page.mouse.move(350, 250);
       await page.waitForFunction(() => document.activeElement === document.body);
@@ -501,7 +502,8 @@ for (const engine of [chromium, webkit]) {
         await key("Enter", i === count - 1 ? ".home-continue .link-button" : ".resume-card");
       }
       await key("Enter", ".resume-card");
-      assert.equal(await page.locator(".resume-card").count(), 1);
+      // Only Continue watching's cards: Coming soon's cards look the same.
+      assert.equal(await page.locator(".home-continue .resume-card").count(), 1);
     });
     await journey(browser, "dropdown", "libraries/movies/collections", true, async ({ page, pad, focus }) => {
       const select = page.locator("main select:visible").first();

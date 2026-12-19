@@ -636,38 +636,56 @@ impl Automation {
 
     /// Releases, through `connection`, the requests that went with their
     /// profile or library, as removing each would have, the first first;
-    /// those of one title each counting the ones after it as still asking.
+    /// those of one title each counting the ones after it, and those
+    /// waiting to be tried again, as still asking.
     /// It stops at one that can't be now (the service down), to try again
-    /// at the next read; one the service refuses outright is let go.
+    /// at the next read; one the service refuses outright is let go, and
+    /// one it answers unreadably is tried again later, at most
+    /// [`catalog::RELEASE_TRIES_AT_MOST`] times.
     pub(crate) async fn release_gone(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), RequestError> {
         let catalog = &self.inner.catalog;
-        let released = catalog.released_requests(connection).await?;
-        if released.is_empty() {
+        if catalog.released_requests(connection).await?.iter().all(|r| r.waiting) {
             return Ok(());
         }
+        // Read again once held, so two reads at once don't both take them.
         let _sending = self.hold(connection).await;
+        let mut released = catalog.released_requests(connection).await?;
+        if released.iter().all(|r| r.waiting) {
+            return Ok(());
+        }
         // Several, or one whose title was kept, are found in one list of
         // what the service has, not one call each; one alone by its ids.
         let mut listed = None;
-        if released.len() > 1 {
+        if released.iter().filter(|r| !r.waiting).count() > 1 {
             listed = Some(self.listed(connection, fulfiller).await?);
         }
-        for (n, gone) in released.iter().enumerate() {
-            match self.release_one(connection, fulfiller, &mut listed, gone, &released[n + 1..]).await {
+        for n in 0..released.len() {
+            if released[n].waiting {
+                continue;
+            }
+            let id = released[n].id;
+            match self.release_one(connection, fulfiller, &mut listed, &released, n).await {
                 Ok(()) => {}
                 // Refused there for good: let go.
                 Err(err @ RequestError::Invalid { .. }) => {
                     tracing::warn!(%connection, "a request gone with its profile or library can't be undone there: {err}");
                 }
-                // An answer that can't be read: kept for a later read,
-                // the others going on.
+                // An answer that can't be read: tried again later, less
+                // often each time, and let go after its last try; the
+                // others going on.
                 Err(err @ RequestError::Failed(AutomationError::Fulfiller(_))) => {
-                    tracing::warn!(%connection, "a request gone with its profile or library isn't undone yet: {err}");
+                    if catalog.retry_released(id).await? {
+                        // Waiting now: it still asks, for those after it.
+                        released[n].waiting = true;
+                        tracing::warn!(%connection, "a request gone with its profile or library isn't undone yet: {err}");
+                    } else {
+                        tracing::warn!(%connection, "a request gone with its profile or library can't be undone there, and is let go: {err}");
+                    }
                     continue;
                 }
                 Err(err) => return Err(err),
             }
-            catalog.forget_released(gone.id).await?;
+            catalog.forget_released(id).await?;
         }
         Ok(())
     }
@@ -689,16 +707,18 @@ impl Automation {
 
     /// Gives back `gone` of the title it was sent to, if that's still
     /// there: by that title, kept, in `listed` (read when it's needed), or
-    /// by its work's ids. Those `after` it found as the same title still
+    /// by its work's ids: `released`'s `n`th. Those after it, and those
+    /// before it waiting to be tried again, found as the same title still
     /// ask.
     async fn release_one(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         listed: &mut Option<Option<Vec<Title>>>,
-        gone: &ReleasedRequest,
-        after: &[ReleasedRequest],
+        released: &[ReleasedRequest],
+        n: usize,
     ) -> Result<(), RequestError> {
+        let gone = &released[n];
         let ids = released_ids(gone);
         if gone.title.is_some() && listed.is_none() {
             *listed = Some(self.listed(connection, fulfiller).await?);
@@ -717,8 +737,11 @@ impl Automation {
         };
         // Taken out of the service meanwhile: nothing there to give back.
         let Some(title) = found else { return Ok(()) };
-        let pending: Vec<&Asked> = after
+        let pending: Vec<&Asked> = released
             .iter()
+            .enumerate()
+            .filter(|&(m, r)| m > n || (m < n && r.waiting))
+            .map(|(_, r)| r)
             .filter(|r| match r.title {
                 Some(id) => id == title.id,
                 None => same_title(&released_ids(r), &title.ids),

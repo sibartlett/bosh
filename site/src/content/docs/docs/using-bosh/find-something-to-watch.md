@@ -46,7 +46,8 @@ Movie Database (TMDB) and only show titles that aren’t in your libraries
 or requested yet. Choose **Request** on any of them. Choose **See all**
 beside a row’s name, when its list is longer than the row, to browse
 the whole list, up to 100 titles. Coming
-to cinemas stays in release order.
+to cinemas stays in release order. Without a TMDB connection on the
+server, these rows don’t appear.
 
 ## Search by title or person
 

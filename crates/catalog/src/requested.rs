@@ -17,6 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::covers::DAY_MS;
 use crate::{Catalog, CatalogError, Library, next_seq};
 
 /// Where a library's requests go (catalog.md#libraries, its import target
@@ -203,6 +204,14 @@ pub struct RequestsFilter<'a> {
     pub unwatched: bool,
 }
 
+/// How long a released request whose service answered something that
+/// can't be read waits to be tried again, at first
+/// ([`Catalog::retry_released`]).
+pub const RELEASE_RETRY_FIRST_MS: i64 = 5 * 60 * 1000;
+/// How many times such a request is tried before it's let go: about two
+/// days of tries.
+pub const RELEASE_TRIES_AT_MOST: i64 = 10;
+
 /// The states a request may be in, by its wants
 /// ([`RequestsFilter::state`]).
 pub const REQUEST_STATES: [&str; 6] = ["requested", "searching", "downloading", "importing", "available", "failed"];
@@ -245,6 +254,9 @@ pub struct ReleasedRequest {
     pub tmdb: Option<u64>,
     pub tvdb: Option<u64>,
     pub imdb: Option<String>,
+    /// Waiting to be tried again ([`Catalog::retry_released`]): not
+    /// released now, but still asking of its title.
+    pub waiting: bool,
 }
 
 /// A request made or widened.
@@ -815,13 +827,19 @@ impl Catalog {
         Ok(Some((gone, kept)))
     }
 
-    /// The requests that went with their profile or library and are
-    /// still to be released through `connection`, the first first.
+    /// The requests that went with their profile or library (or into
+    /// another's, through another connection) and are to be released
+    /// through `connection`, the first first; those waiting to be tried
+    /// again ([`Self::retry_released`]) said so.
     pub async fn released_requests(&self, connection: Uuid) -> Result<Vec<ReleasedRequest>, CatalogError> {
+        let now = self.context.now_ms();
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: i64", title_id, work_id AS "work!: Uuid", episodes, seasons, tmdb, tvdb, imdb
-               FROM requests_released WHERE connection_id = ?1 ORDER BY id"#,
-            connection
+            r#"SELECT id AS "id!: i64", title_id, work_id AS "work!: Uuid", episodes, seasons, tmdb, tvdb, imdb,
+                      coalesce(retry_at > ?2, 0) AS "waiting!: bool"
+               FROM requests_released WHERE connection_id = ?1
+               ORDER BY id"#,
+            connection,
+            now
         )
         .fetch_all(self.db.read())
         .await?;
@@ -835,15 +853,48 @@ impl Catalog {
                 tmdb: r.tmdb.and_then(|v| v.parse().ok()),
                 tvdb: r.tvdb.and_then(|v| v.parse().ok()),
                 imdb: r.imdb,
+                waiting: r.waiting,
             })
             .collect())
     }
 
-    /// The connections with requests to release through them.
+    /// The connections with requests to release through them now.
     pub async fn released_connections(&self) -> Result<Vec<Uuid>, CatalogError> {
-        Ok(sqlx::query_scalar!(r#"SELECT DISTINCT connection_id AS "c!: Uuid" FROM requests_released"#)
-            .fetch_all(self.db.read())
-            .await?)
+        let now = self.context.now_ms();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT connection_id AS "c!: Uuid" FROM requests_released
+               WHERE retry_at IS NULL OR retry_at <= ?1"#,
+            now
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// A request released whose service answered something that can't be
+    /// read: tried again [`RELEASE_RETRY_FIRST_MS`] later, twice as long
+    /// after each try (a day at most), until its [`RELEASE_TRIES_AT_MOST`]th,
+    /// when it's forgotten. Whether it's tried again.
+    pub async fn retry_released(&self, id: i64) -> Result<bool, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        // `tries` on the right is the count before this one.
+        let tries = sqlx::query_scalar!(
+            r#"UPDATE requests_released
+               SET tries = tries + 1, retry_at = ?2 + min(?3 << tries, ?4)
+               WHERE id = ?1 RETURNING tries AS "tries!: i64""#,
+            id,
+            now,
+            RELEASE_RETRY_FIRST_MS,
+            DAY_MS,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let again = tries.is_some_and(|tries| tries < RELEASE_TRIES_AT_MOST);
+        if tries.is_some() && !again {
+            sqlx::query!("DELETE FROM requests_released WHERE id = ?1", id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(again)
     }
 
     /// Forgets a request released ([`Self::released_requests`]).

@@ -93,6 +93,17 @@ pub(crate) async fn shown_kinds(
     Ok(kinds)
 }
 
+/// Whether TMDB is connected; taken as connected when that can't be read.
+pub(crate) async fn tmdb_connected(state: &AppState) -> bool {
+    match metadata::provider(&state.connections).await {
+        Ok(provider) => provider.is_some(),
+        Err(err) => {
+            tracing::warn!("whether TMDB is connected can't be read: {err}");
+            true
+        }
+    }
+}
+
 /// [`shown`], on a page that gives them beside what's here: what can't be
 /// read is logged, and the page shows what's here alone.
 pub(crate) async fn shown_beside(state: &AppState, viewer: &Viewer, access: &catalog::Access) -> bool {

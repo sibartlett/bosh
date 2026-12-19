@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE requests_released\n               SET tries = tries + 1, retry_at = ?2 + min(?3 << tries, ?4)\n               WHERE id = ?1 RETURNING tries AS \"tries!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "tries!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests_released",
+            "name": "tries"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2a5c34e1b3231a1edc1941d1ca38b3fd99bffcc6666e5457e5bdcf82f73c1d65"
+}

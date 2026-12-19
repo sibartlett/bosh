@@ -42896,8 +42896,8 @@
             "description": "Whether it may request: its Wanting limit lets it, and a library it\nsees takes requests."
           },
           "not_here": {
-            "type": "boolean",
-            "description": "Whether it's shown titles that aren't here, to request\n(automation.md#titles-that-arent-here)."
+            "$ref": "#/components/schemas/TitlesNotHere",
+            "description": "Whether it's shown titles that aren't here, to request\n(automation.md#titles-that-arent-here): Search everywhere, Requests'\nrows. Said once here, TMDB's connection with it, so each agrees."
           },
           "requests": {
             "type": "boolean",
@@ -43108,8 +43108,7 @@
         "required": [
           "kind",
           "title",
-          "titles",
-          "tmdb"
+          "titles"
         ],
         "properties": {
           "kind": {
@@ -43124,11 +43123,7 @@
             "items": {
               "$ref": "#/components/schemas/RequestsRowTitle"
             },
-            "description": "Its titles that aren't here, in the list's order: at most 100 (60\nof `like_requested`), and none when every one is here or requested."
-          },
-          "tmdb": {
-            "type": "boolean",
-            "description": "Whether TMDB is connected: without it an empty list says so."
+            "description": "Its titles that aren't here, in the list's order: at most 100 (60\nof `like_requested`); none when every one is here or requested, or\nwhile TMDB isn't connected."
           }
         }
       },
@@ -43197,8 +43192,7 @@
         "type": "object",
         "description": "Requests' rows.",
         "required": [
-          "rows",
-          "tmdb"
+          "rows"
         ],
         "properties": {
           "rows": {
@@ -43206,11 +43200,7 @@
             "items": {
               "$ref": "#/components/schemas/RequestsRowView"
             },
-            "description": "In order; none for a profile that may not request titles that\naren't here, and while there's nothing to show."
-          },
-          "tmdb": {
-            "type": "boolean",
-            "description": "Whether TMDB is connected, which titles that aren't here come from:\nwithout it a page with no rows says so, rather than that its lists\nare still to come."
+            "description": "In order; none for a profile that may not request titles that\naren't here, while TMDB isn't connected (`RequestOptions`'\n`not_here` says so), and while there's nothing to show."
           }
         }
       },
@@ -46997,6 +46987,15 @@
             "format": "int64"
           }
         }
+      },
+      "TitlesNotHere": {
+        "type": "string",
+        "description": "Whether a profile is shown titles that aren't here.",
+        "enum": [
+          "off",
+          "no_tmdb",
+          "on"
+        ]
       },
       "Track": {
         "type": "object",

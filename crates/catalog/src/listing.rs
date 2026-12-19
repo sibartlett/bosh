@@ -14,13 +14,15 @@ use crate::{Access, Catalog, CatalogError};
 
 /// Which episodes [`Catalog::episodes`] lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EpisodesOf {
+pub enum EpisodesOf<'a> {
     /// A show's, here or not.
     Show(Uuid),
     /// A season's, here or not.
     Season(Uuid),
     /// Those with a copy in a library, of every show.
     Library(Uuid),
+    /// These, here or not, of whichever shows: one query for many.
+    Ids(&'a [Uuid]),
 }
 
 /// An episode in its place in its show.
@@ -84,15 +86,16 @@ impl Catalog {
     pub async fn episodes(
         &self,
         access: &Access,
-        of: EpisodesOf,
+        of: EpisodesOf<'_>,
         newest_first: bool,
         limit: Option<u32>,
     ) -> Result<Vec<EpisodeRow>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let (show, season, library) = match of {
-            EpisodesOf::Show(id) => (Some(id), None, None),
-            EpisodesOf::Season(id) => (None, Some(id), None),
-            EpisodesOf::Library(id) => (None, None, Some(id)),
+        let (show, season, library, ids) = match of {
+            EpisodesOf::Show(id) => (Some(id), None, None, None),
+            EpisodesOf::Season(id) => (None, Some(id), None, None),
+            EpisodesOf::Library(id) => (None, None, Some(id), None),
+            EpisodesOf::Ids(ids) => (None, None, None, Some(crate::ids_json(ids))),
         };
         let today = self.context.now_ms() / 1000;
         let limit = limit.map_or(-1, i64::from);
@@ -119,6 +122,7 @@ impl Catalog {
                WHERE w.kind = 'episode'
                  AND (?3 IS NULL OR w.root_id = ?3)
                  AND (?4 IS NULL OR w.parent_id = ?4)
+                 AND (?9 IS NULL OR w.id IN (SELECT unhex(value) FROM json_each(?9)))
                  AND (?5 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id = ?5 AND v.copies > 0))
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
@@ -144,7 +148,8 @@ impl Catalog {
             library,
             newest_first,
             today,
-            limit
+            limit,
+            ids
         )
         .fetch_all(self.db.read())
         .await?

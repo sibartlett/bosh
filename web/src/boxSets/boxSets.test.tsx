@@ -405,3 +405,58 @@ test("a box set's change on the server refreshes its page", async () => {
   stream.send("box_set_changed", { box_set: "b1" });
   expect(await screen.findByRole("heading", { level: 1, name: "Hunger Games" })).toBeTruthy();
 });
+
+test("a box set's film that isn't here, once requested, keeps the focus on its state", async () => {
+  const withIds = {
+    ...hungerGames,
+    parts: hungerGames.parts.map((part) =>
+      part.missing ? { missing: { ...part.missing, tmdb: String(part.missing.year) } } : part,
+    ),
+  };
+  let requests: unknown[] = [];
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: withIds }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: {
+        may: true,
+        not_here: "on",
+        libraries: [{ library: "l1", name: "Movies", kind: "movies" }],
+        requests: false,
+      },
+    }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "POST /api/v1/requests": () => {
+      const made = {
+        id: "r1",
+        work: "w9",
+        kind: "movie",
+        title: "The Hunger Games: Catching Fire",
+        year: 2013,
+        library: "l1",
+        episodes: "all",
+        seasons: [],
+        profile: me.profile.id,
+        by: [me.profile.id],
+        names: [me.profile.name],
+        state: "requested",
+        made: "2026-12-19T10:00:00Z",
+        since: "2026-12-19T10:00:00Z",
+        tmdb: "2013",
+        wants: [],
+        watched: false,
+      };
+      requests = [made];
+      return { status: 201, body: made };
+    },
+  });
+  start("/box-sets/b1");
+  const request = await screen.findByRole("button", { name: "Request The Hunger Games: Catching Fire" });
+  document.getElementById("announce")?.replaceChildren();
+  await userEvent.click(request);
+  // Request gives way to its state, which takes the focus rather than the page.
+  await waitFor(() => expect(document.activeElement?.classList.contains("rq-line")).toBe(true));
+  expect(document.activeElement?.textContent).toMatch(/Requested/);
+  await new Promise((done) => setTimeout(done, 100));
+  expect(document.getElementById("announce")?.textContent ?? "", "said by the line it's on").toBe("");
+});

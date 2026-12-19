@@ -450,3 +450,124 @@ async fn a_request_gone_is_taken_back_from_the_title_it_was_sent_to() {
     setup.automation.read(setup.connection, false).await.unwrap();
     assert!(setup.fake.movies().is_empty(), "added by the request, with no file: taken out");
 }
+
+#[tokio::test]
+async fn a_request_released_whose_service_answers_unreadably_is_tried_less_often_then_let_go() {
+    let setup = movies().await;
+    setup.automation.request(&asker(ALEX), &ask(HEAT)).await.unwrap();
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("DELETE FROM accounts WHERE id = ?1").bind(SAM).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    setup.fake.set_garbled(true);
+    let _ = setup.automation.read(setup.connection, false).await;
+    let tries = async || -> Vec<(i64, Option<i64>)> {
+        sqlx::query_as("SELECT tries, retry_at FROM requests_released").fetch_all(setup.db.read()).await.unwrap()
+    };
+    let kept = tries().await;
+    assert_eq!(kept.len(), 1, "kept to try again");
+    assert_eq!(kept[0].0, 1);
+    assert!(kept[0].1.is_some_and(|at| at >= setup.now + catalog::RELEASE_RETRY_FIRST_MS), "later: {kept:?}");
+    assert!(setup.catalog.released_connections().await.unwrap().is_empty(), "not at the next read");
+
+    // Its last try: let go, though the service never answered.
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("UPDATE requests_released SET tries = ?1, retry_at = 0")
+        .bind(catalog::RELEASE_TRIES_AT_MOST - 1)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let _ = setup.automation.read(setup.connection, false).await;
+    assert!(tries().await.is_empty(), "let go");
+    setup.fake.set_garbled(false);
+    assert_eq!(setup.fake.movies().len(), 1, "never taken back");
+}
+
+#[tokio::test]
+async fn a_request_released_waiting_to_be_tried_again_still_asks_of_its_title() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    setup.automation.request(&asker(ALEX), &ask(HEAT)).await.unwrap();
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("DELETE FROM accounts WHERE id = ?1").bind(SAM).execute(&mut *tx).await.unwrap();
+    // The first of the two waits to be tried again.
+    sqlx::query(
+        "UPDATE requests_released SET tries = 1, retry_at = ?1 WHERE id = (SELECT min(id) FROM requests_released)",
+    )
+    .bind(setup.now + crate::DAY)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let released: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM requests_released").fetch_one(setup.db.read()).await.unwrap();
+    assert_eq!(released, 2);
+
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert_eq!(setup.fake.movies().len(), 1, "the one waiting still asks for it");
+}
+
+#[tokio::test]
+async fn a_request_merged_into_one_through_another_connection_is_released_through_its_own() {
+    let setup = movies().await;
+    // Sam's request goes to the first Radarr; then the library sends to a
+    // second, and Sam asks there for another work of the same film (which
+    // TMDB's id now names, until the catalog merges them).
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    let other = uuid::Uuid::from_u128(101);
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, other, "movie", None, other, None, None).await;
+    crate::in_library(&mut tx, FILMS, other, None, other, "movie").await;
+    sqlx::query("UPDATE work_ids SET work_id = ?1 WHERE work_id = ?2 AND provider = 'tmdb'")
+        .bind(other)
+        .bind(HEAT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let second = crate::second_radarr(&setup).await;
+    let target = ImportTarget { connection: second.1, root_folder: None };
+    setup.catalog.set_import_target(FILMS, Some(&target)).await.unwrap();
+    let kept = setup.automation.request(&asker(SAM), &ask(other)).await.unwrap();
+    assert_eq!((setup.fake.movies().len(), second.0.movies().len()), (1, 1));
+
+    // The catalog merges Heat into the other: its wants move, then it goes.
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("UPDATE wants SET work_id = ?1 WHERE work_id = ?2")
+        .bind(other)
+        .bind(HEAT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM works WHERE id = ?1").bind(HEAT).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let left: Vec<_> = setup.automation.requests(Some(SAM)).await.unwrap().into_iter().map(|r| r.id).collect();
+    assert_eq!(left, [kept.request], "one request, the second's");
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+         WHERE wr.request_id = ?1 AND w.rule_id = ?2",
+    )
+    .bind(kept.request)
+    .bind(setup.connection)
+    .fetch_one(setup.db.read())
+    .await
+    .unwrap();
+    assert_eq!(theirs, 0, "the first's wants went with the request folded away");
+
+    assert_eq!(setup.catalog.released_connections().await.unwrap(), [setup.connection]);
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert!(setup.fake.movies().is_empty(), "added by the request folded away, with no file: taken out");
+    assert_eq!(second.0.movies().len(), 1, "the second keeps it");
+    assert!(setup.catalog.released_connections().await.unwrap().is_empty());
+    let request = setup.automation.requests(Some(SAM)).await.unwrap().remove(0);
+    let failed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+         WHERE wr.request_id = ?1 AND w.state = 'failed'",
+    )
+    .bind(request.id)
+    .fetch_one(setup.db.read())
+    .await
+    .unwrap();
+    assert_eq!(failed, 0, "the request kept isn't failed by the first's read");
+}

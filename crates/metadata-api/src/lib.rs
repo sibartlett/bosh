@@ -217,7 +217,7 @@ pub struct TitleFound {
 /// (catalog.md#requests-rows): fetched once a day for the server, the same
 /// for everyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DiscoverList {
+pub enum TitleList {
     /// Movies and shows trending this week.
     Trending,
     /// Popular movies.
@@ -228,9 +228,9 @@ pub enum DiscoverList {
     UpcomingMovies,
 }
 
-/// A page of one of the provider's lists ([`DiscoverList`]).
+/// A page of one of the provider's lists ([`TitleList`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DiscoverPage {
+pub struct TitleListPage {
     /// Its movies and shows, in the provider's order.
     pub titles: Vec<TitleFound>,
     /// Whether the list goes on past this page.
@@ -440,15 +440,15 @@ pub trait MetadataProvider: Send + Sync {
     /// `language`; upcoming films as released in `region` (a country's two
     /// letters, or none for anywhere): one request. None from a provider
     /// that keeps no such list.
-    fn discover_list<'a>(
+    fn title_list<'a>(
         &'a self,
-        list: DiscoverList,
+        list: TitleList,
         page: u32,
         language: &'a str,
         region: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<DiscoverPage>> {
+    ) -> BoxFuture<'a, Result<TitleListPage>> {
         let _ = (list, page, language, region);
-        Box::pin(async { Ok(DiscoverPage::default()) })
+        Box::pin(async { Ok(TitleListPage::default()) })
     }
 
     /// The person with the provider's own `id`, with the movies and shows

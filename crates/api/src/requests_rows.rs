@@ -25,12 +25,9 @@ use crate::works::internal;
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RequestsRows {
     /// In order; none for a profile that may not request titles that
-    /// aren't here, and while there's nothing to show.
+    /// aren't here, while TMDB isn't connected (`RequestOptions`'
+    /// `not_here` says so), and while there's nothing to show.
     rows: Vec<RequestsRowView>,
-    /// Whether TMDB is connected, which titles that aren't here come from:
-    /// without it a page with no rows says so, rather than that its lists
-    /// are still to come.
-    tmdb: bool,
 }
 
 /// A row of titles that aren't here.
@@ -55,10 +52,9 @@ pub(crate) struct RequestsList {
     /// Its title, in the request's language, as the row's.
     title: String,
     /// Its titles that aren't here, in the list's order: at most 100 (60
-    /// of `like_requested`), and none when every one is here or requested.
+    /// of `like_requested`); none when every one is here or requested, or
+    /// while TMDB isn't connected.
     titles: Vec<RowTitle>,
-    /// Whether TMDB is connected: without it an empty list says so.
-    tmdb: bool,
 }
 
 /// The kinds of Requests' rows.
@@ -106,14 +102,14 @@ pub(crate) struct RowTitle {
 )]
 pub(crate) async fn rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     let (viewer, kinds) = take!(viewer_and_kinds(&state, &headers).await);
-    let tmdb = tmdb_connected(&state).await;
-    if kinds.is_empty() {
-        return Json(RequestsRows { rows: Vec::new(), tmdb }).into_response();
+    // Yesterday's lists aren't shown once TMDB is gone.
+    if kinds.is_empty() || !crate::not_here::tmdb_connected(&state).await {
+        return Json(RequestsRows { rows: Vec::new() }).into_response();
     }
     match state.catalog.requests_rows(viewer.profile, &kinds).await {
         Ok(rows) => {
             let rows = rows.into_iter().map(|row| view(language, row)).collect();
-            Json(RequestsRows { rows, tmdb }).into_response()
+            Json(RequestsRows { rows }).into_response()
         }
         Err(err) => internal(&err),
     }
@@ -149,15 +145,16 @@ pub(crate) async fn list(
         return ApiError::not_found().into_response();
     };
     let kind = RequestsRowKind::from(kind);
-    let tmdb = tmdb_connected(&state).await;
-    match state.catalog.requests_list(viewer.profile, &kinds, kind).await {
-        Ok(titles) => {
-            let (kind, title) = named(kind);
-            let titles = titles.into_iter().map(row_title).collect();
-            Json(RequestsList { kind, title: language.t(title), titles, tmdb }).into_response()
+    let titles = if crate::not_here::tmdb_connected(&state).await {
+        match state.catalog.requests_list(viewer.profile, &kinds, kind).await {
+            Ok(titles) => titles.into_iter().map(row_title).collect(),
+            Err(err) => return internal(&err),
         }
-        Err(err) => internal(&err),
-    }
+    } else {
+        Vec::new()
+    };
+    let (kind, title) = named(kind);
+    Json(RequestsList { kind, title: language.t(title), titles }).into_response()
 }
 
 /// The signed-in profile, and the kinds of titles that aren't here it's
@@ -166,17 +163,6 @@ async fn viewer_and_kinds(state: &AppState, headers: &HeaderMap) -> Result<(View
     let (viewer, access) = crate::profile_limits::viewer_and_access(state, headers).await?;
     let kinds = crate::not_here::shown_kinds(state, &viewer, &access).await?;
     Ok((viewer, kinds))
-}
-
-/// Whether TMDB is connected; taken as connected when that can't be read.
-async fn tmdb_connected(state: &AppState) -> bool {
-    match metadata::provider(&state.connections).await {
-        Ok(provider) => provider.is_some(),
-        Err(err) => {
-            tracing::warn!("whether TMDB is connected can't be read: {err}");
-            true
-        }
-    }
 }
 
 impl From<RowKind> for RequestsRowKind {

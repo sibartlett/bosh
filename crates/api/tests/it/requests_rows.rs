@@ -71,7 +71,8 @@ async fn requests_rows_hold_titles_that_arent_here_for_those_who_may_request() {
     let more: Vec<&Value> = page["rows"].as_array().unwrap().iter().map(|r| &r["more"]).collect();
     assert_eq!(more, [&json!(false); 3], "no list holds more than its row");
     assert_eq!(s.fake.requests(), asked, "visits don't ask TMDB");
-    assert_eq!(page["tmdb"], true);
+    let options = s.ok("owner", Method::GET, "/api/v1/requests/options", None).await;
+    assert_eq!(options["not_here"], "on");
 
     for who in ["guest", "sam"] {
         let page = s.ok(who, Method::GET, "/api/v1/requests/rows", None).await;
@@ -81,14 +82,22 @@ async fn requests_rows_hold_titles_that_arent_here_for_those_who_may_request() {
     for path in ["/3/trending/all/week", "/3/discover/movie", "/3/discover/tv", "/3/movie/upcoming"] {
         assert_eq!(paths.iter().filter(|p| *p == path).count(), 1, "{path} asked once");
     }
-    // With TMDB gone the page says so, rather than that its lists are to come.
+    // With TMDB gone its lists go too, and the options say why, rather
+    // than that the lists are to come.
     for info in s.connections.store().list().await.unwrap() {
         if info.integration == "tmdb" {
             s.connections.close(info.id).await;
             s.connections.store().delete(info.id).await.unwrap();
         }
     }
-    assert_eq!(s.ok("owner", Method::GET, "/api/v1/requests/rows", None).await["tmdb"], false);
+    let page = s.ok("owner", Method::GET, "/api/v1/requests/rows", None).await;
+    assert!(page["rows"].as_array().unwrap().is_empty(), "{page}");
+    let list = s.ok("owner", Method::GET, "/api/v1/requests/rows/trending", None).await;
+    assert!(list["titles"].as_array().unwrap().is_empty(), "{list}");
+    let options = s.ok("owner", Method::GET, "/api/v1/requests/options", None).await;
+    assert_eq!(options["not_here"], "no_tmdb");
+    let options = s.ok("sam", Method::GET, "/api/v1/requests/options", None).await;
+    assert_eq!(options["not_here"], "off", "not shown them anyway");
     for gone in ["/api/v1/discover", "/api/v1/discover/shown"] {
         assert_eq!(s.send("owner", Method::GET, gone, None).await.status(), axum::http::StatusCode::NOT_FOUND);
     }
@@ -113,10 +122,7 @@ async fn a_rows_see_all_is_its_whole_list_for_those_who_may_request() {
     s.add_radarr().await;
     let asked = s.fake.requests();
     let list = s.ok("owner", Method::GET, "/api/v1/requests/rows/trending", None).await;
-    assert_eq!(
-        (&list["kind"], &list["title"], &list["tmdb"]),
-        (&json!("trending"), &json!("Trending this week"), &json!(true))
-    );
+    assert_eq!((&list["kind"], &list["title"]), (&json!("trending"), &json!("Trending this week")));
     let titles = |list: &Value| -> Vec<String> {
         list["titles"].as_array().unwrap().iter().map(|t| t["tmdb"].as_str().unwrap().to_owned()).collect()
     };

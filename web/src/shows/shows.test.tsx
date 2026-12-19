@@ -978,7 +978,7 @@ test("a season whose box says what isn't here doesn't say it again in its line",
       status: 200,
       body: {
         may: true,
-        not_here: true,
+        not_here: "on",
         libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
         requests: false,
       },

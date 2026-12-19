@@ -7,8 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate } from "react-router";
 import { Failure, isAdmin, type Me } from "../api";
-import { GridSkeleton } from "../browse";
 import { longDate } from "../format";
+import { GridSkeleton } from "../browse";
 import { NothingHere } from "../nothingHere";
 import { EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import { listQuery, type RequestOptions, type RequestsRowTitle } from "./data";
@@ -28,10 +28,19 @@ export function outPart(title: RequestsRowTitle, said: (date: string) => string)
   return said(longDate(title.out, { year: !title.out.startsWith(`${title.year}-`) }));
 }
 
+/** The grid while it loads: each card's poster, title, year and Request, so nothing moves as it arrives. */
+const LIST_BONES = (
+  <>
+    <Skeleton className="rq-year-bone" />
+    <Skeleton className="rq-pill-bone" />
+  </>
+);
+
 export function RequestsList({ me, kind, options }: { me: Me; kind: string; options: RequestOptions | undefined }) {
   const { t } = useTranslation("requests");
-  // Asked for once what the profile may request says it's shown them.
-  const shown = !!options?.may && !!options.not_here && KNOWN_ROWS.has(kind);
+  // Asked for once what the profile may request says it's shown them
+  // (for the row's title alone, while TMDB isn't connected).
+  const shown = !!options?.may && options.not_here !== "off" && KNOWN_ROWS.has(kind);
   const list = useQuery({ ...listQuery(kind), enabled: shown });
   usePageTitle(list.data?.title ?? t("pageTitle"));
   if (!KNOWN_ROWS.has(kind)) return <Navigate to="/requests" replace />;
@@ -40,8 +49,8 @@ export function RequestsList({ me, kind, options }: { me: Me; kind: string; opti
   const titles = list.data?.titles ?? [];
   let body;
   if (!list.data) {
-    body = <GridSkeleton />;
-  } else if (titles.length === 0 && !list.data.tmdb) {
+    body = <GridSkeleton className="rq-list-bones" bones={LIST_BONES} />;
+  } else if (options?.not_here === "no_tmdb") {
     // Without TMDB there are no lists: an administrator is shown where to connect it.
     const admin = isAdmin(me);
     body = (

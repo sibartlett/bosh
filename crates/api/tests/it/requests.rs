@@ -269,7 +269,7 @@ async fn a_profile_is_told_where_its_requests_can_go() {
     let options = || async { json(s.send(Method::GET, "/api/v1/requests/options", None).await).await };
     assert_eq!(
         options().await,
-        json!({ "may": false, "not_here": false, "libraries": [], "requests": false }),
+        json!({ "may": false, "not_here": "off", "libraries": [], "requests": false }),
         "nowhere yet"
     );
 
@@ -282,12 +282,12 @@ async fn a_profile_is_told_where_its_requests_can_go() {
     // requests go, to let others.
     s.sign_in(OWNERS_OTHER);
     let other = options().await;
-    assert_eq!((&other["may"], &other["not_here"]), (&json!(false), &json!(false)));
+    assert_eq!((&other["may"], &other["not_here"]), (&json!(false), &json!("off")));
     assert_eq!(other["libraries"], ready["libraries"]);
 
     // A member, only once Wanting is on.
     s.sign_in(MEMBER);
-    assert_eq!(options().await, json!({ "may": false, "not_here": false, "libraries": [], "requests": false }));
+    assert_eq!(options().await, json!({ "may": false, "not_here": "off", "libraries": [], "requests": false }));
     s.sign_in(OWNER);
     let limits = format!("/api/v1/profiles/{}/limits", MEMBER.profile);
     s.send(Method::PUT, &limits, Some(json!({ "wanting": true }))).await;

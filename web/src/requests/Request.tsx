@@ -57,7 +57,7 @@ export function useCanRequest(subject: Subject): boolean {
   const places = usePlaces(subject);
   if (!options?.may || places.length === 0) return false;
   // A title that isn't here only for a profile shown them.
-  return "tmdb" in subject ? options.not_here : true;
+  return "tmdb" in subject ? options.not_here === "on" : true;
 }
 
 /**
@@ -75,6 +75,12 @@ export function RequestButton(props: {
   direct?: { seasons?: number[]; episodes?: "all" | "coming" };
   /** Asked for: the request made, to follow. */
   onRequested?: (made: RequestView) => void;
+  /**
+   * Whether, once asked for, the focus moves to what says its state (a
+   * card's poster): then it isn't announced as well, unless it says which
+   * library it went to, which that doesn't.
+   */
+  saysItself?: () => boolean;
   className?: string;
 }) {
   const { t } = useTranslation("requests");
@@ -94,11 +100,8 @@ export function RequestButton(props: {
       setOpen(false);
       const many = places.length > 1;
       const library = libraryName(places, made.library);
-      announce(
-        many && library
-          ? t("requestedFor", { title: subject.title, library })
-          : t("requestedSaid", { title: subject.title }),
-      );
+      if (many && library) announce(t("requestedFor", { title: subject.title, library }));
+      else if (!props.saysItself?.()) announce(t("requestedSaid", { title: subject.title }));
       after();
       props.onRequested?.(made);
     },
@@ -432,14 +435,17 @@ export function AgainButton({
 export function RequestLine({
   request,
   library,
+  focusable = false,
 }: {
   request: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library">;
   library?: string;
+  /** The line can take the focus it's given (Request's, once it gives way to it). */
+  focusable?: boolean;
 }) {
   const me = useMe();
   const words = stateWords(request, { admin: isAdmin(me), library });
   return (
-    <p className={`rq-line is-${words.tone}`}>
+    <p className={`rq-line is-${words.tone}`} tabIndex={focusable ? -1 : undefined}>
       <Icon name={words.icon} />
       <span>{request.state === "importing" ? words.short : words.head}</span>
     </p>

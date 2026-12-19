@@ -452,14 +452,18 @@ new row needs no client change beyond drawing its type:
   reference's card (and `out`, the release date, on Coming to cinemas),
   and (RQ12) `more`, whether its whole list holds more than the row;
   an empty list for a profile that may not request titles that aren't
-  here, and while there's nothing to show; and (RQ11) `tmdb`, whether
-  TMDB is connected, so an empty page can say it needs a key rather
-  than that its lists are to come.
+  here, while TMDB isn't connected (yesterday's lists aren't shown),
+  and while there's nothing to show. Whether TMDB is connected is said
+  once (RQ13), in `GET /api/v1/requests/options`' `not_here`: `off` for
+  a profile not shown titles that aren't here, `no_tmdb` for one that
+  would be but for TMDB's connection, `on` otherwise; Search everywhere
+  and Requests both go by it, so an empty page can say it needs a key
+  rather than that its lists are to come.
   `GET /api/v1/requests/rows/{kind}` (RQ12) answers a row's See all: the
-  same kind, title and `tmdb`, and its whole list's titles by the
+  same kind and title, and its whole list's titles by the
   row's rules, in the list's own order, at most 100 (60 of
   `like_requested`), unpaged, and empty rather than missing when every
-  one is here or requested; not found for a kind there isn't and for a
+  one is here or requested, or while TMDB isn't connected; not found for a kind there isn't and for a
   profile that may not request titles that aren't here. Requests' rows
   replace Discover's
   `GET /api/v1/discover` and `GET /api/v1/discover/shown` (built in
