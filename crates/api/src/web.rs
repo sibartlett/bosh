@@ -204,6 +204,17 @@ mod tests {
     }
 
     #[test]
+    fn crawlers_are_asked_to_stay_away() {
+        let robots = include_str!("../../../web/public/robots.txt");
+        assert!(robots.lines().any(|line| line.trim() == "User-agent: *"));
+        assert!(robots.lines().any(|line| line.trim() == "Disallow: /"));
+        assert!(is_file("robots.txt"));
+
+        let files = List(HashMap::from([("index.html", "<!doctype html>"), ("robots.txt", robots)]));
+        assert_eq!(get(&files, "/robots.txt").status(), StatusCode::OK);
+    }
+
+    #[test]
     fn the_page_is_served_at_every_address_of_the_client() {
         for path in ["/", "/sign-in", "/libraries/abc"] {
             let page = get(&built(), path);

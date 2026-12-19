@@ -241,6 +241,9 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   phone's home screen or a computer's dock. It opens with no server, on a
   page that says so ([The installed app](#the-installed-app)); browsing,
   search and streaming still need the server.
+- **Kept out of search engines**: `web/public/robots.txt` asks every
+  crawler to stay away (`Disallow: /`), so a server reachable from the
+  internet doesn't show up in search results.
 - **No files saved to the device**: the web client never offers a file
   to keep. Its downloads are converted copies kept inside the app, in the
   browser's private storage, reached only through Bosh
