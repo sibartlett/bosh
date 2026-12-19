@@ -373,13 +373,16 @@ test("an empty Requests page points to Search, or with no TMDB, an administrator
 });
 
 test("Requests' rows that couldn't be had say so, not that there's nothing", async () => {
+  // A show followed, off Your requests: All requests stays in reach.
+  const followed = asked("requested", { kind: "show", episodes: "coming" });
   signedIn({
-    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [followed] } }),
     "GET /api/v1/requests/rows": () => ({ status: 500, body: { code: "internal", message: "no" } }),
   });
   start("/requests");
   expect(await screen.findByRole("button", { name: /Try again/ }, { timeout: 5000 })).toBeTruthy();
-  expect(screen.queryByText("Nothing requested yet")).toBeNull();
+  expect(screen.queryByText("Nothing on its way")).toBeNull();
+  expect(screen.getByRole("link", { name: "All requests" }).getAttribute("href")).toBe("/requests/all");
 });
 
 test("Everyone's old address opens All requests", async () => {

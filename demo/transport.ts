@@ -227,7 +227,12 @@ export function createTransport(
     const token = newUuid();
     undo.set(token, new Map([...marks].map(([id, after]) => [id, { before: watchedNow(id), after }])));
     for (const [id, watched] of marks)
-      state.watch[id] = { position: 0, ...state.watch[id], watched, ...(watched ? { at: Date.now() } : {}) };
+      state.watch[id] = {
+        position: 0,
+        ...state.watch[id],
+        watched,
+        ...(watched && !restoring ? { at: Date.now() } : {}),
+      };
     save(state, profile);
     return { undo: token };
   };

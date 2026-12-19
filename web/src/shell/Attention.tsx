@@ -5,7 +5,7 @@
 // got, each opening its line on All requests' Everyone's; the rest the
 // design lists join it as they're built.
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
@@ -20,8 +20,13 @@ export function Attention({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = failed.data ?? [];
-  // Gone with nothing left to list, it comes back shut.
-  if (open && items.length === 0) setOpen(false);
+  // Gone with nothing left to list, it comes back shut; focus left in its menu goes to the page.
+  const emptied = open && items.length === 0;
+  useEffect(() => {
+    if (!emptied) return;
+    setOpen(false);
+    if (document.activeElement === document.body) document.getElementById("content")?.focus({ preventScroll: true });
+  }, [emptied]);
   if (!admin || items.length === 0) return null;
   return (
     <div className="relative">

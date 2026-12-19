@@ -51,7 +51,9 @@ export function RequestsPage({ me }: { me: Me }) {
   const options = asked.data;
   const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
-  if (asked.error && !options) return <Problem error={asked.error} retry={() => void asked.refetch()} />;
+  // Without what it may request, a page that waits on it says why: an administrator's All requests doesn't.
+  if (asked.error && !options && !(admin && first === "all"))
+    return <Problem error={asked.error} retry={() => void asked.refetch()} />;
   // A member's page stays while it has requests, though it may make no more.
   if (!admin && options && !requestsListed(options)) return <NothingHere />;
   if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
@@ -73,7 +75,9 @@ export function DiscoverGone() {
   const asked = useQuery(optionsQuery);
   const options = asked.data;
   const { rows, shown } = useShownRows(options);
-  const settled = asked.error || (options && (!rows.isEnabled || rows.data || rows.error));
+  // Requests says why, if what the profile may request can't be had.
+  if (asked.error && !options) return <Navigate to="/requests" replace />;
+  const settled = options && (!rows.isEnabled || rows.data || rows.error);
   if (!settled) return <Spinner />;
   return <Navigate to={shown.length > 0 ? "/requests" : "/"} replace />;
 }
@@ -128,19 +132,31 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
       </div>
     );
   }
+  const rowsStale = rows.isEnabled && rows.isRefetchError;
   const stale = (
     <Stale
       className="mb-4"
-      error={list.isRefetchError ? list.error : rows.error}
+      error={list.isRefetchError ? list.error : rowsStale ? rows.error : null}
       retry={() => {
         if (list.isRefetchError) void list.refetch();
-        if (rows.error) void rows.refetch();
+        if (rowsStale) void rows.refetch();
       }}
     />
   );
+  // The rows not had, where they'd be: not "nothing", but that they couldn't be asked for.
+  const rowsFailed = rows.isEnabled && rows.error && !rows.data && (
+    <Problem className="mb-4" error={rows.error} retry={() => void rows.refetch()} />
+  );
+  if (yours.length === 0 && shown.length === 0 && rowsFailed) {
+    return (
+      <div className="library rq-requests">
+        {head(anyToList)}
+        {stale}
+        {rowsFailed}
+      </div>
+    );
+  }
   if (yours.length === 0 && shown.length === 0) {
-    // The rows not had: not "nothing", but that they couldn't be asked for.
-    if (rows.error && !rows.data) return <Problem error={rows.error} retry={() => void rows.refetch()} />;
     const noTmdb = admin && options.not_here && !(rows.data?.tmdb ?? true);
     if (anyToList && !noTmdb) {
       // Requests followed, watched or another's, and nothing to request: only the way to them.
@@ -191,6 +207,7 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
           ))}
         </Shelf>
       )}
+      {rowsFailed}
       {shown.length > 0 && (
         <div className="rq-find" role="region" aria-label={t("toRequest")} {...toRequest}>
           {shown.map((row) => (
@@ -239,8 +256,12 @@ function TitlesRow({ row }: { row: RequestsRow }) {
           key={`${title.kind}:${title.tmdb}`}
           card={title}
           plain
-          // Under the year: "2026 · Out December 4".
-          part={title.out ? t("state.out", { date: longDate(title.out, { year: false }) }) : undefined}
+          // Under the year: "2026 · Out December 4"; in another year, the date's own.
+          part={
+            title.out
+              ? t("state.out", { date: longDate(title.out, { year: !title.out.startsWith(`${title.year}-`) }) })
+              : undefined
+          }
         />
       ))}
     </Shelf>
