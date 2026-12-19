@@ -44,21 +44,17 @@ export const topics: readonly Topic[] = [
         "Find titles, cast, crew, and box sets. Filter libraries by genre, availability, or watch status.",
       ],
       [
-        "Search everywhere",
+        "Beyond your libraries",
         "implemented",
-        "Look beyond your libraries for movies and shows you can request when your profile has access.",
+        "Profiles with permission can search for titles to request or browse trending movies, shows, and upcoming releases.",
       ],
       [
-        "Suggestions on Home",
+        "Personalized recommendations",
         "implemented",
-        "Find movies and shows like ones you’ve finished and see when the next episode of a show you follow airs.",
+        "Find movies and shows similar to a favorite or get suggestions based on what you’ve watched.",
       ],
       ["Continue Watching and Next up", "implemented", "Resume where you left off or go straight to the next episode."],
-      [
-        "More like this",
-        "implemented",
-        "Find similar movies and shows in your libraries and, when your profile allows it, titles you can request.",
-      ],
+      ["Upcoming episodes", "implemented", "See when the next episode of each show you follow will air."],
       ["My List and ratings", "implemented", "Keep a watchlist and give titles a personal rating."],
       [
         "Collections and smart collections",
@@ -75,7 +71,7 @@ export const topics: readonly Topic[] = [
       [
         "Direct play and remuxing",
         "implemented",
-        "Use the original media when the device supports it, or change its container when needed.",
+        "Play the original file when possible or switch containers without re-encoding the video.",
       ],
       ["Automatic and fixed quality", "implemented", "Let Bosh adjust streaming quality or choose a fixed setting."],
       ["Hardware transcoding", "implemented", "Use supported hardware to convert video when playback needs it."],
@@ -84,16 +80,24 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Choose audio and embedded or sidecar subtitle tracks. Adjust subtitle appearance and timing in the web player.",
       ],
-      ["Seek previews and chapters", "implemented", "See preview frames and jump to a chapter in the player."],
-      ["Skip intro and credits markers", "implemented", "Use detected or imported markers where they are available."],
-      ["Playback queue", "implemented", "Reorder Up next and continue through episodes or a playlist."],
+      [
+        "Seek previews and chapters",
+        "implemented",
+        "Preview scenes as you move through a video or jump straight to a chapter.",
+      ],
+      [
+        "Intros and credits",
+        "implemented",
+        "Use detected or imported markers to skip intros and start the next episode as the credits roll.",
+      ],
+      ["Playback queue", "implemented", "Choose what plays next and rearrange episodes or other titles as you watch."],
       [
         "Playback speed and picture-in-picture",
         "implemented",
         "Adjust playback speed or use a floating video window in a supported browser.",
       ],
       ["Watch together", "planned", "Synchronize playback across devices on the same account.", "later"],
-      ["Where to watch", "planned", "Find streaming options for a title on its details page.", "later"],
+      ["Where to watch", "planned", "Find out which streaming services carry a movie or show.", "later"],
       ["Online subtitle search", "planned", "Find subtitles through OpenSubtitles from the player.", "next"],
     ],
   },
@@ -104,30 +108,33 @@ export const topics: readonly Topic[] = [
       [
         "Movies, episodes, and seasons",
         "implemented",
-        "Keep converted copies inside the installable Bosh web app over a secure connection. Playback works offline once collected.",
+        "Watch offline in the installed Bosh web app. Downloads require HTTPS.",
       ],
       [
         "Send to another device",
         "implemented",
-        "Queue a title from one device and collect it on the destination when Bosh is open.",
+        "Queue a season from your laptop and open Bosh on your phone to download it there.",
       ],
-      ["Download quality and tracks", "implemented", "Choose a size, audio track, and subtitles before queuing."],
       [
-        "Download management",
+        "Download quality and tracks",
         "implemented",
-        "See progress and manage pending copies and downloaded titles across devices.",
+        "Choose the video size, audio track, and subtitles for each download.",
+      ],
+      [
+        "Download status and alerts",
+        "implemented",
+        "Track downloads across your devices and get notified when a download is ready or stalls.",
       ],
       [
         "Offline watch progress",
         "implemented",
-        "Send your offline playback progress back to the server when you reconnect.",
+        "Bosh syncs your watch progress when you reconnect so you can resume on another device.",
       ],
       [
-        "Download queue and storage",
+        "Server storage for downloads",
         "implemented",
-        "Monitor conversions in Activity and set a storage budget for converted downloads.",
+        "Track conversions and set a server storage limit for downloads.",
       ],
-      ["Download notifications", "implemented", "Use web push to hear when a download is ready or stalls."],
     ],
   },
   {
@@ -145,11 +152,15 @@ export const topics: readonly Topic[] = [
         "Browse current and upcoming shows using provider schedules, XMLTV, or Schedules Direct.",
       ],
       ["Channel groups and favorites", "implemented", "Browse groups and keep a personal list of favorite channels."],
-      ["Live pause and rewind", "implemented", "Pause or rewind within the live buffer and jump back to live."],
       [
-        "Single airings and series rules",
+        "Live pause and rewind",
         "implemented",
-        "Record one airing or schedule a series, with options for padding and retention.",
+        "Pause a live channel, replay a moment you missed, or catch up to the live broadcast.",
+      ],
+      [
+        "Single and series recordings",
+        "implemented",
+        "Record one airing or a whole series. Add extra time before or after a show and choose how long to keep recordings.",
       ],
       [
         "Recordings in your library",
@@ -159,7 +170,7 @@ export const topics: readonly Topic[] = [
       [
         "Recording calendar and alerts",
         "planned",
-        "See upcoming recordings in the calendar and get recording notifications.",
+        "Check your recording schedule and get alerts about recordings.",
         "next",
       ],
       ["Live TV across servers", "planned", "Share Live TV between your own paired Bosh servers.", "horizon"],
@@ -175,7 +186,7 @@ export const topics: readonly Topic[] = [
       [
         "Account linking",
         "implemented",
-        "Link a provider or Tailscale to your existing account and keep your profiles.",
+        "Keep your profiles when you connect an existing account to a sign-in provider or Tailscale.",
       ],
       [
         "Quick Connect and app passwords",
@@ -195,7 +206,7 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Switch profiles on one account to keep watch history and preferences separate.",
       ],
-      ["Profile PINs", "implemented", "Protect access to a profile when someone switches to it."],
+      ["Profile PINs", "implemented", "Require a PIN to switch to a protected profile."],
       ["Library access", "implemented", "Choose which libraries each profile can see and play."],
       [
         "Download permissions",
@@ -203,42 +214,34 @@ export const topics: readonly Topic[] = [
         "Choose which devices a profile can download to and whether it can send downloads from another device.",
       ],
       [
-        "Age limit by country rating",
+        "Age and rating limits",
         "implemented",
-        "Choose a familiar rating such as PG-13 in the US or 12A in the UK.",
+        "Set a maximum age or choose a local rating such as PG-13 in the US or 12A in the UK.",
       ],
-      ["Age limit by a fixed age", "implemented", "Set a maximum rated age, such as 12."],
-      [
-        "Age limit by birth month and year",
-        "implemented",
-        "Raise the limit on the first of each birthday month. It ends at age 21.",
-      ],
+      ["Birthday-based limits", "implemented", "Let viewing limits rise automatically as your child gets older."],
       [
         "Unrated titles and label rules",
         "implemented",
         "Decide whether unrated titles appear and allow or hide particular titles with labels.",
       ],
-      ["Check a title", "implemented", "See whether a profile can watch a particular title under its current limits."],
+      ["Viewing limit checks", "implemented", "Check whether a child’s profile can watch a specific movie or show."],
     ],
   },
   {
     id: "controls",
     title: "Navigation and controls",
     features: [
-      ["TV mode", "implemented", "Switch to larger text and a prominent focus ring from the profile menu."],
-      ["Keyboard navigation", "implemented", "Browse titles with the arrow keys and press Enter to open one."],
+      ["TV mode", "implemented", "Browse from the sofa with larger text and a clear highlight on the selected item."],
       [
-        "TV remote navigation",
+        "Keyboard, remote, and controller",
         "implemented",
-        "Browse titles, navigate the TV guide, and change settings with the arrows and OK.",
+        "Browse and control playback with a keyboard, TV remote, or game controller.",
       ],
       [
-        "Game controller navigation",
+        "Remote playback control",
         "implemented",
-        "Browse with the D-pad or left stick and control playback with a supported controller.",
+        "Use your phone as a remote for another device signed in to your account.",
       ],
-      ["Touch navigation", "implemented", "Swipe through shelves and new arrivals on a phone or tablet."],
-      ["Control another device", "implemented", "Control playback on another device signed into your account."],
     ],
   },
   {
@@ -290,16 +293,16 @@ export const topics: readonly Topic[] = [
         "Keep supported metadata edits, labels, and selected artwork.",
       ],
       [
-        "Dates added",
+        "Original library dates",
         "implemented",
-        "Bosh keeps the date you added a movie or episode to Plex if it’s earlier than the date in Bosh.",
+        "Keep the dates you added movies and episodes to Plex when they’re earlier than the dates in Bosh.",
       ],
       ["Intro and credits markers", "implemented", "Bring over Plex markers for copies that have none of their own."],
       ["DVR recording rules", "implemented", "Bring recording rules after setting up the tuners and guides in Bosh."],
       [
         "Preview and repeat an import",
         "implemented",
-        "Review what will move, back up Bosh first, and import again later.",
+        "Preview what will move and repeat the import later to catch up on changes.",
       ],
       ["Plex matches", "planned", "Keep the Plex match when Bosh identifies a movie or show differently.", "next"],
     ],
@@ -308,7 +311,7 @@ export const topics: readonly Topic[] = [
     id: "server",
     title: "Running Bosh",
     features: [
-      ["Docker and Synology packages", "implemented", "Build and run Bosh with its packaging for Docker or Synology."],
+      ["Docker and Synology packages", "implemented", "Build and run Bosh in Docker or on a Synology NAS."],
       [
         "Local folders and mounted shares",
         "implemented",
@@ -318,7 +321,7 @@ export const topics: readonly Topic[] = [
       [
         "Server activity and logs",
         "implemented",
-        "Administrators can open Activity from the sidebar to check sessions and tasks. Logs are in Settings.",
+        "See who’s watching, monitor background tasks, and use logs to troubleshoot problems.",
       ],
       [
         "Trusted reverse proxies",
@@ -331,12 +334,7 @@ export const topics: readonly Topic[] = [
         "Set up and check access away from home using Tailscale, Funnel, or a reverse proxy.",
         "next",
       ],
-      [
-        "Windows installer and Unraid template",
-        "planned",
-        "Provide dedicated installation options for Windows and Unraid.",
-        "later",
-      ],
+      ["Windows and Unraid", "planned", "Set up Bosh with a Windows installer or an Unraid template.", "later"],
       ["Pair your own servers", "planned", "Use another Bosh server you own as a library source.", "later"],
       [
         "Share with friends",
@@ -359,22 +357,17 @@ export const topics: readonly Topic[] = [
       [
         "Home Assistant",
         "implemented",
-        "Browse libraries and control playback through Home Assistant’s Jellyfin integration. Live-app checks are planned.",
+        "Browse libraries and control playback through Home Assistant’s Jellyfin integration.",
       ],
       [
         "Radarr and Sonarr",
         "implemented",
-        "Connect Radarr for movies and Sonarr for shows. Choose which libraries accept requests.",
-      ],
-      [
-        "Browse Requests",
-        "implemented",
-        "Browse trending titles and upcoming movies outside your libraries. Choose See all to open a longer list.",
+        "Connect Radarr for movies and Sonarr for shows. Choose which profiles can make requests and which libraries accept them.",
       ],
       [
         "Title requests",
         "implemented",
-        "Request a movie, a show, or a missing season and track its progress until it’s ready to watch.",
+        "Request a movie, a show, or a missing season and track it until it’s ready to watch.",
       ],
       [
         "Import requests from Seerr",
@@ -388,8 +381,8 @@ export const topics: readonly Topic[] = [
         "Connect tools for collection management and activity monitoring through a Plex-compatible API.",
         "next",
       ],
-      ["Follow shows and get alerts", "planned", "Follow a series and receive new-episode notifications.", "next"],
-      ["Episode calendar", "planned", "See when upcoming episodes air.", "next"],
+      ["New episode alerts", "planned", "Get notified when a new episode of a show you follow is available.", "next"],
+      ["Episode calendar", "planned", "See upcoming episodes across your shows in one calendar.", "next"],
       ["Movie release calendar", "planned", "See upcoming movie releases alongside episodes.", "later"],
       [
         "Request approvals and limits",
