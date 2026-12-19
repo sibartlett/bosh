@@ -30,6 +30,8 @@ use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
 use crate::search::EpisodeShow;
 
+/// How many arrivals Home's carousel shows.
+const FEATURED_AT_MOST: u32 = 6;
 /// How many works Continue Watching holds.
 pub(crate) const CONTINUE_AT_MOST: u32 = 20;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
@@ -176,9 +178,15 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         }),
         None => None,
     };
+    // The carousel's arrivals first: Because you watched leaves them out.
+    let arrivals = state.catalog.home_arrivals(&access, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
+        tracing::warn!("Home can't feature the latest arrivals: {err}");
+        Vec::new()
+    });
+    let carousel: HashSet<Uuid> = arrivals.iter().map(|a| a.work).collect();
     let (rows, featured) = tokio::join!(
-        rows(&state, language, viewer.profile, &access, shown, beyond),
-        home_features(&state, viewer.profile, &access)
+        rows(&state, language, viewer.profile, &access, shown, beyond, &carousel),
+        home_features(&state, viewer.profile, &access, arrivals)
     );
     let featured = featured.unwrap_or_else(|err| {
         tracing::warn!("Home can't feature the latest arrivals: {err}");
@@ -201,8 +209,12 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Acce
     Access::new(Some(shown.collect()), access.rules().to_vec())
 }
 
-async fn home_features(state: &AppState, profile: Uuid, access: &Access) -> Result<Vec<HomeFeature>, CatalogError> {
-    let arrivals = state.catalog.home_arrivals(access, catalog::CAROUSEL_AT_MOST).await?;
+async fn home_features(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    arrivals: Vec<catalog::HomeArrival>,
+) -> Result<Vec<HomeFeature>, CatalogError> {
     if arrivals.is_empty() {
         return Ok(Vec::new());
     }
@@ -230,12 +242,13 @@ async fn rows(
     access: &Access,
     libraries: Vec<catalog::Library>,
     beyond: bool,
+    carousel: &HashSet<Uuid>,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     // Each row reads on its own, so they're read together, then put in
     // Home's order.
     let (continuing, because, coming, listed, pinned) = tokio::try_join!(
         continue_watching(state, language, profile, access),
-        because_you_watched(state, language, profile, access),
+        because_you_watched(state, language, profile, access, carousel),
         coming_soon(state, language, profile, access),
         my_list(state, language, profile, access, beyond),
         pinned_rows(state, language, profile, access, &libraries),
@@ -298,8 +311,9 @@ async fn because_you_watched(
     language: Lang,
     profile: Uuid,
     access: &Access,
+    carousel: &HashSet<Uuid>,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let Some(because) = state.catalog.because_you_watched(access, profile).await? else { return Ok(None) };
+    let Some(because) = state.catalog.because_you_watched(access, profile, carousel).await? else { return Ok(None) };
     let items = crate::collections::in_order(state, profile, access, &because.works).await?;
     Ok((!items.is_empty()).then(|| HomeRow {
         kind: RowKind::BecauseYouWatched,

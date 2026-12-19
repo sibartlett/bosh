@@ -496,7 +496,7 @@ async fn recommendations(
     let library = parent_library(&q)?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let Some(because) = catalog.because_you_watched(access, caller.token.profile).await? else {
+    let Some(because) = catalog.because_you_watched(access, caller.token.profile, &HashSet::new()).await? else {
         return Ok(Json(Vec::new()));
     };
     let at_most = q.number("ItemLimit").and_then(|n| usize::try_from(n).ok()).unwrap_or(RECOMMENDED_AT_MOST);

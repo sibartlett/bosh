@@ -475,6 +475,13 @@ async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
         (&json!("Cold Harbor"), &json!("2026-11-20"), &json!(10))
     );
     assert_eq!(coming["show"]["title"], "Severance");
+    // Ronin arrives: it's on the carousel, so not on Because you watched,
+    // which has nothing else to show.
+    s.exec("UPDATE library_works SET added = 4102444800000 WHERE work_id = ?1", &[s.ronin]).await;
+    let home = s.json(SAM, "/api/v1/home").await;
+    assert_eq!(home["featured"][0]["work"]["title"], "Ronin", "{home}");
+    let kinds: Vec<&str> = home["rows"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert!(!kinds.contains(&"because_you_watched"), "{kinds:?}");
     // Neither is another profile's.
     let other = s.json(ALEX, "/api/v1/home").await;
     let kinds: Vec<&str> = other["rows"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();

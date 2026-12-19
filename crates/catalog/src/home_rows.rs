@@ -21,12 +21,9 @@ const COMING_DAYS: i64 = 90;
 /// episodes) looked at for Because you watched, until one the profile
 /// still sees.
 const FINISHED_LOOKED_AT: i64 = 10;
-/// How many arrivals Home's carousel shows, which Because you watched
-/// leaves out.
-pub const CAROUSEL_AT_MOST: u32 = 6;
 /// How many of More like this's ranked works Because you watched asks
-/// for: enough to fill the row once what's watched, the carousel's and
-/// what can't play are left out.
+/// for: enough to fill the row once what's watched, what the caller
+/// leaves out (the web's carousel) and what can't play are left out.
 const LIKE_LOOKED_AT: u32 = 60;
 
 /// Because you watched, for a profile.
@@ -38,8 +35,8 @@ pub struct BecauseYouWatched {
     pub title: String,
     /// What's here like it the profile sees and hasn't watched: TMDB's
     /// recommendations here, in TMDB's order, then the rest of what More
-    /// like this ranks, each once, at most 20; none
-    /// Home's carousel of arrivals shows, or that can't play now.
+    /// like this ranks, each once, at most 20; none the caller left out,
+    /// or that can't play now.
     pub works: Vec<Uuid>,
 }
 
@@ -60,12 +57,15 @@ impl Catalog {
     /// Because you watched for `profile`: of the 10 movies or shows it
     /// finished last in the last 60 days (a show once, by its latest
     /// episode), the most recent `access` still sees; and what's like it
-    /// ([`BecauseYouWatched::works`]). None with nothing finished lately,
+    /// ([`BecauseYouWatched::works`]), without `leaving_out`: the works
+    /// the web's Home already shows in its carousel of arrivals, which
+    /// clients without one leave empty. None with nothing finished lately,
     /// or nothing like it to show.
     pub async fn because_you_watched(
         &self,
         access: &Access,
         profile: Uuid,
+        leaving_out: &HashSet<Uuid>,
     ) -> Result<Option<BecauseYouWatched>, CatalogError> {
         let since = self.context.now_ms() - LATELY_MS;
         // Each title once (a show by its latest episode), so one show's
@@ -109,16 +109,12 @@ impl Catalog {
         works.extend(like.into_iter().map(|w| w.id));
         let mut once = HashSet::from([work]);
         works.retain(|w| once.insert(*w));
-        let (summaries, watched, arrivals) = tokio::try_join!(
-            self.work_summaries(access, &works),
-            self.seen_by(access, profile, &works),
-            self.home_arrivals(access, CAROUSEL_AT_MOST)
-        )?;
-        let carousel: HashSet<Uuid> = arrivals.into_iter().map(|a| a.work).collect();
+        let (summaries, watched) =
+            tokio::try_join!(self.work_summaries(access, &works), self.seen_by(access, profile, &works))?;
         // Seen, here and playing now (a copy it may play), not watched,
-        // and not on the carousel above.
+        // and not left out (the web Home's carousel, above it).
         works.retain(|w| {
-            summaries.get(w).is_some_and(|s| s.reachable > 0) && !watched.contains(w) && !carousel.contains(w)
+            summaries.get(w).is_some_and(|s| s.reachable > 0) && !watched.contains(w) && !leaving_out.contains(w)
         });
         works.truncate(HOME_ROW_AT_MOST);
         if works.is_empty() {
