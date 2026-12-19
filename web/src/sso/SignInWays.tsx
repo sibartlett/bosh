@@ -7,9 +7,9 @@
 import { useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "../i18n";
-import { cx, Icon, Spinner, type NoticeTone } from "../ui";
+import { Icon, Spinner, type NoticeTone } from "../ui";
 import { rememberSignIn, signInAddress, useShownAgain, type Way } from "./data";
-import { wayClass } from "./parts";
+import { primaryWayClass, wayClass } from "./parts";
 
 /** Sign in with the provider: a link, with its spinner once it's followed. */
 export function ProviderLink({ way, ref, primary }: { way: Way; ref?: Ref<HTMLAnchorElement>; primary?: boolean }) {
@@ -19,10 +19,7 @@ export function ProviderLink({ way, ref, primary }: { way: Way; ref?: Ref<HTMLAn
   return (
     <a
       href={signInAddress(way.provider)}
-      // The only way in (password sign-in off): the primary button.
-      className={
-        primary ? cx(wayClass, "border-transparent bg-primary text-on-night hover:bg-primary-hover") : wayClass
-      }
+      className={primary ? primaryWayClass : wayClass}
       ref={ref}
       aria-disabled={opening || undefined}
       onClick={(event) => {

@@ -21,8 +21,11 @@ export function OrRule({ className }: { className?: string }) {
 }
 
 /** A way in's look: secondary, full width at every size. */
-export const wayClass =
-  "inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink no-underline transition-colors duration-150 hover:bg-well aria-disabled:cursor-default aria-disabled:opacity-60";
+const wayShape =
+  "inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border px-6 text-base font-semibold no-underline transition-colors duration-150 aria-disabled:cursor-default aria-disabled:opacity-60";
+export const wayClass = `${wayShape} border-line-control bg-raised text-ink hover:bg-well`;
+/** The only way in (password sign-in off): the primary button. */
+export const primaryWayClass = `${wayShape} border-transparent bg-primary text-on-night hover:bg-primary-hover`;
 
 /** The provider's button as the sign-in page draws it, small: a picture of it, not a button. */
 export function ButtonPicture({ name, dashed }: { name: string; dashed?: boolean }) {

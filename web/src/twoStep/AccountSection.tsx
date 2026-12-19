@@ -120,7 +120,7 @@ function On({ info, onDo }: { info: TwoStep; onDo: (doing: Doing) => void }) {
           {t("twoStep.newCodes")}
         </Button>
         {!info.required && (
-          <Button kind="quiet" className="text-danger" onClick={() => onDo("off")}>
+          <Button kind="quiet" className="text-danger! hover:underline" onClick={() => onDo("off")}>
             {t("twoStep.turnOff")}
           </Button>
         )}
