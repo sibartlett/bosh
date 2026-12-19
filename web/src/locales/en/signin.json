@@ -67,6 +67,7 @@
     "ssoLedeNoName": "{{provider}} signed you in. Choose your sign-in name to finish.",
     "ssoNameHint": "You sign in with {{provider}}. This name is for apps, with an app password.",
     "usePassword": "Use a password instead",
+    "backToInvitation": "Back to the invitation",
     "startAgain": "Back to the invitation",
     "takenTitle": "That {{name}} account is already here",
     "takenLede": "It's linked to another account here, and the invitation still works.",

@@ -281,7 +281,7 @@ test("back with the invitation accepted, the person chooses a sign-in name and i
   expect(sentTo(sent, "POST /api/v1/auth/sso/join")[0]?.body).toMatchObject({ name: "priya" });
 });
 
-test("with password sign-in off, choosing the sign-in name stays on sign-in's card, with no password to go back to", async () => {
+test("with password sign-in off, choosing the sign-in name stays on sign-in's card, going back to the invitation", async () => {
   server(
     {
       "GET /api/v1/auth/sign-in-options": () => ({
@@ -300,6 +300,7 @@ test("with password sign-in off, choosing the sign-in name stays on sign-in's ca
   expect(await screen.findByText(/Authentik signed you in as/)).toBeTruthy();
   expect(document.querySelector(".door-art")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Use a password instead" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Back to the invitation" })).toBeTruthy();
 });
 
 test("a provider account already linked here keeps the invitation, offering another or a password", async () => {

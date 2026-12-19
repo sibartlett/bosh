@@ -54,9 +54,8 @@ function Arrived({ code }: { code: string }) {
   // Back to the invitation as it was: the same address, so it's this page's to show.
   const back = () => setAnswer(null);
   // With password sign-in off, the provider's way in stays on sign-in's card: known before either is drawn.
-  const options = useQuery(signInOptionsQuery);
-  const passwordOff = options.data?.password === false;
-  if ((answer === "join" || answer === "taken") && !options.isFetched) return <Loading />;
+  const { known, passwordOff } = useJoining();
+  if ((answer === "join" || answer === "taken") && !known) return <Loading />;
   if (answer === "join")
     return <ChooseName passwordOff={passwordOff} onTaken={() => setAnswer("taken")} onBack={back} />;
   if (answer === "taken") return <AlreadyHere code={code} passwordOff={passwordOff} onBack={back} />;
@@ -176,6 +175,22 @@ function Unusable({ error }: { error: Failure }) {
   );
 }
 
+/**
+ * How people join: whether that's known yet (each read answered once; a
+ * later read again keeps what's shown), the provider, and whether password
+ * sign-in is off, when they join through the provider alone, on sign-in's card.
+ */
+function useJoining() {
+  const options = useQuery(signInOptionsQuery);
+  const ways = useQuery(waysQuery);
+  const oidc = oidcWay(ways.data);
+  return {
+    known: options.isFetched && ways.isFetched,
+    oidc,
+    passwordOff: options.data?.password === false && oidc !== undefined,
+  };
+}
+
 /** Waiting for what the invitation shows. */
 function Loading() {
   return (
@@ -206,8 +221,7 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  const options = useQuery(signInOptionsQuery);
-  const ways = useQuery(waysQuery);
+  const joining = useJoining();
   if (unusable(preview.error)) return <Unusable error={preview.error} />;
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
   if (preview.error) {
@@ -230,13 +244,11 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
       </Door>
     );
   }
-  // How people join (password sign-in off: through the provider alone, on sign-in's card) is known first:
-  // answered once, as reading it again (on an error) mustn't take the invitation away.
-  if (!preview.data || !options.isFetched || !ways.isFetched) return <Loading />;
-  const oidc = oidcWay(ways.data);
-  // With password sign-in off, people join through the provider alone.
-  const passwordOff = options.data?.password === false && oidc !== undefined;
-  return <Accept code={code} preview={preview.data} answer={answer} oidc={oidc} passwordOff={passwordOff} />;
+  // How people join is known first, so the page is drawn once in its look.
+  if (!preview.data || !joining.known) return <Loading />;
+  return (
+    <Accept code={code} preview={preview.data} answer={answer} oidc={joining.oidc} passwordOff={joining.passwordOff} />
+  );
 }
 
 type Preview = components["schemas"]["InvitationPreviewView"];
@@ -518,7 +530,7 @@ function ChooseName({
   onTaken,
   onBack,
 }: {
-  /** Password sign-in is off: on sign-in's card, and no password to go back to. */
+  /** Password sign-in is off: on sign-in's card, and back to the invitation rather than a password. */
   passwordOff: boolean;
   onTaken: () => void;
   onBack: () => void;
@@ -627,9 +639,9 @@ function ChooseName({
             </form>
           </>
         )}
-        {(lost || !passwordOff) && (
-          <BackTo onClick={onBack}>{lost ? t("invite.startAgain") : t("invite.usePassword")}</BackTo>
-        )}
+        <BackTo onClick={onBack}>
+          {lost ? t("invite.startAgain") : passwordOff ? t("invite.backToInvitation") : t("invite.usePassword")}
+        </BackTo>
       </Panel>
     </Door>
   );
@@ -640,9 +652,6 @@ function AlreadyHere({ code, passwordOff, onBack }: { code: string; passwordOff:
   const { t } = useTranslation("signin");
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
-  const options = useQuery(signInOptionsQuery);
-  // Held until it's known that passwords sign in.
-  const passwordOn = options.data !== undefined ? options.data.password : options.isError;
   const again = useMutation({
     mutationFn: (provider: string) =>
       goThrough(provider, "invitation", { invitation: code, returnTo: `/invite/${code}`, again: true }),
@@ -670,7 +679,7 @@ function AlreadyHere({ code, passwordOff, onBack }: { code: string; passwordOff:
               {t("invite.useAnother", { name })}
             </Button>
           )}
-          {passwordOn && (
+          {!passwordOff && (
             <button type="button" className={wayClass} onClick={onBack}>
               {t("invite.choosePassword")}
             </button>
