@@ -18,7 +18,7 @@ import { Badge, Button, cx, Dialog, DialogCancel, Field, Notice, Problem, Skelet
 import { CodeField } from "./CodeField";
 import {
   codeProblem,
-  lockedFor,
+  useLockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
@@ -120,7 +120,7 @@ function On({ info, onDo }: { info: TwoStep; onDo: (doing: Doing) => void }) {
           {t("twoStep.newCodes")}
         </Button>
         {!info.required && (
-          <Button kind="quiet" className="text-danger! hover:underline" onClick={() => onDo("off")}>
+          <Button kind="quiet-danger" onClick={() => onDo("off")}>
             {t("twoStep.turnOff")}
           </Button>
         )}
@@ -152,7 +152,7 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
   // Turning it on starts with the app; anything else with proving it's them.
   const [app, setApp] = useState<NewApp | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [proving, setProving] = useState(doing !== "on");
+  const proving = doing !== "on" && app === null;
   const changed = () => {
     void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
     void client.invalidateQueries({ queryKey: meQuery.queryKey });
@@ -187,10 +187,7 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
         }}
         onStartAgain={() => {
           if (doing === "on") void client.resetQueries({ queryKey: newAppQuery.queryKey });
-          else {
-            setApp(null);
-            setProving(true);
-          }
+          else setApp(null);
         }}
       />
     </>
@@ -218,10 +215,8 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
           stopped={info.stopped}
           cancel={cancel}
           onProved={(answer) => {
-            if (doing === "move") {
-              setApp(answer as NewApp);
-              setProving(false);
-            } else if (doing === "codes") {
+            if (doing === "move") setApp(answer as NewApp);
+            else if (doing === "codes") {
               changed();
               setCodes((answer as { recovery_codes: string[] }).recovery_codes);
             } else {
@@ -301,7 +296,7 @@ function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onPro
       requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
   });
-  const wait = lockedFor(prove.error);
+  const wait = useLockedFor(prove.error, prove.reset);
   const other = prove.error && wait === null && !problems.password && !problems.code ? prove.error : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();

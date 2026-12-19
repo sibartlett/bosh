@@ -374,8 +374,8 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
       </span>
       {props.manage && !props.own && !account.disabled && (
         <Button
-          kind="quiet"
-          className="min-h-9 px-3 text-sm text-danger! hover:underline"
+          kind="quiet-danger"
+          className="min-h-9 px-3"
           aria-label={t("signing.turnOffLabel", { name })}
           onClick={() => setAsking(true)}
         >

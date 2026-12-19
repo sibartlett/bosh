@@ -22,7 +22,7 @@ import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 import { meQuery } from "../signin/session";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, lockedFor, lockedWords, sendable } from "../twoStep/data";
+import { codeProblem, lockedWords, sendable, useLockedFor } from "../twoStep/data";
 
 export function ProfilePage({
   me,
@@ -319,7 +319,7 @@ function HandOver({ profile }: { profile: Profile }) {
   const failure = hand.error instanceof Failure ? hand.error : null;
   const wrongCode = codeProblem(failure);
   const wrong = failure?.status === 422 && !wrongCode ? failure.message : undefined;
-  const wait = lockedFor(failure);
+  const wait = useLockedFor(failure, hand.reset);
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-line p-4">
       <p className="text-base text-ink-soft">

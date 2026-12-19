@@ -18,7 +18,7 @@ import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
   codeProblem,
-  lockedFor,
+  useLockedFor,
   lockedWords,
   sixDigits,
   sendable,
@@ -27,6 +27,7 @@ import {
   type NewApp,
 } from "./data";
 import { RecoveryCodes } from "./RecoveryCodes";
+import { NotNow } from "./SecondStep";
 
 /** A new secret for the app, asked for once as the screen (or dialog) opens, while two-step is off. */
 export const newAppQuery = {
@@ -123,7 +124,7 @@ export function AppForm(props: {
     },
   });
   const failure = finish.error instanceof Failure ? finish.error : null;
-  const wait = lockedFor(failure);
+  const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";
   const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
   const other = finish.error && !said && !problems.code && !problems.password ? finish.error : null;
@@ -228,8 +229,10 @@ export function TwoStepSetUpPage({ me }: { me: Me }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const kept = async () => {
-    const picks = await client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []);
-    await client.invalidateQueries({ queryKey: meQuery.queryKey });
+    const [picks] = await Promise.all([
+      client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []),
+      client.invalidateQueries({ queryKey: meQuery.queryKey }),
+    ]);
     navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
   };
   return (
@@ -281,18 +284,5 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
       </div>
       <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.offerAside")}</p>
     </>
-  );
-}
-
-export function NotNow({ onClick }: { onClick: () => void }) {
-  const { t } = useTranslation("signin");
-  return (
-    <button
-      type="button"
-      className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-      onClick={onClick}
-    >
-      {t("twoStep.notNow")}
-    </button>
   );
 }

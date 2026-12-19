@@ -13,15 +13,12 @@ import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { Lede, Title } from "../signin/Door";
 import { useSignIn } from "../signin/session";
-import { Button, Icon, Notice, useUntil } from "../ui";
+import { Button, buttonClass, Icon, Notice, useUntil } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, type Asked } from "./data";
 
 /** What a second step taken leaves to say: recovery codes left after one, the app stopped, where to go on. */
 export type Taken = { left?: number; stopped: boolean; returnTo?: string | null };
-
-/** A `SecondStepView`, without what isn't who's signed in. */
-type View = Me & { recovery_codes_left?: number | null; stopped: boolean; return_to?: string | null };
 
 export function SecondStep(props: {
   asked: Asked;
@@ -42,7 +39,7 @@ export function SecondStep(props: {
   const taken = useRef<Taken>({ stopped: false });
   const take = useSignIn(
     async (sent: string) => {
-      const view = (await call(api.POST("/api/v1/auth/two-step", { body: { code: sent } }))) as View;
+      const view = await call(api.POST("/api/v1/auth/two-step", { body: { code: sent } }));
       const { recovery_codes_left, stopped: gone, return_to, ...me } = view;
       taken.current = { left: recovery_codes_left ?? undefined, stopped: gone, returnTo: return_to };
       return me;
@@ -141,7 +138,7 @@ export function SecondStep(props: {
 }
 
 /** Back to the password, under a panel of the second step. */
-export function BackToSignIn({ onClick }: { onClick: () => void }) {
+function BackToSignIn({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation("signin");
   return (
     <button
@@ -171,19 +168,10 @@ export function RecoveryUsed(props: { left: number; stopped: boolean; onContinue
         <Title>{t("twoStep.mayKnowTitle")}</Title>
         <Lede>{t("twoStep.mayKnowLede")}</Lede>
         <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-          <Link
-            to="/account/sign-in"
-            className="inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-6 text-base font-semibold text-on-night no-underline hover:bg-primary-hover max-wide:w-full"
-          >
+          <Link to="/account/sign-in" className={buttonClass("primary", "min-h-12 px-6 text-base max-wide:w-full")}>
             {t("twoStep.changePassword")}
           </Link>
-          <button
-            type="button"
-            className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-            onClick={props.onContinue}
-          >
-            {t("twoStep.notNow")}
-          </button>
+          <NotNow onClick={props.onContinue} />
         </div>
         <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.mayKnowAside", { count: props.left })}</p>
       </>
@@ -198,5 +186,19 @@ export function RecoveryUsed(props: { left: number; stopped: boolean; onContinue
         </Button>
       </div>
     </>
+  );
+}
+
+/** Going on without doing what's offered. */
+export function NotNow({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation("signin");
+  return (
+    <button
+      type="button"
+      className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
+      onClick={onClick}
+    >
+      {t("twoStep.notNow")}
+    </button>
   );
 }

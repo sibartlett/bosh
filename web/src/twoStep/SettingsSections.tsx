@@ -5,13 +5,13 @@
 // and, after the provider's sections, while one is set up, Password
 // sign-in, the owner's to turn off once everyone else has another way in.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, type Me } from "../api";
 import { andList } from "../format";
+import { locale } from "../i18n";
 import { asError, callWithReason, Section, useSaving } from "../settings/common";
-import { meQuery } from "../signin/session";
 import { providerQuery } from "../sso/data";
 import { AskFirst, Badge, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, isOwner, ownerName } from "../users/data";
@@ -29,7 +29,6 @@ function useChange(said: (answer: SignInSettings) => string) {
       client.setQueryData(signInSettingsQuery.queryKey, answer);
       void client.invalidateQueries({ queryKey: accountsQuery.queryKey });
       void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
-      void client.invalidateQueries({ queryKey: meQuery.queryKey });
       return said(answer);
     },
   });
@@ -194,17 +193,18 @@ export function PasswordSettings({ me }: { me: Me }) {
 
 /** "Jo, Sam and Ana", each a link to the account's page; what Trans gives it as children is ignored. */
 function NameLinks({ accounts }: { accounts: { id: string; name: string }[]; children?: ReactNode }) {
-  const { t } = useTranslation("users");
+  const parts = new Intl.ListFormat([locale()], { type: "conjunction" }).formatToParts(accounts.map((a) => a.id));
   return (
     <>
-      {accounts.map((a, n) => (
-        <span key={a.id}>
-          {n > 0 && (n === accounts.length - 1 ? t("safety.and") : ", ")}
-          <Link to={`/settings/users/a/${a.id}`} className={linkClass}>
-            {a.name}
+      {parts.map((part, n) =>
+        part.type === "element" ? (
+          <Link key={part.value} to={`/settings/users/a/${part.value}`} className={linkClass}>
+            {accounts.find((a) => a.id === part.value)?.name}
           </Link>
-        </span>
-      ))}
+        ) : (
+          <Fragment key={n}>{part.value}</Fragment>
+        ),
+      )}
     </>
   );
 }

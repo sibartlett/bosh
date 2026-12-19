@@ -7,13 +7,15 @@ import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./Spinner";
 
-export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "danger" | "danger-fill";
+export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "quiet-danger" | "danger" | "danger-fill";
 
 const kinds: Record<ButtonKind, string> = {
   primary: "rounded-full bg-primary px-5 text-on-night hover:bg-primary-hover",
   art: "rounded-full bg-spring-soft px-5 text-on-spring hover:bg-spring",
   secondary: "rounded-md border border-line-control px-4 text-ink hover:bg-well",
   quiet: "rounded-md px-2 text-ink-soft hover:text-ink",
+  // Undoing something, beside the buttons that keep it: red, without a box.
+  "quiet-danger": "rounded-md px-2 text-danger hover:underline",
   danger: "rounded-md border border-danger px-4 text-danger hover:bg-danger-soft",
   // The one final confirmation inside a dialog that replaces or removes for good.
   "danger-fill":

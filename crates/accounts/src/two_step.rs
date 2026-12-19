@@ -244,7 +244,6 @@ struct Waiting {
 }
 
 /// What a sign-in waiting for its second step keeps for when it's taken.
-#[derive(Default)]
 pub(crate) struct Then {
     /// Where a provider's sign-in was going.
     pub return_to: Option<String>,

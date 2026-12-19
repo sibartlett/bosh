@@ -20,8 +20,8 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { askedOf, returnPath, signInOptionsQuery, type Asked } from "../twoStep/data";
-import { RecoveryUsed, SecondStep, type Taken } from "../twoStep/SecondStep";
-import { NotNow, Offer, SetUpApp } from "../twoStep/SetUp";
+import { NotNow, RecoveryUsed, SecondStep, type Taken } from "../twoStep/SecondStep";
+import { Offer, SetUpApp } from "../twoStep/SetUp";
 import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone, useUntil, WindowTitle } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
@@ -200,7 +200,9 @@ export function SignInPage() {
       else setLost(error instanceof Error ? error : new Error(String(error)));
     });
   }, [arrival]);
-  const failure = signIn.error instanceof Failure && !askedOf(signIn.error) ? signIn.error : null;
+  // A password that asks for a second step isn't a failure.
+  const refused = askedOf(signIn.error) ? null : signIn.error;
+  const failure = refused instanceof Failure ? refused : null;
   const wrong = failure?.status === 401;
 
   useEffect(() => {
@@ -275,7 +277,7 @@ export function SignInPage() {
           ? "not_kept"
           : null
       : null;
-  const problem = (askedOf(signIn.error) ? null : signIn.error) ?? (tried ? null : lost);
+  const problem = refused ?? (tried ? null : lost);
   const said: Said | null = failure
     ? saidFor(failure)
     : problem

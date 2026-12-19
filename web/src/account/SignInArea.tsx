@@ -19,7 +19,7 @@ import { AccountHead, useHeldOpen } from "./parts";
 import { TailscalePart } from "./TailscalePart";
 import { TwoStepSection } from "../twoStep/AccountSection";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, lockedFor, lockedWords, ownTwoStepQuery, sendable, signInOptionsQuery } from "../twoStep/data";
+import { codeProblem, lockedWords, ownTwoStepQuery, sendable, signInOptionsQuery, useLockedFor } from "../twoStep/data";
 
 /** Codes that come back from linking, whoever's trip it was. */
 const LINKING = ["linked", "taken", "already_linked"];
@@ -254,7 +254,7 @@ function PasswordPart({ me }: { me: Me }) {
     }
     change.mutate({ current, new: next, sign_out_elsewhere: out, ...(second ? { code: sendable(code) } : {}) });
   };
-  const wait = lockedFor(change.error);
+  const wait = useLockedFor(change.error, change.reset);
   const other =
     change.error && wait === null && !(change.error instanceof Failure && change.error.status === 422)
       ? change.error

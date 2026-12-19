@@ -596,7 +596,6 @@
     "providerFirst": "Turn on Sign in with {{provider}} first.",
     "passwordOnly_one": "<names></names> signs in only with a password, so it stays on until they link {{provider}}.",
     "passwordOnly_other": "<names></names> sign in only with a password, so it stays on until each links {{provider}}.",
-    "and": " and ",
     "whenOffYours": "When it's off, people sign in with {{provider}} or Tailscale, and Jellyfin apps with Quick Connect or an app password. Your password, the owner's, still works on the home network.",
     "whenOff": "When it's off, people sign in with {{provider}} or Tailscale, and Jellyfin apps with Quick Connect or an app password. {{owner}}'s password, the owner's, still works on the home network.",
     "ownerChanges": "Only {{owner}}, the owner, changes it.",

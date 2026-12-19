@@ -1,22 +1,30 @@
 // Setting up an authenticator app (DESIGN.md#signing-in-safely): the QR
 // code beside the key, with Copy, and on a touch screen, where the QR code
 // can't be scanned, "Open in your authenticator app" (an `otpauth:` link).
-// The QR code is drawn here, from the `otpauth://` address the server gives.
-import { useId, useMemo, useState } from "react";
+// The QR code is drawn here, from the `otpauth://` address the server gives,
+// with its encoder loaded only when one is drawn.
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { encode } from "uqr";
 import { Button } from "../ui";
 import { groupedKey, type NewApp } from "./data";
 
 /** The `otpauth://` address as a QR code: dark modules on white, with its quiet zone, whatever the theme. */
-export function QrCode({ text, label }: { text: string; label: string }) {
-  const path = useMemo(() => {
-    const qr = encode(text, { ecc: "M", border: 0 });
-    const parts: string[] = [];
-    // eslint-disable-next-line bosh/no-literal-words -- an SVG path: a square for each dark module
-    qr.data.forEach((row, y) => row.forEach((dark, x) => dark && parts.push(`M${x} ${y}h1v1h-1z`)));
-    return { d: parts.join(""), size: qr.size };
+function QrCode({ text, label }: { text: string; label: string }) {
+  const [path, setPath] = useState<{ text: string; d: string; size: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("uqr").then(({ encode }) => {
+      const qr = encode(text, { ecc: "M", border: 0 });
+      const parts: string[] = [];
+      // eslint-disable-next-line bosh/no-literal-words -- an SVG path: a square for each dark module
+      qr.data.forEach((row, y) => row.forEach((dark, x) => dark && parts.push(`M${x} ${y}h1v1h-1z`)));
+      if (live) setPath({ text, d: parts.join(""), size: qr.size });
+    });
+    return () => {
+      live = false;
+    };
   }, [text]);
+  if (path?.text !== text) return <div className="size-44 shrink-0 rounded-md bg-[#fff]" />;
   // Four modules of quiet zone, as scanners expect.
   const box = path.size + 8;
   return (

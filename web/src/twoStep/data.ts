@@ -1,6 +1,7 @@
 // What two-step sign-in and how people sign in ask the server
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
+import { useEffect, useEffectEvent } from "react";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -94,6 +95,21 @@ export function lockedFor(error: unknown): number | null {
   if (!(error instanceof Failure) || error.status !== 429) return null;
   const said = typeof error.details.retry_after === "number" ? error.details.retry_after : undefined;
   return error.retryAfter ?? said ?? 60;
+}
+
+/**
+ * How long a refusal locks the code field, in seconds, or `null`: `end`
+ * runs once the wait is over, to clear the refusal and open the field again.
+ */
+export function useLockedFor(error: unknown, end: () => void): number | null {
+  const wait = lockedFor(error);
+  const ended = useEffectEvent(end);
+  useEffect(() => {
+    if (wait === null) return;
+    const timer = setTimeout(ended, wait * 1000);
+    return () => clearTimeout(timer);
+  }, [error, wait]);
+  return wait;
 }
 
 /** "Too many wrong codes. Try again in 12 minutes." */
