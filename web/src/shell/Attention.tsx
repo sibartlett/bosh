@@ -10,7 +10,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { failedQuery, whoAndWhen } from "../requests/data";
-import { cx, Icon, Menu } from "../ui";
+import { Icon, Menu } from "../ui";
+import { BAR_BUTTON } from "./barButton";
 
 export function Attention({ me }: { me: Me }) {
   const admin = isAdmin(me);
@@ -29,7 +30,7 @@ export function Attention({ me }: { me: Me }) {
         title={t("attention.title")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
+        className={BAR_BUTTON}
       >
         <Icon name="alert" className="size-6 translate-y-px stroke-[1.7]" />
         <span
@@ -53,9 +54,7 @@ export function Attention({ me }: { me: Me }) {
             key={r.id}
             to={`/requests/all/everyone/${r.id}`}
             onClick={() => setOpen(false)}
-            className={cx(
-              "flex w-full items-start gap-3 rounded-sm px-2 py-2.5 text-left text-base text-ink no-underline hover:bg-well",
-            )}
+            className="flex w-full items-start gap-3 rounded-sm px-2 py-2.5 text-left text-base text-ink no-underline hover:bg-well"
           >
             <Icon name="alert" className="mt-0.5 size-5 flex-none text-caution" />
             <span className="min-w-0">

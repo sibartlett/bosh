@@ -182,6 +182,7 @@ export function HomePage({ me }: { me: Me }) {
 
 function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
   const { t } = useTranslation(["home", "myList", "collections"]);
+  const libraries = useQuery(librariesQuery);
   // Coming soon: episodes in Continue Watching's shape. Neither it nor
   // Because you watched has a whole list to open.
   if (row.kind === "coming_soon")
@@ -192,7 +193,6 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
         ))}
       </Shelf>
     );
-  const libraries = useQuery(librariesQuery);
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   // A library row's link to the whole library: "All movies", for a movie library.
   const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");

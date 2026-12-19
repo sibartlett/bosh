@@ -22,7 +22,7 @@ import {
   REQUESTS,
   stateWords,
   useMe,
-  useOpenRequest,
+  useRequestNow,
   useShownRequests,
   type NotHereCard as Card,
   type NotHerePage as Page,
@@ -62,8 +62,7 @@ export function NotHereCardView({
   const { t } = useTranslation("requests");
   // Asked for from this card: its state, until the list it's in is asked for again.
   const [made, setMade] = useState<RequestView | null>(null);
-  const live = useOpenRequest(made?.work ?? "", useMe());
-  const asked = made && (live ?? made);
+  const asked = useRequestNow(made, useMe());
   const year = card.year ?? null;
   const said = {
     title: card.title,

@@ -235,7 +235,7 @@ test("Your requests leads with what couldn't be got, then what's on its way, the
   const title = await screen.findByRole("link", { name: /^Ronin/ });
   await waitFor(() => expect(document.activeElement).toBe(title));
   expect(title.closest(".rq-row")!.classList.contains("rq-arrived")).toBe(true);
-  expect(at.current).toBe("/requests/all");
+  expect(at.current).toMatch(/^\/requests\/all\/r/);
 });
 
 test("All requests groups every request, Following too; a watched one leaves Yours and says so on Everyone's", async () => {
@@ -396,7 +396,7 @@ test("the administrator's indicator lists other people's requests that couldn't 
   await userEvent.click(await screen.findByRole("link", { name: /Couldn’t get Past Lives/ }));
   const title = await screen.findByRole("link", { name: /^Past Lives/ });
   await waitFor(() => expect(document.activeElement).toBe(title));
-  expect(at.current).toBe("/requests/all/everyone");
+  expect(at.current).toBe("/requests/all/everyone/r2");
 });
 
 test("Discover's old address opens Requests with rows to request, else Home", async () => {

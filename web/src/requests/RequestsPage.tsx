@@ -9,19 +9,19 @@
 // and its state, with Play, Request again or Remove. A card that couldn't
 // be got, and the administrator's indicator, open All requests at the
 // request's line (`/requests/all/<id>`).
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture, Shelf, ShelfSkeleton } from "../browse";
-import { ago, andList, count, longDate } from "../format";
-import { t as i18n } from "../i18n";
+import { ago, count, longDate } from "../format";
 import { NothingHere } from "../nothingHere";
 import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Spinner, Stale, usePageTitle } from "../ui";
 import {
   byReady,
   follows,
+  namesOf,
   onYours,
   placesFor,
   requestsListed,
@@ -48,6 +48,7 @@ const KNOWN_ROWS = new Set<string>(["trending", "popular", "cinemas", "like_requ
 export function RequestsPage({ me }: { me: Me }) {
   const admin = isAdmin(me);
   const options = useRequestOptions();
+  const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
   // A member's page stays while it has requests, though it may make no more.
   if (!admin && options && !requestsListed(options)) return <NothingHere />;
@@ -55,10 +56,10 @@ export function RequestsPage({ me }: { me: Me }) {
   if (first === "all") {
     const everyone = whose === "everyone";
     if (everyone && !admin) return <Navigate to="/requests/all" replace />;
-    return <AllRequests me={me} options={options} everyone={everyone} line={everyone ? line : whose} />;
+    return <AllRequests me={me} options={options} list={list} everyone={everyone} line={everyone ? line : whose} />;
   }
   if (first) return <Navigate to="/requests" replace />;
-  return <Requests me={me} options={options} />;
+  return <Requests me={me} options={options} list={list} />;
 }
 
 /**
@@ -68,29 +69,32 @@ export function RequestsPage({ me }: { me: Me }) {
  */
 export function DiscoverGone() {
   const options = useRequestOptions();
-  const rows = useQuery({ ...rowsQuery, enabled: mayHaveRows(options) });
-  const settled = options && (!mayHaveRows(options) || rows.data || rows.error);
+  const { rows, shown } = useShownRows(options);
+  const settled = options && (!rows.isEnabled || rows.data || rows.error);
   if (!settled) return <Spinner />;
-  const any = rows.data?.rows.some((row) => KNOWN_ROWS.has(row.kind));
-  return <Navigate to={any ? "/requests" : "/"} replace />;
+  return <Navigate to={shown.length > 0 ? "/requests" : "/"} replace />;
 }
 
-/** Whether `options` (once known) has rows of titles that aren't here to show: TMDB's lists for this profile. */
-export function mayHaveRows(options: RequestOptions | undefined): boolean {
-  return !!options?.may && !!options.not_here;
+/**
+ * Requests' rows of titles that aren't here, and those of them this client
+ * draws: asked for once `options` says the profile may request them.
+ */
+function useShownRows(options: RequestOptions | undefined) {
+  const rows = useQuery({ ...rowsQuery, enabled: !!options?.may && !!options.not_here });
+  return { rows, shown: rows.data?.rows.filter((row) => KNOWN_ROWS.has(row.kind)) ?? [] };
 }
 
-function Requests({ me, options }: { me: Me; options: RequestOptions | undefined }) {
+type RequestsList = UseQueryResult<{ requests: RequestView[] }>;
+
+function Requests({ me, options, list }: { me: Me; options: RequestOptions | undefined; list: RequestsList }) {
   const { t } = useTranslation("requests");
   usePageTitle(t("pageTitle"));
   const admin = isAdmin(me);
-  const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
-  const rows = useQuery({ ...rowsQuery, enabled: mayHaveRows(options) });
+  const { rows, shown } = useShownRows(options);
   const all = list.data?.requests ?? [];
   const own = me.profile.id;
   const yours = yourRow(all, own);
   const anyToList = all.some((r) => onYours(r, own)) || (admin && all.length > 0);
-  const shown = rows.data?.rows.filter((row) => KNOWN_ROWS.has(row.kind)) ?? [];
   const toRequest = useAnchoredRows(yours.map((r) => r.id).join(" "));
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   const allLink = (
@@ -142,23 +146,24 @@ function Requests({ me, options }: { me: Me; options: RequestOptions | undefined
         </div>
       );
     }
-    const tmdb = rows.data?.tmdb ?? true;
-    const [line, action] =
-      options.not_here && tmdb
-        ? [
-            t("empty.line"),
-            <Link key="search" className="empty-link" to="/search">
-              {t("empty.search")}
-            </Link>,
-          ]
-        : options.not_here && admin
-          ? [
-              t("empty.noTmdb"),
-              <Link key="connections" className="empty-link" to="/settings/connections">
-                {t("empty.connections")}
-              </Link>,
-            ]
-          : [placesFor(options, "show").length > 0 ? t("empty.lineSeasons") : null, null];
+    // Titles to find through Search, or (for an administrator, without TMDB) where to connect it.
+    let line: string | null = placesFor(options, "show").length > 0 ? t("empty.lineSeasons") : null;
+    let action = null;
+    if (options.not_here && (rows.data?.tmdb ?? true)) {
+      line = t("empty.line");
+      action = (
+        <Link className="empty-link" to="/search">
+          {t("empty.search")}
+        </Link>
+      );
+    } else if (options.not_here && admin) {
+      line = t("empty.noTmdb");
+      action = (
+        <Link className="empty-link" to="/settings/connections">
+          {t("empty.connections")}
+        </Link>
+      );
+    }
     return (
       <div className="library rq-requests">
         {head(false)}
@@ -200,28 +205,21 @@ function Requests({ me, options }: { me: Me; options: RequestOptions | undefined
  */
 function useAnchoredRows(yours: string) {
   const region = useRef<HTMLDivElement | null>(null);
-  // Where the rows began on the page, and Your requests, at the last drawing.
-  const last = useRef<{ top: number; yours: string } | null>(null);
-  // A press on the rows since, which may make a request.
-  const pressed = useRef(false);
+  // Where on the page the rows began at the last press on them, which may make a request.
+  const pressedAt = useRef<number | null>(null);
+  const topOf = (element: HTMLElement) => element.getBoundingClientRect().top + window.scrollY;
   useLayoutEffect(() => {
     const element = region.current;
-    if (!element) {
-      last.current = null;
-      return;
-    }
-    const top = element.getBoundingClientRect().top + window.scrollY;
-    const before = last.current;
-    if (pressed.current && before && before.yours !== yours && top !== before.top) {
-      pressed.current = false;
-      window.scrollBy(0, top - before.top);
-    }
-    last.current = { top, yours };
-  });
+    const before = pressedAt.current;
+    if (!element || before === null) return;
+    pressedAt.current = null;
+    const top = topOf(element);
+    if (top !== before) window.scrollBy(0, top - before);
+  }, [yours]);
   return {
     ref: region,
     onClickCapture: () => {
-      pressed.current = true;
+      if (region.current) pressedAt.current = topOf(region.current);
     },
   };
 }
@@ -229,7 +227,7 @@ function useAnchoredRows(yours: string) {
 function TitlesRow({ row }: { row: RequestsRow }) {
   const { t } = useTranslation("requests");
   return (
-    <Shelf title={row.title} className="rq-shelf">
+    <Shelf title={row.title}>
       {row.titles.map((title) => (
         <NotHereCardView
           key={`${title.kind}:${title.tmdb}`}
@@ -318,11 +316,13 @@ function groupOf(r: RequestView): Group {
 function AllRequests({
   me,
   options,
+  list,
   everyone,
   line,
 }: {
   me: Me;
   options: RequestOptions | undefined;
+  list: RequestsList;
   everyone: boolean;
   /** The request whose line to open at, from a card or the indicator. */
   line: string | undefined;
@@ -330,8 +330,7 @@ function AllRequests({
   const { t } = useTranslation("requests");
   usePageTitle(t("all.title"));
   const admin = isAdmin(me);
-  const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
-  useArrivedAt(line, !!list.data, everyone);
+  useArrivedAt(line, !!list.data);
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   const all = list.data?.requests ?? [];
   const own = all.filter((r) => onYours(r, me.profile.id));
@@ -342,7 +341,7 @@ function AllRequests({
     return [key, rows.sort(key === "ready" ? byReady : (a, b) => b.made - a.made)] as const;
   }).filter(([, rows]) => rows.length > 0);
   return (
-    <div className="library rq-requests rq-all-page">
+    <div className="library rq-requests">
       <Link className="back" to="/requests">
         <Icon name="left" />
         {t("pageTitle")}
@@ -400,24 +399,24 @@ function AllRequests({
 
 /**
  * Arriving at a request's line: once the list is drawn, its line in view,
- * its title focused and the line tinted a moment; the address then drops
- * the request, so going back or drawing again doesn't jump.
+ * its title focused and the line tinted a moment, once a visit (as
+ * Seasons.tsx's episode rows), so drawing again with new data doesn't jump.
  */
-function useArrivedAt(line: string | undefined, drawn: boolean, everyone: boolean) {
-  const navigate = useNavigate();
+function useArrivedAt(line: string | undefined, drawn: boolean) {
+  const visit = useLocation().key;
   useEffect(() => {
     if (!line || !drawn) return;
-    navigate(everyone ? "/requests/all/everyone" : "/requests/all", { replace: true });
-    // After the shell has taken in the new address, which focuses the page.
-    window.setTimeout(() => {
-      const row = document.querySelector<HTMLElement>(`.rq-row[data-request="${CSS.escape(line)}"]`);
-      if (!row) return;
+    const row = document.querySelector<HTMLElement>(`.rq-row[data-request="${CSS.escape(line)}"]`);
+    if (!row) return;
+    // After the shell, which focuses the page on a new address.
+    const frame = requestAnimationFrame(() => {
       row.classList.add("rq-arrived");
       row.scrollIntoView?.({ block: "center" });
       row.querySelector<HTMLElement>(".rq-row-title")?.focus({ preventScroll: true });
       window.setTimeout(() => row.classList.remove("rq-arrived"), 1600);
-    }, 0);
-  }, [line, drawn, everyone, navigate]);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [line, drawn, visit]);
 }
 
 function Row({
@@ -444,11 +443,7 @@ function Row({
   // On Everyone's, who has watched it: it stays there until it goes, as the household's record.
   const saw = everyone ? r.by.filter((p) => watchedBy(r, p)) : [];
   const sawWords =
-    saw.length === 0
-      ? null
-      : r.by.length === 1
-        ? t("row.watched")
-        : t("row.watchedBy", { names: whoWatched(r, saw, me) });
+    saw.length === 0 ? null : r.by.length === 1 ? t("row.watched") : t("row.watchedBy", { names: namesOf(r, saw, me) });
   // "Since yesterday · Watched" under Ready to watch; elsewhere the state, then its line and who watched.
   const head = since ? [since, sawWords].filter(Boolean).join(" · ") : words.head;
   const sub = since ? "" : [words.sub, sawWords].filter(Boolean).join(" · ");
@@ -503,10 +498,4 @@ function Row({
       </div>
     </li>
   );
-}
-
-/** "Alex and you": those of `r`'s askers in `saw`, by name. */
-function whoWatched(r: RequestView, saw: string[], me: Me): string {
-  const names = saw.map((p) => (p === me.profile.id ? i18n("requests:you") : r.names[r.by.indexOf(p)] || ""));
-  return andList(names.filter(Boolean));
 }
