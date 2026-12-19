@@ -506,7 +506,15 @@ impl Accounts {
         // the account's is on. (The two-step row is read outside the
         // write, which doesn't touch it.)
         if !identity.second_factor
-            && let Some(due) = self.second_step_due(account, profile.id, device, start.clone()).await?
+            && let Some(due) = self
+                .second_step_due(
+                    account,
+                    profile.id,
+                    device,
+                    start.clone(),
+                    crate::two_step::Then { return_to: Some(return_to.clone()), password_hash: None },
+                )
+                .await?
         {
             tx.commit().await?;
             audit(provider.id, Some(account), "signed in: waits for its second step");

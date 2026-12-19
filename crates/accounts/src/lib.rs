@@ -467,6 +467,10 @@ struct Checked {
     id: Uuid,
     name: String,
     password_change_needed: bool,
+    /// The password's hash that was checked: a session it starts is
+    /// written only while it's still the account's, so a password an
+    /// administrator set meanwhile isn't beaten by the old one.
+    password_hash: Option<String>,
 }
 
 /// The profile a [`Checked`] sign-in is for: the account's main profile,
@@ -899,10 +903,16 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         let start = sso::SessionStart::password(self.now());
-        if let Some(due) = self.second_step_due(account.id, profile.id, device, start).await? {
+        let then = two_step::Then { return_to: None, password_hash: account.password_hash.clone() };
+        if let Some(due) = self.second_step_due(account.id, profile.id, device, start, then).await? {
             return Err(AccountsError::TwoStepDue(Box::new(due)));
         }
         let mut tx = self.inner.db.write().await?;
+        // A password set meanwhile (an administrator's) ends what the old
+        // one began: checked in this write, which follows that one's.
+        if !Self::password_still(&mut tx, account.id, account.password_hash.as_deref()).await? {
+            return Err(AccountsError::WrongNameOrPassword);
+        }
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
         let me = self.me(account.id, profile.id).await?.ok_or(AccountsError::NotFound)?;
@@ -978,8 +988,12 @@ impl Accounts {
             // profiles can make, mustn't clear the limit on guessing the
             // account's password.
             drop(counted);
-            let checked =
-                Checked { id: row.id, name: row.name.clone(), password_change_needed: row.password_change_needed };
+            let checked = Checked {
+                id: row.id,
+                name: row.name.clone(),
+                password_change_needed: row.password_change_needed,
+                password_hash: row.password_hash.clone(),
+            };
             return Ok((checked, profile));
         }
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
@@ -1006,7 +1020,12 @@ impl Accounts {
         .await?
         .ok_or(AccountsError::WrongNameOrPassword)?;
         Ok((
-            Checked { id: account.id, name: account.name, password_change_needed: account.password_change_needed },
+            Checked {
+                id: account.id,
+                name: account.name,
+                password_change_needed: account.password_change_needed,
+                password_hash: account.password_hash,
+            },
             CheckedProfile {
                 id: profile.id,
                 name: profile.name,
@@ -1017,6 +1036,23 @@ impl Accounts {
                 app_password: None,
             },
         ))
+    }
+
+    /// Whether `account` still has the password whose hash was checked,
+    /// and isn't disabled: in the write that starts a session with it.
+    async fn password_still(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        account: Uuid,
+        hash: Option<&str>,
+    ) -> Result<bool, AccountsError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ?1 AND disabled = 0 AND password_hash IS ?2)
+               AS "still!: bool""#,
+            account,
+            hash
+        )
+        .fetch_one(&mut **tx)
+        .await?)
     }
 
     async fn insert_session(

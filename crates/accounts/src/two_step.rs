@@ -132,6 +132,9 @@ impl std::fmt::Debug for Ticket {
 pub struct SecondStepTaken {
     pub signed_in: SignedIn,
     pub taken: CodeTaken,
+    /// Where a provider's sign-in was going, kept with its ticket: the
+    /// page goes on there.
+    pub return_to: Option<String>,
 }
 
 /// Why a code isn't taken.
@@ -237,6 +240,17 @@ struct Waiting {
     since: i64,
     /// The account's [`Waits::ended`] when it began.
     ended: u64,
+    then: Then,
+}
+
+/// What a sign-in waiting for its second step keeps for when it's taken.
+#[derive(Default)]
+pub(crate) struct Then {
+    /// Where a provider's sign-in was going.
+    pub return_to: Option<String>,
+    /// The password's hash that began it: it signs in only while that's
+    /// still the account's password.
+    pub password_hash: Option<String>,
 }
 
 /// Sign-ins waiting for their second step.
@@ -363,13 +377,15 @@ impl Accounts {
     /// The ticket for a sign-in of `profile` of `account` that waits for
     /// its second step, when the account's two-step is on; none when it's
     /// off and the sign-in goes straight on. `start` is how the session
-    /// starts once the second step is taken.
+    /// starts once the second step is taken, and `then` what's kept for
+    /// then.
     pub(crate) async fn second_step_due(
         &self,
         account: Uuid,
         profile: Uuid,
         device: &Device,
         start: SessionStart,
+        then: Then,
     ) -> Result<Option<SecondStepDue>, AccountsError> {
         let Some(row) = self.two_step_row(account).await? else { return Ok(None) };
         let asked = self.asked(account, &row);
@@ -394,7 +410,7 @@ impl Accounts {
         }
         waiting.insert(
             hash_token(&ticket),
-            Waiting { account, profile, device: device.clone(), start, since: now, ended },
+            Waiting { account, profile, device: device.clone(), start, since: now, ended, then },
         );
         tracing::info!(account = %account, "a sign-in waits for its second step");
         Ok(Some(SecondStepDue { ticket: Ticket(ticket), asked }))
@@ -449,18 +465,21 @@ impl Accounts {
         };
         let mut tx = self.inner.db.write().await?;
         // Ended meanwhile (its sessions ended, or its two-step: those end
-        // it in their write, which this one follows), disabled or gone, or
-        // the provider's link (for a sign-in through one) removed.
+        // it in their write, which this one follows), disabled or gone, its
+        // password changed since it was checked, or the provider's link
+        // (for a sign-in through one) removed.
         if self.two_step().waiting().ended(account) != waiting.ended {
             return Err(AccountsError::SecondStepGone);
         }
         let still = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
                    AND EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
-                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id)))
+                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM sign_in_links l WHERE l.id = ?2 AND l.account_id = a.id))
+                   AND (?3 IS NULL OR a.password_hash IS ?3))
                AS "still!: bool""#,
             account,
-            waiting.start.link
+            waiting.start.link,
+            waiting.then.password_hash
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -471,7 +490,7 @@ impl Accounts {
         tx.commit().await?;
         tracing::info!(account = %account, recovery = taken.recovery_codes_left.is_some(), "a second step signed in");
         let me = self.me(account, waiting.profile).await?.ok_or(AccountsError::NotFound)?;
-        Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken })
+        Ok(SecondStepTaken { signed_in: SignedIn { token, me }, taken, return_to: waiting.then.return_to })
     }
 
     /// Takes the sign-in waiting by the ticket's `hash` out, if it still

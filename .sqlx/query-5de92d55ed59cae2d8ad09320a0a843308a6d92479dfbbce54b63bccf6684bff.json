@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ?1 AND disabled = 0 AND password_hash IS ?2)\n               AS \"still!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "still!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5de92d55ed59cae2d8ad09320a0a843308a6d92479dfbbce54b63bccf6684bff"
+}
