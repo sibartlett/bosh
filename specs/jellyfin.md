@@ -120,12 +120,16 @@ Four ways, each giving the app a token of its own:
   what its profile may do.
 - **Name and password** go through the server's own sign-in checks: attempt
   limits per name and address, disabled accounts refused. An account with
-  two-step sign-in is refused with a message that says to use Quick Connect
-  or an app password; so is every account while the server requires two-step
-  sign-in, and an account that signs in only through single sign-on
-  ([accounts.md](accounts.md#single-sign-on)), which has no password to
-  give (two-step sign-in and single sign-on aren't built yet, so none is
-  refused for them now). An app password is taken in place of the password, with the
+  two-step sign-in is refused (`401`) with a message that says to use Quick
+  Connect; so is every account while the server requires two-step
+  sign-in, and every account's password while password sign-in is off
+  ([accounts.md](accounts.md#password-sign-in)). An account that signs in
+  only through single sign-on ([accounts.md](accounts.md#single-sign-on))
+  has no password to give. The refusal comes only once the password is
+  found right; a wrong one is a plain `401`, and counts toward the limits.
+  Changing the password from an app (`POST /Users/{id}/Password`) is
+  refused for an account with two-step sign-in: it's changed in the web
+  client, which asks for the second step. An app password is taken in place of the password, with the
   account's sign-in name, for the profile it was made for, two-step or
   not; signing in with it again from the same `DeviceId` ends that
   device's earlier token. The body must be JSON, as Jellyfin's is,

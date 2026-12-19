@@ -391,7 +391,8 @@ pub(crate) struct AcceptRequest {
 /// the rules signing in with Tailscale has (`tailscale_off`,
 /// `tailscale_not_direct`, `tailscale_tagged`, `tailscale_shared_in`,
 /// `tailscale_routes`; `linked_elsewhere` when that user is linked to
-/// another account).
+/// another account). While password sign-in is off, invitations are
+/// accepted through the provider alone.
 #[utoipa::path(
     post,
     path = "/auth/invitations/accept",
@@ -400,6 +401,7 @@ pub(crate) struct AcceptRequest {
     request_body = AcceptRequest,
     responses(
         (status = 200, description = "The account is made, and signed in; the session cookie is set", body = MeInfo),
+        (status = 403, description = "`password_sign_in_off`: accept it through the provider (`POST /auth/sso/start`)", body = ApiError),
         (status = 404, description = "The code is wrong", body = ApiError),
         (status = 409, description = "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version; with `tailscale`, the device can't be linked", body = ApiError),
         (status = 422, description = "A name or the password can't be used", body = ApiError),

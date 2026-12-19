@@ -100,6 +100,7 @@ mod tailscale;
 mod task_runs;
 mod tasks;
 mod trusted_proxies;
+mod two_step;
 mod watched;
 mod web;
 mod works;
@@ -959,6 +960,8 @@ fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
         .routes(routes!(setup::get_progress, setup::set_progress))
         .routes(routes!(gate::keys_state, gate::unlock))
         .routes(routes!(auth::sign_in))
+        .routes(routes!(two_step::sign_in_options))
+        .routes(routes!(two_step::asked, two_step::take))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
         .routes(routes!(auth::confirm))
@@ -989,6 +992,12 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(household::end_own_session))
         .routes(routes!(household::own_sign_out_everywhere))
         .routes(routes!(household::change_password))
+        .routes(routes!(two_step::own))
+        .routes(routes!(two_step::begin_app, two_step::finish_app))
+        .routes(routes!(two_step::new_recovery_codes))
+        .routes(routes!(two_step::turn_off_own))
+        .routes(routes!(two_step::turn_off))
+        .routes(routes!(two_step::settings, two_step::change_settings))
         .routes(routes!(sso::own_sign_in))
         .routes(routes!(sso::unlink_own))
         .routes(routes!(tailscale::link))

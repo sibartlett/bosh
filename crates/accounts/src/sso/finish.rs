@@ -108,6 +108,13 @@ pub enum Finished {
     Tried {
         return_to: String,
     },
+    /// The account's two-step sign-in is on and the provider didn't say it
+    /// took a second step of its own: the sign-in waits for Bosh's
+    /// ([`Accounts::second_step`]).
+    SecondStep {
+        due: Box<crate::two_step::SecondStepDue>,
+        return_to: String,
+    },
     Refused {
         why: Refusal,
         return_to: String,
@@ -134,6 +141,7 @@ pub(crate) struct LinkMade {
 }
 
 /// How a session starts.
+#[derive(Clone)]
 pub(crate) struct SessionStart {
     pub(crate) link: Option<Uuid>,
     pub(crate) confirmed_until: i64,
@@ -493,6 +501,17 @@ impl Accounts {
                 .ok_or(AccountsError::NotFound)?;
         let role = effective_role(Role::from_number(profile.role), true, made.admin_until);
         let start = session_start_through(&made, role, &identity, now);
+        // A provider's sign-in that took a second step of its own (its
+        // `amr`) counts as two-step; one that didn't waits for Bosh's, where
+        // the account's is on.
+        if !identity.second_factor {
+            tx.commit().await?;
+            if let Some(due) = self.second_step_due(account, profile.id, device, start.clone()).await? {
+                audit(provider.id, Some(account), "signed in: waits for its second step");
+                return Ok(Finished::SecondStep { due: Box::new(due), return_to });
+            }
+            tx = self.inner.db.write().await?;
+        }
         let token = self.insert_session_as(&mut tx, account, profile.id, device, start).await?;
         tx.commit().await?;
         audit(provider.id, Some(account), "signed in");

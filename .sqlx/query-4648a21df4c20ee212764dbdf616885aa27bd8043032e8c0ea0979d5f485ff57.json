@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE two_step SET wrong_in_a_row = 0 WHERE account_id = ?1 AND wrong_in_a_row < ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4648a21df4c20ee212764dbdf616885aa27bd8043032e8c0ea0979d5f485ff57"
+}

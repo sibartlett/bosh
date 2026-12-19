@@ -124,10 +124,10 @@ async fn a_change_of_owner_is_told_once_saved() {
     let (_, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
     let alex = s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device(), None).await.unwrap();
     assert!(!changes.has_changed().unwrap(), "an administrator joining isn't one");
-    let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", &device()).await;
+    let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", None, &device()).await;
     assert!(wrong.is_err());
     assert!(!changes.has_changed().unwrap(), "nor is a hand-over refused");
-    s.accounts.hand_over(&sam, alex.me.profile, PASSWORD, &device()).await.unwrap();
+    s.accounts.hand_over(&sam, alex.me.profile, PASSWORD, None, &device()).await.unwrap();
     assert!(changes.has_changed().unwrap());
 }
 

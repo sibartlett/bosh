@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!: Uuid\", a.name FROM accounts a\n               WHERE a.password_hash IS NOT NULL\n                 AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)\n               ORDER BY a.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f1f3a2006436b78465cc85e6bb1ed521695147d859c5d6ae282eca39416964c3"
+}

@@ -236,7 +236,8 @@ questions](#open-questions)
   `tried`, `join`, or why it was refused: `expired`, `refused`, `denied`,
   `unreachable`, `off`, `not_linked`, `not_in_group`, `taken`,
   `already_linked`, `disabled`, `not_this_account`, `not_fresh`,
-  `invitation_gone`); the sign-in name an invitation accepted through the
+  `invitation_gone`; or `two_step`, on the sign-in page, which asks for
+  the second step); the sign-in name an invitation accepted through the
   provider waits for, `GET`/`POST /api/v1/auth/sso/join`; and what a try
   read, `GET /api/v1/auth/sso/tried`. Account → Sign-in is
   `/account/sign-in` and `DELETE /account/sign-in/links/{provider}`
@@ -267,6 +268,41 @@ questions](#open-questions)
   `tailscale_not_linked` (with `login`), `tailscale_tagged`,
   `tailscale_shared_in`, `tailscale_routes`, `tailscale_unreachable`,
   `disabled`, `linked_elsewhere` and `already_linked`.
+- Two-step sign-in ([accounts.md](accounts.md#two-step-sign-in)): a
+  right password (or a provider's sign-in without its own second factor,
+  or Tailscale's) for an account whose two-step is on answers `two_step`
+  (401, `details.ways`: `totp`, `recovery`, and `passkey` once passkeys
+  come; `details.stopped` when the app's codes stopped) and sets the
+  `bosh_two_step` cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes) rather
+  than the session's; a provider's callback goes to `/sign-in?sso=two_step`
+  with it. `GET /api/v1/auth/two-step` says what can follow;
+  `POST /api/v1/auth/two-step` (`code`) takes the second step, answering as
+  a sign-in does, with `recovery_codes_left` when a recovery code was used
+  and `stopped`, and clears the cookie. Wrong codes answer `wrong_code`;
+  5 in 15 minutes, `429` with `details.reason` `two_step_locked`; a
+  ticket that's gone, `401` with `two_step_expired`. The account's own:
+  `GET /api/v1/account/two-step`; setting the app up,
+  `POST /api/v1/account/two-step/app` (`password`, `code`: the secret, its
+  `otpauth://` address and when it expires) then `PUT` with its first
+  code (`recovery_codes` when it turned on); new recovery codes,
+  `POST /api/v1/account/two-step/recovery-codes`; off,
+  `POST /api/v1/account/two-step/off`, both with `password` and `code`.
+  An administrator's, `POST /api/v1/accounts/{id}/two-step/off`. Routes
+  that ask for the password again (confirming, changing it, handing over
+  ownership) take `code` too, where two-step is on.
+- How people sign in: `GET /api/v1/auth/sign-in-options` (public:
+  `password`, `owner_password` when it's off but this request is from the
+  home network, `home`); the settings, `GET`/`PATCH
+  /api/v1/sign-in/settings` (`two_step_required`, for an administrator
+  with a second step, `no_second_step` otherwise; `password_sign_in`, the
+  owner's, refused with `sso_off` while the provider is off and
+  `password_only`, with `accounts`, while any other account has only a
+  password). While it's off, password sign-ins answer `forbidden` with
+  `password_sign_in_off` (but the owner's from home), and so do accepting
+  an invitation with a password and making an account with one. Who is
+  signed in carries `account.two_step_setup_needed` (the session reaches
+  little else until it's set up: `forbidden`, `two_step_setup_needed`),
+  `account.second_step` and `account.two_step_offer`.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -326,8 +362,9 @@ Every answer that isn't a success carries:
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
 | `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes |
-| `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session |
-| `two_step` | 401 | Two-step sign-in needs a code |
+| `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session, `two_step_required` when requiring two-step sign-in did, `two_step_expired` when no sign-in waits for its second step |
+| `two_step` | 401 | The password was right, and the sign-in waits for its second step; `details.ways` says what can follow |
+| `wrong_code` | 422 | A two-step code isn't taken; `details.reason`: `needed` (with `ways`), `wrong`, `used`, `stopped` or `unreadable` |
 | `forbidden` | 403 | Signed in, but not allowed; `details.reason` may say why (`owner_only`, `main_profile_only`, …) |
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
 | `wrong_password` | 422 | The account's password, asked again (confirming, handing over ownership, changing it), is wrong |

@@ -1,0 +1,230 @@
+//! Two-step sign-in and password sign-in through the API, as the web
+//! client uses them: the sign-in that waits for its second step in a
+//! cookie of its own, requiring it of everyone (the sign-out, and setting
+//! it up before anything else), a provider's sign-in without its own
+//! second step, and password sign-in turned off but for the owner at home.
+
+#![allow(clippy::unwrap_used)]
+
+use accounts::invitations::NewInvitation;
+use accounts::two_step::{base32_decode, code_at};
+use accounts::{InvitationLimits, Role};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+use crate::sso::{ADDRESS, NOW, PASSWORD, Setup, cookies, json, location, send, setup};
+
+/// A request as the web client sends it, from `peer`.
+async fn send_from(
+    s: &Setup,
+    method: Method,
+    uri: &str,
+    cookies: &[&str],
+    body: Option<Value>,
+    peer: &str,
+) -> Response {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-requested-with", "web")
+        .header(header::HOST, "bosh.example")
+        .header(header::ORIGIN, ADDRESS);
+    if !cookies.is_empty() {
+        request = request.header(header::COOKIE, cookies.join("; "));
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let mut request = request.body(body).unwrap();
+    let peer: std::net::SocketAddr = format!("{peer}:50000").parse().unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    s.api.router().oneshot(request).await.unwrap()
+}
+
+/// The cookie named `name` a response sets, as sent back.
+fn named(response: &Response, name: &str) -> Option<String> {
+    cookies(response).into_iter().find(|c| c.starts_with(&format!("{name}=")))
+}
+
+/// Turns two-step on for the session `cookie` opens, which signed in just
+/// now: the recovery codes.
+async fn turn_on(s: &Setup, cookie: &str) -> Vec<String> {
+    let begun = send(&s.api, Method::POST, "/api/v1/account/two-step/app", &[cookie], Some(json!({}))).await;
+    assert_eq!(begun.status(), StatusCode::OK);
+    let begun = json(begun).await;
+    let secret = base32_decode(begun["secret"].as_str().unwrap()).unwrap();
+    assert!(begun["uri"].as_str().unwrap().starts_with("otpauth://totp/"));
+    let code = code_at(&secret, i64::try_from(NOW).unwrap());
+    let body = json!({ "code": code });
+    let finished = send(&s.api, Method::PUT, "/api/v1/account/two-step/app", &[cookie], Some(body)).await;
+    assert_eq!(finished.status(), StatusCode::OK);
+    let codes = json(finished).await["recovery_codes"].as_array().unwrap().clone();
+    codes.into_iter().map(|c| c.as_str().unwrap().to_owned()).collect()
+}
+
+async fn sign_in(s: &Setup, name: &str, password: &str) -> Response {
+    let body = json!({ "name": name, "password": password });
+    send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body)).await
+}
+
+#[tokio::test]
+async fn a_password_sign_in_waits_for_its_second_step_in_a_cookie_of_its_own() {
+    let s = setup().await;
+    let (owner, _) = s.owner_with_provider().await;
+    let codes = turn_on(&s, &owner).await;
+    assert_eq!(codes.len(), 10);
+    let me = json(send(&s.api, Method::GET, "/api/v1/me", &[&owner], None).await).await;
+    assert_eq!(me["account"]["second_step"], true);
+    assert_eq!(me["account"]["two_step_offer"], false, "no away address yet");
+
+    let due = sign_in(&s, "Sam", PASSWORD).await;
+    assert_eq!(due.status(), StatusCode::UNAUTHORIZED);
+    let set: Vec<String> =
+        due.headers().get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().into()).collect();
+    assert!(set.iter().all(|c| !c.starts_with("bosh_session=")), "no session yet: {set:?}");
+    assert!(set.iter().any(|c| c.starts_with("bosh_two_step=") && c.contains("HttpOnly")), "{set:?}");
+    let ticket = named(&due, "bosh_two_step").unwrap();
+    let due = json(due).await;
+    assert_eq!(due["code"], "two_step");
+    assert_eq!(due["details"]["ways"], json!(["totp", "recovery"]));
+
+    let asked = json(send(&s.api, Method::GET, "/api/v1/auth/two-step", &[&ticket], None).await).await;
+    assert_eq!(asked["ways"], json!(["totp", "recovery"]));
+    let wrong =
+        send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(json!({ "code": "000000" }))).await;
+    assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let wrong = json(wrong).await;
+    assert_eq!((wrong["code"].as_str(), wrong["details"]["reason"].as_str()), (Some("wrong_code"), Some("wrong")));
+
+    let body = json!({ "code": codes[0] });
+    let taken = send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(body)).await;
+    assert_eq!(taken.status(), StatusCode::OK);
+    let session = named(&taken, "bosh_session").unwrap();
+    assert_eq!(named(&taken, "bosh_two_step").as_deref(), Some("bosh_two_step="), "the ticket's cookie is cleared");
+    let taken = json(taken).await;
+    assert_eq!(taken["account"]["name"], "Sam");
+    assert_eq!(taken["recovery_codes_left"], 9);
+    assert_eq!(
+        json(send(&s.api, Method::GET, "/api/v1/me", &[&session], None).await).await["profile"]["role"],
+        "owner"
+    );
+    let again =
+        send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(json!({ "code": codes[1] }))).await;
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED, "the ticket worked once");
+    assert_eq!(json(again).await["details"]["reason"], "two_step_expired");
+
+    // Confirming asks for the second step too.
+    let confirm = json!({ "password": PASSWORD });
+    let needed = send(&s.api, Method::POST, "/api/v1/auth/confirm", &[&session], Some(confirm)).await;
+    assert_eq!(needed.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(needed).await["details"]["reason"], "needed");
+    let confirm = json!({ "password": PASSWORD, "code": codes[2] });
+    let confirmed = send(&s.api, Method::POST, "/api/v1/auth/confirm", &[&session], Some(confirm)).await;
+    assert_eq!(confirmed.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_provider_sign_in_without_its_own_second_step_waits_for_bosh_s() {
+    let s = setup().await;
+    let (owner, provider) = s.owner_with_provider().await;
+    s.signs_in("subject-sam", "sam", &[]);
+    let linked = s.through_provider(&provider, "link", Some(&owner)).await;
+    assert_eq!(location(&linked), "/account/sign-in?sso=linked");
+    let codes = turn_on(&s, &owner).await;
+
+    let back = s.through_provider(&provider, "sign_in", None).await;
+    assert_eq!(location(&back), "/sign-in?sso=two_step");
+    assert!(named(&back, "bosh_session").is_none(), "no session on the provider alone");
+    let ticket = named(&back, "bosh_two_step").unwrap();
+    let body = json!({ "code": codes[0] });
+    let taken = send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(body)).await;
+    assert_eq!(taken.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_else() {
+    let s = setup().await;
+    let (owner, _) = s.owner_with_provider().await;
+    let token = owner.trim_start_matches("bosh_session=");
+    let viewer = s.accounts.session(token).await.unwrap().unwrap();
+    let new = NewInvitation {
+        note: String::new(),
+        role: Role::Member,
+        home: false,
+        limits: InvitationLimits::default(),
+        days: 7,
+    };
+    let (_, code) = s.accounts.make_invitation(&viewer, new).await.unwrap();
+    let body = json!({ "code": code.expose(), "name": "jo", "password": "jo's own long password" });
+    let joined = send(&s.api, Method::POST, "/api/v1/auth/invitations/accept", &[], Some(body)).await;
+    assert_eq!(joined.status(), StatusCode::OK);
+    let jo = named(&joined, "bosh_session").unwrap();
+
+    let require = json!({ "two_step_required": true });
+    let refused = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(require.clone())).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(refused).await["details"]["reason"], "no_second_step");
+    turn_on(&s, &owner).await;
+    let settings = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(require)).await;
+    assert_eq!(settings.status(), StatusCode::OK);
+    let settings = json(settings).await;
+    assert_eq!(settings["two_step_required"], true);
+    assert_eq!(settings["with_second_step"], 1);
+
+    let out = send(&s.api, Method::GET, "/api/v1/me", &[&jo], None).await;
+    assert_eq!(out.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json(out).await["details"]["reason"], "two_step_required", "the sign-in page says why");
+    let accounts = json(send(&s.api, Method::GET, "/api/v1/accounts", &[&owner], None).await).await;
+    let has = |name: &str| {
+        accounts.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["has_second_step"].clone()
+    };
+    assert_eq!((has("Sam"), has("jo")), (json!(true), json!(false)));
+
+    let signed_in = sign_in(&s, "jo", "jo's own long password").await;
+    assert_eq!(signed_in.status(), StatusCode::OK);
+    let jo = named(&signed_in, "bosh_session").unwrap();
+    assert_eq!(json(signed_in).await["account"]["two_step_setup_needed"], true);
+    let held = send(&s.api, Method::GET, "/api/v1/account/sessions", &[&jo], None).await;
+    assert_eq!(held.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(held).await["details"]["reason"], "two_step_setup_needed");
+    let own = json(send(&s.api, Method::GET, "/api/v1/account/two-step", &[&jo], None).await).await;
+    assert_eq!((own["on"].as_bool(), own["required"].as_bool()), (Some(false), Some(true)));
+    turn_on(&s, &jo).await;
+    let open = send(&s.api, Method::GET, "/api/v1/account/sessions", &[&jo], None).await;
+    assert_eq!(open.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at_home() {
+    let s = setup().await;
+    let (owner, _) = s.owner_with_provider().await;
+    let off = json!({ "password_sign_in": false });
+    let changed = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(off)).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_eq!(json(changed).await["password_sign_in"], false);
+
+    let options = |peer: &'static str| {
+        let s = &s;
+        async move { json(send_from(s, Method::GET, "/api/v1/auth/sign-in-options", &[], None, peer).await).await }
+    };
+    let away = options("203.0.113.9").await;
+    assert_eq!((away["password"].as_bool(), away["owner_password"].as_bool()), (Some(false), Some(false)));
+    let home = options("192.168.1.5").await;
+    assert_eq!((home["owner_password"].as_bool(), home["home"].as_bool()), (Some(true), Some(true)));
+
+    let body = json!({ "name": "Sam", "password": PASSWORD });
+    let away = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()), "203.0.113.9").await;
+    assert_eq!(away.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(away).await["details"]["reason"], "password_sign_in_off");
+    let unknown = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone())).await;
+    assert_eq!(unknown.status(), StatusCode::FORBIDDEN, "an address that isn't known isn't home");
+    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "192.168.1.5").await;
+    assert_eq!(home.status(), StatusCode::OK);
+}

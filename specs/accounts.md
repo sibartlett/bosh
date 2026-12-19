@@ -661,9 +661,11 @@ Every way in besides a password feeds one layer, written once:
   administration within 4 hours however the account signs in. The owner
   is never changed by a group, and a group never makes an owner.
 - **Two-step**: a sign-in through the provider counts as two-step when
-  its `amr` says a second factor was used; otherwise, where two-step is
-  required, Bosh asks its own second step after it. Until Bosh's own
-  two-step is built, `amr` is read and kept but asks nothing (SSO2).
+  its `amr` says a second factor was used; otherwise, where the account's
+  own two-step is on, Bosh asks its second step after it (the callback
+  goes to the sign-in page with `sso=two_step`). Where two-step is
+  required and an account with a password has none, it sets it up next,
+  as after a password sign-in.
 - **Confirming for administration** through the provider asks it to sign
   the person in again (`prompt=login`, `max_age=0`), and counts only when
   the ID token's `auth_time` is within the last 5 minutes and its subject
@@ -779,8 +781,8 @@ tailnet can sign in as that device's Tailscale user, by asking the local
 
 ### Password sign-in
 
-Decided by the owner (2026-12-19); built in SEC1 and SEC2b to SEC2a's
-design. While a provider is set up, the owner can turn **password
+Decided by the owner (2026-12-19); built on the server in SEC1, its
+screens in SEC2b, to SEC2a's design. While a provider is set up, the owner can turn **password
 sign-in** off (Settings → Users → Sign-in), so the provider's own second
 step covers everyone:
 
@@ -810,6 +812,16 @@ step covers everyone:
 - **The sign-in page** learns it's off from the server's public sign-in
   options ([api.md](api.md#signing-in)), and then shows only the other
   ways in, with the owner's password offered on the home network.
+- **Home** is the request's address as playing tells it; a request whose
+  address isn't known isn't home. Away from home no password is checked
+  at all while it's off; at home, any other account's right password is
+  refused as off, a wrong one as wrong.
+- **Accounts** can't be made with a password by an administrator while
+  it's off, and a link that's an account's only way in besides its
+  password can't be unlinked then. It's read as on whenever it couldn't
+  be turned off now (no provider on, or an account with only a password),
+  whatever is stored; turning the provider off or removing it stores it
+  on.
 
 ### Not offered
 
@@ -885,7 +897,9 @@ What the rules above leave open, as SSO2 built it:
   group: its identity (the subject, the user's id; the login, as the
   link's name) is handed to the layer by the API, which asks
   `tailscaled`, and the layer signs it in, links it or refuses it as for
-  any kind. Its sessions are never confirmed and never two-step.
+  any kind. Its sessions are never confirmed and never two-step: where
+  the account's two-step is on, the sign-in waits for its second step,
+  as a password's does.
 - **Straight over the tailnet**, as the API checks it before
   `tailscaled` is asked anything: the connection's peer is a Tailscale
   address, and the address it arrived at is one of the server's own
@@ -936,8 +950,9 @@ tests).
 
 ## Two-step sign-in
 
-Not built yet (SEC1 on the server, SEC2b in the web client). The design is
-SEC2a's ([DESIGN.md](../DESIGN.md#signing-in-safely)).
+Built on the server (SEC1); the web client's screens are SEC2b's, and
+passkeys SEC7's. The design is SEC2a's
+([DESIGN.md](../DESIGN.md#signing-in-safely)).
 
 As Pley's:
 
@@ -987,6 +1002,49 @@ As Pley's:
 - Jellyfin's apps can't ask for a code, so accounts with two-step sign-in
   use them through Quick Connect ([jellyfin.md](jellyfin.md#quick-connect))
   or an app password.
+
+How it's built:
+
+- **Codes**: RFC 6238 as every authenticator app reads it (HMAC-SHA1, 6
+  digits, 30-second steps), taken a step early or late for clocks that
+  drift. A code works once: the step of the last one taken is kept, so a
+  code seen over someone's shoulder can't be used again. The secret is
+  160 random bits, shown as base32 and as an `otpauth://` address (what
+  the QR code says; the web client draws it).
+- **Recovery codes**: 16 characters of Crockford's base32 (80 random bits),
+  shown as four groups; typed in any case, with or without dashes and
+  spaces, `I`, `L` and `O` read as `1`, `1` and `0`. Each is kept as a
+  SHA-256 hash bound to its account, so recovery codes still sign in when
+  `secret.key` is lost (the app's codes don't: they need the app set up
+  again).
+- **Signing in in two steps**: the right password (or a provider's
+  sign-in without its own second factor, or Tailscale's) gives a ticket
+  rather than a session, in an `HttpOnly` cookie of its own; the sign-in
+  waits 10 minutes in memory, and the second step turns it into a session
+  as the password would have started it ([api.md](api.md#signing-in)).
+  A restart means signing in again. The wrong-code limit is the account's,
+  whichever sign-in the codes come to.
+- **Setting the app up**: a secret is shown and waits 15 minutes, for the
+  session that asked alone, until a code from the app turns two-step on
+  (with ten recovery codes) or moves it to that app. Five wrong first
+  codes drop it. Turning it on asks for the password with the first code,
+  unless the session signed in within the last 10 minutes or must set it
+  up before anything else. An account without a password can't set it up:
+  its provider's second step applies.
+- **What asks for the second step**, where two-step is on, with the
+  password: confirming for administration, changing the password, handing
+  over ownership, new recovery codes, moving to another app and turning it
+  off. Changing the password from a Jellyfin app is refused.
+- **Required of everyone**, a session whose account must set it up reaches
+  only who it is, signing in and out, its account and profiles, and
+  setting the app up: everything else answers `forbidden`
+  (`two_step_setup_needed`), after any password change an administrator
+  asked for. Those signed out by it are told why at their sign-in page
+  (`two_step_required`).
+- **Offered firmly**: who is signed in carries `two_step_offer`; no away
+  address can be set yet (SEC5), so it's false until one can.
+- `bosh reset-two-step` ([ops.md](ops.md)) isn't built yet: an
+  administrator turns an account's two-step off for now.
 
 ## Sessions
 

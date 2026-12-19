@@ -128,6 +128,7 @@ impl Accounts {
                 id
             }
         };
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         audit(id, None, if enabled { "Tailscale sign-in was turned on" } else { "Tailscale sign-in was turned off" });
         self.tailscale_provider().await?.ok_or(AccountsError::NotFound)
@@ -171,6 +172,9 @@ impl Accounts {
         match self.sign_in_through(&row, unconfirming(identity), device, "/".to_owned()).await? {
             Finished::SignedIn { signed_in, .. } => Ok(Ok(signed_in)),
             Finished::Refused { why, .. } => Ok(Err(why)),
+            // The account's two-step is on: Tailscale vouches for the
+            // device, not for a second step.
+            Finished::SecondStep { due, .. } => Err(AccountsError::TwoStepDue(due)),
             // Signing in ends one of those two ways.
             _ => Ok(Err(Refusal::Refused)),
         }

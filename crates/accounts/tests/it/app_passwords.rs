@@ -98,7 +98,7 @@ async fn an_app_password_signs_a_jellyfin_app_in_as_its_profile() {
     // Nowhere else: not the web client's sign-in, nor where the password is asked again.
     let web = s.accounts.sign_in("sam", &password, &device()).await;
     assert!(matches!(web, Err(AccountsError::WrongNameOrPassword)), "{web:?}");
-    let confirm = s.accounts.confirm(&sam, &password, &device()).await;
+    let confirm = s.accounts.confirm(&sam, &password, None, &device(), false).await;
     assert!(matches!(confirm, Err(AccountsError::WrongPassword)), "{confirm:?}");
     // Not with another account's name.
     s.accounts.make_account(&sam, "alex", PASSWORD, None).await.unwrap();
@@ -117,7 +117,7 @@ async fn an_app_password_stands_in_for_the_password_whatever_it_is() {
     let s = setup().await;
     let sam = owner(&s).await;
     let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
-    s.accounts.change_password(&sam, PASSWORD, "a whole new password", false, &device()).await.unwrap();
+    s.accounts.change_password(&sam, PASSWORD, None, "a whole new password", false, &device()).await.unwrap();
     let signed_in = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
     assert_eq!(signed_in.unwrap().me.profile, sam.profile);
 }
@@ -174,7 +174,7 @@ async fn a_password_change_that_signs_out_elsewhere_ends_them_and_one_set_for_yo
     let s = setup().await;
     let sam = owner(&s).await;
     let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
-    s.accounts.change_password(&sam, PASSWORD, "a whole new password", true, &device()).await.unwrap();
+    s.accounts.change_password(&sam, PASSWORD, None, "a whole new password", true, &device()).await.unwrap();
     let refused = s.accounts.jellyfin_sign_in("sam", made.password.expose(), &home_assistant(), &device()).await;
     assert!(matches!(refused, Err(AccountsError::WrongNameOrPassword)), "{refused:?}");
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_settings SET two_step_required = ?1 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7b0ddbdafe5382f78ef249531a34ef591cdfc2d8324322cc795484ae9cce9acc"
+}

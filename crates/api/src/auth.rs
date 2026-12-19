@@ -321,6 +321,18 @@ pub(crate) struct AccountInfo {
     /// An administrator set the password: the person chooses their own
     /// (`POST /account/password`) before anything else.
     password_change_needed: bool,
+    /// Two-step sign-in is required and the account has no second step:
+    /// it sets one up (`/account/two-step/app`) before anything else, once
+    /// any password change is done.
+    two_step_setup_needed: bool,
+    /// The account has a second step: its two-step sign-in is on (and,
+    /// once they come, a passkey).
+    second_step: bool,
+    /// Ask this administrator, who has no second step, to turn two-step
+    /// sign-in on, with Not now: while the server has an away address
+    /// (remote.md#being-on-the-internet). The server has none yet, so this
+    /// stays false until it does.
+    two_step_offer: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -475,6 +487,9 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             id: me.account,
             name: me.account_name,
             password_change_needed: me.password_change_needed,
+            two_step_setup_needed: me.two_step_setup_needed,
+            second_step: me.second_step,
+            two_step_offer: crate::two_step::away_address_set(state) && me.role.is_admin() && !me.second_step,
         },
         profile: ProfileInfo {
             id: me.profile,
@@ -575,9 +590,37 @@ pub(crate) fn error(err: AccountsError) -> Response {
                 Clash::AnyoneUnconfirmed => ("anyone_unconfirmed", Text::new("signIn.anyoneUnconfirmed")),
                 Clash::OnlyWayIn => ("only_way_in", Text::new("signIn.onlyWayIn")),
                 Clash::NoPassword => ("no_password", Text::new("signIn.noPassword")),
+                Clash::SetupGone => ("setup_gone", Text::new("twoStep.setupGone")),
+                Clash::TwoStepOn => ("two_step_on", Text::new("twoStep.alreadyOn")),
+                Clash::TwoStepOff => ("two_step_off", Text::new("twoStep.off")),
+                Clash::TwoStepRequired => ("two_step_required", Text::new("twoStep.required")),
             };
             ApiError::new(ErrorCode::Conflict, words)
                 .with_details(serde_json::json!({ "reason": reason }))
+                .into_response()
+        }
+        AccountsError::TwoStepDue(due) => crate::two_step::due_error(&due.asked).into_response(),
+        AccountsError::CodeRefused(refused) => crate::two_step::refused(&refused).into_response(),
+        AccountsError::CodesLocked { retry_after } => retry(
+            ApiError::new(ErrorCode::TooManyRequests, "twoStep.locked").with_details(serde_json::json!({
+                "reason": "two_step_locked",
+                "retry_after": retry_after.as_secs().max(1),
+            })),
+            retry_after,
+        ),
+        AccountsError::SecondStepGone => ApiError::new(ErrorCode::Unauthorized, "twoStep.expired")
+            .with_details(serde_json::json!({ "reason": "two_step_expired" }))
+            .into_response(),
+        AccountsError::NoSecretKey => ApiError::new(ErrorCode::Unavailable, "twoStep.noSecretKey")
+            .with_details(serde_json::json!({ "reason": "no_secret_key" }))
+            .into_response(),
+        AccountsError::PasswordOnly(accounts) => {
+            let names: Vec<&str> = accounts.iter().map(|a| a.name.as_str()).collect();
+            ApiError::new(ErrorCode::Conflict, Text::new("twoStep.passwordOnly").with("names", names.join(", ")))
+                .with_details(serde_json::json!({
+                    "reason": "password_only",
+                    "accounts": accounts.iter().map(|a| serde_json::json!({ "id": a.id, "name": a.name })).collect::<Vec<_>>(),
+                }))
                 .into_response()
         }
         AccountsError::Provider(err) => crate::sso::provider_error(&err),
@@ -641,6 +684,11 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::AppearanceNotYours => "household.appearanceNotYours",
         Forbid::PlayingNotYours => "household.playingNotYours",
         Forbid::ConfirmThroughProvider => "signIn.confirmThroughProvider",
+        Forbid::NoSecondStep => "twoStep.yoursFirst",
+        Forbid::PasswordSignInOff => "twoStep.passwordSignInOff",
+        Forbid::TwoStepSetupNeeded => "twoStep.setupNeeded",
+        Forbid::UseQuickConnect => "jellyfin.twoStepUseQuickConnect",
+        Forbid::SecondStepInWebClient => "jellyfin.secondStepInWebClient",
     })
 }
 
@@ -663,6 +711,11 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::AppearanceNotYours => "appearance_not_yours",
         Forbid::PlayingNotYours => "playing_not_yours",
         Forbid::ConfirmThroughProvider => "confirm_through_provider",
+        Forbid::NoSecondStep => "no_second_step",
+        Forbid::PasswordSignInOff => "password_sign_in_off",
+        Forbid::TwoStepSetupNeeded => "two_step_setup_needed",
+        Forbid::UseQuickConnect => "use_quick_connect",
+        Forbid::SecondStepInWebClient => "second_step_in_web_client",
     }
 }
 
@@ -778,6 +831,9 @@ pub(crate) struct SignInRequest {
 }
 
 /// Signs in with a name and password, as the account's main profile.
+/// Where the account's two-step sign-in is on, the sign-in waits for its
+/// second step. While password sign-in is off, only the owner's password
+/// signs in, from the home network.
 #[utoipa::path(
     post,
     path = "/auth/sign-in",
@@ -786,7 +842,8 @@ pub(crate) struct SignInRequest {
     request_body = SignInRequest,
     responses(
         (status = 200, description = "Signed in; the session cookie is set", body = MeInfo),
-        (status = 401, description = "The name or password is wrong", body = ApiError),
+        (status = 401, description = "The name or password is wrong; or `two_step`: it was right, and the sign-in waits for its second step (`POST /auth/two-step`), its cookie set", body = ApiError),
+        (status = 403, description = "`password_sign_in_off`: the provider signs in (the owner's password still does from the home network)", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
         (status = 503, description = "Too many sign-ins at once; `Retry-After` says when to try again", body = ApiError),
     ),
@@ -799,8 +856,10 @@ pub(crate) async fn sign_in(
     Json(request): Json<SignInRequest>,
 ) -> Response {
     let device = device(&headers, address);
-    match state.accounts.sign_in(&request.name, &request.password, &device).await {
+    let home = crate::two_step::at_home(&state, device.address);
+    match state.accounts.sign_in_from(&request.name, &request.password, &device, home).await {
         Ok(done) => signed_in(&state, &headers, device.address, done).await,
+        Err(AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
         Err(err) => error(err),
     }
 }
@@ -902,10 +961,14 @@ pub(crate) async fn me(State(state): State<AppState>, address: PeerAddress, head
 pub(crate) struct ConfirmRequest {
     /// The account's password.
     password: String,
+    /// Its second step, where its two-step sign-in is on: a code from the
+    /// authenticator app, or a recovery code.
+    #[serde(default)]
+    code: Option<String>,
 }
 
-/// Confirms administration in this session with the account's password,
-/// for 4 hours from administration's last use
+/// Confirms administration in this session with the account's password
+/// (and its second step, where its two-step is on), for 4 hours from administration's last use
 /// (accounts.md#confirming-for-administration). Wrong passwords count
 /// toward the account's sign-in limits.
 #[utoipa::path(
@@ -917,7 +980,8 @@ pub(crate) struct ConfirmRequest {
     responses(
         (status = 204, description = "Confirmed"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 422, description = "`wrong_password`", body = ApiError),
+        (status = 403, description = "`password_sign_in_off`: confirm through the provider", body = ApiError),
+        (status = 422, description = "`wrong_password`, or `wrong_code` (`details.reason` `needed` where the account's two-step is on)", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -929,7 +993,9 @@ pub(crate) async fn confirm(
     Json(request): Json<ConfirmRequest>,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    match state.accounts.confirm(&viewer, &request.password, &device(&headers, address)).await {
+    let device = device(&headers, address);
+    let home = crate::two_step::at_home(&state, device.address);
+    match state.accounts.confirm(&viewer, &request.password, request.code.as_deref(), &device, home).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }
@@ -1034,6 +1100,7 @@ mod tests {
             confirmed: false,
             password_change_needed: false,
             granted: false,
+            two_step_setup_needed: false,
         };
         assert_eq!(find(&accounts, &token).await.unwrap(), None, "the database has no such session");
         // Found as the request came in: the database isn't asked again.

@@ -224,6 +224,8 @@ pub struct Account {
     /// A provider's group makes its main profile an administrator now,
     /// though its stored role may be less (accounts.md#single-sign-on).
     pub granted_admin: bool,
+    /// Its two-step sign-in is on (accounts.md#two-step-sign-in).
+    pub two_step: bool,
     /// Its profiles, the main profile first, then by when they were added.
     pub profiles: Vec<Profile>,
 }
@@ -454,7 +456,8 @@ impl Accounts {
                           COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))
                           AS "last_seen!: i64",
                       EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)
-                          AS "granted_admin!: bool"
+                          AS "granted_admin!: bool",
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool"
                FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id"#,
             id,
             now
@@ -478,6 +481,7 @@ impl Accounts {
                     last_seen: (row.last_seen > 0).then_some(row.last_seen),
                     sessions_seen: true,
                     granted_admin: row.granted_admin,
+                    two_step: row.two_step,
                     profiles: theirs,
                 }
             })
@@ -665,6 +669,11 @@ impl Accounts {
         profile_name: Option<&str>,
     ) -> Result<Account, AccountsError> {
         self.administration(viewer).await?;
+        // Its password would sign it in: while password sign-in is off,
+        // accounts join through the provider (accounts.md#password-sign-in).
+        if !self.password_sign_in().await? {
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+        }
         let name = check_name("name", name)?;
         let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
         check_password(password, &name)?;
@@ -827,13 +836,15 @@ impl Accounts {
     }
 
     /// Hands ownership from the owner to `to`, another account's main
-    /// profile that's an administrator, with the owner's password. The old
+    /// profile that's an administrator, with the owner's password (and
+    /// second step, where their two-step is on). The old
     /// owner stays an administrator; the new owner's account is home.
     pub async fn hand_over(
         &self,
         viewer: &SessionViewer,
         to: Uuid,
         password: &str,
+        code: Option<&str>,
         device: &Device,
     ) -> Result<(), AccountsError> {
         if viewer.role != Role::Owner {
@@ -852,7 +863,7 @@ impl Accounts {
         if !target_account.password {
             return Err(AccountsError::Conflict(Clash::NoPassword));
         }
-        self.own_password(viewer.account, password, device).await?;
+        self.prove(viewer.account, password, code, device).await?;
         let (owner, admin) = (Role::Owner.number(), Role::Administrator.number());
         let mut tx = self.inner.db.write().await?;
         sqlx::query!("UPDATE profiles SET role = ?2 WHERE id = ?1", viewer.profile, admin).execute(&mut *tx).await?;
@@ -864,6 +875,8 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::NotAnAdministrator));
         }
         sqlx::query!("UPDATE accounts SET home = 1 WHERE id = ?1", target.account).execute(&mut *tx).await?;
+        // The old owner's account may now sign in only with a password.
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         self.owner_changed();
         tracing::info!(from = %viewer.profile, to = %to, "ownership was handed over");
@@ -1236,6 +1249,7 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         current: &str,
+        code: Option<&str>,
         new: &str,
         sign_out_elsewhere: bool,
         device: &Device,
@@ -1252,7 +1266,7 @@ impl Accounts {
         .ok_or(AccountsError::NotFound)?;
         check_password(new, &row.name)?;
         if row.password {
-            self.own_password(viewer.account, current, device).await?;
+            self.prove(viewer.account, current, code, device).await?;
         } else if !viewer.confirmed {
             return Err(AccountsError::ConfirmationRequired);
         }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE two_step SET wrong_in_a_row = wrong_in_a_row + 1 WHERE account_id = ?1 RETURNING wrong_in_a_row",
+  "describe": {
+    "columns": [
+      {
+        "name": "wrong_in_a_row",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "wrong_in_a_row"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "395888c7f9db7fd90293cb57a25ac9ef068e1fd875a819b58a1294e8ed574c26"
+}

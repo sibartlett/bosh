@@ -147,6 +147,7 @@ export function createHousehold(
     password: true,
     password_change_needed: false,
     two_step: false,
+    has_second_step: false,
   });
   const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
@@ -158,7 +159,14 @@ export function createHousehold(
 
   function signedIn(id: string): Schema["MeInfo"] {
     return {
-      account: { id: accountId, name: "alex", password_change_needed: false },
+      account: {
+        id: accountId,
+        name: "alex",
+        password_change_needed: false,
+        two_step_setup_needed: false,
+        second_step: false,
+        two_step_offer: false,
+      },
       // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
       server: { owner: "Alex", country: "CA", home: true },

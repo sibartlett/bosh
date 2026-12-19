@@ -9,8 +9,8 @@
 //! ([`invitations`]); PINs and switching profile ([`pins`]). Profiles'
 //! limits are the catalog's, reached through [`ProfileLimitsSink`].
 //! Jellyfin tokens and app passwords ([`app_passwords`]), and their list
-//! in Apps and devices. Two-step sign-in and single sign-on come in phase
-//! 1d.
+//! in Apps and devices. Single sign-on ([`sso`]); two-step sign-in, and
+//! password sign-in turned off ([`two_step`]).
 
 pub mod app_passwords;
 pub mod browser_names;
@@ -29,6 +29,7 @@ mod server_name;
 mod server_zone;
 mod setup_progress;
 pub mod sso;
+pub mod two_step;
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
@@ -75,7 +76,7 @@ pub const PROFILES_AT_MOST: i64 = 50;
 /// What setup codes are written with: no 0, O, 1 or I to misread.
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LEN: usize = 12;
-const TOKEN_LEN: usize = 32;
+pub(crate) const TOKEN_LEN: usize = 32;
 
 /// A profile's role ([accounts.md](../../../specs/accounts.md#roles)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +156,11 @@ pub struct Me {
     /// The profile's theme, font set and text size, for the client to draw
     /// before anything else.
     pub appearance: household::Appearance,
+    /// Two-step sign-in is required and the account has no second step: it
+    /// sets one up before anything else (accounts.md#two-step-sign-in).
+    pub two_step_setup_needed: bool,
+    /// The account's two-step sign-in is on.
+    pub second_step: bool,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -170,6 +176,9 @@ pub struct SignedIn {
 pub enum Ended {
     /// The server was restored from a backup, which signs everyone out.
     ServerRestored,
+    /// Two-step sign-in became required, and the account had no second
+    /// step: it sets one up at its next sign-in.
+    TwoStepRequired,
 }
 
 /// Who a session is for, as each request finds it: read afresh each
@@ -192,6 +201,9 @@ pub struct SessionViewer {
     /// stored role (accounts.md#openid-connect): administration is
     /// confirmed only through the provider, and its use never extends it.
     pub granted: bool,
+    /// Two-step sign-in is required and the account has none: it sets one
+    /// up before anything else.
+    pub two_step_setup_needed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -238,6 +250,29 @@ pub enum AccountsError {
     /// The action can't happen as things are.
     #[error("can't now: {0:?}")]
     Conflict(Clash),
+    /// The right password, and the account's two-step is on: the sign-in
+    /// waits for its second step.
+    #[error("the sign-in waits for its second step")]
+    TwoStepDue(Box<two_step::SecondStepDue>),
+    /// A two-step code isn't taken: needed, wrong, used, or the app's codes
+    /// stopped.
+    #[error("the code isn't taken: {0:?}")]
+    CodeRefused(two_step::CodeRefused),
+    /// Too many wrong two-step codes for the account: wait.
+    #[error("too many wrong codes: try again in {} s", .retry_after.as_secs())]
+    CodesLocked { retry_after: Duration },
+    /// No sign-in waits for its second step with that ticket: never given,
+    /// expired, taken, or the server restarted.
+    #[error("no sign-in waits for its second step: sign in again")]
+    SecondStepGone,
+    /// The server has no `secret.key` to seal an authenticator app's
+    /// secret with.
+    #[error("the server has no secret.key")]
+    NoSecretKey,
+    /// Password sign-in can't go off: these accounts sign in only with a
+    /// password.
+    #[error("{} accounts sign in only with a password", .0.len())]
+    PasswordOnly(Vec<two_step::Named>),
     /// A single sign-on provider couldn't be checked or used.
     #[error(transparent)]
     Provider(sso::KindError),
@@ -338,6 +373,22 @@ pub enum Forbid {
     /// An administrator by a provider's group confirms through the
     /// provider, never with a password.
     ConfirmThroughProvider,
+    /// Only an administrator who has a second step requires one of
+    /// everyone.
+    NoSecondStep,
+    /// Password sign-in is off: the provider signs in (the owner's password
+    /// still does from the home network).
+    PasswordSignInOff,
+    /// Two-step sign-in is required: the account sets it up before
+    /// anything else.
+    TwoStepSetupNeeded,
+    /// The account's password signs in to the Jellyfin-compatible API no
+    /// more (two-step sign-in, or password sign-in off): apps use Quick
+    /// Connect or an app password.
+    UseQuickConnect,
+    /// The account's two-step sign-in is on: what takes its second step
+    /// (changing its password) is done in the web client, not an app.
+    SecondStepInWebClient,
 }
 
 /// Why an action can't happen now.
@@ -375,8 +426,19 @@ pub enum Clash {
     AnyoneUnconfirmed,
     /// The link is the account's only way in: it gets a password first.
     OnlyWayIn,
-    /// The account has no password: it can't be given ownership.
+    /// The account has no password: it can't be given ownership, or set
+    /// two-step sign-in up (its provider's own second step applies).
     NoPassword,
+    /// No app is being set up for this session (it expired, or was
+    /// finished or replaced): start again.
+    SetupGone,
+    /// The account's two-step sign-in is on (meanwhile).
+    TwoStepOn,
+    /// The account's two-step sign-in is off.
+    TwoStepOff,
+    /// Two-step sign-in is required of everyone: it can't be turned off,
+    /// only moved to another app.
+    TwoStepRequired,
 }
 
 /// How an invitation went.
@@ -445,6 +507,8 @@ pub(crate) struct Attempts {
     /// the server can't tell apart.
     sso_starts: Window<IpAddr>,
     sso_starts_shared: Window<()>,
+    /// Wrong two-step codes for each account (accounts.md#two-step-sign-in).
+    pub(crate) two_step_codes: Window<Uuid>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -503,6 +567,8 @@ struct Inner {
     touched: Mutex<HashMap<Vec<u8>, i64>>,
     /// Ended sessions being removed beside requests, each once.
     removing: Mutex<HashSet<Uuid>>,
+    /// Two-step sign-in's key, and sign-ins waiting for their second step.
+    two_step: two_step::TwoStep,
 }
 
 /// The accounts. Cheap to clone.
@@ -535,7 +601,7 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The hash a session's `token` is kept by; none for what can't be one.
-fn session_hash(token: &str) -> Option<Vec<u8>> {
+pub(crate) fn session_hash(token: &str) -> Option<Vec<u8>> {
     (token.len() == TOKEN_LEN * 2 && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash_token(token))
 }
 
@@ -560,6 +626,7 @@ impl Accounts {
             quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
             sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
             sso_starts_shared: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_SHARED),
+            two_step_codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
         };
         Self {
             inner: Arc::new(Inner {
@@ -575,6 +642,7 @@ impl Accounts {
                 sign_ins_ended: tokio::sync::watch::Sender::new(()),
                 touched: Mutex::new(HashMap::new()),
                 removing: Mutex::new(HashSet::new()),
+                two_step: two_step::TwoStep::default(),
             }),
         }
     }
@@ -789,29 +857,47 @@ impl Accounts {
             password_change_needed: false,
             picture: None,
             appearance: household::Appearance::default(),
+            two_step_setup_needed: false,
+            second_step: false,
         };
         Ok(SignedIn { token, me })
     }
 
     /// Signs in with a name and password, on `device`, as the account's
-    /// main profile.
+    /// main profile, from away from home: [`Accounts::sign_in_from`].
     pub async fn sign_in(&self, name: &str, password: &str, device: &Device) -> Result<SignedIn, AccountsError> {
+        self.sign_in_from(name, password, device, false).await
+    }
+
+    /// Signs in with a name and password, on `device`, as the account's
+    /// main profile. While password sign-in is off, only the owner's
+    /// password does, and only from the home network (`at_home`). Where the
+    /// account's two-step is on, the sign-in waits for its second step:
+    /// [`AccountsError::TwoStepDue`].
+    pub async fn sign_in_from(
+        &self,
+        name: &str,
+        password: &str,
+        device: &Device,
+        at_home: bool,
+    ) -> Result<SignedIn, AccountsError> {
+        // Away from home with password sign-in off, no password is checked:
+        // none signs in, and none is worth guessing.
+        if !self.password_signs_in(None, at_home).await? {
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+        }
         let (account, profile) = self.right_password(name, password, device).await?;
+        if !self.password_signs_in(Some(profile.role), at_home).await? {
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+        }
+        let start = sso::SessionStart::password(self.now());
+        if let Some(due) = self.second_step_due(account.id, profile.id, device, start).await? {
+            return Err(AccountsError::TwoStepDue(Box::new(due)));
+        }
         let mut tx = self.inner.db.write().await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
-        let granted = self.granted_until(account.id).await?;
-        let me = Me {
-            account: account.id,
-            account_name: account.name,
-            profile: profile.id,
-            profile_name: profile.name,
-            role: sso::effective_role(profile.role, true, granted),
-            main: true,
-            password_change_needed: account.password_change_needed,
-            picture: profile.picture,
-            appearance: profile.appearance,
-        };
+        let me = self.me(account.id, profile.id).await?.ok_or(AccountsError::NotFound)?;
         Ok(SignedIn { token, me })
     }
 
@@ -986,20 +1072,6 @@ impl Accounts {
         Ok(SessionToken(token))
     }
 
-    /// Until when a provider's group makes `account`'s main profile an
-    /// administrator, if one does now.
-    async fn granted_until(&self, account: Uuid) -> Result<Option<i64>, AccountsError> {
-        let now = self.now();
-        Ok(sqlx::query_scalar!(
-            r#"SELECT MAX(admin_until) AS "admin_until?: i64" FROM admin_grants
-               WHERE account_id = ?1 AND admin_until > ?2"#,
-            account,
-            now
-        )
-        .fetch_one(self.inner.db.read())
-        .await?)
-    }
-
     /// Who the session with `token` is for, if it's still good: not ended,
     /// not idle 30 days, not a year old, its account not disabled.
     pub async fn session(&self, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
@@ -1024,7 +1096,9 @@ impl Accounts {
                       p.role, p.main AS "main: bool",
                       a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool",
                       (SELECT MAX(g.admin_until) FROM admin_grants g
-                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS "admin_until?: i64"
+                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS "admin_until?: i64",
+                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = s.account_id)
+                          AS "two_step_setup_needed!: bool"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
             hash,
@@ -1082,6 +1156,7 @@ impl Accounts {
             confirmed: row.confirmed_until > now && (!granted || row.confirmed_by_link),
             password_change_needed: row.password_change_needed,
             granted,
+            two_step_setup_needed: row.two_step_setup_needed,
         }))
     }
 
@@ -1130,13 +1205,26 @@ impl Accounts {
     }
 
     /// Confirms administration in `viewer`'s session with the account's
-    /// password (accounts.md#confirming-for-administration). Wrong ones
-    /// count toward the account's sign-in limits.
-    pub async fn confirm(&self, viewer: &SessionViewer, password: &str, device: &Device) -> Result<(), AccountsError> {
+    /// password, and its second step where two-step is on
+    /// (accounts.md#confirming-for-administration). Wrong ones count toward
+    /// the account's sign-in and code limits. While password sign-in is
+    /// off, only the owner's password confirms, from the home network.
+    pub async fn confirm(
+        &self,
+        viewer: &SessionViewer,
+        password: &str,
+        code: Option<&str>,
+        device: &Device,
+        at_home: bool,
+    ) -> Result<(), AccountsError> {
         if viewer.granted {
             return Err(AccountsError::Forbidden(Forbid::ConfirmThroughProvider));
         }
-        self.own_password(viewer.account, password, device).await?;
+        let role = if viewer.main { viewer.role } else { self.main_profile_role(viewer.account).await? };
+        if !self.password_signs_in(Some(role), at_home).await? {
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
+        }
+        self.prove(viewer.account, password, code, device).await?;
         let until = self.now() + ms(CONFIRMED_FOR);
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
@@ -1216,6 +1304,7 @@ impl Accounts {
         let row = row.filter(|row| now - row.last_used <= ms(SESSION_IDLE) && now - row.created <= ms(SESSION_AT_MOST));
         Ok(row.and_then(|row| match row.reason.as_str() {
             "server_restored" => Some(Ended::ServerRestored),
+            "two_step_required" => Some(Ended::TwoStepRequired),
             _ => None,
         }))
     }
@@ -1241,7 +1330,10 @@ impl Accounts {
                       a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64",
                       p.theme, p.fonts, p.text_size,
                       (SELECT MAX(g.admin_until) FROM admin_grants g
-                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64"
+                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64",
+                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)
+                          AS "two_step_setup_needed!: bool",
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "second_step!: bool"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
@@ -1261,7 +1353,18 @@ impl Accounts {
             password_change_needed: row.password_change_needed,
             picture: row.picture,
             appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
+            two_step_setup_needed: row.two_step_setup_needed,
+            second_step: row.second_step,
         }))
+    }
+
+    /// The stored role of `account`'s main profile.
+    pub(crate) async fn main_profile_role(&self, account: Uuid) -> Result<Role, AccountsError> {
+        let role = sqlx::query_scalar!("SELECT role FROM profiles WHERE account_id = ?1 AND main = 1", account)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .ok_or(AccountsError::NotFound)?;
+        Ok(Role::from_number(role))
     }
 
     /// A profile's name; none once it's gone.

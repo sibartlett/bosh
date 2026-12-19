@@ -13,6 +13,9 @@ argon2.workspace = true
 context.workspace = true
 db.workspace = true
 limits.workspace = true
+# For two-step sign-in's codes (HMAC-SHA1, RFC 6238): ring is already in
+# the build, through oidc and rustls.
+ring = "0.17.14"
 seal.workspace = true
 serde.workspace = true
 serde_json.workspace = true

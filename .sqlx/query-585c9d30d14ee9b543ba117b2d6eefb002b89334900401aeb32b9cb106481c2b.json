@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT password_sign_in = 1\n                      OR NOT EXISTS (SELECT 1 FROM sign_in_providers WHERE kind = 'oidc' AND enabled = 1)\n                      OR EXISTS (SELECT 1 FROM password_only_accounts) AS \"on!: bool\"\n               FROM sign_in_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "585c9d30d14ee9b543ba117b2d6eefb002b89334900401aeb32b9cb106481c2b"
+}

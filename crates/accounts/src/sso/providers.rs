@@ -395,6 +395,7 @@ impl Accounts {
         )
         .execute(&mut *tx)
         .await?;
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider was saved");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
@@ -520,6 +521,7 @@ impl Accounts {
                 .await?;
             }
         }
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider's choices were changed");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
@@ -536,6 +538,7 @@ impl Accounts {
         if removed.rows_affected() == 0 {
             return Err(AccountsError::NotFound);
         }
+        crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
         audit(id, None, "the provider was removed, unlinking everyone linked through it");
         Ok(())
@@ -655,6 +658,19 @@ impl Accounts {
             0
         };
         sqlx::query!("DELETE FROM sign_in_links WHERE id = ?1", id).execute(&mut *tx).await?;
+        // While password sign-in is off, every account but the owner's
+        // keeps a way in other than its password.
+        let password_only = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                      AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                      AS "refused!: bool""#,
+            account
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if password_only {
+            return Err(AccountsError::Conflict(Clash::OnlyWayIn));
+        }
         tx.commit().await?;
         let by = if viewer.account == account { "by the person" } else { "by an administrator" };
         audit(provider, Some(account), &format!("unlinked {by}, signing out {ended} sessions"));

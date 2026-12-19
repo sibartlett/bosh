@@ -19,8 +19,12 @@ pub enum ErrorCode {
     Invalid,
     /// No token, or it ended.
     Unauthorized,
-    /// Two-step sign-in needs a code.
+    /// The password was right, and the sign-in waits for its second step
+    /// (`POST /auth/two-step`); `details.ways` says what can follow.
     TwoStep,
+    /// A two-step code isn't taken; `details.reason` says why (`needed`,
+    /// with `ways`; `wrong`, `used`, `stopped`, `unreadable`).
+    WrongCode,
     /// Signed in, but not allowed.
     Forbidden,
     /// The token's scopes don't open the route.
@@ -132,6 +136,7 @@ impl ErrorCode {
             | Self::PassphraseNeeded
             | Self::WrongPassphrase
             | Self::WrongPassword
+            | Self::WrongCode
             | Self::PlexRefused
             | Self::PlexNotOwned
             | Self::NoLibrary => StatusCode::UNPROCESSABLE_ENTITY,

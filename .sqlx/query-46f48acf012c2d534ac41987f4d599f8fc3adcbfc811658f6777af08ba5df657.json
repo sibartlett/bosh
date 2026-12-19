@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE two_step SET app_nonce = ?2, app_sealed = ?3, app_added = ?4, app_last_step = ?5,\n                                     wrong_in_a_row = 0\n                 WHERE account_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "46f48acf012c2d534ac41987f4d599f8fc3adcbfc811658f6777af08ba5df657"
+}

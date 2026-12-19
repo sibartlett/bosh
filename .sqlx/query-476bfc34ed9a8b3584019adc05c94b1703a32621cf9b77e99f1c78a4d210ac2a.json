@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.id AS \"id: Uuid\", s.account_id AS \"account: Uuid\", s.profile_id AS \"profile: Uuid\",\n                      s.created, s.last_used, s.confirmed_until, s.confirmed_by_link AS \"confirmed_by_link: bool\",\n                      p.role, p.main AS \"main: bool\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\",\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS \"admin_until?: i64\"\n               FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id\n               WHERE s.token_hash = ?1",
+  "query": "SELECT s.id AS \"id: Uuid\", s.account_id AS \"account: Uuid\", s.profile_id AS \"profile: Uuid\",\n                      s.created, s.last_used, s.confirmed_until, s.confirmed_by_link AS \"confirmed_by_link: bool\",\n                      p.role, p.main AS \"main: bool\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\",\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = s.account_id AND g.admin_until > ?2) AS \"admin_until?: i64\",\n                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = s.account_id)\n                          AS \"two_step_setup_needed!: bool\"\n               FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id\n               WHERE s.token_hash = ?1",
   "describe": {
     "columns": [
       {
@@ -129,6 +129,12 @@
         "ordinal": 11,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "two_step_setup_needed!: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -146,8 +152,9 @@
       false,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "4ada476ac6ab9864a5cd8b2662ae08bf65be5d84aabd86b74eef7a8aaab9a9d4"
+  "hash": "476bfc34ed9a8b3584019adc05c94b1703a32621cf9b77e99f1c78a4d210ac2a"
 }

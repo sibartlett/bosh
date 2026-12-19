@@ -1,0 +1,59 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.two_step_required AS \"required!: bool\", s.password_sign_in AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM sign_in_providers p WHERE p.kind = 'oidc' AND p.enabled = 1)\n                          AS \"provider_on!: bool\",\n                      (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS \"with_password!: i64\",\n                      (SELECT COUNT(*) FROM accounts a JOIN two_step t ON t.account_id = a.id\n                       WHERE a.password_hash IS NOT NULL) AS \"with_second_step!: i64\"\n               FROM sign_in_settings s WHERE s.id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "required!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_settings",
+            "name": "two_step_required"
+          }
+        }
+      },
+      {
+        "name": "password!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_settings",
+            "name": "password_sign_in"
+          }
+        }
+      },
+      {
+        "name": "provider_on!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "with_password!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "with_second_step!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1bf2fa91b0e7e1bb1c5a49fb9e8a57d1a58a3176e141ff6dc537652bf991a9b7"
+}
