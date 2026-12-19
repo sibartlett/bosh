@@ -204,7 +204,8 @@ impl Catalog {
         // A title in the first line of a row shown above moves to the end
         // of this one, so rows lead with titles of their own where they
         // have them; every row keeps its titles, so no row goes for it.
-        // Coming to cinemas keeps its order, soonest first.
+        // Coming to cinemas keeps its order, soonest first: its 20 most
+        // popular still to come, by date.
         let mut led: HashSet<Key> = HashSet::new();
         let mut shown = Vec::new();
         for (kind, keys) in listed.lists {
@@ -212,7 +213,9 @@ impl Catalog {
             if kept.len() < REQUESTS_ROW_AT_LEAST {
                 continue;
             }
-            if kind != RequestsRowKind::Cinemas {
+            if kind == RequestsRowKind::Cinemas {
+                soonest_first(&mut kept, &listed.out);
+            } else {
                 // Stable: those not led with above first, each in the row's order.
                 kept.sort_by_key(|(key, _)| led.contains(key));
             }
@@ -238,7 +241,11 @@ impl Catalog {
         let at_most =
             if kind == RequestsRowKind::LikeRequested { LIKE_REQUESTED_AT_MOST } else { REQUESTS_LIST_AT_MOST };
         let keys = listed.lists.into_iter().flat_map(|(_, keys)| keys).collect();
-        Ok(row_titles(kind, kept(keys, &not_here, at_most), &listed.out))
+        let mut kept = kept(keys, &not_here, at_most);
+        if kind == RequestsRowKind::Cinemas {
+            soonest_first(&mut kept, &listed.out);
+        }
+        Ok(row_titles(kind, kept, &listed.out))
     }
 
     /// The lists Requests' rows are made of, in order (or only `only`'s),
@@ -272,14 +279,14 @@ impl Catalog {
         let mut list = |name: &str| lists.remove(name).unwrap_or_default();
         let keys = |list: Vec<(Key, Option<String>)>| list.into_iter().map(|(key, _)| key).collect::<Vec<_>>();
         let (trending, popular) = (keys(list("trending")), keys(list("popular")));
-        // Only what's still to come, the soonest first; on one day, as
-        // they came.
+        // Only what's still to come, in TMDB's order (the most popular
+        // first): each row or list is put soonest first once it's chosen
+        // (`row_titles`).
         let today = context::time::date(self.context.zone().day_at(self.context.now_ms()));
-        let mut cinemas: Vec<(Key, String)> = list("upcoming")
+        let cinemas: Vec<(Key, String)> = list("upcoming")
             .into_iter()
             .filter_map(|(key, date)| date.filter(|d| d.as_str() >= today.as_str()).map(|d| (key, d)))
             .collect();
-        cinemas.sort_by(|a, b| a.1.cmp(&b.1));
         let out: HashMap<Key, String> = cinemas.iter().cloned().collect();
         let cinemas: Vec<Key> = cinemas.into_iter().map(|(key, _)| key).collect();
         let like =
@@ -353,6 +360,12 @@ struct Listed {
 /// holds a title once (`write_list`, `in_turn`).
 fn kept(keys: Vec<Key>, not_here: &HashMap<Key, TitleNotHere>, at_most: usize) -> Vec<(Key, TitleNotHere)> {
     keys.into_iter().filter_map(|key| not_here.get(&key).cloned().map(|title| (key, title))).take(at_most).collect()
+}
+
+/// Coming to cinemas' titles, once chosen in TMDB's order, the soonest
+/// first; on one day, as TMDB has them.
+fn soonest_first(kept: &mut [(Key, TitleNotHere)], out: &HashMap<Key, String>) {
+    kept.sort_by(|(a, _), (b, _)| out.get(a).cmp(&out.get(b)));
 }
 
 /// A row's titles, Coming to cinemas' with when each is out.

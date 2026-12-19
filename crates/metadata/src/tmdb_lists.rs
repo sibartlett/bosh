@@ -122,13 +122,18 @@ async fn keep_posters(catalog: &Catalog, blobs: &Blobs, http: &OutsideClient, li
     kept
 }
 
+/// How many of each list's first titles have their posters kept before the
+/// rest: twice a row, room for a row's titles where some are here or of a
+/// kind nothing takes requests for (Popular, with only Radarr, is half shows).
+const FIRST_POSTERS: usize = 2 * REQUESTS_ROW_AT_MOST;
+
 /// The titles of `lists` that have a poster, each once, in the lists'
-/// order: the first of each that fill a row, then the rest, so the rows'
+/// order: the first [`FIRST_POSTERS`] of each, then the rest, so the rows'
 /// are kept first should the job be stopped.
 fn with_posters(lists: &TmdbLists) -> Vec<(&str, &str)> {
     let all = [&lists.trending, &lists.popular, &lists.upcoming];
-    let firsts = all.iter().flat_map(|list| list.iter().take(REQUESTS_ROW_AT_MOST));
-    let rest = all.iter().flat_map(|list| list.iter().skip(REQUESTS_ROW_AT_MOST));
+    let firsts = all.iter().flat_map(|list| list.iter().take(FIRST_POSTERS));
+    let rest = all.iter().flat_map(|list| list.iter().skip(FIRST_POSTERS));
     let mut seen = HashSet::new();
     firsts
         .chain(rest)
@@ -249,13 +254,13 @@ mod tests {
             ..title("movie", &n.to_string())
         };
         let lists = TmdbLists {
-            trending: (0..25).map(posted).collect(),
-            popular: (100..125).map(posted).collect(),
+            trending: (0..45).map(posted).collect(),
+            popular: (100..145).map(posted).collect(),
             upcoming: Vec::new(),
         };
         let order: Vec<&str> = with_posters(&lists).into_iter().map(|(_, tmdb)| tmdb).collect();
         let expected: Vec<String> =
-            (0..20).chain(100..120).chain(20..25).chain(120..125).map(|n| n.to_string()).collect();
+            (0..40).chain(100..140).chain(40..45).chain(140..145).map(|n| n.to_string()).collect();
         assert_eq!(order, expected);
     }
 

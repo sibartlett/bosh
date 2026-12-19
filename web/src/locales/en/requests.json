@@ -157,9 +157,9 @@
   },
   "seeAll": {
     "link": "See all",
-    "emptyTitle": "Nothing left to request",
-    "emptyLine": "Everything on this list is here or requested.",
+    "emptyTitle": "Nothing to request",
+    "emptyLine": "Nothing on this list can be requested now.",
     "noTmdbTitle": "Nothing to list",
-    "noTmdbMember": "Ask whoever runs this server to set it up."
+    "noTmdbMember": "Titles to request need TMDB. Ask whoever runs this server to connect it."
   }
 }

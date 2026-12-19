@@ -2146,12 +2146,14 @@ request sees its Request.
   Coming to cinemas soonest first. A title requested there keeps its
   card, its Request turned to the state, until the page is opened
   again. Loading: the back link, a title bone and the grid's poster
-  bones. Nothing left (`?lists=done`): "Nothing left to request",
-  "Everything on this list is here or requested." and **Search**. No
+  bones. Nothing left (`?lists=done`, also a list of a kind nothing takes
+  requests for, or More like what you requested before any request):
+  "Nothing to request", "Nothing on this list can be requested now." and
+  **Search**. No
   TMDB connection (`?tmdb=off`): "Nothing to list", an administrator's
   "Films and shows to request come from TMDB, which needs a key." and
-  Go to Connections, a member's "Ask whoever runs this server to set it up."
-  alone. A profile that may not request
+  Go to Connections, a member's "Titles to request need TMDB. Ask whoever runs this
+  server to connect it." alone. A profile that may not request
   titles that aren't here gets Nothing here; a kind the client doesn't
   know opens Requests. On TV, the grid is reached and walked by the
   arrows as any library grid, each card's Request down from its poster.

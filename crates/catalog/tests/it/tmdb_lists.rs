@@ -457,3 +457,20 @@ async fn a_list_is_kept_to_two_hundred() {
     assert_eq!(kept, 200, "a hundred of each of Popular's kinds, at most, whatever TMDB gives");
     assert_eq!(f.list(BOTH, RequestsRowKind::Trending).await.len(), REQUESTS_LIST_AT_MOST);
 }
+
+#[tokio::test]
+async fn coming_to_cinemas_is_tmdbs_most_popular_twenty_put_soonest_first() {
+    let f = fixture().await;
+    // TMDB's most popular 20 come out in January; 20 more come out sooner.
+    let mut upcoming = titles("movie", 401..=420, "2027-01-15");
+    upcoming.extend(titles("movie", 501..=520, "2026-12-01"));
+    upcoming[19].date = Some("2027-01-02".into());
+    let lists = TmdbLists { upcoming, ..TmdbLists::default() };
+    f.catalog.keep_tmdb_lists(&Fetched::Lists(lists)).await.unwrap();
+    let rows = f.rows(BOTH).await;
+    let row = rows.iter().find(|r| r.kind == RequestsRowKind::Cinemas).unwrap();
+    assert_eq!(shown(row), ids([420].into_iter().chain(401..=419)), "the most popular, the soonest first");
+    // See all has them all, the soonest first; on one day, in TMDB's order.
+    let list = f.list(BOTH, RequestsRowKind::Cinemas).await;
+    assert_eq!(list, ids((501..=520).chain([420]).chain(401..=419)));
+}

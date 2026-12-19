@@ -1,19 +1,23 @@
 import { focusable, shown } from "../ui/focusable";
 import { across as sideways, edge, type Handler } from "./direction";
 
+// A grid's stops: each card's poster, and the Request under a title that
+// isn't here, a line of its own below its poster.
+const stop = ".entry, .rq-card .rq-control > button";
+
 // VirtualList keeps adjacent rows mounted. Read their actual positions so
 // resizing, RTL, missing films and a short last row need no column counts.
 export const grid: Handler = ({ from, key, nearest, rail }) => {
   const more = from.matches("[data-load-more]") && key === "ArrowUp";
   const list = more ? from.closest("main")?.querySelector(".poster-grid") : from.closest(".poster-grid");
-  if (!list || (!more && !from.matches(".entry"))) return;
+  if (!list || (!more && !from.matches(stop))) return;
   if (more && from.closest("main")?.querySelectorAll(".poster-grid").length !== 1) return;
   const origin = from.getBoundingClientRect();
   const across = sideways(key);
   const down = key === "ArrowDown";
   let distance = Infinity;
   const row: HTMLElement[] = [];
-  for (const el of list.querySelectorAll<HTMLElement>(".entry")) {
+  for (const el of list.querySelectorAll<HTMLElement>(stop)) {
     if (el === from) continue;
     const delta = el.getBoundingClientRect().top - origin.top;
     const gap = down ? delta : -delta;

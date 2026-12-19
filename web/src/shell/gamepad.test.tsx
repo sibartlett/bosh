@@ -1886,6 +1886,43 @@ test("poster grids keep horizontal moves on the row and reach a short last row b
   }
 });
 
+test("in a grid of titles that aren't here, each card's Request is a stop below its poster", () => {
+  startTv();
+  setTvMode(true);
+  // Posters on the first line (0–2), their Requests on the next (3–5), then the next posters (6–8).
+  render(
+    <main>
+      <ul className="poster-grid">
+        {[0, 1, 2, 6, 7, 8].map((n) => (
+          <li key={n} className="rq-card">
+            <a data-n={n} className="entry" href={"/" + n}>
+              Title {n}
+            </a>
+            {n < 3 && (
+              <div className="rq-control">
+                <button type="button" data-n={n + 3}>
+                  Request {n}
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </main>,
+  );
+  screen.getByText("Title 1").focus();
+  for (const [key, to] of [
+    ["Down", "4"],
+    ["Right", "5"],
+    ["Down", "8"],
+    ["Up", "5"],
+    ["Up", "2"],
+  ]) {
+    fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
+    expect(focused()).toBe(to);
+  }
+});
+
 test("a controller adjusts a native range once then exits at the end", () => {
   const change = vi.fn();
   render(

@@ -1704,7 +1704,7 @@ version 1.
   the row's whole list as a grid (`/requests/list/<kind>`, under Requests
   in the navigation, "← Requests" back), each card with Request and
   keeping its state until the page is opened again; with nothing left,
-  "Nothing left to request" and Search, and with no TMDB connection an
+  "Nothing to request" and Search, and with no TMDB connection an
   administrator's Go to Connections. With no
   requests in progress the page leads with the rows,
   with no empty state; with neither, "Nothing requested yet" and

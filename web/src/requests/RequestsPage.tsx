@@ -49,8 +49,12 @@ export function RequestsPage({ me }: { me: Me }) {
   const admin = isAdmin(me);
   const asked = useQuery(optionsQuery);
   const options = asked.data;
-  const list = useQuery({ ...requestsQuery(admin), enabled: admin || requestsListed(options) });
   const [first, whose, line] = (useParams()["*"] ?? "").split("/");
+  // Not for See all, which shows none of them.
+  const list = useQuery({
+    ...requestsQuery(admin),
+    enabled: (admin || requestsListed(options)) && first !== "list",
+  });
   if (first === "everyone") return <Navigate to="/requests/all/everyone" replace />;
   // Without what it may request, a page that waits on it says why; an
   // administrator's All requests doesn't wait, and says it above the list.
@@ -103,9 +107,9 @@ function useShownRows(options: RequestOptions | undefined) {
   return { rows, shown: rows.data?.rows.filter((row) => KNOWN_ROWS.has(row.kind)) ?? [] };
 }
 
-type RequestsList = UseQueryResult<{ requests: RequestView[] }>;
+type RequestsQuery = UseQueryResult<{ requests: RequestView[] }>;
 
-function Requests({ me, options, list }: { me: Me; options: RequestOptions | undefined; list: RequestsList }) {
+function Requests({ me, options, list }: { me: Me; options: RequestOptions | undefined; list: RequestsQuery }) {
   const { t } = useTranslation("requests");
   usePageTitle(t("pageTitle"));
   const admin = isAdmin(me);
@@ -360,7 +364,7 @@ function AllRequests({
   options: RequestOptions | undefined;
   /** What the profile may request, not had: Request again and Remove wait on it. */
   optionsFailed: { error: Error; retry: () => void } | null;
-  list: RequestsList;
+  list: RequestsQuery;
   everyone: boolean;
   /** The request whose line to open at, from a card or the indicator. */
   line: string | undefined;

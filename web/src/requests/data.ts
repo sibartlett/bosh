@@ -118,6 +118,9 @@ export function listQuery(kind: string) {
     queryKey: [REQUESTS, "rows", kind],
     queryFn: () => call(api.GET("/api/v1/requests/rows/{kind}", { params: { path: { kind } } })),
     refetchOnWindowFocus: false,
+    // Not kept once left: shown again from a cache, a title requested
+    // elsewhere meanwhile would offer Request until the answer came.
+    gcTime: 0,
   };
 }
 

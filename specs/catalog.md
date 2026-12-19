@@ -1484,7 +1484,9 @@ RQ9, built in RQ10
   otherwise fill it with talk shows every day, decided by the owner in
   RQ11); Coming to cinemas (the films TMDB says are coming to
   cinemas in the server's country, from today by the server's time
-  zone, the soonest first, each with its date); More like what you requested (TMDB's recommendations for the
+  zone: the 20 most popular, put the soonest first, each with its date;
+  RQ12 keeps 100 of them, and the row stays TMDB's most popular rather
+  than the soonest of the 100); More like what you requested (TMDB's recommendations for the
   titles of the profile's 5 latest requests, a season's being its
   show's, taken from each in turn, a title once).
 - **Only titles that aren't here**: TMDB's lists are matched to works by
@@ -1511,7 +1513,8 @@ RQ9, built in RQ10
 - **Posters kept with the lists**: when TMDB's lists are fetched, their
   titles' posters are fetched and kept too, four at a time, so a row's
   cards never wait on TMDB for one (RQ11, after the owner saw cards
-  still blank): each list's first 20 first, then the rest of its 100,
+  still blank): each list's first 40 first (room for a row whose titles
+  are partly here or of a kind not taken), then the rest of its 100,
   so See all's cards don't wait either (RQ12); after the first day,
   only a list's newcomers are fetched. A poster that couldn't be fetched then, and those of More
   like what you requested, are fetched when first shown, as any title's
@@ -1524,7 +1527,8 @@ RQ9, built in RQ10
   aren't here and aren't requested, of a kind a library takes requests
   for, only for a profile that may request them), in the list's own
   order: a title that leads a row above isn't moved back, which is only
-  across rows, and Coming to cinemas stays soonest first. Up to 100
+  across rows, and Coming to cinemas is all of its titles, the soonest
+  first. Up to 100
   titles from TMDB's lists and 60 of More like what you requested
   (from the same 5 latest requests, taken in turn), however few: a list
   too short for a row still has them. A title requested there keeps its

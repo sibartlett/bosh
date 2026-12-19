@@ -386,7 +386,7 @@ test("a See all with nothing left says so, and without TMDB an administrator is 
     }),
   });
   start("/requests/list/trending");
-  expect(await screen.findByText("Nothing left to request")).toBeTruthy();
+  expect(await screen.findByText("Nothing to request")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
   cleanup();
   tmdb = false;

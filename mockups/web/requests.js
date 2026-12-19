@@ -1408,7 +1408,7 @@
           "Nothing to list",
           mock.admin
             ? "Films and shows to request come from TMDB, which needs a key."
-            : "Ask whoever runs this server to set it up.",
+            : "Titles to request need TMDB. Ask whoever runs this server to connect it.",
           mock.admin ? '<a class="empty-link" href="#settings/connections">Go to Connections</a>' : "",
         );
       return;
@@ -1418,8 +1418,8 @@
         head +
         emptyState(
           P.requests,
-          "Nothing left to request",
-          "Everything on this list is here or requested.",
+          "Nothing to request",
+          "Nothing on this list can be requested now.",
           '<a class="empty-link" href="#search">Search</a>',
         );
       return;
