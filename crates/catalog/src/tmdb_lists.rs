@@ -281,7 +281,7 @@ impl Catalog {
         let (trending, popular) = (keys(list("trending")), keys(list("popular")));
         // Only what's still to come, in TMDB's order (the most popular
         // first): each row or list is put soonest first once it's chosen
-        // (`row_titles`).
+        // (`soonest_first`).
         let today = context::time::date(self.context.zone().day_at(self.context.now_ms()));
         let cinemas: Vec<(Key, String)> = list("upcoming")
             .into_iter()

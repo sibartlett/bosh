@@ -6,7 +6,7 @@
 // then Request or its state, My List and Remove request. Once requested
 // its work is here, placed in its library: the page goes on to the work's.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "../api";
@@ -63,6 +63,15 @@ export function NotHereCardView({
   // Asked for from this card: its state, until the list it's in is asked for again.
   const [made, setMade] = useState<RequestView | null>(null);
   const asked = useRequestNow(made, useMe());
+  // Request had focus: once it gives way to the request's state, the
+  // poster takes it, so a remote stays on this card.
+  const box = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!made || !refocus.current) return;
+    refocus.current = false;
+    box.current?.querySelector<HTMLElement>(".entry")?.focus();
+  }, [made]);
   const year = card.year ?? null;
   const said = {
     title: card.title,
@@ -83,7 +92,7 @@ export function NotHereCardView({
   const to = made ? `/works/${made.work}` : notHerePath(card);
   const caption = [year, part ?? (made || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
   return (
-    <div className="rq-card">
+    <div className="rq-card" ref={box}>
       <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
         <span className="cover">
           <NotHerePoster card={card} />
@@ -101,7 +110,10 @@ export function NotHereCardView({
           subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}
           size="card"
           show={card.kind === "show" ? { seasons: [] } : undefined}
-          onRequested={setMade}
+          onRequested={(request) => {
+            refocus.current = !!box.current?.contains(document.activeElement);
+            setMade(request);
+          }}
         />
       )}
     </div>

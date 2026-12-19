@@ -2156,7 +2156,9 @@ request sees its Request.
   server to connect it." alone. A profile that may not request
   titles that aren't here gets Nothing here; a kind the client doesn't
   know opens Requests. On TV, the grid is reached and walked by the
-  arrows as any library grid, each card's Request down from its poster.
+  arrows as any library grid, each card's Request down from its poster
+  (up and down pass a card with none, never landing on a neighbour's);
+  once requested, the poster keeps the focus Request had.
 - **Discover** (built in RQ6) goes: its page, its compass in the
   sidebar and its place at the head of the phones' Libraries sheet;
   `#discover` opens Requests for a profile with rows to request, else

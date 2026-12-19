@@ -1923,6 +1923,42 @@ test("in a grid of titles that aren't here, each card's Request is a stop below 
   }
 });
 
+test("in a grid of titles that aren't here, up and down from a card with no Request skip its neighbours'", () => {
+  startTv();
+  setTvMode(true);
+  // Card 1 is requested: its Request (4) is gone, while 0 and 2 keep theirs (3, 5).
+  render(
+    <main>
+      <ul className="poster-grid">
+        {[0, 1, 2, 6, 7, 8].map((n) => (
+          <li key={n} className="rq-card">
+            <a data-n={n} className="entry" href={"/" + n}>
+              Title {n}
+            </a>
+            {(n === 0 || n === 2) && (
+              <div className="rq-control">
+                <button type="button" data-n={n + 3}>
+                  Request {n}
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </main>,
+  );
+  screen.getByText("Title 1").focus();
+  for (const [key, to] of [
+    ["Down", "7"],
+    ["Up", "1"],
+    ["Left", "0"],
+    ["Down", "3"],
+  ]) {
+    fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
+    expect(focused()).toBe(to);
+  }
+});
+
 test("a controller adjusts a native range once then exits at the end", () => {
   const change = vi.fn();
   render(

@@ -117,10 +117,9 @@ export function listQuery(kind: string) {
   return {
     queryKey: [REQUESTS, "rows", kind],
     queryFn: () => call(api.GET("/api/v1/requests/rows/{kind}", { params: { path: { kind } } })),
+    // Kept once left, as the rows are, so Back draws it again at once and
+    // finds its place; asked for again as it's shown.
     refetchOnWindowFocus: false,
-    // Not kept once left: shown again from a cache, a title requested
-    // elsewhere meanwhile would offer Request until the answer came.
-    gcTime: 0,
   };
 }
 

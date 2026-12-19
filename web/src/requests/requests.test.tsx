@@ -369,7 +369,9 @@ test("each row's See all opens its whole list as a grid, and one requested there
   // Its date in another year says the year.
   expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
   await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));
-  expect(await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" })).toBeTruthy();
+  const requested = await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" });
+  // Request gave way to its state: the poster has focus, so a remote stays on the card.
+  expect(document.activeElement).toBe(requested);
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows/cinemas").length).toBe(1);
   // The way back is to Requests.
   const back = screen.getByRole("heading", { level: 1 }).closest(".library")!.querySelector("a.back");
