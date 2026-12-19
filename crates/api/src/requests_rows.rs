@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::{RequestsRow, RequestsRowKind, RequestsRowTitle};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::AppState;
@@ -59,7 +59,7 @@ pub(crate) struct RequestsList {
 }
 
 /// The kinds of Requests' rows.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 #[schema(as = RequestsRowKind)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RowKind {
@@ -139,15 +139,13 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     language: Lang,
     headers: HeaderMap,
-    kind: Result<Path<String>, PathRejection>,
+    kind: Result<Path<RowKind>, PathRejection>,
 ) -> Response {
     let (viewer, kinds) = take!(viewer_and_kinds(&state, &headers).await);
-    let Some(kind) = kind.ok().and_then(|Path(kind)| kind_named(&kind)) else {
+    let Some(Path(kind)) = kind.ok().filter(|_| !kinds.is_empty()) else {
         return ApiError::not_found().into_response();
     };
-    if kinds.is_empty() {
-        return ApiError::not_found().into_response();
-    }
+    let kind = RequestsRowKind::from(kind);
     let tmdb = tmdb_connected(&state).await;
     match state.catalog.requests_list(viewer.profile, &kinds, kind).await {
         Ok(titles) => {
@@ -178,15 +176,15 @@ async fn tmdb_connected(state: &AppState) -> bool {
     }
 }
 
-/// The row of the kind a path names, as [`RowKind`] serializes it.
-fn kind_named(kind: &str) -> Option<RequestsRowKind> {
-    Some(match kind {
-        "trending" => RequestsRowKind::Trending,
-        "popular" => RequestsRowKind::Popular,
-        "cinemas" => RequestsRowKind::Cinemas,
-        "like_requested" => RequestsRowKind::LikeRequested,
-        _ => return None,
-    })
+impl From<RowKind> for RequestsRowKind {
+    fn from(kind: RowKind) -> Self {
+        match kind {
+            RowKind::Trending => Self::Trending,
+            RowKind::Popular => Self::Popular,
+            RowKind::Cinemas => Self::Cinemas,
+            RowKind::LikeRequested => Self::LikeRequested,
+        }
+    }
 }
 
 /// A row's kind as the API gives it, and its title's message.

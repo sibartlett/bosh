@@ -1367,23 +1367,23 @@
   // Each row's kind, its name, and its titles to request: only titles of a kind
   // some library takes requests for (with only Radarr, no shows), none here or
   // requested (bar those kept on this visit).
-  function listed() {
-    if (tmdbOff() || lists === "none" || lists === "done") return [];
-    const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
-    const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
-    return [
-      ["trending", "Trending this week", LISTS.trending],
-      ["popular", "Popular", LISTS.popular],
-      ["cinemas", "Coming to cinemas", LISTS.cinemas, outDate],
-      ["like_requested", "More like what you requested", R.list.some(mine) ? LISTS.like : []],
-    ].map(([kind, name, refs, part]) => [kind, name, refs.filter(requestable), part]);
-  }
   const LIST_NAMES = {
     trending: "Trending this week",
     popular: "Popular",
     cinemas: "Coming to cinemas",
     like_requested: "More like what you requested",
   };
+  function listed() {
+    if (tmdbOff() || lists === "none" || lists === "done") return [];
+    const requested = (ref) => R.list.some((r) => r.ref === ref) && !keptOnRows.has(ref);
+    const requestable = (ref) => T[ref] && targetsFor(T[ref][0]).length && !requested(ref);
+    return [
+      ["trending", LISTS.trending],
+      ["popular", LISTS.popular],
+      ["cinemas", LISTS.cinemas, outDate],
+      ["like_requested", R.list.some(mine) ? LISTS.like : []],
+    ].map(([kind, refs, part]) => [kind, LIST_NAMES[kind], refs.filter(requestable), part]);
+  }
   // A row's See all (RQ12): its whole list as a grid, in the list's own order
   // (nothing moved back for leading a row above), however few. The server keeps
   // 100 of each of TMDB's lists and 60 of More like what you requested; the mock's

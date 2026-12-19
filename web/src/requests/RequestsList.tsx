@@ -43,21 +43,20 @@ export function RequestsList({ me, kind, options }: { me: Me; kind: string; opti
     body = <GridSkeleton />;
   } else if (titles.length === 0 && !list.data.tmdb) {
     // Without TMDB there are no lists: an administrator is shown where to connect it.
-    body = isAdmin(me) ? (
+    const admin = isAdmin(me);
+    body = (
       <EmptyState
         icon="requests"
         title={t("seeAll.noTmdbTitle")}
         action={
-          <Link className="empty-link" to="/settings/connections">
-            {t("empty.connections")}
-          </Link>
+          admin && (
+            <Link className="empty-link" to="/settings/connections">
+              {t("empty.connections")}
+            </Link>
+          )
         }
       >
-        {t("empty.noTmdb")}
-      </EmptyState>
-    ) : (
-      <EmptyState icon="requests" title={t("seeAll.noTmdbTitle")}>
-        {t("seeAll.noTmdbMember")}
+        {admin ? t("empty.noTmdb") : t("seeAll.noTmdbMember")}
       </EmptyState>
     );
   } else if (titles.length === 0) {

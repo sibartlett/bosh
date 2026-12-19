@@ -203,7 +203,7 @@ fn kinds(rows: &[RequestsRow]) -> Vec<RequestsRowKind> {
 
 /// A row's titles' TMDB ids.
 fn shown(row: &RequestsRow) -> Vec<String> {
-    row.titles.iter().map(|t| t.title.tmdb.clone()).collect()
+    listed(&row.titles)
 }
 
 fn listed(titles: &[RequestsRowTitle]) -> Vec<String> {

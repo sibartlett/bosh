@@ -251,9 +251,17 @@ impl Catalog {
         only: Option<RequestsRowKind>,
     ) -> Result<Listed, CatalogError> {
         let wanted = |kind| only.is_none_or(|only| only == kind);
+        // Only the list asked for, where one is.
+        let only_list = only.map(|only| match only {
+            RequestsRowKind::Trending => "trending",
+            RequestsRowKind::Popular => "popular",
+            RequestsRowKind::Cinemas => "upcoming",
+            RequestsRowKind::LikeRequested => "",
+        });
         let entries = sqlx::query!(
             r#"SELECT list AS "list!: String", kind AS "kind!: String", tmdb AS "tmdb!: String", date
-               FROM tmdb_list_entries ORDER BY list, position"#
+               FROM tmdb_list_entries WHERE ?1 IS NULL OR list = ?1 ORDER BY list, position"#,
+            only_list
         )
         .fetch_all(self.db.read())
         .await?;

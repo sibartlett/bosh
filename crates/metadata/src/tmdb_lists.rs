@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, Fetched, NewTitle, REQUESTS_ROW_AT_MOST, TmdbLists};
+use catalog::{Catalog, CatalogError, Fetched, NewTitle, REQUESTS_LIST_AT_MOST, REQUESTS_ROW_AT_MOST, TmdbLists};
 use integrations::{Connections, OutsideClient};
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{DiscoverList, MetadataProvider};
@@ -27,8 +27,11 @@ pub const TMDB_LISTS: &str = "tmdb.lists";
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long each page of TMDB's lists may take.
 const LIST_WAITS_AT_MOST: Duration = Duration::from_secs(20);
-/// How many pages of each of TMDB's lists are kept: 100 titles, 20 a page.
-pub const LIST_PAGES: u32 = 5;
+/// How many titles a page of TMDB's lists holds.
+const TMDB_PAGE: usize = 20;
+/// How many pages of each of TMDB's lists are kept: as many as See all
+/// shows, 100 titles.
+pub const LIST_PAGES: u32 = REQUESTS_LIST_AT_MOST.div_ceil(TMDB_PAGE) as u32;
 /// How many of the lists' posters are fetched at once.
 const POSTERS_AT_ONCE: usize = 4;
 
