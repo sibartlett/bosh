@@ -327,7 +327,7 @@ export function SignInPage() {
   // The ways in besides a password: Tailscale's "Continue as" first, the
   // provider's button, then Tailscale's button; "or" under them.
   const waysIn = (
-    <Ways or={form}>
+    <Ways or={form || options.isPending}>
       {linked && (
         <ContinueAs
           ref={continueAs}
@@ -337,7 +337,7 @@ export function SignInPage() {
           onClick={tryTailscale}
         />
       )}
-      {oidc && <ProviderLink ref={providerLink} way={oidc} primary={!form && !linked} />}
+      {oidc && <ProviderLink ref={providerLink} way={oidc} primary={!form && !linked && !options.isPending} />}
       {offered && !linked && !tailscaleRefused && (
         <TailscaleButton
           label={t("tailscale.signIn")}

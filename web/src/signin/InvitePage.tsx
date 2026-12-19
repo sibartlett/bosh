@@ -320,7 +320,7 @@ function Accept({ code, preview, answer }: { code: string; preview: Preview; ans
   // With another way in on offer, the lede leaves choosing a password to the form.
   const only = oidc || login || passwordOff;
   const lede = only ? (by ? "invite.ledeByOnly" : "invite.ledeOnly") : by ? "invite.ledeBy" : "invite.lede";
-  const tailscale = login && !passwordOff && (
+  const tailscale = login && !passwordOff && !options.isPending && (
     <TailscaleButton
       label={t("tailscale.joinAs", { login })}
       onClick={() => {

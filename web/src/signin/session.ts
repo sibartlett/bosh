@@ -58,7 +58,6 @@ const endedForEveryone = new Set(["server_restored", "two_step_required"]);
  * in use ended (the server's `details.reason`, if it gives one); nothing
  * when there was no session to end.
  */
-
 export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
   const reason = me.error instanceof Failure ? me.error.reason : undefined;
   // A restore, or two-step sign-in coming to be required, ended a session this browser had,

@@ -455,8 +455,14 @@ impl Accounts {
         // Its password changed, or the rest, before a code is checked: a
         // recovery code isn't used up by a sign-in that can't start. Asked
         // again in the session's write, for what changes meanwhile.
-        if !still_waits(self.inner.db.read(), account, &waiting).await? {
-            return Err(AccountsError::SecondStepGone);
+        match still_waits(self.inner.db.read(), account, &waiting).await {
+            Ok(true) => {}
+            Ok(false) => return Err(AccountsError::SecondStepGone),
+            // Not known: it waits on, for another try.
+            Err(err) => {
+                self.two_step().waiting().tickets.insert(hash, waiting);
+                return Err(err.into());
+            }
         }
         let taken = match self.check_code(account, &row, Some(code)).await {
             Ok(taken) => taken,
