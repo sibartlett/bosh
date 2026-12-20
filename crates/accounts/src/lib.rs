@@ -1307,6 +1307,8 @@ impl Accounts {
         if !two_step::password_signs_in(self.password_sign_in().await?, Some(role), at_home) {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
+        // None given: asked for, not checked as a wrong one.
+        let password = two_step::needed(Some(password))?;
         self.prove(viewer.account, password, given, device).await?;
         self.confirmed_now(viewer.session).await
     }

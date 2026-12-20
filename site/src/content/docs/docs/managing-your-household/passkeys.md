@@ -40,7 +40,9 @@ where to open it to use them.
 The passkey now shows in the list. You can add up to 10, one for each
 device you use. Choose **Rename…** or **Remove…** beside one to change it.
 Removing it from Bosh doesn’t remove it from the device, so remove it from
-the device’s saved passwords too.
+the device’s saved passwords too. If your passkeys are your only second
+step, the last one stays until you add an authenticator app or another
+passkey, or turn two-step sign-in off.
 
 ## Sign in
 

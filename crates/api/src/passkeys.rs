@@ -338,17 +338,9 @@ pub(crate) async fn rename(
     }
 }
 
-/// A passkey removed.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct PasskeyRemovedView {
-    /// It was the last second step of an account whose two-step had only
-    /// passkeys, so two-step went off with it (its recovery codes too).
-    two_step_off: bool,
-}
-
 /// Removes one of the account's passkeys. The last that works, where
-/// passkeys are the account's only second step, turns two-step off too, or
-/// is refused while two-step is required.
+/// passkeys are the account's only second step, is refused: turning
+/// two-step off asks more.
 #[utoipa::path(
     delete,
     path = "/account/passkeys/{id}",
@@ -356,18 +348,18 @@ pub(crate) struct PasskeyRemovedView {
     tag = "household",
     params(("id" = Uuid, Path, description = "The passkey")),
     responses(
-        (status = 200, description = "Removed", body = PasskeyRemovedView),
+        (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Another profile than the main one", body = ApiError),
         (status = 404, description = "No such passkey of the account's", body = ApiError),
-        (status = 409, description = "`last_second_step`: two-step is required, and it's the account's only second step", body = ApiError),
+        (status = 409, description = "`last_second_step`: it's the account's only second step; or `only_way_in`: password sign-in is off, and it's the account's only way in besides its password", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn remove(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = take!(session(&state, &headers).await);
     match state.accounts.remove_passkey(&viewer, id).await {
-        Ok(two_step_off) => Json(PasskeyRemovedView { two_step_off }).into_response(),
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }
 }

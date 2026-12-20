@@ -413,12 +413,7 @@ impl Accounts {
     /// Whether `account` has a second step: its two-step is on, or it has
     /// a passkey that works.
     pub async fn has_second_step(&self, account: Uuid) -> Result<bool, AccountsError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM accounts_with_second_step WHERE account_id = ?1) AS "has!: bool""#,
-            account
-        )
-        .fetch_one(self.inner.db.read())
-        .await?)
+        has_second_step(self.inner.db.read(), account).await
     }
 
     /// Whether `account`'s two-step sign-in is on.
@@ -599,6 +594,15 @@ impl Accounts {
                 self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
             // Removed, or stopped working, meanwhile: rolled back.
             crate::passkeys::write_use(tx, used, Some(&token), self.now()).await?;
+            // As a recovery code does: the wrong codes before it start
+            // over, and stopped app codes stay stopped.
+            sqlx::query!(
+                "UPDATE two_step SET wrong_in_a_row = 0 WHERE account_id = ?1 AND wrong_in_a_row < ?2",
+                account,
+                WRONG_IN_A_ROW
+            )
+            .execute(&mut **tx)
+            .await?;
             return Ok((CodeTaken::default(), token));
         }
         let taken = self.spend_code(tx, account, row, entered, counted).await?;
@@ -1083,6 +1087,18 @@ impl Accounts {
         }
         if remove_passkeys {
             sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
+        } else if two_step_required(&mut *tx).await? {
+            // Required, the passkeys kept meet it again as they did when it
+            // was first required: new recovery codes at the next sign-in.
+            let now = self.now();
+            sqlx::query!(
+                "INSERT INTO two_step (account_id, created, recovery_codes_due)
+                 SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = ?1)",
+                id,
+                now
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
@@ -1098,6 +1114,13 @@ impl Accounts {
     pub(crate) async fn store_recovery_codes(&self, tx: &mut Tx, account: Uuid) -> Result<Vec<String>, AccountsError> {
         let codes: Vec<String> = (0..RECOVERY_CODES).map(|_| new_recovery_code(self.random())).collect();
         sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
+        // Codes made, none wait to be made any more.
+        sqlx::query!(
+            "UPDATE two_step SET recovery_codes_due = 0 WHERE account_id = ?1 AND recovery_codes_due = 1",
+            account
+        )
+        .execute(&mut **tx)
+        .await?;
         for code in &codes {
             let hash = recovery_hash(account, &recovery_code(code).unwrap_or_default());
             sqlx::query!("INSERT OR IGNORE INTO recovery_codes (account_id, code_hash) VALUES (?1, ?2)", account, hash)
@@ -1213,6 +1236,11 @@ impl Accounts {
         let mut own_codes = None;
         if let Some(address) = &change.passkeys_address {
             self.move_passkeys(&mut tx, address).await?;
+            // Passkeys made elsewhere stop working: still one to require
+            // it with?
+            if change.two_step_required == Some(true) && !has_second_step(&mut *tx, viewer.account).await? {
+                return Err(AccountsError::Forbidden(Forbid::NoSecondStep));
+            }
         }
         if let Some(required) = change.two_step_required {
             let was = two_step_required(&mut *tx).await?;
@@ -1325,6 +1353,16 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
 
 /// The password given, or why it's needed: one left out (or empty) isn't
 /// checked, so it counts as no wrong one.
+/// Whether `account` has a second step, as `db` reads it.
+async fn has_second_step<'e>(db: impl sqlx::SqliteExecutor<'e>, account: Uuid) -> Result<bool, AccountsError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM accounts_with_second_step WHERE account_id = ?1) AS "has!: bool""#,
+        account
+    )
+    .fetch_one(db)
+    .await?)
+}
+
 pub(crate) fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
     password.filter(|p| !p.is_empty()).ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
 }

@@ -39,8 +39,10 @@ pub const PASSKEYS_AT_MOST: i64 = 10;
 /// How long a challenge waits for its answer: as long as browsers show
 /// their window by default.
 const CEREMONY_LASTS: Duration = Duration::from_secs(5 * 60);
-/// Challenges waiting, at most: a bound on memory, as anyone can ask for
-/// one to sign in with.
+/// Challenges waiting of each kind, at most: a bound on memory, as anyone
+/// can ask for one to sign in with. Those anyone asks for are counted
+/// apart, so asking for many can't push out a second step's or a
+/// confirmation's.
 const CEREMONIES_AT_MOST: usize = 1000;
 /// Bytes of a passkey sign-in's id, given to the page.
 const SIGN_IN_ID_LEN: usize = 32;
@@ -63,7 +65,9 @@ impl Place {
     /// treat as secure over plain HTTP too.
     pub fn parse(address: &str) -> Option<Self> {
         let url = Url::parse(address.trim()).ok()?;
-        let host = url.domain()?.trim_end_matches('.').to_ascii_lowercase();
+        // A name ending in a dot is another origin than its relying party's
+        // name: refused.
+        let host = url.domain().filter(|d| !d.ends_with('.'))?.to_ascii_lowercase();
         let secure = match url.scheme() {
             "https" => host.contains('.') || host == "localhost",
             "http" => host == "localhost",
@@ -227,14 +231,18 @@ impl Accounts {
             })
     }
 
-    /// Keeps `ceremony` waiting for its answer, by `key`; past the most,
-    /// the oldest goes.
+    /// Keeps `ceremony` waiting for its answer, by `key`; past the most of
+    /// its kind, the oldest of that kind goes.
     fn hold(&self, key: Key, ceremony: Ceremony, place: &Place) {
         let now = self.now();
         let mut pending = self.ceremonies().pending();
         pending.retain(|_, p| now - p.since < ms(CEREMONY_LASTS));
-        if pending.len() >= CEREMONIES_AT_MOST && !pending.contains_key(&key) {
-            let oldest = pending.iter().min_by_key(|(_, p)| p.since).map(|(k, _)| k.clone());
+        let anyones = |k: &Key| matches!(k, Key::SignIn(_));
+        let kind = anyones(&key);
+        let same = pending.keys().filter(|k| anyones(k) == kind).count();
+        if same >= CEREMONIES_AT_MOST && !pending.contains_key(&key) {
+            let oldest =
+                pending.iter().filter(|(k, _)| anyones(k) == kind).min_by_key(|(_, p)| p.since).map(|(k, _)| k.clone());
             if let Some(oldest) = oldest {
                 pending.remove(&oldest);
             }
@@ -494,10 +502,7 @@ impl Accounts {
         let exclude: Vec<CredentialID> =
             sqlx::query_scalar!("SELECT credential_id FROM passkeys WHERE account_id = ?1", viewer.account)
                 .fetch_all(self.inner.db.read())
-                .await?
-                .into_iter()
-                .map(CredentialID::from)
-                .collect();
+                .await?;
         let (options, state) = self
             .relying_party(&place)
             .await?
@@ -632,10 +637,11 @@ impl Accounts {
     }
 
     /// Removes one of the account's passkeys. The last that works, where
-    /// passkeys are the account's only second step, turns two-step off with
-    /// it (its recovery codes stop), or is refused while two-step is
-    /// required. Whether two-step went off.
-    pub async fn remove_passkey(&self, viewer: &SessionViewer, id: Uuid) -> Result<bool, AccountsError> {
+    /// passkeys are the account's only second step, is refused: turning
+    /// two-step off asks the password and a second step, so removing it
+    /// can't do that unasked. So is one that would leave the account only
+    /// its password while password sign-in is off.
+    pub async fn remove_passkey(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
         main_profile(viewer)?;
         let mut tx = self.inner.db.write().await?;
         let row = sqlx::query!(
@@ -650,18 +656,26 @@ impl Accounts {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(AccountsError::NotFound)?;
-        let last_second_step = row.works && row.working == 1 && row.passkeys_only;
-        if last_second_step && crate::two_step::two_step_required(&mut *tx).await? {
+        if row.works && row.working == 1 && row.passkeys_only {
             return Err(AccountsError::Conflict(Clash::LastSecondStep));
         }
         sqlx::query!("DELETE FROM passkeys WHERE id = ?1", id).execute(&mut *tx).await?;
-        if last_second_step {
-            crate::two_step::turn_off(&mut tx, viewer.account).await?;
-            self.forget_waiting(viewer.account);
+        // While password sign-in is off, every account but the owner's
+        // keeps a way in other than its password, as unlinking does.
+        let password_only = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                      AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                      AS "refused!: bool""#,
+            viewer.account
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if password_only {
+            return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
         }
         tx.commit().await?;
-        tracing::info!(account = %viewer.account, two_step_off = last_second_step, "a passkey was removed");
-        Ok(last_second_step)
+        tracing::info!(account = %viewer.account, "a passkey was removed");
+        Ok(())
     }
 
     /// Turns two-step on with the account's passkeys as its second step,
@@ -714,6 +728,23 @@ impl Accounts {
         )
         .execute(&mut **tx)
         .await?;
+        // A two-step whose passkeys were its only second step falls back on
+        // its recovery codes; with none (waiting to be made, or used up),
+        // nothing would let it in, so it goes off. While two-step is
+        // required, those accounts set it up again at their next sign-in.
+        let stranded = sqlx::query_scalar!(
+            r#"DELETE FROM two_step
+               WHERE app_sealed IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = two_step.account_id)
+                 AND NOT EXISTS (SELECT 1 FROM recovery_codes c WHERE c.account_id = two_step.account_id)
+               RETURNING account_id AS "account!: Uuid""#
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        for account in stranded {
+            self.forget_waiting(account);
+            tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
+        }
         // Challenges asked at the old address are answered nowhere now.
         self.ceremonies().pending().clear();
         self.ceremonies().registering().clear();
@@ -775,6 +806,7 @@ mod tests {
             "https://[::1]",
             "http://127.0.0.1:2674",
             "https://bosh",
+            "https://bosh.example.com./",
             "https://bosh.example.com/web",
             "https://bosh.example.com/?a=b",
             "https://me@bosh.example.com",

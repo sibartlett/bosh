@@ -31,8 +31,11 @@ function ipAddress(host: string): boolean {
  */
 function passkeysWhere(where: PasskeysHere | null | undefined): { usable: boolean; why: string | null } {
   if (!where) return { usable: false, why: t("signin:passkeys.notSetUp") };
-  if (where.here && browserHasPasskeys()) return { usable: true, why: null };
   const page = globalThis.location;
+  // The server may not know the address the page was opened at (a proxy
+  // that doesn't pass it on); the page itself does.
+  const atIt = where.here || (page?.origin === where.address && globalThis.isSecureContext === true);
+  if (atIt && browserHasPasskeys()) return { usable: true, why: null };
   const plain = !page || page.protocol !== "https:" || ipAddress(page.hostname);
   return {
     usable: false,

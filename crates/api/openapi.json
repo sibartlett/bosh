@@ -647,7 +647,7 @@
         "tags": [
           "household"
         ],
-        "summary": "Removes one of the account's passkeys. The last that works, where\npasskeys are the account's only second step, turns two-step off too, or\nis refused while two-step is required.",
+        "summary": "Removes one of the account's passkeys. The last that works, where\npasskeys are the account's only second step, is refused: turning\ntwo-step off asks more.",
         "operationId": "remove_passkey",
         "parameters": [
           {
@@ -662,15 +662,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Removed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasskeyRemovedView"
-                }
-              }
-            }
+          "204": {
+            "description": "Removed"
           },
           "401": {
             "description": "Not signed in",
@@ -703,7 +696,7 @@
             }
           },
           "409": {
-            "description": "`last_second_step`: two-step is required, and it's the account's only second step",
+            "description": "`last_second_step`: it's the account's only second step; or `only_way_in`: password sign-in is off, and it's the account's only way in besides its password",
             "content": {
               "application/json": {
                 "schema": {
@@ -2646,6 +2639,16 @@
           },
           "409": {
             "description": "`two_step_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A body that isn't one",
             "content": {
               "application/json": {
                 "schema": {
@@ -39627,19 +39630,6 @@
           "works": {
             "type": "boolean",
             "description": "It's made at the name passkeys belong to now, so it signs in.\nOtherwise it works nowhere, and can only be removed."
-          }
-        }
-      },
-      "PasskeyRemovedView": {
-        "type": "object",
-        "description": "A passkey removed.",
-        "required": [
-          "two_step_off"
-        ],
-        "properties": {
-          "two_step_off": {
-            "type": "boolean",
-            "description": "It was the last second step of an account whose two-step had only\npasskeys, so two-step went off with it (its recovery codes too)."
           }
         }
       },

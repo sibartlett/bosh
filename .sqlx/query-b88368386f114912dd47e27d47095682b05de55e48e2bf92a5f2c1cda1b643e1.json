@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO two_step (account_id, created, recovery_codes_due)\n                 SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b88368386f114912dd47e27d47095682b05de55e48e2bf92a5f2c1cda1b643e1"
+}

@@ -311,8 +311,9 @@ questions](#open-questions)
   (`password`, and `code` or `passkey` where two-step is on) then
   `POST /api/v1/account/passkeys` (`credential`, `name`; `recovery_codes`
   when it turned two-step on); `PATCH` and `DELETE
-  /api/v1/account/passkeys/{id}` (removing answers `two_step_off` when it
-  turned two-step off). Turning two-step on with passkeys alone,
+  /api/v1/account/passkeys/{id}` (removing answers 204, or
+  `last_second_step` for the last of an account whose only second step is
+  passkeys). Turning two-step on with passkeys alone,
   `POST /api/v1/account/two-step/passkeys` (`password`, `passkey`),
   answers the recovery codes; and recovery codes waiting to be shown (an
   account whose passkeys met Require), `POST

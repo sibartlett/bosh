@@ -258,7 +258,6 @@
     "confirm": "Hand over ownership",
     "handing": "Handing over…",
     "done": "{{name}} owns the server now. You're an administrator.",
-    "recoveryWorks": "A recovery code works too.",
     "codeNeeded": "Type the 6 digits the app shows, or a recovery code."
   },
   "pin": {

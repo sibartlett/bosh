@@ -530,14 +530,12 @@
     "renamedNow": "Renamed to {{name}}.",
     "removeTitle": "Remove {{name}}?",
     "removeLine": "It won't sign you in any more. Remove it from the device too, in its saved passwords.",
-    "lastStrong": "It's your only second step,",
-    "lastLine": "so two-step sign-in turns off and your recovery codes stop working.",
     "removeConfirm": "Remove",
     "removing": "Removing…",
     "removedNow": "Removed {{name}}.",
-    "offToo": "Two-step sign-in is off.",
     "onlyTitle": "{{name}} is your only second step",
     "onlyLine": "This server requires one, so add an authenticator app or another passkey before removing it.",
+    "onlyLineOptional": "Add an authenticator app or another passkey before removing it, or turn two-step sign-in off.",
     "ok": "OK"
   }
 }

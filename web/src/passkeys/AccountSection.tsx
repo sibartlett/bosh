@@ -499,8 +499,8 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
 
 /**
  * Removing a passkey, asked first. The last of an account whose only
- * second step is passkeys turns two-step off too, or, while it's
- * required, can't go until another is added.
+ * second step is passkeys can't go until another is added, or two-step is
+ * turned off.
  */
 function Remove(props: {
   passkey: Passkey;
@@ -512,23 +512,22 @@ function Remove(props: {
   const { t } = useTranslation("account");
   const client = useQueryClient();
   const { passkey, info } = props;
-  const last = !!info?.on && info.app_added == null && !info.stopped && passkey.works && props.working === 1;
+  const last = !!info?.on && info.app_added == null && passkey.works && props.working === 1;
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/account/passkeys/{id}", { params: { path: { id: passkey.id } } })),
-    onSuccess: (answer) => {
+    onSuccess: () => {
       void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
-      void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
       void client.invalidateQueries({ queryKey: meQuery.queryKey });
-      const off = answer.two_step_off ? ` ${t("passkeys.offToo")}` : "";
-      props.onDone(`${t("passkeys.removedNow", { name: passkey.name })}${off}`);
+      props.onDone(t("passkeys.removedNow", { name: passkey.name }));
     },
   });
-  const stays =
-    (last && info?.required) || (remove.error instanceof Failure && remove.error.reason === "last_second_step");
+  const stays = last || (remove.error instanceof Failure && remove.error.reason === "last_second_step");
   if (stays)
     return (
       <Dialog open onClose={props.onClose} title={t("passkeys.onlyTitle", { name: passkey.name })} narrow>
-        <p className="text-base text-ink-soft">{t("passkeys.onlyLine")}</p>
+        <p className="text-base text-ink-soft">
+          {info?.required ? t("passkeys.onlyLine") : t("passkeys.onlyLineOptional")}
+        </p>
         <div className="flex justify-end">
           <Button kind="primary" autoFocus onClick={props.onClose}>
             {t("passkeys.ok")}
@@ -546,11 +545,6 @@ function Remove(props: {
       onCancel={props.onClose}
     >
       <p>{t("passkeys.removeLine")}</p>
-      {last && (
-        <p className="mt-3">
-          <strong className="font-semibold">{t("passkeys.lastStrong")}</strong> {t("passkeys.lastLine")}
-        </p>
-      )}
     </AskFirst>
   );
 }

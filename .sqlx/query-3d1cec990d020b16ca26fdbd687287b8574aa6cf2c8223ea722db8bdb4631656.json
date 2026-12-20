@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM two_step\n               WHERE app_sealed IS NULL\n                 AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = two_step.account_id)\n                 AND NOT EXISTS (SELECT 1 FROM recovery_codes c WHERE c.account_id = two_step.account_id)\n               RETURNING account_id AS \"account!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3d1cec990d020b16ca26fdbd687287b8574aa6cf2c8223ea722db8bdb4631656"
+}

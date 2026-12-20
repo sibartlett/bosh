@@ -679,6 +679,7 @@ pub(crate) struct TurnOffRequest {
         (status = 403, description = "Not an administrator, `owner_only` for an account with an administrator, or `yourself`", body = ApiError),
         (status = 404, description = "No such account", body = ApiError),
         (status = 409, description = "`two_step_off`", body = ApiError),
+        (status = 422, description = "A body that isn't one", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -686,11 +687,11 @@ pub(crate) async fn turn_off(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-    body: axum::body::Bytes,
+    request: Option<Json<TurnOffRequest>>,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    // A body that isn't one removes nothing more.
-    let request: TurnOffRequest = serde_json::from_slice(&body).unwrap_or_default();
+    // No body removes nothing more.
+    let request = request.map(|Json(r)| r).unwrap_or_default();
     match state.accounts.turn_off_two_step_for(&viewer, id, request.remove_passkeys).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),

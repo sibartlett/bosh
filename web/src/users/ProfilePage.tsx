@@ -21,8 +21,8 @@ import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, own
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 import { meQuery } from "../signin/session";
-import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, lockedWords, sendable, useCodeNowNeeded, useLockedFor } from "../twoStep/data";
+import { codeProblem, lockedWords, ownTwoStepQuery, sendable, useCodeNowNeeded, useLockedFor } from "../twoStep/data";
+import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 
 export function ProfilePage({
   me,
@@ -277,18 +277,24 @@ function HandOver({ profile }: { profile: Profile }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
-  // With two-step on, the owner's second step too.
-  const second = useQuery({ ...meQuery, enabled: false }).data?.account.two_step ?? false;
+  // With two-step on, the owner's second step too: the app's code, a
+  // recovery code, or a passkey.
+  const account = useQuery({ ...meQuery, enabled: false }).data?.account;
+  const second = account?.two_step ?? false;
+  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: open && second });
+  // Passkeys only, or the app stopped: a recovery code in place of the app's.
+  const appWorks = !(twoStep.data?.stopped ?? false) && twoStep.data?.app_added != null;
+  const step = usePasskeyStep(account?.passkeys ?? false);
   const [code, setCode] = useState("");
   const [codeNeeded, setCodeNeeded] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);
   const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const hand = useMutation({
-    mutationFn: () =>
+    mutationFn: (passkey: PasskeyAnswer | null) =>
       call(
         api.POST("/api/v1/profiles/{id}/ownership", {
           params: { path: { id: profile.id } },
-          body: { password, ...(second ? { code: sendable(code) } : {}) },
+          body: { password, ...(passkey ? { passkey } : second ? { code: sendable(code) } : {}) },
         }),
       ),
     onError: (error) => {
@@ -309,18 +315,28 @@ function HandOver({ profile }: { profile: Profile }) {
     setCode("");
     setProblem(undefined);
     setCodeNeeded(false);
+    step.clear();
     hand.reset();
   };
-  const held = useHeldOpen(hand.isPending, close);
+  const held = useHeldOpen(hand.isPending || step.busy, close);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (hand.isPending || step.busy) return;
     setProblem(password ? undefined : t("hand.passwordNeeded"));
     setCodeNeeded(second && !sendable(code));
     if (!password || (second && !sendable(code))) return;
-    hand.mutate();
+    hand.mutate(null);
+  };
+  const usePasskey = async () => {
+    if (hand.isPending || step.busy) return;
+    setProblem(password ? undefined : t("hand.passwordNeeded"));
+    setCodeNeeded(false);
+    if (!password) return;
+    const passkey = await step.ask();
+    if (passkey) hand.mutate(passkey);
   };
   const failure = hand.error instanceof Failure ? hand.error : null;
-  const wrongCode = codeProblem(failure);
+  const wrongCode = codeProblem(failure, !appWorks) ?? passkeyProblem(failure);
   const wrong = failure?.status === 422 && !wrongCode ? failure.message : undefined;
   const wait = useLockedFor(failure, hand.reset);
   return (
@@ -351,12 +367,12 @@ function HandOver({ profile }: { profile: Profile }) {
               onChange={(event) => setPassword(event.target.value)}
             />
             {second && (
-              <CodeField
-                ref={codeField}
-                label={t("signin:twoStep.appLabel")}
-                hint={t("hand.recoveryWorks")}
+              <SecondStepPart
+                fieldRef={codeField}
+                appWorks={appWorks}
+                passkey={{ ...step, onUse: () => void usePasskey() }}
                 value={code}
-                error={codeNeeded ? t("hand.codeNeeded") : wrongCode}
+                error={codeNeeded ? (appWorks ? t("hand.codeNeeded") : t("signin:twoStep.enterRecovery")) : wrongCode}
                 locked={wait !== null}
                 busy={hand.isPending}
                 onChange={(value) => {

@@ -574,8 +574,10 @@ How it's built:
   because it's required turns it on by adding one, with ten recovery
   codes.
 - **Removing** the last working passkey of an account whose only second
-  step is passkeys turns its two-step off too, with its recovery codes,
-  and is refused while two-step is required (`last_second_step`). Removing
+  step is passkeys is refused (`last_second_step`): another second step is
+  added first, or two-step turned off, so its recovery codes don't
+  outlive it unseen. While password sign-in is off, removing the only
+  way in besides the password is refused too (`only_way_in`). Removing
   never needs the address: one made at an old name can go anywhere.
 - **Turned off by an administrator**: Turn off two-step leaves the
   account's passkeys, unless "Also remove their passkeys" is ticked

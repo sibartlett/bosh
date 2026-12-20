@@ -121,7 +121,7 @@ async fn a_passkey_is_the_second_step_and_confirms() {
 }
 
 #[tokio::test]
-async fn the_last_second_step_stays_while_required() {
+async fn the_last_second_step_stays() {
     let s = setup().await;
     let owner = owner(&s).await;
     let mut owners = SoftPasskey::at(ADDRESS);
@@ -141,9 +141,9 @@ async fn the_last_second_step_stays_while_required() {
     let renamed = send(&s.api, Method::PATCH, &path, &[&owner], Some(json!({ "name": "iPhone" }))).await;
     assert_eq!(renamed.status(), StatusCode::NO_CONTENT);
 
+    // Not required, it still stays: turning two-step off asks more.
     let body = json!({ "two_step_required": false });
     send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(body)).await;
-    let removed = send(&s.api, Method::DELETE, &path, &[&owner], None).await;
-    assert_eq!(removed.status(), StatusCode::OK);
-    assert_eq!(json(removed).await["two_step_off"], true);
+    let still = send(&s.api, Method::DELETE, &path, &[&owner], None).await;
+    assert_eq!(still.status(), StatusCode::CONFLICT);
 }

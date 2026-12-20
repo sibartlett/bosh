@@ -13,6 +13,9 @@ import { askPasskey, autofillOffered, canceled } from "./webauthn";
 
 export type PasskeySaid = { tone: NoticeTone; title: string };
 
+/** How long the name field's offer waits on one challenge before asking for another. */
+const AUTOFILL_RENEWED_MS = 4 * 60 * 1000;
+
 /**
  * A passkey's sign-in: `start` for the button; the name field's offer runs
  * by itself while `offering`, and again after each try.
@@ -51,7 +54,12 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
     })().catch(() => {
       // Stopped for the button, or the page left: nothing to say.
     });
-    return () => stop.abort();
+    // The server's challenge lasts five minutes: a new one before then.
+    const renew = setTimeout(() => setRound((n) => n + 1), AUTOFILL_RENEWED_MS);
+    return () => {
+      clearTimeout(renew);
+      stop.abort();
+    };
     // Again after each try.
   }, [offering, round]);
   const start = async () => {

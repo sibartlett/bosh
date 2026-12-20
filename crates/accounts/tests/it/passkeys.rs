@@ -8,7 +8,7 @@
 
 use accounts::passkeys::{Given, PasskeyRefused};
 use accounts::two_step::{SignInSettingsChange, Way};
-use accounts::{AccountsError, Clash, SessionViewer};
+use accounts::{AccountsError, Clash, Forbid, Refused, SessionViewer};
 
 use crate::soft_passkey::SoftPasskey;
 use crate::sso::{PASSWORD, Setup, device, setup};
@@ -149,7 +149,7 @@ async fn an_account_has_at_most_ten() {
     assert!(matches!(wrong, Err(AccountsError::Conflict(Clash::TooManyPasskeys))), "said before the password");
     let own = s.accounts.own_passkeys(&s.owner).await.unwrap();
     s.accounts.rename_passkey(&s.owner, own.passkeys[0].id, "iPhone").await.unwrap();
-    assert!(!s.accounts.remove_passkey(&s.owner, own.passkeys[1].id).await.unwrap());
+    s.accounts.remove_passkey(&s.owner, own.passkeys[1].id).await.unwrap();
     let own = s.accounts.own_passkeys(&s.owner).await.unwrap();
     assert_eq!((own.passkeys.len(), own.passkeys[0].name.as_str()), (9, "iPhone"));
     add(&s, &s.owner, &mut keys).await;
@@ -220,6 +220,19 @@ async fn confirming_for_administration_with_a_passkey() {
 }
 
 #[tokio::test]
+async fn asking_for_many_sign_in_challenges_pushes_out_no_confirmation() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let mut phone = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut phone).await;
+    let options = s.accounts.begin_own_passkey(&s.owner).await.unwrap();
+    for _ in 0..1100 {
+        s.accounts.begin_passkey_sign_in().await.unwrap();
+    }
+    s.accounts.confirm_with_passkey(&s.owner, &phone.get(&options)).await.unwrap();
+}
+
+#[tokio::test]
 async fn passkeys_meet_two_step_when_its_required() {
     let s = setup().await;
     belong_at(&s, HERE).await;
@@ -256,11 +269,13 @@ async fn passkeys_meet_two_step_when_its_required() {
     let last = s.accounts.remove_passkey(&jo, own.passkeys[0].id).await;
     assert!(matches!(last, Err(AccountsError::Conflict(Clash::LastSecondStep))), "{last:?}");
 
-    // Not required, it goes, and two-step with it.
+    // Nor when it isn't: turning two-step off asks the password and a
+    // second step, which removing it doesn't.
     let change = SignInSettingsChange { two_step_required: Some(false), ..Default::default() };
     s.accounts.change_sign_in_settings(&s.owner, change).await.unwrap();
-    assert!(s.accounts.remove_passkey(&jo, own.passkeys[0].id).await.unwrap(), "two-step went off");
-    assert!(!s.accounts.has_second_step(jo.account).await.unwrap());
+    let last = s.accounts.remove_passkey(&jo, own.passkeys[0].id).await;
+    assert!(matches!(last, Err(AccountsError::Conflict(Clash::LastSecondStep))), "{last:?}");
+    assert!(s.accounts.has_second_step(jo.account).await.unwrap());
 }
 
 #[tokio::test]
@@ -324,6 +339,51 @@ async fn an_administrators_turn_off_removes_passkeys_only_when_asked() {
     s.accounts.turn_off_two_step_for(&s.owner, jo.account, true).await.unwrap();
     let jo = signed_in_as_with(&s, "jo", JOS).await;
     assert!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.is_empty(), "removed");
+}
+
+#[tokio::test]
+async fn turned_off_while_required_their_passkeys_stay_the_second_step() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let (jo, _) = jo(&s).await;
+    let mut jos = SoftPasskey::at(HERE);
+    add_with(&s, &jo, &mut jos, JOS).await;
+    let mut owners = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut owners).await;
+    let change = SignInSettingsChange { two_step_required: Some(true), ..Default::default() };
+    s.accounts.change_sign_in_settings(&s.owner, change).await.unwrap();
+    s.accounts.turn_off_two_step_for(&s.owner, jo.account, false).await.unwrap();
+    // Required, the passkeys kept meet it again: on, new codes due.
+    assert!(s.accounts.two_step_on(jo.account).await.unwrap());
+    let me = s.accounts.me(jo.account, jo.profile).await.unwrap().unwrap();
+    assert!(me.recovery_codes_due && !me.two_step_setup_needed);
+}
+
+#[tokio::test]
+async fn requiring_it_while_moving_the_only_passkey_away_is_refused() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let mut owners = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut owners).await;
+    let change = SignInSettingsChange {
+        two_step_required: Some(true),
+        passkeys_address: Some("https://media.example.org".into()),
+        ..Default::default()
+    };
+    let refused = s.accounts.change_sign_in_settings(&s.owner, change).await;
+    assert!(matches!(refused, Err(AccountsError::Forbidden(Forbid::NoSecondStep))), "{refused:?}");
+    let own = s.accounts.own_passkeys(&s.owner).await.unwrap();
+    assert!(own.passkeys[0].works, "nothing moved");
+}
+
+#[tokio::test]
+async fn confirming_with_no_password_asks_for_it() {
+    let s = setup().await;
+    let asked = s.accounts.confirm(&s.owner, "", None, &device(), false).await;
+    assert!(
+        matches!(asked, Err(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })),
+        "{asked:?}"
+    );
 }
 
 async fn add_with(s: &Setup, viewer: &SessionViewer, authenticator: &mut SoftPasskey, password: &str) {

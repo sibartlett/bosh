@@ -201,7 +201,7 @@
     "addPasskey": "Add the passkey",
     "useAppInstead": "Use an authenticator app instead",
     "dueTitle": "Keep your recovery codes",
-    "dueLede": "This server now requires two-step sign-in, and your passkeys are your second step. Each code signs you in once in place of one, and they're shown only now."
+    "dueLede": "Each signs you in once without a passkey, and they're shown only now."
   },
   "passkeys": {
     "notSetUp": "Passkeys aren't set up on this server yet. The owner chooses where they work, in Settings.",
