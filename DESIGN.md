@@ -5605,10 +5605,10 @@ the row adding "see what failed".
 **The page** has no lede. Its back link is **Network**, its guide the
 website's HTTPS guide. Three sections:
 
-- **Bosh's address**:
+- **The address**, whose heading is the address itself, the page's one
+  large line (`subheading` size, sans, no section title above it):
   - **Home only** (the default): "Only at home, at
-    http://192.168.1.10:2674" as the page's one large line (`subheading`
-    size, sans), then **How it's reached**, one bordered choice per way,
+    http://192.168.1.10:2674", then **How it's reached**, one bordered choice per way,
     each its name over a `muted` line, the chosen one on `tint-soft`:
     Home only, Tailscale, Tailscale Funnel, A reverse proxy with a domain.
     The away relay isn't offered until it's built.
@@ -5634,7 +5634,7 @@ website's HTTPS guide. Three sections:
     field in place. Choosing Home only from there asks first, `danger`:
     "Stop watching away from home?", the address stopping for everyone,
     at home too, and what was made at it staying behind.
-- **From away** and **From home**, each a section with its pill:
+- **Check from away** and **Check from home**, each a section with its pill:
   Checking (spinner), **Passed** (`ok`), **Slow** or **Check from a
   phone** (`late`), **Failed** (`bad`). A report is a list of steps, each
   a round mark (a check on `tint-soft`, a cross on `danger-soft`, an
@@ -5644,8 +5644,9 @@ website's HTTPS guide. Three sections:
   certificate, at 41 Mbps.", "Devices at home reach Bosh directly.")
   with **What was checked** to open its steps; a failed one shows them.
   A failure is followed by **What to do**, a `sunken` panel listing the
-  fixes for the way in use. Then when it was checked, a `muted` line,
-  and **Check again**: primary after a failure, secondary after a pass.
+  fixes for the way in use. Then when it was checked, a `muted` line
+  ("Last checked today at 9:14 AM, from a phone on mobile data."), and
+  **Check again**: primary after a failure, secondary after a pass.
 - **The check from away**:
   - **Not checked**: "Not checked yet." and **Check from a phone**
     (primary).

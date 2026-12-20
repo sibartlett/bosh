@@ -382,3 +382,8 @@
     display: flex;
   }
 }
+/* The address is the first section's heading: the page's one large line. */
+.adm h2.ad-big {
+  margin: 0;
+  letter-spacing: normal;
+}

@@ -278,7 +278,7 @@
         : steps(awaySteps(r), "The check from away");
     return `${report}
       ${awayFix(r)}
-      <p class="ad-when">${failed ? "Checked" : "Last checked"} ${WHEN.replace("Today", "today")}, from a phone on mobile data. Bosh looks up ${n} each day, and tells you if it stops leading home.</p>
+      <p class="ad-when">${failed ? "Checked" : "Last checked"} ${WHEN.replace("Today", "today")}, from a phone on mobile data.</p>
       <div class="row-actions"><button type="button" class="btn ${failed ? "primary" : "secondary"}" data-ad-away>Check again</button></div>`;
   }
 
@@ -340,7 +340,6 @@
           "This browser came through a proxy Bosh doesn’t trust",
           `Through ${mono("127.0.0.1")} (this computer), which says it’s passing on ${mono("192.168.1.20")}`,
         ],
-        ["wait", "Devices at home this week", "Known once the proxy is trusted"],
       ];
     if (r === "unreach") return [["bad", `This browser couldn’t open ${n}`, "At home, the name leads nowhere"]];
     return [];
@@ -377,7 +376,7 @@
       : steps(homeSteps(r), "The check from home");
     return `${report}
       ${homeFix(r)}
-      <p class="ad-when">${ok ? "Last checked" : "Checked"} ${WHEN.replace("Today", "today")}. Bosh keeps watching, and says here when a device at home comes the long way.</p>
+      <p class="ad-when">${ok ? "Last checked" : "Checked"} ${WHEN.replace("Today", "today")}.</p>
       <div class="row-actions"><button type="button" class="btn ${ok ? "secondary" : "primary"}" data-ad-home>Check again</button></div>`;
   }
 
@@ -426,14 +425,12 @@
   function addressSection() {
     if (AD.way === "home")
       return `<section class="pb-section ad" aria-labelledby="ad-h">
-        <div class="pb-head"><h2 id="ad-h">Bosh’s address</h2></div>
-        <p class="ad-big">Only at home, at ${mono(LAN)}</p>
+        <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Only at home, at ${mono(LAN)}</h2></div>
         ${wayChoice()}
         ${setupForm()}
       </section>`;
     return `<section class="pb-section ad" aria-labelledby="ad-h">
-      <div class="pb-head"><h2 id="ad-h">Bosh’s address</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
-      <p class="ad-big">Use <span class="mono ad-name">${esc(AD.name)}</span> at home and away</p>
+      <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Use <span class="mono ad-name">${esc(AD.name)}</span> at home and away</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <dl class="facts ad-facts">
         <div><dt>Reached through</dt><dd>${WAYS[AD.way][0]}${AD.way === "proxy" ? " (Caddy)" : ""}</dd></div>
       </dl>
@@ -444,12 +441,12 @@
   function checksSections() {
     if (AD.way === "home") return "";
     return `<section class="pb-section ad-check" aria-labelledby="ad-away-h">
-        <div class="pb-head"><h2 id="ad-away-h">From away</h2>${awayPill()}</div>
+        <div class="pb-head"><h2 id="ad-away-h" tabindex="-1">Check from away</h2>${awayPill()}</div>
         ${AD.earlier ? `<p class="ad-earlier">Last passed ${WHEN.replace("Today", "today")}.</p>` : ""}
         <div class="ad-body" id="ad-away">${awayBody()}</div>
       </section>
       <section class="pb-section ad-check" aria-labelledby="ad-home-h">
-        <div class="pb-head"><h2 id="ad-home-h">From home</h2>${homePill()}</div>
+        <div class="pb-head"><h2 id="ad-home-h" tabindex="-1">Check from home</h2>${homePill()}</div>
         <div class="ad-body" id="ad-home">${homeBody()}</div>
       </section>`;
   }
