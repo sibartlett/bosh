@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO passkeys (id, account_id, credential_id, rp_id, name, credential, added)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "2b1f0e2238df8b4d0313ce78b9144a259dda6ba738ec978bbdc8310a6e18dace"
+}

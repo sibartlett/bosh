@@ -271,8 +271,8 @@ questions](#open-questions)
 - Two-step sign-in ([accounts.md](accounts.md#two-step-sign-in)): a
   right password (or a provider's sign-in without its own second factor,
   or Tailscale's) for an account whose two-step is on answers `two_step`
-  (401, `details.ways`: `totp`, `recovery`, and `passkey` once passkeys
-  come; `details.stopped` when the app's codes stopped) and sets the
+  (401, `details.ways`: `totp`, `passkey` and `recovery`, as the account
+  has them; `details.stopped` when the app's codes stopped) and sets the
   `bosh_two_step` cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes) rather
   than the session's; a provider's callback goes to `/sign-in?sso=two_step`
   with it. `GET /api/v1/auth/two-step` says what can follow;
@@ -288,17 +288,50 @@ questions](#open-questions)
   code (`recovery_codes` when it turned on); new recovery codes,
   `POST /api/v1/account/two-step/recovery-codes`; off,
   `POST /api/v1/account/two-step/off`, both with `password` and `code`.
-  An administrator's, `POST /api/v1/accounts/{id}/two-step/off`. Routes
+  An administrator's, `POST /api/v1/accounts/{id}/two-step/off`
+  (`remove_passkeys`, false unless given). Routes
   that ask for the password again (confirming, changing it, handing over
-  ownership) take `code` too, where two-step is on.
+  ownership) take `code` too, where two-step is on, or `passkey`.
+- Passkeys ([accounts.md](accounts.md#passkeys)): every ceremony is a
+  challenge from the server, the options for `navigator.credentials`
+  (`publicKey`, as WebAuthn's JSON), then the browser's answer
+  (`PublicKeyCredential`, as JSON) within 5 minutes. Signing in by
+  itself, `POST /api/v1/auth/passkey/challenge` (public: an `id` and the
+  options, with `mediation` `conditional` for the name field's autofill)
+  then `POST /api/v1/auth/passkey` (`id`, `credential`), answering as a
+  sign-in does. The second step, `POST /api/v1/auth/two-step/passkey`
+  (with the `bosh_two_step` cookie) then `POST /api/v1/auth/two-step` with
+  `passkey`. The session's own, for confirming, the second step of the
+  account's changes and turning two-step on with passkeys:
+  `POST /api/v1/account/passkeys/challenge`, then `passkey` in the change
+  (`POST /api/v1/auth/confirm` takes it without the password). The
+  account's: `GET /api/v1/account/passkeys` (each one's name, the name it
+  was made at, whether it works here, when added and last used; where
+  passkeys belong); adding, `POST /api/v1/account/passkeys/options`
+  (`password`, and `code` or `passkey` where two-step is on) then
+  `POST /api/v1/account/passkeys` (`credential`, `name`; `recovery_codes`
+  when it turned two-step on); `PATCH` and `DELETE
+  /api/v1/account/passkeys/{id}` (removing answers 204, or
+  `last_second_step` for the last of an account whose only second step is
+  passkeys). Turning two-step on with passkeys alone,
+  `POST /api/v1/account/two-step/passkeys` (`password`, `passkey`),
+  answers the recovery codes; and recovery codes waiting to be shown (an
+  account whose passkeys met Require), `POST
+  /api/v1/account/two-step/recovery-codes/due`. Refused answers are
+  `passkey_refused`; conflicts are `conflict` with `details.reason`
+  `passkeys_not_set_up`, `no_passkeys`, `too_many_passkeys`,
+  `passkey_added`, `last_second_step` or `recovery_codes_not_due`.
 - How people sign in: `GET /api/v1/auth/sign-in-options` (public:
   `password`, `owner_password` when it's off but this request is from the
-  home network, `home`); the settings, `GET`/`PATCH
+  home network, `home`, and `passkeys`: the address and name passkeys
+  belong to, and `here` when this request came to it); the settings, `GET`/`PATCH
   /api/v1/sign-in/settings` (`two_step_required`, for an administrator
   with a second step, `no_second_step` otherwise; `password_sign_in`, the
   owner's, refused with `sso_off` while the provider is off and
   `password_only`, with `accounts`, while any other account has only a
-  password). While password sign-in is off, password sign-ins answer `forbidden` with
+  password; `passkeys_address`, the owner's, the address passkeys belong
+  to, refused with `passkeys_address` where passkeys can't work, and
+  `passkeys_made_at`, how many were made at each name). While password sign-in is off, password sign-ins answer `forbidden` with
   `password_sign_in_off` (but the owner's from home), and so do accepting
   an invitation with a password and making an account with one. The
   settings' lists of accounts (`without_second_step`, `password_only`)
@@ -370,6 +403,7 @@ Every answer that isn't a success carries:
 | `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session, `two_step_required` when requiring two-step sign-in did, `two_step_expired` when no sign-in waits for its second step |
 | `two_step` | 401 | The password was right, and the sign-in waits for its second step; `details.ways` says what can follow |
 | `wrong_code` | 422 | A two-step code isn't taken; `details.reason`: `needed` (with `ways`), `wrong`, `used`, `stopped` or `unreadable` |
+| `passkey_refused` | 422 | A passkey's answer isn't taken; `details.reason`: `gone` (no challenge waits for it: none asked, it expired or was answered), `unknown` (no account here has it, or it was made at a name passkeys no longer belong to) or `failed` (its signature, origin, name or counter is wrong) |
 | `forbidden` | 403 | Signed in, but not allowed; `details.reason` may say why (`owner_only`, `main_profile_only`, …) |
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
 | `wrong_password` | 422 | The account's password, asked again (confirming, handing over ownership, changing it), is wrong |

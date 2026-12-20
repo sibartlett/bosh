@@ -30,5 +30,7 @@
     "tryAgain": "Try again."
   },
   "enterCode": "Type the 6 digits the app shows, or a recovery code.",
-  "recoveryWorks": "A recovery code works too."
+  "recoveryWorks": "A recovery code works too.",
+  "passkey": "Use a passkey",
+  "noPasskey": "No passkey was used."
 }

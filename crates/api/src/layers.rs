@@ -218,10 +218,17 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
 }
 
 /// What a session whose account must set two-step sign-in up may still
-/// reach: what [`open_before_the_password`] opens, and setting it up.
+/// reach: what [`open_before_the_password`] opens, and setting it up, with
+/// an app or a passkey.
 fn open_before_two_step(method: &Method, route: &str) -> bool {
     open_before_the_password(method, route)
-        || matches!(route, "/api/v1/account/two-step" | "/api/v1/account/two-step/app")
+        || matches!(
+            route,
+            "/api/v1/account/two-step"
+                | "/api/v1/account/two-step/app"
+                | "/api/v1/account/passkeys/options"
+                | "/api/v1/account/passkeys"
+        )
 }
 
 /// Refuses the API to a session whose account must change its password

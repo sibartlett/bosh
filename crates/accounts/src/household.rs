@@ -226,6 +226,10 @@ pub struct Account {
     pub granted_admin: bool,
     /// Its two-step sign-in is on (accounts.md#two-step-sign-in).
     pub two_step: bool,
+    /// With an authenticator app.
+    pub two_step_app: bool,
+    /// Its passkeys that work (accounts.md#passkeys).
+    pub passkeys: i64,
     /// The server requires two-step sign-in of it: of everyone, and it has
     /// a password.
     pub two_step_required: bool,
@@ -461,6 +465,9 @@ impl Accounts {
                       EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)
                           AS "granted_admin!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.app_sealed IS NOT NULL)
+                          AS "two_step_app!: bool",
+                      (SELECT COUNT(*) FROM working_passkeys k WHERE k.account_id = a.id) AS "passkeys!: i64",
                       a.password_hash IS NOT NULL
                           AND EXISTS (SELECT 1 FROM sign_in_settings s WHERE s.id = 1 AND s.two_step_required = 1)
                           AS "two_step_required!: bool"
@@ -488,6 +495,8 @@ impl Accounts {
                     sessions_seen: true,
                     granted_admin: row.granted_admin,
                     two_step: row.two_step,
+                    two_step_app: row.two_step_app,
+                    passkeys: row.passkeys,
                     two_step_required: row.two_step_required,
                     profiles: theirs,
                 }
@@ -853,7 +862,7 @@ impl Accounts {
         viewer: &SessionViewer,
         to: Uuid,
         password: &str,
-        code: Option<&str>,
+        given: Option<crate::passkeys::Given<'_>>,
         device: &Device,
     ) -> Result<(), AccountsError> {
         if viewer.role != Role::Owner {
@@ -872,7 +881,7 @@ impl Accounts {
         if !target_account.password {
             return Err(AccountsError::Conflict(Clash::NoPassword));
         }
-        self.prove(viewer.account, password, code, device).await?;
+        self.prove(viewer.account, password, given, device).await?;
         let (owner, admin) = (Role::Owner.number(), Role::Administrator.number());
         let mut tx = self.inner.db.write().await?;
         sqlx::query!("UPDATE profiles SET role = ?2 WHERE id = ?1", viewer.profile, admin).execute(&mut *tx).await?;
@@ -1259,7 +1268,7 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         current: &str,
-        code: Option<&str>,
+        given: Option<crate::passkeys::Given<'_>>,
         new: &str,
         sign_out_elsewhere: bool,
         device: &Device,
@@ -1276,7 +1285,7 @@ impl Accounts {
         .ok_or(AccountsError::NotFound)?;
         check_password(new, &row.name)?;
         if row.password {
-            self.prove(viewer.account, current, code, device).await?;
+            self.prove(viewer.account, current, given, device).await?;
         } else if !viewer.confirmed {
             return Err(AccountsError::ConfirmationRequired);
         }

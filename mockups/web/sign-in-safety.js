@@ -438,20 +438,19 @@
       s = stepsOf(a);
     // The last passkey of an account whose only second step is passkeys.
     const last = a.twoStep && s.app !== "on" && s.passkeys === 1 && working().includes(p);
-    if (last && required())
+    if (last)
       return A.openDialog(
-        `<h2 id="adm-dialog-title">${esc(p.name)} is your only second step</h2><div class="dialog-lede"><p>This server requires one, so add an authenticator app or another passkey before removing it.</p></div>
+        `<h2 id="adm-dialog-title">${esc(p.name)} is your only second step</h2><div class="dialog-lede"><p>${required() ? "This server requires one, so add an authenticator app or another passkey before removing it." : "Add an authenticator app or another passkey before removing it, or turn two-step sign-in off."}</p></div>
         <div class="dialog-foot end"><button type="button" class="btn primary" data-close>OK</button></div>`,
         false,
       );
     A.askFirst({
       title: `Remove ${esc(p.name)}?`,
-      body: `<p>It won't sign you in any more. Remove it from the device too, in its saved passwords.</p>${last ? "<p><strong>It's your only second step</strong>, so two-step sign-in turns off and your recovery codes stop working.</p>" : ""}`,
+      body: "<p>It won't sign you in any more. Remove it from the device too, in its saved passwords.</p>",
       confirm: "Remove",
       onConfirm: () => {
         K.passkeys = K.passkeys.filter((x) => x !== p);
-        if (last) a.twoStep = false;
-        flash(`Removed ${esc(p.name)}.${last ? " Two-step sign-in is off." : ""}`);
+        flash(`Removed ${esc(p.name)}.`);
         rerender("h1");
       },
     });
@@ -761,10 +760,10 @@
         n = stepsOf(a).passkeys;
       return A.askFirst({
         title: `Turn off ${who(a)}'s two-step sign-in?`,
-        body: `<p>For when ${who(a)} has lost their phone and recovery codes. ${who(a)} is signed out everywhere, and ${required() ? "sets it up again at the next sign-in" : "their password alone signs them in until they set it up again"}.</p>${n ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
+        body: `<p>For when ${who(a)} has lost their phone and recovery codes. ${who(a)} is signed out everywhere, ${required() ? (n ? "their passkeys are removed, and they set it up again at the next sign-in" : "and sets it up again at the next sign-in") : "and their password alone signs them in until they set it up again"}.</p>${n && !required() ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
         confirm: "Turn it off",
         onConfirm: () => {
-          const pk = A.dialogEl().querySelector("#sx-reset-pk")?.checked;
+          const pk = required() || A.dialogEl().querySelector("#sx-reset-pk")?.checked;
           a.twoStep = false;
           K.others[a.id] = { app: "off", passkeys: pk ? 0 : n };
           A.say(`${mainOf(a).name}'s two-step sign-in is off, and they're signed out everywhere.`);

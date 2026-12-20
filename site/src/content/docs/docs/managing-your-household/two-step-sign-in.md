@@ -24,11 +24,26 @@ through single sign-on use their provider’s own second step instead.
 Two-step sign-in now shows **On**. The next time you sign in, Bosh asks
 for the code from your app after your password.
 
+### With your passkeys instead
+
+If you already have [passkeys](/docs/managing-your-household/passkeys/),
+you can use them as your second step without an authenticator app.
+
+1. Choose **Turn on…**, then **Your passkeys**, then **Continue**.
+2. Enter your password, then choose **Continue** and use one of your
+   passkeys.
+3. Keep the ten recovery codes Bosh shows.
+
+To add an app later, choose **Add an authenticator app…**.
+
 ## Sign in with a code
 
 After your password, enter the code your authenticator app shows for
 Bosh and choose **Continue**. Codes change every 30 seconds, so if one
 doesn’t work, wait for the next one.
+
+With passkeys, choose **Use a passkey instead**, or **Use your passkey**
+if you have no app.
 
 If your phone isn’t with you, choose **Use a recovery code** and enter one
 of your recovery codes. Each works once. Bosh then says how many you have
@@ -71,8 +86,15 @@ Administrators can require two-step sign-in once their own is on.
 
 People without a second step are signed out everywhere, including their
 Jellyfin apps. At their next sign-in, Bosh asks them to set up an
-authenticator app before anything else.
+authenticator app, or a passkey where passkeys work, before anything else.
+People with a passkey already aren’t signed out: their passkeys become
+their second step, and Bosh shows them ten recovery codes at their next
+sign-in.
 
 To turn it off for someone who lost their phone and recovery codes, open
 their account in **Settings → Users**, then choose **Turn off…** beside
-**Two-step sign-in**. They’re signed out everywhere.
+**Two-step sign-in**. They’re signed out everywhere. Their passkeys still
+sign them in, unless you tick **Also remove their passkeys**, for when a
+device with one was lost too. While two-step sign-in is required, their
+passkeys are always removed, and they set it up again at their next
+sign-in.

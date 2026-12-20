@@ -1,0 +1,118 @@
+// The browser's passkeys (WebAuthn; specs/accounts.md#passkeys): the
+// server's options, as JSON, turned into what `navigator.credentials` takes,
+// and the browser's answer turned back into JSON for the server. Binary
+// fields go both ways as base64url.
+
+type Json = Record<string, unknown>;
+
+/** base64url (or base64) text as bytes. */
+function bytes(text: string): Uint8Array<ArrayBuffer> {
+  const plain = text.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  const binary = atob(plain + "=".repeat((4 - (plain.length % 4)) % 4));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+/** Bytes as base64url, unpadded. */
+function text(buffer: ArrayBuffer | null): string | null {
+  if (!buffer) return null;
+  let binary = "";
+  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** A list of credentials the options name, with their ids as bytes. */
+function credentials(list: unknown): PublicKeyCredentialDescriptor[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  return list.map((c: Json) => ({ ...c, id: bytes(String(c.id)) }) as unknown as PublicKeyCredentialDescriptor);
+}
+
+/** The options' `publicKey`, whichever way the server sent them. */
+function publicKeyOf(options: unknown): Json {
+  const o = (options ?? {}) as Json;
+  return (o.publicKey ?? o) as Json;
+}
+
+/** Whether this browser makes and uses passkeys on this page: a secure page, with WebAuthn. */
+export function browserHasPasskeys(): boolean {
+  return typeof window !== "undefined" && window.isSecureContext && typeof window.PublicKeyCredential === "function";
+}
+
+/** Whether the browser offers saved passkeys as a field is focused (`autocomplete="… webauthn"`). */
+export async function autofillOffered(): Promise<boolean> {
+  if (!browserHasPasskeys()) return false;
+  const pkc = window.PublicKeyCredential as unknown as { isConditionalMediationAvailable?: () => Promise<boolean> };
+  try {
+    return (await pkc.isConditionalMediationAvailable?.()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Makes a passkey, as `navigator.credentials.create` with the server's
+ * options (`POST /account/passkeys/options`): the browser's answer, as JSON.
+ */
+export async function makePasskey(options: unknown): Promise<Json> {
+  const key = publicKeyOf(options);
+  const user = key.user as Json;
+  const publicKey = {
+    ...key,
+    challenge: bytes(String(key.challenge)),
+    user: { ...user, id: bytes(String(user.id)) },
+    excludeCredentials: credentials(key.excludeCredentials),
+  } as unknown as PublicKeyCredentialCreationOptions;
+  const made = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+  if (!made) throw new DOMException("", "NotAllowedError");
+  const response = made.response as AuthenticatorAttestationResponse;
+  return {
+    id: made.id,
+    rawId: text(made.rawId),
+    type: made.type,
+    response: {
+      attestationObject: text(response.attestationObject),
+      clientDataJSON: text(response.clientDataJSON),
+      transports: response.getTransports?.() ?? undefined,
+    },
+    extensions: made.getClientExtensionResults?.() ?? {},
+  };
+}
+
+/**
+ * Uses a passkey, as `navigator.credentials.get` with the server's options:
+ * the browser's answer, as JSON. `conditional` offers saved passkeys as the
+ * name field is focused, until `signal` aborts it.
+ */
+export async function askPasskey(options: unknown, how: { conditional?: boolean; signal?: AbortSignal } = {}) {
+  const key = publicKeyOf(options);
+  const publicKey = {
+    ...key,
+    challenge: bytes(String(key.challenge)),
+    allowCredentials: credentials(key.allowCredentials),
+  } as unknown as PublicKeyCredentialRequestOptions;
+  const used = (await navigator.credentials.get({
+    publicKey,
+    signal: how.signal,
+    ...(how.conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
+  })) as PublicKeyCredential | null;
+  if (!used) throw new DOMException("", "NotAllowedError");
+  const response = used.response as AuthenticatorAssertionResponse;
+  return {
+    id: used.id,
+    rawId: text(used.rawId),
+    type: used.type,
+    response: {
+      authenticatorData: text(response.authenticatorData),
+      clientDataJSON: text(response.clientDataJSON),
+      signature: text(response.signature),
+      userHandle: text(response.userHandle),
+    },
+    extensions: used.getClientExtensionResults?.() ?? {},
+  } as Json;
+}
+
+/** Whether the browser's window was closed, timed out or was stopped: nothing to say but "none used". */
+export function canceled(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError");
+}

@@ -1,0 +1,331 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetDoorShown } from "../signin/Door";
+import { at, serve, start, type Handler } from "../testing";
+
+beforeEach(() => forgetDoorShown());
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "credentials");
+});
+
+const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
+const SIMON = "p0000000-0000-4000-8000-000000000001";
+const HERE = { address: "http://localhost:3000", name: "localhost", here: true };
+const ELSEWHERE = { address: "https://bosh.example.com", name: "bosh.example.com", here: false };
+
+const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+const signedOut: ReturnType<Handler> = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+const meWith = (more: Record<string, unknown> = {}) => ({
+  account: {
+    id: ACCOUNT,
+    name: "simon",
+    password_change_needed: false,
+    second_step: false,
+    two_step: false,
+    passkeys: false,
+    recovery_codes_due: false,
+    two_step_offer: false,
+    two_step_setup_needed: false,
+    ...more,
+  },
+  profile: { id: SIMON, name: "Simon", role: "owner", main: true },
+});
+const options = (passkeys: unknown) => ({
+  status: 200,
+  body: { password: true, owner_password: false, home: true, passkeys },
+});
+
+/**
+ * The browser's passkeys, stood in for: making one answers `made`'s
+ * credential, using one `used`'s, or what `refuse` throws.
+ */
+function authenticator(refuse?: () => Error | null) {
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+  const credentials = {
+    create: vi.fn(async () => {
+      const refused = refuse?.();
+      if (refused) throw refused;
+      return {
+        id: "k1",
+        rawId: bytes("k1"),
+        type: "public-key",
+        response: {
+          attestationObject: bytes("attested"),
+          clientDataJSON: bytes("{}"),
+          getTransports: () => ["internal"],
+        },
+        getClientExtensionResults: () => ({}),
+      };
+    }),
+    get: vi.fn(async () => {
+      const refused = refuse?.();
+      if (refused) throw refused;
+      return {
+        id: "k1",
+        rawId: bytes("k1"),
+        type: "public-key",
+        response: {
+          authenticatorData: bytes("data"),
+          clientDataJSON: bytes("{}"),
+          signature: bytes("signed"),
+          userHandle: bytes("simon"),
+        },
+        getClientExtensionResults: () => ({}),
+      };
+    }),
+  };
+  Object.defineProperty(navigator, "credentials", { value: credentials, configurable: true });
+  return credentials;
+}
+
+/** What the browser answered, as the server is sent it: binary fields as base64url. */
+const usedAnswer = {
+  id: "k1",
+  rawId: "azE",
+  type: "public-key",
+  response: { authenticatorData: "ZGF0YQ", clientDataJSON: "e30", signature: "c2lnbmVk", userHandle: "c2ltb24" },
+};
+const challenge = { publicKey: { challenge: "AAAA", rpId: "localhost", allowCredentials: [] } };
+
+/** Signed out, at the sign-in page, with `more`; signed in once a sign-in answers. */
+function signInServer(more: Record<string, Handler> = {}, passkeys: unknown = HERE) {
+  let inNow = false;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => (inNow ? { status: 200, body: meWith() } : signedOut),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
+    "GET /api/v1/auth/sign-in-options": () => options(passkeys),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+    "POST /api/v1/auth/passkey/challenge": () => ({ status: 200, body: { id: "c1", options: challenge } }),
+    "POST /api/v1/auth/passkey": () => {
+      inNow = true;
+      return { status: 200, body: meWith() };
+    },
+    ...more,
+  });
+  return sent;
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+test("a passkey signs in by itself from the sign-in page's button, as both steps", async () => {
+  const browser = authenticator();
+  const sent = signInServer();
+  start("/sign-in");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/auth/passkey")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/auth/passkey")[0]?.body).toMatchObject({ id: "c1", credential: usedAnswer });
+  // The challenge went to the browser as bytes.
+  const asked = browser.get.mock.calls[0] as unknown as [{ publicKey: { challenge: Uint8Array } }];
+  expect(Array.from(asked[0].publicKey.challenge)).toEqual([0, 0, 0]);
+  await waitFor(() => expect(at.current).not.toMatch(/^\/sign-in/));
+  // The name field offers saved passkeys too.
+  expect(sentTo(sent, "POST /api/v1/auth/sign-in")).toHaveLength(0);
+});
+
+test("a passkey not used says so above the ways in, and the button is offered again", async () => {
+  authenticator(() => new DOMException("closed", "NotAllowedError"));
+  signInServer();
+  start("/sign-in");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+  expect(await screen.findByText("No passkey was used. Try again, or sign in another way.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in with a passkey" })).toBeTruthy();
+});
+
+test("opened away from where passkeys belong, there's no button, and the page says where to open Bosh", async () => {
+  authenticator();
+  signInServer({}, ELSEWHERE);
+  start("/sign-in");
+  expect(
+    await screen.findByText("Open Bosh at its HTTPS address, https://bosh.example.com, to use passkeys."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).toBeNull();
+  expect((screen.getByLabelText("Sign-in name") as HTMLInputElement).autocomplete).toBe("username");
+});
+
+test("with passkeys only, the second step is the passkey, and a recovery code is a link away", async () => {
+  authenticator();
+  const sent = signInServer({
+    "POST /api/v1/auth/sign-in": () => ({
+      status: 401,
+      body: {
+        code: "two_step",
+        message: "Confirm it's you.",
+        details: { reason: "two_step", ways: ["passkey", "recovery"], stopped: false },
+      },
+    }),
+    "POST /api/v1/auth/two-step/passkey": () => ({ status: 200, body: challenge }),
+    "POST /api/v1/auth/two-step": () => ({ status: 200, body: { ...meWith(), stopped: false } }),
+  });
+  start("/sign-in");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Sign-in name"), "simon");
+  await user.type(screen.getByLabelText("Password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByText("Confirm it's you with your passkey.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Use a recovery code" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Use your passkey" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/auth/two-step")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/auth/two-step")[0]?.body).toMatchObject({ passkey: usedAnswer });
+});
+
+/** Signed in at Account → Sign-in, with `two` for two-step, `keys` the account's passkeys, and `more`. */
+function accountServer(
+  two: Record<string, unknown>,
+  keys: unknown[],
+  more: Record<string, Handler> = {},
+  who = meWith({ passkeys: keys.length > 0 }),
+) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
+    "GET /api/v1/auth/sign-in-options": () => options(HERE),
+    "GET /api/v1/account/two-step": () => ({
+      status: 200,
+      body: { on: false, required: false, stopped: false, recovery_codes_left: 0, recovery_codes_due: false, ...two },
+    }),
+    "GET /api/v1/account/passkeys": () => ({
+      status: 200,
+      body: { passkeys: keys, at_most: 10, address: HERE.address, name: HERE.name },
+    }),
+    ...more,
+  });
+}
+
+const macBook = {
+  id: "pk1",
+  name: "MacBook",
+  added: "2026-10-02T09:20:00Z",
+  last_used: null,
+  made_at: "localhost",
+  works: true,
+  here: false,
+};
+
+test("Account → Sign-in: adding a passkey takes the password, then the browser makes it, then it's named", async () => {
+  const browser = authenticator();
+  const sent = accountServer({}, [], {
+    "POST /api/v1/account/passkeys/options": () => ({
+      status: 200,
+      body: {
+        publicKey: {
+          challenge: "AAAA",
+          rp: { id: "localhost", name: "Bosh" },
+          user: { id: "c2ltb24", name: "simon", displayName: "Simon" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          excludeCredentials: [{ type: "public-key", id: "azA" }],
+        },
+      },
+    }),
+    "POST /api/v1/account/passkeys": (body) => ({
+      status: 200,
+      body: { passkey: { ...macBook, name: (body as { name: string }).name } },
+    }),
+  });
+  start("/account/sign-in");
+  expect(await screen.findByText("0 of 10.")).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Add a passkey…" }));
+  const asking = await screen.findByRole("dialog", { name: "Add a passkey?" });
+  await user.click(within(asking).getByRole("button", { name: "Continue" }));
+  expect(await within(asking).findByText("Enter your password.")).toBeTruthy();
+  await user.type(within(asking).getByLabelText("Your password"), "a long password");
+  await user.click(within(asking).getByRole("button", { name: "Continue" }));
+  const naming = await screen.findByRole("dialog", { name: "Name your passkey" });
+  expect(sentTo(sent, "POST /api/v1/account/passkeys/options")[0]?.body).toEqual({ password: "a long password" });
+  // The account's own passkeys are left out, as bytes.
+  const made = browser.create.mock.calls[0] as unknown as [
+    { publicKey: { user: { id: Uint8Array }; excludeCredentials: { id: Uint8Array }[] } },
+  ];
+  expect(new TextDecoder().decode(made[0].publicKey.user.id)).toBe("simon");
+  expect(new TextDecoder().decode(made[0].publicKey.excludeCredentials[0]?.id)).toBe("k0");
+  const name = within(naming).getByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "MacBook");
+  await user.click(within(naming).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/passkeys")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/account/passkeys")[0]?.body).toMatchObject({
+    name: "MacBook",
+    credential: { id: "k1", rawId: "azE", response: { attestationObject: "YXR0ZXN0ZWQ", transports: ["internal"] } },
+  });
+  expect(await screen.findByText("Added MacBook. It signs you in with no password.")).toBeTruthy();
+});
+
+test("Account → Sign-in: no passkey made says so, and Try again asks the browser again without the password", async () => {
+  let refused = true;
+  const browser = authenticator(() => (refused ? new DOMException("closed", "NotAllowedError") : null));
+  const sent = accountServer({}, [], {
+    "POST /api/v1/account/passkeys/options": () => ({
+      status: 200,
+      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
+    }),
+  });
+  start("/account/sign-in");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Add a passkey…" }));
+  const asking = await screen.findByRole("dialog", { name: "Add a passkey?" });
+  await user.type(within(asking).getByLabelText("Your password"), "a long password");
+  await user.click(within(asking).getByRole("button", { name: "Continue" }));
+  const none = await screen.findByRole("dialog", { name: "No passkey was made" });
+  refused = false;
+  await user.click(within(none).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("dialog", { name: "Name your passkey" })).toBeTruthy();
+  expect(browser.create).toHaveBeenCalledTimes(2);
+  expect(sentTo(sent, "POST /api/v1/account/passkeys/options")).toHaveLength(1);
+});
+
+test("Account → Sign-in: the only second step stays while two-step is required; one made elsewhere only goes", async () => {
+  authenticator();
+  const sent = accountServer({ on: true, required: true, recovery_codes_left: 10, app_added: null }, [
+    macBook,
+    { ...macBook, id: "pk2", name: "Old phone", made_at: "bosh.old.example", works: false },
+  ]);
+  start("/account/sign-in");
+  expect(await screen.findByText("Made at bosh.old.example, so it no longer works")).toBeTruthy();
+  expect(screen.getByText("Your passkey works in place of a code")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add an authenticator app…" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Rename Old phone" })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Remove MacBook" }));
+  const only = await screen.findByRole("dialog", { name: "MacBook is your only second step" });
+  await user.click(within(only).getByRole("button", { name: "OK" }));
+  expect(sentTo(sent, "DELETE /api/v1/account/passkeys/pk1")).toHaveLength(0);
+});
+
+test("Account → Sign-in: turning two-step on with passkeys, the password and then one of them", async () => {
+  authenticator();
+  const sent = accountServer({}, [macBook], {
+    "POST /api/v1/account/passkeys/challenge": () => ({ status: 200, body: challenge }),
+    "POST /api/v1/account/two-step/passkeys": () => ({
+      status: 200,
+      body: { recovery_codes: Array.from({ length: 10 }, (_, n) => `code-${n}`) },
+    }),
+  });
+  start("/account/sign-in");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Turn on…" }));
+  const choosing = await screen.findByRole("dialog", { name: "Turn on two-step sign-in" });
+  await user.click(within(choosing).getByRole("radio", { name: /Your passkeys/ }));
+  expect(within(choosing).getByText("MacBook, here or on any device that has one.")).toBeTruthy();
+  await user.click(within(choosing).getByRole("button", { name: "Continue" }));
+  const asking = await screen.findByRole("dialog", { name: "Use your passkeys?" });
+  await user.type(within(asking).getByLabelText("Your password"), "a long password");
+  await user.click(within(asking).getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("dialog", { name: "Two-step sign-in is on" })).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/two-step/passkeys")[0]?.body).toMatchObject({
+    password: "a long password",
+    passkey: usedAnswer,
+  });
+});

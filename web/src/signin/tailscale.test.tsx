@@ -34,6 +34,12 @@ function tailnetServer(
     "GET /api/v1/me": () => (signedIn ? { status: 200, body: me } : signedOutMe),
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
     "POST /api/v1/auth/tailscale/device": () => device,
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "GET /api/v1/auth/sign-in-options": () => ({
+      status: 200,
+      body: { password: true, owner_password: false, home: false },
+    }),
+
     "POST /api/v1/auth/tailscale/sign-in": () => {
       const a = answer();
       signedIn = a.status === 200;

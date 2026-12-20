@@ -56,7 +56,15 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     "/api/v1/account/sign-in": { password: true, links: [] },
     // Passwords sign in, and nobody has two-step sign-in on.
     "/api/v1/auth/sign-in-options": { password: true, owner_password: false, home: true },
-    "/api/v1/account/two-step": { on: false, required: false, stopped: false, recovery_codes_left: 0 },
+    "/api/v1/account/two-step": {
+      on: false,
+      required: false,
+      stopped: false,
+      recovery_codes_left: 0,
+      recovery_codes_due: false,
+    },
+    // Passkeys aren't set up: the demo has no address of its own to give them.
+    "/api/v1/account/passkeys": { passkeys: [], at_most: 10 },
     "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
     "/api/v1/server/settings": {

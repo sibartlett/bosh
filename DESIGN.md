@@ -3876,9 +3876,10 @@ signs in by itself whether two-step is on or not.
   Sessions name it ("Chrome on a Mac"), and Save. Canceled or timed out:
   "No passkey was made", with Try again. **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
-  passkey of an account whose only second step is passkeys says two-step
-  turns off too, or, while required, can't be removed until another
-  second step is added.
+  passkey of an account whose only second step is passkeys can't be
+  removed: "{name} is your only second step", with what to do first (add
+  an authenticator app or another passkey, or, unless it's required, turn
+  two-step sign-in off), and OK.
 - **Asking it's you** before a change here: the password, then the
   second step where two-step is on: the app's code ("A recovery code
   works too.") with a quiet **Use a passkey instead**, or, with passkeys
@@ -3934,7 +3935,9 @@ passkeys", "Off: sets it up at the next sign-in", "Through Authentik,
 which has its own" with no password), and, while it's on, a quiet
 danger **Turn off…** for
 someone who's lost their phone and recovery codes: it asks first, signs
-them out everywhere, and offers an unticked "Also remove their passkey".
+them out everywhere, and offers an unticked "Also remove their passkey"
+(while two-step is required, its line says their passkeys are removed
+instead, with no box).
 Whoever can set the account's password can do it.
 
 **Password sign-in off** (`signin.html?pw=off`): the ways in are the

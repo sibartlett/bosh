@@ -71,6 +71,7 @@ mod needs_match;
 mod network;
 mod not_here;
 mod paging;
+mod passkeys;
 mod people;
 mod pictures;
 mod places;
@@ -962,6 +963,9 @@ fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::sign_in))
         .routes(routes!(two_step::sign_in_options))
         .routes(routes!(two_step::asked, two_step::take))
+        .routes(routes!(two_step::passkey_challenge))
+        .routes(routes!(passkeys::sign_in_challenge))
+        .routes(routes!(passkeys::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
         .routes(routes!(auth::confirm))
@@ -995,6 +999,12 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(two_step::own))
         .routes(routes!(two_step::begin_app, two_step::finish_app))
         .routes(routes!(two_step::new_recovery_codes))
+        .routes(routes!(two_step::due_recovery_codes))
+        .routes(routes!(passkeys::own, passkeys::add))
+        .routes(routes!(passkeys::own_challenge))
+        .routes(routes!(passkeys::begin_adding))
+        .routes(routes!(passkeys::rename, passkeys::remove))
+        .routes(routes!(passkeys::turn_on))
         .routes(routes!(two_step::turn_off_own))
         .routes(routes!(two_step::turn_off))
         .routes(routes!(two_step::settings, two_step::change_settings))

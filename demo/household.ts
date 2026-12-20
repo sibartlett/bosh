@@ -147,6 +147,9 @@ export function createHousehold(
     password: true,
     password_change_needed: false,
     two_step: false,
+    two_step_app: false,
+    passkeys: 0,
+    has_second_step: false,
     two_step_required: false,
   });
   const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
@@ -165,6 +168,9 @@ export function createHousehold(
         password_change_needed: false,
         two_step_setup_needed: false,
         second_step: false,
+        two_step: false,
+        passkeys: false,
+        recovery_codes_due: false,
         two_step_offer: false,
       },
       // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
@@ -245,6 +251,7 @@ export function createHousehold(
             name: profiles.find((profile) => profile.main)?.name ?? name,
           })),
           password_only: [],
+          passkeys_made_at: [],
         } satisfies Schema["SignInSettingsView"];
       case "/api/v1/invitations":
         return [

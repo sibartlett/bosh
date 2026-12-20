@@ -54,6 +54,8 @@ const paths = {
   // A backup's keys, and what keeps the server safe.
   key: "M11 15.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z M10 13 20 3 M16 7l2.5 2.5 M18.5 4.5 21 7",
   shield: "M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z",
+  // A passkey: a key, its bow and two teeth.
+  passkey: "M7.5 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM11.5 12H21M18 12v3.5M15 12v2.5",
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   processor: "M5 5h14v14H5zM9 9h6v6H9z",
   more: "M5 12h.01M12 12h.01M19 12h.01",

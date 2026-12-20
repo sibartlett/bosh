@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE two_step SET recovery_codes_due = 0 WHERE account_id = ?1 AND recovery_codes_due = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "12ba090b7b9e5d6b3b64deca93e373792ba3aad483d0f779c5a6544bdef0d670"
+}

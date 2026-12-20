@@ -12,7 +12,10 @@
 // still signs in, a quiet link away. A sign-in waiting for its second step
 // asks for it next (twoStep/SecondStep), then, after a recovery code, says
 // how many are left; an administrator without one, once Bosh is on the
-// internet, is offered to set it up (twoStep/SetUp).
+// internet, is offered to set it up (twoStep/SetUp). Where the page is
+// open at the address passkeys belong to, a passkey signs in by itself
+// (passkeys/SignIn), from its button or the name field; elsewhere, the
+// aside says where to open Bosh to use one.
 import { landing } from "../account/quickConnectLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -32,6 +35,8 @@ import { ProviderLink, signInAnswer } from "../sso/SignInWays";
 import { Door, Panel, Title, Ways } from "./Door";
 import { meQuery, nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 import { ContinueAs, nextAfter, tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
+import { usePasskeysWhere } from "../passkeys/data";
+import { PasskeyButton, usePasskeySignIn } from "../passkeys/SignIn";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
@@ -152,6 +157,17 @@ export function SignInPage() {
   const deviceQuery = useQuery(tailscaleDeviceQuery);
   const device = deviceQuery.data;
   const tailscale = useSignIn((_: void) => call(api.POST("/api/v1/auth/tailscale/sign-in")), signedIn);
+  const passkeys = usePasskeysWhere();
+  const passkey = usePasskeySignIn({
+    offering: !!passkeys?.usable && screen.kind === "password",
+    onSignedIn: signedIn,
+    onTry: () => {
+      setTried(true);
+      setSecondGone(null);
+      signIn.reset();
+      tailscale.reset();
+    },
+  });
   // Right, and waiting for the second step (a password's, or Tailscale's): asked next.
   useEffect(() => {
     const asked = askedOf(signIn.error) ?? askedOf(tailscale.error);
@@ -304,7 +320,7 @@ export function SignInPage() {
   const above = fromProvider ? said : null;
   const below = fromProvider ? null : said;
   const tailscaleSaid = saidOfTailscale(tailscale.error);
-  const busy = signIn.isPending || tailscale.isPending;
+  const busy = signIn.isPending || tailscale.isPending || passkey.busy;
   const locked = lockedUntil !== null;
   const serverName = server.data?.name;
 
@@ -337,6 +353,7 @@ export function SignInPage() {
         />
       )}
       {oidc && <ProviderLink ref={providerLink} way={oidc} primary={!form && !linked && !options.isPending} />}
+      {passkeys?.usable && <PasskeyButton busy={passkey.busy} onClick={passkey.start} />}
       {offered && !linked && !tailscaleRefused && (
         <TailscaleButton
           label={t("tailscale.signIn")}
@@ -374,6 +391,12 @@ export function SignInPage() {
             )}
           </div>
         )}
+        {/* What a passkey's try came to: above the ways in, there while passkeys are offered. */}
+        {passkeys?.usable && (
+          <div role="alert" className={passkey.said ? "mt-6" : undefined}>
+            {passkey.said && <Notice tone={passkey.said.tone} icon="passkey" title={passkey.said.title} live={false} />}
+          </div>
+        )}
         {waysIn}
         <div role="alert" id={noticeId} className={below ? "mt-6" : undefined}>
           {below && (
@@ -393,7 +416,7 @@ export function SignInPage() {
               <Field
                 label={t("name")}
                 name="name"
-                autoComplete="username"
+                autoComplete={passkeys?.usable ? "username webauthn" : "username"}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -458,6 +481,7 @@ export function SignInPage() {
               </button>
             </p>
           )}
+          {passkeys?.why && passkeys.where && <p className="mt-4">{passkeys.why}</p>}
           <p className="mt-4">
             <Trans
               t={t}

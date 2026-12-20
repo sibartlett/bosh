@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE passkeys SET credential = ?2, last_used = ?3,\n                             last_session = COALESCE((SELECT id FROM sessions WHERE token_hash = ?4), last_session)\n         WHERE id = ?1 AND rp_id = (SELECT passkeys_rp_id FROM sign_in_settings WHERE id = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "ea2f4fab3e9d1f9907eec43fceb238477bb4c38910ff97eeb838d6f459f69014"
+}

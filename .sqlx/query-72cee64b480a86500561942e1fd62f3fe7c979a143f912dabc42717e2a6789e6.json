@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\" FROM profiles p JOIN accounts a ON a.id = p.account_id\n               WHERE p.account_id = ?1 AND p.main = 1 AND a.disabled = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "72cee64b480a86500561942e1fd62f3fe7c979a143f912dabc42717e2a6789e6"
+}

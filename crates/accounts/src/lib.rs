@@ -10,7 +10,7 @@
 //! limits are the catalog's, reached through [`ProfileLimitsSink`].
 //! Jellyfin tokens and app passwords ([`app_passwords`]), and their list
 //! in Apps and devices. Single sign-on ([`sso`]); two-step sign-in, and
-//! password sign-in turned off ([`two_step`]).
+//! password sign-in turned off ([`two_step`]); passkeys ([`passkeys`]).
 
 pub mod app_passwords;
 pub mod browser_names;
@@ -21,6 +21,7 @@ mod jellyfin;
 mod limits;
 mod moving_in;
 pub use moving_in::MovedPin;
+pub mod passkeys;
 pub mod passwords;
 pub mod pins;
 mod profile_limits;
@@ -159,8 +160,16 @@ pub struct Me {
     /// Two-step sign-in is required and the account has no second step: it
     /// sets one up before anything else (accounts.md#two-step-sign-in).
     pub two_step_setup_needed: bool,
-    /// The account's two-step sign-in is on.
+    /// The account has a second step: its two-step sign-in is on, or it
+    /// has a passkey that works.
     pub second_step: bool,
+    /// Its two-step sign-in is on: changes ask for the second step.
+    pub two_step: bool,
+    /// It has a passkey that works, to confirm with.
+    pub passkeys: bool,
+    /// Requiring two-step turned the account's on with its passkeys: its
+    /// recovery codes wait to be shown.
+    pub recovery_codes_due: bool,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -261,6 +270,9 @@ pub enum AccountsError {
     /// Too many wrong two-step codes for the account: wait.
     #[error("too many wrong codes: try again in {} s", .retry_after.as_secs())]
     CodesLocked { retry_after: Duration },
+    /// A passkey isn't taken.
+    #[error("the passkey isn't taken: {0:?}")]
+    PasskeyRefused(passkeys::PasskeyRefused),
     /// No sign-in waits for its second step with that ticket: never given,
     /// expired, taken, or the server restarted.
     #[error("no sign-in waits for its second step: sign in again")]
@@ -335,6 +347,8 @@ pub enum Refused {
     NewIssuerSecret,
     #[error("the password is needed")]
     PasswordNeeded,
+    #[error("passkeys work at an HTTPS address with a domain name, or localhost, and no path")]
+    PasskeysAddress,
 }
 
 /// Why something isn't allowed, for the API to say.
@@ -446,6 +460,19 @@ pub enum Clash {
     /// Two-step sign-in is required of everyone: it can't be turned off,
     /// only moved to another app.
     TwoStepRequired,
+    /// Where passkeys belong isn't chosen yet.
+    NoPasskeysPlace,
+    /// The account has no passkey that works here.
+    NoPasskeys,
+    /// An account has at most [`passkeys::PASSKEYS_AT_MOST`] passkeys.
+    TooManyPasskeys,
+    /// That passkey was added already.
+    PasskeyAdded,
+    /// The account's last second step: it can't go while two-step sign-in
+    /// is required, until another is added.
+    LastSecondStep,
+    /// The account's recovery codes aren't waiting to be made.
+    RecoveryCodesNotDue,
 }
 
 /// How an invitation went.
@@ -580,6 +607,8 @@ struct Inner {
     removing: Mutex<HashSet<Uuid>>,
     /// Two-step sign-in's key, and sign-ins waiting for their second step.
     two_step: two_step::TwoStep,
+    /// Passkeys' challenges waiting for their answers.
+    passkeys: passkeys::Ceremonies,
 }
 
 /// The accounts. Cheap to clone.
@@ -654,6 +683,7 @@ impl Accounts {
                 touched: Mutex::new(HashMap::new()),
                 removing: Mutex::new(HashSet::new()),
                 two_step: two_step::TwoStep::default(),
+                passkeys: passkeys::Ceremonies::default(),
             }),
         }
     }
@@ -741,6 +771,12 @@ impl Accounts {
         }
         count(&mut attempts);
         Ok(Counted { accounts: self, take_back: Some(Box::new(take_back)) })
+    }
+
+    /// An attempt that counts against no limit: a passkey, which can't be
+    /// guessed.
+    pub(crate) fn uncounted(&self) -> Counted<'_> {
+        Counted { accounts: self, take_back: None }
     }
 
     fn random<const N: usize>(&self) -> [u8; N] {
@@ -870,6 +906,9 @@ impl Accounts {
             appearance: household::Appearance::default(),
             two_step_setup_needed: false,
             second_step: false,
+            two_step: false,
+            passkeys: false,
+            recovery_codes_due: false,
         };
         Ok(SignedIn { token, me })
     }
@@ -1257,7 +1296,7 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         password: &str,
-        code: Option<&str>,
+        given: Option<passkeys::Given<'_>>,
         device: &Device,
         at_home: bool,
     ) -> Result<(), AccountsError> {
@@ -1268,16 +1307,19 @@ impl Accounts {
         if !two_step::password_signs_in(self.password_sign_in().await?, Some(role), at_home) {
             return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
-        self.prove(viewer.account, password, code, device).await?;
+        // None given: asked for, not checked as a wrong one.
+        let password = two_step::needed(Some(password))?;
+        self.prove(viewer.account, password, given, device).await?;
+        self.confirmed_now(viewer.session).await
+    }
+
+    /// Administration is confirmed in `session` from now.
+    pub(crate) async fn confirmed_now(&self, session: Uuid) -> Result<(), AccountsError> {
         let until = self.now() + ms(CONFIRMED_FOR);
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!(
-            "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 0 WHERE id = ?1",
-            viewer.session,
-            until
-        )
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query!("UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 0 WHERE id = ?1", session, until)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1377,7 +1419,10 @@ impl Accounts {
                        WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64",
                       EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)
                           AS "two_step_setup_needed!: bool",
-                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "second_step!: bool"
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
+                      EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS "passkeys!: bool",
+                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)
+                          AS "recovery_codes_due!: bool"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
@@ -1398,7 +1443,10 @@ impl Accounts {
             picture: row.picture,
             appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
             two_step_setup_needed: row.two_step_setup_needed,
-            second_step: row.second_step,
+            second_step: row.two_step || row.passkeys,
+            two_step: row.two_step,
+            passkeys: row.passkeys,
+            recovery_codes_due: row.recovery_codes_due,
         }))
     }
 

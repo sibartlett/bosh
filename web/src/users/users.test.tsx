@@ -42,7 +42,11 @@ const account = (id: string, name: string, profiles: unknown[], more: Record<str
   created: "2026-10-02T09:12:00Z",
   last_seen: "2026-11-20T20:40:00Z",
   profiles,
+  passkeys: 0,
   ...more,
+  // Two-step on is with an app, and a second step, unless said otherwise.
+  two_step_app: more.two_step_app ?? more.two_step ?? false,
+  has_second_step: more.has_second_step ?? more.two_step ?? false,
 });
 
 const simonA = account(
@@ -1062,6 +1066,21 @@ test("an account's two-step, turned off by an administrator for someone who lost
   expect(await screen.findByText("Off: sets it up at the next sign-in")).toBeTruthy();
   // The account's answer says it's required: the server's settings aren't read.
   expect(sentTo(sent, "GET /api/v1/sign-in/settings")).toHaveLength(0);
+});
+
+test("required, an administrator's turn-off says their passkeys go too, with no box", async () => {
+  signedIn({
+    [`GET /api/v1/accounts/${JORDAN_A}`]: () => ({
+      status: 200,
+      body: { ...jordanA, two_step: true, two_step_app: true, passkeys: 2, two_step_required: true },
+    }),
+  });
+  start(`/settings/users/a/${JORDAN_A}`);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Turn off Jordan's two-step sign-in" }));
+  const dialog = await screen.findByRole("dialog", { name: "Turn off Jordan's two-step sign-in?" });
+  expect(within(dialog).getByText(/their passkeys are removed, and they set it up again/)).toBeTruthy();
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
 });
 
 test("See who doesn't: the accounts list, cut to those with no second step", async () => {

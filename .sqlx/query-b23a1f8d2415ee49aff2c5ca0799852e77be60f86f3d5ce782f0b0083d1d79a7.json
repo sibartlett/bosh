@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO two_step (account_id, created) VALUES (?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b23a1f8d2415ee49aff2c5ca0799852e77be60f86f3d5ce782f0b0083d1d79a7"
+}

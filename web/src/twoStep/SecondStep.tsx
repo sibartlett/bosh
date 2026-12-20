@@ -6,16 +6,21 @@
 // a while, the field emptied and read-only; after 100 wrong in a row only
 // a recovery code works. Back to sign in under each. Then, after a
 // recovery code, how many are left, or, after the app stopped, that
-// someone may know the password.
+// someone may know the password. With passkeys too, Use a passkey instead
+// under an `or` rule; with passkeys only, Use your passkey leads, or, where
+// passkeys don't work, where to open Bosh.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { Lede, Title } from "../signin/Door";
+import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
 import { Button, buttonClass, Icon, Notice, useUntil } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, type Asked } from "./data";
+import { usePasskeysWhere } from "../passkeys/data";
+import { askPasskey, canceled } from "../passkeys/webauthn";
 
 /** What a second step taken leaves to say: recovery codes left after one, the app stopped, where to go on. */
 export type Taken = { left?: number; stopped: boolean; returnTo?: string | null };
@@ -31,7 +36,15 @@ export function SecondStep(props: {
   // The app's codes stopped (or can't be checked here): only a recovery code.
   const [stopped, setStopped] = useState(props.asked.stopped);
   const appWorks = props.asked.ways.includes("totp") && !stopped;
+  const hasPasskeys = props.asked.ways.includes("passkey");
+  const where = usePasskeysWhere();
+  const passkeyWorks = hasPasskeys && !!where?.usable;
+  // Passkeys only: the passkey leads, a recovery code a link away.
+  const passkeyFirst = hasPasskeys && !appWorks && !stopped;
   const [recovery, setRecovery] = useState(!appWorks);
+  const [codeShown, setCodeShown] = useState(!passkeyFirst);
+  const [passkeyWaiting, setPasskeyWaiting] = useState(false);
+  const [passkeySaid, setPasskeySaid] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
   // Too many wrong codes: how long the server said to wait, and until when.
@@ -39,8 +52,8 @@ export function SecondStep(props: {
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
   const take = useSignIn(
-    async (sent: string) => {
-      const view = await call(api.POST("/api/v1/auth/two-step", { body: { code: sent } }));
+    async (sent: { code: string } | { passkey: Record<string, unknown> }) => {
+      const view = await call(api.POST("/api/v1/auth/two-step", { body: sent }));
       const { recovery_codes_left, stopped: gone, return_to, ...me } = view;
       taken.current = { left: recovery_codes_left ?? undefined, stopped: gone, returnTo: return_to };
       return me;
@@ -55,6 +68,10 @@ export function SecondStep(props: {
     if (wait !== null) {
       setLock({ wait, until: Date.now() + wait * 1000 });
       setCode("");
+      return;
+    }
+    if (failure.code === "passkey_refused") {
+      setPasskeySaid(failure.message);
       return;
     }
     if (failure.reason === "stopped" || failure.reason === "unreadable") {
@@ -85,10 +102,80 @@ export function SecondStep(props: {
     if (!recovery && !sixDigits(code)) return setProblem(t("twoStep.sixDigits"));
     if (recovery && !sendable(code)) return setProblem(t("twoStep.enterRecovery"));
     setProblem(undefined);
-    take.mutate(sendable(code));
+    take.mutate({ code: sendable(code) });
   };
+  const usePasskey = async () => {
+    if (take.isPending || passkeyWaiting) return;
+    setPasskeySaid(null);
+    setProblem(undefined);
+    take.reset();
+    setPasskeyWaiting(true);
+    try {
+      const options = await call(api.POST("/api/v1/auth/two-step/passkey"));
+      take.mutate({ passkey: await askPasskey(options) });
+    } catch (error) {
+      if (error instanceof Failure && error.status === 401) props.onGone(error.message);
+      else
+        setPasskeySaid(
+          canceled(error) ? t("passkeys.noneUsed") : error instanceof Error ? error.message : String(error),
+        );
+    } finally {
+      setPasskeyWaiting(false);
+    }
+  };
+  const passkeyBusy = passkeyWaiting || (take.isPending && take.variables !== undefined && "passkey" in take.variables);
   const other = failure && failure.status !== 401 && failure.status !== 422 && lockedFor(failure) === null;
-  const lede = stopped ? t("twoStep.stoppedLede") : recovery ? t("twoStep.recoveryLede") : t("twoStep.lede");
+  const lede = !codeShown
+    ? t("twoStep.passkeyLede")
+    : stopped
+      ? t("twoStep.stoppedLede")
+      : recovery
+        ? t("twoStep.recoveryLede")
+        : t("twoStep.lede");
+  const passkeyPart = hasPasskeys && (
+    <>
+      {passkeyWorks ? (
+        <Button
+          kind={passkeyFirst && !codeShown ? "primary" : "secondary"}
+          icon="passkey"
+          busy={passkeyBusy && t("passkeys.waiting")}
+          onClick={() => void usePasskey()}
+          className="min-h-12 px-6 text-base max-wide:w-full"
+        >
+          {passkeyFirst ? t("twoStep.usePasskey") : t("passkeys.useInstead")}
+        </Button>
+      ) : (
+        where?.why && <p className="text-base [text-wrap:pretty] text-ink-soft">{where.why}</p>
+      )}
+    </>
+  );
+  const passkeyAlert = (
+    <div role="alert" className={passkeySaid ? "mt-6" : undefined}>
+      {passkeySaid && <Notice tone="trouble" title={passkeySaid} live={false} />}
+    </div>
+  );
+  if (!codeShown)
+    return (
+      <>
+        <Title>{t("twoStep.title")}</Title>
+        <Lede>{lede}</Lede>
+        {passkeyAlert}
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+          {passkeyPart}
+          <button
+            type="button"
+            className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
+            onClick={() => {
+              setCodeShown(true);
+              switchTo(true);
+            }}
+          >
+            {t("twoStep.useRecovery")}
+          </button>
+        </div>
+        <BackToSignIn onClick={props.onBack} />
+      </>
+    );
   return (
     <>
       <Title>{t("twoStep.title")}</Title>
@@ -134,6 +221,13 @@ export function SecondStep(props: {
           )}
         </div>
       </form>
+      {hasPasskeys && (
+        <>
+          <OrRule className="mt-6" />
+          {passkeyAlert}
+          <div className="mt-5">{passkeyPart}</div>
+        </>
+      )}
       <BackToSignIn onClick={props.onBack} />
     </>
   );

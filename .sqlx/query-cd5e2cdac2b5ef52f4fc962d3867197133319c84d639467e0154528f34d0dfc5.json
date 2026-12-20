@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT passkeys_address, passkeys_rp_id FROM sign_in_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "passkeys_address",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_settings",
+            "name": "passkeys_address"
+          }
+        }
+      },
+      {
+        "name": "passkeys_rp_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sign_in_settings",
+            "name": "passkeys_rp_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "cd5e2cdac2b5ef52f4fc962d3867197133319c84d639467e0154528f34d0dfc5"
+}

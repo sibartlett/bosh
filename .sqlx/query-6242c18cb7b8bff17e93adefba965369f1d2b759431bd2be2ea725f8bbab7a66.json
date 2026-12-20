@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.app_added, t.wrong_in_a_row AS \"wrong!: i64\",\n                      (SELECT COUNT(*) FROM recovery_codes r WHERE r.account_id = t.account_id) AS \"left!: i64\"\n               FROM two_step t WHERE t.account_id = ?1",
+  "query": "SELECT t.app_added, t.wrong_in_a_row AS \"wrong!: i64\", t.recovery_codes_due AS \"due!: bool\",\n                      (SELECT COUNT(*) FROM recovery_codes r WHERE r.account_id = t.account_id) AS \"left!: i64\"\n               FROM two_step t WHERE t.account_id = ?1",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "left!: i64",
+        "name": "due!: bool",
         "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "two_step",
+            "name": "recovery_codes_due"
+          }
+        }
+      },
+      {
+        "name": "left!: i64",
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -38,8 +49,9 @@
     "nullable": [
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "910ae33f04a3a826908e342f801c34f3572d72de460d86bc9bf1afe1fa91364f"
+  "hash": "6242c18cb7b8bff17e93adefba965369f1d2b759431bd2be2ea725f8bbab7a66"
 }

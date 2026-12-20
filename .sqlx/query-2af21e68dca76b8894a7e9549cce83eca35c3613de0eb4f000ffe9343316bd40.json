@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      a.password_hash IS NOT NULL AS \"password!: bool\",\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\",\n                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)\n                          AS \"granted_admin!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"two_step!: bool\",\n                      a.password_hash IS NOT NULL\n                          AND EXISTS (SELECT 1 FROM sign_in_settings s WHERE s.id = 1 AND s.two_step_required = 1)\n                          AS \"two_step_required!: bool\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
+  "query": "SELECT a.id AS \"id: Uuid\", a.name, a.home AS \"home: bool\", a.disabled AS \"disabled: bool\",\n                      a.disabled_at, a.password_change_needed AS \"password_change_needed: bool\", a.created,\n                      a.password_hash IS NOT NULL AS \"password!: bool\",\n                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),\n                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))\n                          AS \"last_seen!: i64\",\n                      EXISTS (SELECT 1 FROM admin_grants g WHERE g.account_id = a.id AND g.admin_until > ?2)\n                          AS \"granted_admin!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"two_step!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.app_sealed IS NOT NULL)\n                          AS \"two_step_app!: bool\",\n                      (SELECT COUNT(*) FROM working_passkeys k WHERE k.account_id = a.id) AS \"passkeys!: i64\",\n                      a.password_hash IS NOT NULL\n                          AND EXISTS (SELECT 1 FROM sign_in_settings s WHERE s.id = 1 AND s.two_step_required = 1)\n                          AS \"two_step_required!: bool\"\n               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id",
   "describe": {
     "columns": [
       {
@@ -105,8 +105,20 @@
         "origin": "Expression"
       },
       {
-        "name": "two_step_required!: bool",
+        "name": "two_step_app!: bool",
         "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "passkeys!: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "two_step_required!: bool",
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -126,8 +138,10 @@
       null,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "275cb00b2cca5d979301193bc5ef06d5d4460eab1997ed25a9ebba4fcb115113"
+  "hash": "2af21e68dca76b8894a7e9549cce83eca35c3613de0eb4f000ffe9343316bd40"
 }

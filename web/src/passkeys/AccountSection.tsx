@@ -1,0 +1,550 @@
+// Account → Sign-in → Passkeys (DESIGN.md#signing-in-safely, "Passkeys";
+// mockups/web/sign-in-safety.js `passkeysSection`): one line on what they
+// are, a row each (its name, when it was added and last used, Rename… and
+// Remove…), and Add a passkey… with how many of 10. Elsewhere than the
+// address passkeys belong to, a line says where to open Bosh in place of
+// the button; the list stays, as removing works anywhere. One made at a
+// name passkeys no longer belong to says so, with Remove only.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { api, call, Failure, type Me } from "../api";
+import { browserOf } from "../account/data";
+import { useHeldOpen } from "../account/parts";
+import { when } from "../format";
+import { Section } from "../settings/common";
+import { meQuery } from "../signin/session";
+import {
+  codeProblem,
+  lockedWords,
+  ownTwoStepQuery,
+  sendable,
+  useLockedFor,
+  wrongPassword,
+  type TwoStep,
+} from "../twoStep/data";
+import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
+import { RecoveryCodes } from "../twoStep/RecoveryCodes";
+import {
+  AskFirst,
+  Button,
+  Dialog,
+  DialogCancel,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  asError,
+} from "../ui";
+import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
+import { makePasskey } from "./webauthn";
+
+export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
+  const { t } = useTranslation("account");
+  const own = useQuery(ownPasskeysQuery);
+  const twoStep = useQuery(ownTwoStepQuery);
+  const where = usePasskeysWhere();
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<Passkey | null>(null);
+  const [removing, setRemoving] = useState<Passkey | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const list = own.data?.passkeys ?? [];
+  const n = list.length;
+  const most = own.data?.at_most ?? PASSKEYS_AT_MOST;
+  const full = n >= most;
+  return (
+    <Section id="sign-in-passkeys" title={t("passkeys.title")}>
+      <p className="max-w-[36rem] text-base [text-wrap:pretty] text-ink-soft">{t("passkeys.line")}</p>
+      {where?.why && (
+        <p className="flex max-w-[36rem] items-start gap-2.5 rounded-md bg-well px-4 py-3 text-base [text-wrap:pretty]">
+          <Icon name="passkey" className="mt-0.5 size-5 text-ink-soft" />
+          <span>{where.why}</span>
+        </p>
+      )}
+      {own.error && !own.data ? (
+        <Problem error={asError(own.error)} retry={() => void own.refetch()} />
+      ) : !own.data ? (
+        <Skeleton className="h-24 w-full" />
+      ) : (
+        <>
+          {n > 0 && (
+            <ul className="w-full border-t border-line">
+              {list.map((p) => (
+                <Row key={p.id} passkey={p} onRename={() => setRenaming(p)} onRemove={() => setRemoving(p)} />
+              ))}
+            </ul>
+          )}
+          {where?.usable && (
+            <div className="flex flex-col items-start gap-1.5">
+              <Button
+                ref={addButton}
+                kind="secondary"
+                icon="plus"
+                aria-disabled={full || undefined}
+                aria-describedby="passkeys-room"
+                onClick={() => !full && setAdding(true)}
+              >
+                {t("passkeys.add")}
+              </Button>
+              <p id="passkeys-room" className="text-sm text-muted">
+                {full ? t("passkeys.full", { most }) : t("passkeys.room", { count: n, most })}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      {adding && twoStep.data !== undefined && (
+        <Adding
+          me={me}
+          info={twoStep.data}
+          onClose={() => setAdding(false)}
+          onDone={(said) => {
+            setAdding(false);
+            onDone(said);
+          }}
+        />
+      )}
+      {renaming && (
+        <NameDialog
+          passkey={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={(said) => {
+            setRenaming(null);
+            onDone(said);
+          }}
+        />
+      )}
+      {removing && (
+        <Remove
+          passkey={removing}
+          info={twoStep.data}
+          working={working(own.data).length}
+          onClose={() => setRemoving(null)}
+          onDone={(said) => {
+            setRemoving(null);
+            onDone(said);
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+function Row({ passkey, onRename, onRemove }: { passkey: Passkey; onRename: () => void; onRemove: () => void }) {
+  const { t } = useTranslation("account");
+  const line = !passkey.works
+    ? t("passkeys.madeElsewhere", { name: passkey.made_at })
+    : `${t("passkeys.added", { when: when(passkey.added) })} · ${
+        passkey.here
+          ? t("passkeys.usedHere")
+          : passkey.last_used
+            ? t("passkeys.lastUsed", { when: when(passkey.last_used) })
+            : t("passkeys.notUsed")
+      }`;
+  return (
+    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-4">
+      <Icon name="passkey" className="size-6 shrink-0 text-ink-soft" />
+      <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+        <strong className="font-medium break-words">{passkey.name}</strong>
+        <small className="text-sm text-muted">{line}</small>
+      </span>
+      <span className="flex flex-wrap gap-1 max-sm:ml-[2.375rem]">
+        {passkey.works && (
+          <Button kind="quiet" aria-label={t("passkeys.renameNamed", { name: passkey.name })} onClick={onRename}>
+            {t("passkeys.rename")}
+          </Button>
+        )}
+        <Button kind="quiet" aria-label={t("passkeys.removeNamed", { name: passkey.name })} onClick={onRemove}>
+          {t("passkeys.remove")}
+        </Button>
+      </span>
+    </li>
+  );
+}
+
+/** The name a new passkey starts with: this browser and system, as Sessions name them. */
+export function guessName(): string {
+  return browserOf(globalThis.navigator?.userAgent ?? "").name;
+}
+
+type Stage = { kind: "prove" } | { kind: "waiting" } | { kind: "none" } | { kind: "name"; credential: PasskeyAnswer };
+
+/**
+ * Adding a passkey: the password (and second step), then the browser's own
+ * window, then naming it. Canceled or timed out, "No passkey was made",
+ * with Try again.
+ */
+function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (said: string) => void }) {
+  const { t } = useTranslation(["account", "signin"]);
+  const [stage, setStage] = useState<Stage>({ kind: "prove" });
+  const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
+  // The options stay good for a while, so Try again needn't ask for the password again.
+  const [options, setOptions] = useState<unknown>(null);
+  const held = useHeldOpen(stage.kind === "waiting", props.onClose);
+  const make = async (options: unknown) => {
+    setOptions(options);
+    setStage({ kind: "waiting" });
+    try {
+      setStage({ kind: "name", credential: await makePasskey(options) });
+    } catch {
+      // Closed, timed out, or refused by the browser (one it has already): none was made.
+      setStage({ kind: "none" });
+    }
+  };
+  const title =
+    codes !== null
+      ? t("twoStep.onTitle")
+      : stage.kind === "prove"
+        ? t("passkeys.addTitle")
+        : stage.kind === "name"
+          ? t("passkeys.nameTitle")
+          : stage.kind === "none"
+            ? t("passkeys.noneTitle")
+            : t("passkeys.addingTitle");
+  return (
+    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+      {codes ? (
+        <>
+          <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
+          <RecoveryCodes
+            codes={codes.codes}
+            done={
+              <Button kind="primary" onClick={() => props.onDone(codes.said)}>
+                {t("signin:twoStep.codes.kept")}
+              </Button>
+            }
+          />
+        </>
+      ) : stage.kind === "prove" ? (
+        <ProveToAdd me={props.me} info={props.info} onProved={(options) => void make(options)} />
+      ) : stage.kind === "waiting" ? (
+        <>
+          <p className="flex items-center gap-2.5 text-base text-ink-soft" role="status">
+            <Spinner />
+            {t("passkeys.waitingBrowser")}
+          </p>
+          <div className="flex justify-end">
+            <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          </div>
+        </>
+      ) : stage.kind === "none" ? (
+        <>
+          <p className="text-base text-ink-soft">{t("passkeys.noneLine")}</p>
+          <div className="flex flex-wrap justify-end gap-3">
+            <DialogCancel kind="quiet">{t("passkeys.close")}</DialogCancel>
+            <Button
+              kind="primary"
+              autoFocus
+              onClick={() => (options === null ? setStage({ kind: "prove" }) : void make(options))}
+            >
+              {t("passkeys.tryAgain")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <NameForm
+          credential={stage.credential}
+          twoStepOn={props.me.account.two_step}
+          onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
+          onGone={() => {
+            // The server forgot the options: Try again starts over.
+            setOptions(null);
+            setStage({ kind: "none" });
+          }}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+/** The password, and the second step where two-step is on, before the browser makes a passkey. */
+function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown) => void }) {
+  const { t } = useTranslation(["account", "signin"]);
+  const form = useRef<HTMLFormElement>(null);
+  const second = props.me.account.two_step;
+  const appWorks = props.info.app_added != null && !props.info.stopped;
+  const step = usePasskeyStep(props.me.account.passkeys);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
+  const ask = useMutation({
+    mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) =>
+      call(api.POST("/api/v1/account/passkeys/options", { body })),
+    onSuccess: props.onProved,
+    onError: (error) => {
+      if (wrongPassword(error)) setProblems({ password: (error as Failure).message });
+      else {
+        const wrong = codeProblem(error, !appWorks) ?? passkeyProblem(error);
+        if (!wrong) return;
+        setCode("");
+        setProblems({ code: wrong });
+      }
+      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    },
+  });
+  const wait = useLockedFor(ask.error, ask.reset);
+  const other =
+    ask.error &&
+    wait === null &&
+    !problems.password &&
+    !problems.code &&
+    !(ask.error instanceof Failure && ask.error.status === 422)
+      ? ask.error
+      : null;
+  const passwordGiven = () => {
+    if (password) return true;
+    setProblems({ password: t("twoStep.enterPassword") });
+    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    return false;
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (ask.isPending || step.busy) return;
+    const now = {
+      password: password ? undefined : t("twoStep.enterPassword"),
+      code:
+        !second || sendable(code) ? undefined : appWorks ? t("signin:twoStep.sixDigits") : t("twoStep.enterRecovery"),
+    };
+    setProblems(now);
+    if (now.password || now.code) {
+      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+      return;
+    }
+    ask.mutate({ password, ...(second ? { code: sendable(code) } : {}) });
+  };
+  const usePasskey = async () => {
+    if (ask.isPending || step.busy || !passwordGiven()) return;
+    const passkey = await step.ask();
+    if (passkey) ask.mutate({ password, passkey });
+  };
+  return (
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
+      <p className="text-base text-ink-soft">{t("passkeys.addLine")}</p>
+      <Field
+        label={t("twoStep.yourPassword")}
+        type="password"
+        name="password"
+        autoComplete="current-password"
+        autoFocus
+        value={password}
+        error={problems.password}
+        onChange={(event) => {
+          setPassword(event.target.value);
+          setProblems((was) => ({ ...was, password: undefined }));
+        }}
+      />
+      {second && (
+        <SecondStepPart
+          appWorks={appWorks}
+          passkey={{ ...step, onUse: () => void usePasskey() }}
+          value={code}
+          error={problems.code}
+          locked={wait !== null}
+          busy={ask.isPending}
+          onChange={(value) => {
+            setCode(value);
+            setProblems((was) => ({ ...was, code: undefined }));
+          }}
+        />
+      )}
+      <div role="alert" className="empty:hidden">
+        {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
+      </div>
+      {other && <Problem error={asError(other)} />}
+      <div className="flex flex-wrap justify-end gap-3">
+        <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <Button
+          type="submit"
+          kind="primary"
+          busy={ask.isPending && t("twoStep.checking")}
+          aria-disabled={wait !== null || undefined}
+        >
+          {t("twoStep.continue")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Naming the passkey just made, then adding it: Save. */
+function NameForm(props: {
+  credential: PasskeyAnswer;
+  twoStepOn: boolean;
+  onAdded: (said: string, recoveryCodes: string[] | null) => void;
+  onGone: () => void;
+}) {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const [name, setName] = useState(guessName);
+  const [problem, setProblem] = useState<string | undefined>();
+  const add = useMutation({
+    mutationFn: (named: string) =>
+      call(api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } })),
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
+      void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
+      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      const on = props.twoStepOn || !!answer.recovery_codes;
+      props.onAdded(
+        `${t("passkeys.addedNow", { name: answer.passkey.name })} ${on ? t("passkeys.addedOn") : t("passkeys.addedOff")}`,
+        answer.recovery_codes ?? null,
+      );
+    },
+    onError: (error) => {
+      if (error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone") props.onGone();
+      else if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (add.isPending) return;
+    if (!name.trim()) return setProblem(t("passkeys.giveName"));
+    add.mutate(name.trim());
+  };
+  const other = add.error && !(add.error instanceof Failure && add.error.fields.name) ? add.error : null;
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+      <Field
+        label={t("passkeys.name")}
+        name="passkey-name"
+        autoComplete="off"
+        maxLength={50}
+        autoFocus
+        onFocus={(event) => event.target.select()}
+        hint={t("passkeys.nameHint")}
+        value={name}
+        error={problem}
+        onChange={(event) => {
+          setName(event.target.value);
+          setProblem(undefined);
+        }}
+      />
+      {other && <Problem error={asError(other)} />}
+      <div className="flex justify-end">
+        <Button type="submit" kind="primary" busy={add.isPending && t("passkeys.saving")}>
+          {t("passkeys.save")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Renaming a passkey. */
+function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (said: string) => void }) {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const [name, setName] = useState(props.passkey.name);
+  const [problem, setProblem] = useState<string | undefined>();
+  const rename = useMutation({
+    mutationFn: (named: string) =>
+      call(
+        api.PATCH("/api/v1/account/passkeys/{id}", {
+          params: { path: { id: props.passkey.id } },
+          body: { name: named },
+        }),
+      ),
+    onSuccess: (_answer, named) => {
+      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
+      props.onDone(t("passkeys.renamedNow", { name: named }));
+    },
+    onError: (error) => {
+      if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
+    },
+  });
+  const held = useHeldOpen(rename.isPending, props.onClose);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (rename.isPending) return;
+    if (!name.trim()) return setProblem(t("passkeys.giveName"));
+    rename.mutate(name.trim());
+  };
+  const other = rename.error && !(rename.error instanceof Failure && rename.error.fields.name) ? rename.error : null;
+  return (
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={t("passkeys.renameTitle", { name: props.passkey.name })}
+      narrow
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <Field
+          label={t("passkeys.name")}
+          name="passkey-name"
+          autoComplete="off"
+          maxLength={50}
+          autoFocus
+          onFocus={(event) => event.target.select()}
+          hint={t("passkeys.nameHint")}
+          value={name}
+          error={problem}
+          onChange={(event) => {
+            setName(event.target.value);
+            setProblem(undefined);
+          }}
+        />
+        {other && <Problem error={asError(other)} />}
+        <div className="flex flex-wrap justify-end gap-3">
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          <Button type="submit" kind="primary" busy={rename.isPending && t("passkeys.saving")}>
+            {t("passkeys.save")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Removing a passkey, asked first. The last of an account whose only
+ * second step is passkeys can't go until another is added, or two-step is
+ * turned off.
+ */
+function Remove(props: {
+  passkey: Passkey;
+  info: TwoStep | undefined;
+  working: number;
+  onClose: () => void;
+  onDone: (said: string) => void;
+}) {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const { passkey, info } = props;
+  const last = !!info?.on && info.app_added == null && passkey.works && props.working === 1;
+  const remove = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/account/passkeys/{id}", { params: { path: { id: passkey.id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
+      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      props.onDone(t("passkeys.removedNow", { name: passkey.name }));
+    },
+  });
+  const stays = last || (remove.error instanceof Failure && remove.error.reason === "last_second_step");
+  if (stays)
+    return (
+      <Dialog open onClose={props.onClose} title={t("passkeys.onlyTitle", { name: passkey.name })} narrow>
+        <p className="text-base text-ink-soft">
+          {info?.required ? t("passkeys.onlyLine") : t("passkeys.onlyLineOptional")}
+        </p>
+        <div className="flex justify-end">
+          <Button kind="primary" autoFocus onClick={props.onClose}>
+            {t("passkeys.ok")}
+          </Button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <AskFirst
+      title={t("passkeys.removeTitle", { name: passkey.name })}
+      confirm={t("passkeys.removeConfirm")}
+      busy={remove.isPending && t("passkeys.removing")}
+      error={remove.error}
+      onConfirm={() => remove.mutate()}
+      onCancel={props.onClose}
+    >
+      <p>{t("passkeys.removeLine")}</p>
+    </AskFirst>
+  );
+}

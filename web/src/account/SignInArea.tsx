@@ -17,8 +17,9 @@ import { ownSignInQuery } from "./data";
 import { Button, CheckRow, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { AccountHead, useHeldOpen } from "./parts";
 import { TailscalePart } from "./TailscalePart";
+import { PasskeysSection } from "../passkeys/AccountSection";
 import { TwoStepSection } from "../twoStep/AccountSection";
-import { CodeField } from "../twoStep/CodeField";
+import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import {
   codeProblem,
   lockedWords,
@@ -78,7 +79,7 @@ export function SignInArea({ me }: { me: Me }) {
         line={
           <Trans
             ns="account"
-            i18nKey={password || !way ? (me.account.second_step ? "signIn.lineWithCode" : "signIn.line") : "sso.line"}
+            i18nKey={password || !way ? (me.account.two_step ? "signIn.lineWithCode" : "signIn.line") : "sso.line"}
             values={{ name: me.account.name, provider: way?.name }}
             components={{ name: <span className="font-mono" /> }}
           />
@@ -94,6 +95,7 @@ export function SignInArea({ me }: { me: Me }) {
         <>
           <PasswordPart me={me} />
           <TwoStepSection me={me} onDone={setFlash} />
+          <PasskeysSection me={me} onDone={setFlash} />
           {provider}
           {!lost && <TailscalePart />}
         </>
@@ -203,10 +205,13 @@ type Problems = { current?: string; new?: string; code?: string };
 function PasswordPart({ me }: { me: Me }) {
   const { t } = useTranslation(["account", "signin"]);
   const name = me.account.name;
-  // With two-step on, a change asks for the second step too: the app's code, or a recovery code.
-  const second = me.account.second_step;
+  // With two-step on, a change asks for the second step too: the app's code, a recovery code, or a passkey.
+  const second = me.account.two_step;
   const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
   const stopped = twoStep.data?.stopped ?? false;
+  // Passkeys only, or the app stopped: a recovery code in place of the app's.
+  const appWorks = !stopped && twoStep.data?.app_added != null;
+  const step = usePasskeyStep(me.account.passkeys);
   const options = useQuery(signInOptionsQuery);
   const passwordOff = options.data?.password === false;
   const [code, setCode] = useState("");
@@ -222,8 +227,13 @@ function PasswordPart({ me }: { me: Me }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
-    mutationFn: (body: { current: string; new: string; sign_out_elsewhere: boolean; code?: string }) =>
-      call(api.POST("/api/v1/account/password", { body })),
+    mutationFn: (body: {
+      current: string;
+      new: string;
+      sign_out_elsewhere: boolean;
+      code?: string;
+      passkey?: PasskeyAnswer;
+    }) => call(api.POST("/api/v1/account/password", { body })),
     onMutate: () => setDone(null),
     onSuccess: (_answer, body) => {
       setCurrent("");
@@ -239,7 +249,7 @@ function PasswordPart({ me }: { me: Me }) {
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; a code, for its own; else the current one was wrong.
       const refused = error.fields.password;
-      const wrongCode = codeProblem(error, stopped);
+      const wrongCode = codeProblem(error, !appWorks) ?? passkeyProblem(error);
       if (refused) {
         setTurnedDown(body.new);
         setProblems({ new: refused });
@@ -250,20 +260,32 @@ function PasswordPart({ me }: { me: Me }) {
       requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
   });
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  /** What's missing before it's sent: the second step only when it's a code. */
+  const missing = (withCode: boolean) => {
     const now: Problems = {
       current: current ? undefined : t("signIn.enterCurrent"),
       new: newPasswordProblem(next, name),
       code:
-        !second || sendable(code) ? undefined : stopped ? t("twoStep.enterRecovery") : t("signin:twoStep.sixDigits"),
+        !withCode || !second || sendable(code)
+          ? undefined
+          : appWorks
+            ? t("signin:twoStep.sixDigits")
+            : t("twoStep.enterRecovery"),
     };
     setProblems(now);
-    if (now.current || now.new || now.code) {
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
+    if (!now.current && !now.new && !now.code) return false;
+    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    return true;
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (change.isPending || step.busy || missing(true)) return;
     change.mutate({ current, new: next, sign_out_elsewhere: out, ...(second ? { code: sendable(code) } : {}) });
+  };
+  const usePasskey = async () => {
+    if (change.isPending || step.busy || missing(false)) return;
+    const passkey = await step.ask();
+    if (passkey) change.mutate({ current, new: next, sign_out_elsewhere: out, passkey });
   };
   const wait = useLockedFor(change.error, change.reset);
   const other =
@@ -291,10 +313,10 @@ function PasswordPart({ me }: { me: Me }) {
           }}
         />
         {second && (
-          <CodeField
-            ref={codeField}
-            label={stopped ? t("signin:twoStep.recoveryLabel") : t("signin:twoStep.appLabel")}
-            hint={stopped ? undefined : t("twoStep.recoveryWorks")}
+          <SecondStepPart
+            fieldRef={codeField}
+            appWorks={appWorks}
+            passkey={{ ...step, onUse: () => void usePasskey() }}
             value={code}
             error={problems.code}
             locked={wait !== null}

@@ -97,6 +97,10 @@ function server(more: Record<string, Handler> = {}, who: unknown = ownerMe) {
       who ? { status: 200, body: who } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
     "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [way] } }),
+    "GET /api/v1/auth/sign-in-options": () => ({
+      status: 200,
+      body: { password: true, owner_password: false, home: false },
+    }),
     "GET /api/v1/libraries": () => ({
       status: 200,
       body: {

@@ -16,6 +16,9 @@ limits.workspace = true
 # For two-step sign-in's codes (HMAC-SHA1, RFC 6238): ring is already in
 # the build, through oidc and rustls.
 ring = "0.17.14"
+# Passkeys (WebAuthn): MPL-2.0, used unchanged, under its exception in
+# deny.toml.
+webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
 seal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,6 +32,9 @@ uuid = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+# For the tests' passkey authenticator (tests/it/soft_passkey.rs).
+base64 = "0.22.1"
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 serde_json.workspace = true
 context = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true

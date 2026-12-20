@@ -714,10 +714,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     home network, a quiet "Sign in with the owner's password" opens the
     form for the owner ([accounts.md](accounts.md#password-sign-in)).
   - Fields carry `username` and `current-password` for password managers,
-    and the password can be shown. If passkeys are taken on, a passkey where the browser
-    and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
-    message when passkeys can't work at this address, saying to open the
-    server at its HTTPS address.
+    and the password can be shown. **Sign in with a passkey** where the
+    page is open at the address passkeys belong to
+    ([accounts.md](accounts.md#passkeys)), and saved passkeys offered as
+    the name field is focused; elsewhere, a plain line saying where to
+    open Bosh to use them.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
@@ -745,7 +746,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
-Built as below, but for passkeys, Playback's
+Built as below, but for Playback's
 question about casting (it comes with casting), and the first scan's
 time left on the end's status.
 
@@ -765,8 +766,9 @@ time left on the end's status.
    uses nothing up), and sent again with the account.
 2. **The owner's account**: name, password and an optional profile name
    that defaults to the sign-in name; the password's rules listed under
-   it and checked as it's typed, errors beside their fields; if passkeys
-   are taken on, a passkey offered where it can work. Signed in as the
+   it and checked as it's typed, errors beside their fields (passkeys come
+   later, in Account → Sign-in, once the owner chooses where they belong).
+   Signed in as the
    owner afterwards. An invitation's page is laid out the same way.
 3. **Your server**: its name, the language for titles and summaries, and
    its country (for ratings and providers' regions), found from the
@@ -1885,10 +1887,11 @@ Under the profile's picture → Account:
   for the password and a code first. With two-step on, changing the
   password asks for a code too; with password sign-in off, a line says
   the password is kept for when it's on again.
-  Built as the password, two-step sign-in, the single sign-on identity
-  and the Tailscale user: passkeys join them as
-  they're built, with no place or note for them before, as Administration's areas do
-  ([below](#administration)).
+  Passkeys: each named, with when it was added and last used, renamed
+  and removed; adding one asks the password (and second step), and
+  works only at the address passkeys belong to, with a line saying
+  where that is elsewhere. Turning two-step on offers the account's
+  passkeys in place of an app.
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
 - **Apps and devices**: This browser's name, which the account's other
@@ -2633,8 +2636,8 @@ confirmed web-client session:
   there with their issue.
 - **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
-  every change: setup, signing in (password, two-step, and, if passkeys are taken on, a
-  passkey with a virtual authenticator), browsing, playing direct and converted, a step
+  every change: setup, signing in (password, two-step, and a passkey with a virtual
+  authenticator), browsing, playing direct and converted, a step
   down in Automatic with the network slowed, subtitles, Live TV against
   the fakes ([live.md](live.md#testing)), a move from Plex against saved
   answers, and the axe checks.

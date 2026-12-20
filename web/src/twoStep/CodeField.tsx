@@ -32,6 +32,8 @@ export function CodeField(props: {
   autoFocus?: boolean;
   ref?: Ref<HTMLInputElement>;
   name?: string;
+  /** Where a TV's remote starts on the page (`data-page-start`). */
+  pageStart?: boolean;
 }) {
   const digits = props.digits === true;
   return (
@@ -43,6 +45,7 @@ export function CodeField(props: {
       error={props.error}
       describedBy={props.describedBy}
       autoFocus={props.autoFocus}
+      data-page-start={props.pageStart ? "" : undefined}
       autoComplete="one-time-code"
       spellCheck={false}
       autoCapitalize="none"

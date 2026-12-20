@@ -12,9 +12,9 @@ its main profile's and to an invitation's new account, and applied in the
 catalog's queries everywhere a work shows, in playback and casting; "What
 … sees" with its count, summary and Check a title. And Quick Connect, approved in
 the web client, and app passwords, with Account → Apps and devices
-([Apps and tools](#apps-and-tools)). The data download, two-step sign-in,
-single sign-on, passkeys and tool tokens come later (phase 1c's tool
-tokens, the rest in 1d).
+([Apps and tools](#apps-and-tools)). Two-step sign-in, single sign-on
+through OpenID Connect, and passkeys (phase 1d's). The data download
+(1d) and tool tokens (1c) come later.
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -504,13 +504,96 @@ As Pley's:
 
 ## Passkeys
 
-Taken on by the owner (2026-12-19), for SEC7, which moves
-[considered/passkeys.md](considered/passkeys.md) here; until then the
-design is there, and its screens are SEC2a's
-([DESIGN.md](../DESIGN.md#signing-in-safely)). What this page says of
-passkeys elsewhere applies once they arrive. SEC2a settles where they
-belong: the away address's name by default, or another HTTPS name the
-owner chooses, and choosing another stops those made at the old one.
+Built in SEC7, the owner having taken them on (2026-12-19); the design is
+SEC2a's ([DESIGN.md](../DESIGN.md#signing-in-safely)). The library is
+webauthn-rs, MPL-2.0, under an exception in `deny.toml`: its copyleft
+reaches only its own files, and they're used unchanged
+([overview.md](overview.md#rules-for-every-part)).
+
+The web client signs in with passkeys (WebAuthn) as well as passwords:
+
+- **Adding one**, in Account → Sign-in, takes the password, and the second
+  step where two-step is on (a session that must set two-step up gave the
+  password just now, so isn't asked again). Up to 10 an account, each
+  named ("MacBook", "iPhone"; this browser and system, as Sessions name
+  it, until the person names it), listed with when it was added and last
+  used, renamed and removed. Renaming and removing ask nothing more: the
+  session is the account's.
+- **Signing in with a passkey** takes no name, password or code: the
+  passkey is something the person has, unlocked by something they are or
+  know, so it counts as both steps, and as confirming for administration.
+  It signs in the account's main profile, then the profile picker shows.
+  The sign-in page has a button for it, and its name field offers saved
+  passkeys as it's focused (conditional mediation, `autocomplete="username
+  webauthn"`). It works whether password sign-in is on or off, and
+  whether two-step is on or not.
+- **As the second step** after a password, in place of an authenticator
+  code; and in place of one wherever the account confirms it's the person
+  ([Two-step sign-in](#two-step-sign-in),
+  [Confirming for administration](#confirming-for-administration)).
+- **Where they work**: browsers allow passkeys only on a secure page at a
+  domain name: HTTPS, not an IP address, or `http://localhost`. A passkey
+  is bound to the name it was made at (the relying party's id), and works
+  only there. So passkeys belong to one address the owner chooses, in
+  Settings → Users → Sign-in; until one is chosen, none can be made.
+  Choosing another stops those made at the old one: they're listed as made
+  there, and can only be removed. An account whose only second step was
+  passkeys signs in with a recovery code until it adds one again; with no
+  recovery codes left (or none made yet), its two-step goes off, and while
+  two-step is required it sets it up again at its next sign-in. An
+  account left with only a password turns password sign-in back on, and
+  a change that moves them and turns password sign-in off together is
+  refused for those accounts (`password_only`). With
+  the count of passkeys made at the chosen name beside it, the owner sees
+  what moving costs.
+- **Until the away address** (SEC5), the server knows no HTTPS name of its
+  own, so the owner chooses the address Settings is open at, where
+  passkeys can work there. Once there's an away address it's the
+  default, and the choice is between the HTTPS names the server has.
+- **Opened elsewhere** (plain HTTP, an IP address, another name), the
+  sign-in page's public options say where passkeys work and whether this
+  page is it, and the web client says where to open Bosh instead of
+  offering them.
+- The password stays, for Jellyfin's apps and for when no passkey is at
+  hand; an account can't be passkey-only, and an account without a
+  password (single sign-on) follows its provider and adds none.
+
+How it's built:
+
+- **Kept**: each passkey's public key, its signature counter and flags (as
+  webauthn-rs records them), the name it was made at, its own name, when
+  it was added and last used, and the session it last signed in. Nothing
+  kept signs in by itself. Its credential id is unique across the server.
+- **Challenges**: each waits in memory for one answer, at most 5 minutes,
+  and is taken when answered, right or wrong; at most 1000 sign-in
+  challenges wait, as anyone can ask for one, and at most 1000 others,
+  so a flood of the first never pushes out the second. A restart, or choosing another address,
+  drops them. A sign-in's challenge is named by an id given with it; the
+  second step's is the waiting sign-in's; the rest are the session's.
+- **Checks**: the answer's origin must be the chosen address exactly
+  (scheme, name and port), its relying party id the chosen name, the user
+  verified, and the signature the passkey's. An answer whose counter
+  didn't go up, from a passkey that counts, may be from a copy of it and
+  is refused. Refused answers say why (`passkey_refused`, with `gone`,
+  `unknown` or `failed`, [api.md](api.md#errors)).
+- **Adding** asks the browser for a discoverable credential (a resident
+  key) with user verification, leaving out the account's own; the browser's
+  answer comes from the session that asked. An account setting two-step up
+  because it's required turns it on by adding one, with ten recovery
+  codes.
+- **Removing** the last working passkey of an account whose only second
+  step is passkeys is refused (`last_second_step`): another second step is
+  added first, or two-step turned off, so its recovery codes don't
+  outlive it unseen. While password sign-in is off, removing the only
+  way in besides the password is refused too (`only_way_in`). Removing
+  never needs the address: one made at an old name can go anywhere.
+- **Turned off by an administrator**: Turn off two-step leaves the
+  account's passkeys, unless "Also remove their passkeys" is ticked
+  ([Two-step sign-in](#two-step-sign-in)). While two-step is required
+  they're removed too: kept, they'd meet it again, and nothing would
+  change. While password sign-in is off, removing them is refused when
+  it would leave the account with only its password (`only_way_in`); turning
+  password sign-in back on is the owner's.
 
 ## Single sign-on
 

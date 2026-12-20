@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE passkeys SET name = ?3 WHERE id = ?1 AND account_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "91ffbfa1f480340ef1ca4676510f29571d934fbe97f692fddacd2c225d766570"
+}

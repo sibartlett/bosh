@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use accounts::{
     Accounts, AccountsError, Clash, Device, Forbid, Gone, HashError, Me, Refused, Role, SessionViewer, SignedIn,
-    WeakPassword, passwords,
+    WeakPassword, passkeys::PasskeyRefused, passwords,
 };
 use axum::Json;
 use axum::body::Bytes;
@@ -325,9 +325,18 @@ pub(crate) struct AccountInfo {
     /// it sets one up (`/account/two-step/app`) before anything else, once
     /// any password change is done.
     two_step_setup_needed: bool,
-    /// The account has a second step: its two-step sign-in is on (and,
-    /// once they come, a passkey).
+    /// The account has a second step: its two-step sign-in is on, or it
+    /// has a passkey that works.
     second_step: bool,
+    /// Its two-step sign-in is on: the account's changes ask for the
+    /// second step with the password.
+    two_step: bool,
+    /// It has a passkey that works here, to sign in and confirm with.
+    passkeys: bool,
+    /// Requiring two-step turned this account's on with its passkeys: its
+    /// recovery codes wait to be made and shown once
+    /// (`POST /account/two-step/recovery-codes/due`).
+    recovery_codes_due: bool,
     /// Ask this administrator, who has no second step, to turn two-step
     /// sign-in on, with Not now: while the server has an away address
     /// (remote.md#being-on-the-internet). The server has none yet, so this
@@ -489,6 +498,9 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             password_change_needed: me.password_change_needed,
             two_step_setup_needed: me.two_step_setup_needed,
             second_step: me.second_step,
+            two_step: me.two_step,
+            passkeys: me.passkeys,
+            recovery_codes_due: me.recovery_codes_due,
             two_step_offer: crate::two_step::away_address_set(state) && me.role.is_admin() && !me.second_step,
         },
         profile: ProfileInfo {
@@ -595,6 +607,15 @@ pub(crate) fn error(err: AccountsError) -> Response {
                 Clash::TwoStepOn => ("two_step_on", Text::new("twoStep.alreadyOn")),
                 Clash::TwoStepOff => ("two_step_off", Text::new("twoStep.off")),
                 Clash::TwoStepRequired => ("two_step_required", Text::new("twoStep.required")),
+                Clash::NoPasskeysPlace => ("passkeys_not_set_up", Text::new("passkeys.notSetUp")),
+                Clash::NoPasskeys => ("no_passkeys", Text::new("passkeys.none")),
+                Clash::TooManyPasskeys => (
+                    "too_many_passkeys",
+                    Text::new("passkeys.tooMany").with("most", accounts::passkeys::PASSKEYS_AT_MOST),
+                ),
+                Clash::PasskeyAdded => ("passkey_added", Text::new("passkeys.added")),
+                Clash::LastSecondStep => ("last_second_step", Text::new("passkeys.lastSecondStep")),
+                Clash::RecoveryCodesNotDue => ("recovery_codes_not_due", Text::new("twoStep.codesNotDue")),
             };
             ApiError::new(ErrorCode::Conflict, words)
                 .with_details(serde_json::json!({ "reason": reason }))
@@ -609,6 +630,16 @@ pub(crate) fn error(err: AccountsError) -> Response {
             })),
             retry_after,
         ),
+        AccountsError::PasskeyRefused(refused) => {
+            let (reason, words) = match refused {
+                PasskeyRefused::Gone => ("gone", "passkeys.gone"),
+                PasskeyRefused::Unknown => ("unknown", "passkeys.unknown"),
+                PasskeyRefused::Failed => ("failed", "passkeys.failed"),
+            };
+            ApiError::new(ErrorCode::PasskeyRefused, words)
+                .with_details(serde_json::json!({ "reason": reason }))
+                .into_response()
+        }
         AccountsError::SecondStepGone => ApiError::new(ErrorCode::Unauthorized, "twoStep.expired")
             .with_details(serde_json::json!({ "reason": "two_step_expired" }))
             .into_response(),
@@ -665,6 +696,7 @@ fn refused(why: Refused) -> Text {
         Refused::Address => Text::new("signIn.address"),
         Refused::NewIssuerSecret => Text::new("signIn.newIssuerSecret"),
         Refused::PasswordNeeded => Text::new("twoStep.passwordNeeded"),
+        Refused::PasskeysAddress => Text::new("passkeys.address"),
     }
 }
 
@@ -964,16 +996,24 @@ pub(crate) async fn me(State(state): State<AppState>, address: PeerAddress, head
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfirmRequest {
-    /// The account's password.
-    password: String,
+    /// The account's password; none with a passkey alone.
+    #[serde(default)]
+    password: Option<String>,
     /// Its second step, where its two-step sign-in is on: a code from the
     /// authenticator app, or a recovery code.
     #[serde(default)]
     code: Option<String>,
+    /// One of the account's passkeys, answering the challenge of
+    /// `POST /account/passkeys/challenge`: by itself it confirms, and
+    /// after the password it's the second step.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
 }
 
 /// Confirms administration in this session with the account's password
-/// (and its second step, where its two-step is on), for 4 hours from administration's last use
+/// (and its second step, where its two-step is on), or one of its passkeys
+/// by itself, for 4 hours from administration's last use
 /// (accounts.md#confirming-for-administration). Wrong passwords count
 /// toward the account's sign-in limits.
 #[utoipa::path(
@@ -986,7 +1026,7 @@ pub(crate) struct ConfirmRequest {
         (status = 204, description = "Confirmed"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`password_sign_in_off`: confirm through the provider", body = ApiError),
-        (status = 422, description = "`wrong_password`, or `wrong_code` (`details.reason` `needed` where the account's two-step is on)", body = ApiError),
+        (status = 422, description = "`wrong_password`, `wrong_code` (`details.reason` `needed` where the account's two-step is on), or `passkey_refused`", body = ApiError),
         (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -1001,7 +1041,15 @@ pub(crate) async fn confirm(
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
     let home = crate::two_step::at_home(&state, &headers, &client);
-    match state.accounts.confirm(&viewer, &request.password, request.code.as_deref(), &device, home).await {
+    let password = request.password.as_deref().filter(|p| !p.is_empty());
+    let confirmed = match (password, &request.passkey) {
+        (None, Some(passkey)) => state.accounts.confirm_with_passkey(&viewer, passkey).await,
+        (password, _) => {
+            let given = crate::two_step::given(request.code.as_deref(), request.passkey.as_ref(), viewer.session);
+            state.accounts.confirm(&viewer, password.unwrap_or_default(), given, &device, home).await
+        }
+    };
+    match confirmed {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }

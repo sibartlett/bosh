@@ -13,9 +13,10 @@ import { andList } from "../format";
 import { locale } from "../i18n";
 import { asError, callWithReason, Section, useSaving } from "../settings/common";
 import { providerQuery } from "../sso/data";
-import { AskFirst, Badge, Problem, Skeleton, Switch } from "../ui";
+import { AskFirst, Badge, Button, Dialog, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, isOwner, ownerName } from "../users/data";
 import { signInOptionsQuery, signInSettingsQuery, type SignInSettings } from "./data";
+import { RecoveryCodes } from "./RecoveryCodes";
 
 const linkClass = "font-medium text-primary-strong hover:underline";
 
@@ -35,12 +36,15 @@ function useChange(said: (answer: SignInSettings) => string) {
 }
 
 export function TwoStepSettings({ me }: { me: Me }) {
-  const { t } = useTranslation("users");
+  const { t } = useTranslation(["users", "signin"]);
   const settings = useQuery(signInSettingsQuery);
   const [asking, setAsking] = useState(false);
-  const change = useChange((answer) =>
-    answer.two_step_required ? t("safety.requiredSaid") : t("safety.notRequiredSaid"),
-  );
+  // Requiring it turned on this administrator's own, with their passkeys: their codes, shown once.
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const change = useChange((answer) => {
+    if (answer.recovery_codes?.length) setCodes(answer.recovery_codes);
+    return answer.two_step_required ? t("safety.requiredSaid") : t("safety.notRequiredSaid");
+  });
   const now = settings.data;
   if (!now)
     return (
@@ -111,6 +115,19 @@ export function TwoStepSettings({ me }: { me: Me }) {
               : t("safety.nobodyOut")}
           </p>
         </AskFirst>
+      )}
+      {codes && (
+        <Dialog open onClose={() => setCodes(null)} title={t("safety.yourCodesTitle")}>
+          <p className="text-base text-ink-soft">{t("safety.yourCodesLede")}</p>
+          <RecoveryCodes
+            codes={codes}
+            done={
+              <Button kind="primary" onClick={() => setCodes(null)}>
+                {t("signin:twoStep.codes.kept")}
+              </Button>
+            }
+          />
+        </Dialog>
       )}
     </Section>
   );
