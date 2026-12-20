@@ -11,7 +11,7 @@ ALTER TABLE download_devices RENAME TO account_devices;
 -- seen when it was named. Names are cut to the record's 40 characters, and
 -- one that is the device's own name is none.
 INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen)
-SELECT account_id, id, '', 0, named, rtrim(substr(trim(name), 1, 40))
+SELECT account_id, id, '', 0, named, NULLIF(rtrim(substr(trim(name), 1, 40)), '')
 FROM browser_names WHERE true
 ON CONFLICT (account_id, id) DO UPDATE
 SET chosen = NULLIF(IFNULL(account_devices.chosen, excluded.chosen), account_devices.name)

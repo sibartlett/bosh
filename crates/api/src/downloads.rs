@@ -829,8 +829,12 @@ pub(crate) async fn change_device(
         return forbidden("downloads.notManager", "not_manager");
     }
     // An app's device is never a browser's, whatever a socket says it is.
-    if !manage && matches!(downloads.device(viewer.account, id).await, Ok(Some(Device { app: Some(_), .. })) | Err(_)) {
-        return forbidden("downloads.notManager", "not_manager");
+    if !manage {
+        match downloads.device(viewer.account, id).await {
+            Ok(Some(Device { app: Some(_), .. })) => return forbidden("downloads.notManager", "not_manager"),
+            Ok(_) => {}
+            Err(err) => return unreadable(err),
+        }
     }
     let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
