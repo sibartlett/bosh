@@ -2166,7 +2166,7 @@
       const passkeysHere = () => mock.at === "name";
       const passkeysElsewhere = () =>
         mock.at === "plain"
-          ? `Open Bosh at its HTTPS address, <a href="#" class="mono">https://${passkeyName}</a>, to use passkeys.`
+          ? `<strong>Passkeys need Bosh’s address.</strong> <a href="https://${passkeyName}/signin.html">Open this page at <span class="mono">${passkeyName}</span></a>`
           : `Passkeys here belong to <span class="mono">${passkeyName}</span>. Open Bosh there to use them.`;
       const server = { name: "Simon's server", provider: "Authentik" };
       const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
@@ -2560,7 +2560,7 @@
           if (second === "passkeys" && !["recovery", "stopped"].includes(step))
             return `<div class="panel">
    <h1 tabindex="-1">Two-step sign-in</h1>
-   <p class="lede">${passkeysHere() ? "Confirm it's you with your passkey." : passkeysElsewhere().replace("to use passkeys", "to use your passkey")}</p>
+   <p class="lede">${passkeysHere() ? "Confirm it's you with your passkey." : passkeysElsewhere()}</p>
    ${cancelled ? notice("trouble", "info", "No passkey was used. Try again, or use a recovery code.") : ""}
    <div class="actions">${passkeysHere() ? `<button type="button" class="button" data-passkey-second>${icon("passkey")}Use your passkey</button>` : ""}<button type="button" class="text-button" data-go="#two-step/recovery">Use a recovery code</button></div>
    ${back}</div>`;

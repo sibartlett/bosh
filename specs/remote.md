@@ -48,10 +48,35 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   home's own connection, where it would count as away and be converted.
   [The check from home](#from-home) makes sure, and each way's guide gives
   its at-home path.
-- **Before it's set**, the server is reached at home only, at its own
-  address (`http://192.168.1.10:2674`), as now. A TV's browser at home
-  that can't use the address (it can't run Tailscale, say) may keep using
-  that one: it installs no app and keeps no downloads.
+- **On this network**: the server's own address on the home network
+  (`http://192.168.1.10:2674`) keeps working, before Bosh's address is
+  set and after (decided 2026-12-20, taste call 10 in #691). Bosh
+  encourages Bosh's address without hiding or hindering this one, which
+  suits a TV or a Jellyfin app at home that can't use Bosh's address (it
+  can't run Tailscale, say). Its label is "On this network", with its
+  address and a short purpose ("For a TV or app at home"); never
+  "primary", "secondary" or "main".
+  - **Shown ranked**: Network's summary and its Address page show both,
+    Bosh's address first and larger, then On this network, smaller, each
+    with Copy. Wherever an address is handed out (an invitation, Quick
+    Connect's page, the hint for adding Bosh to a Jellyfin app), both go
+    together in that order. Before Bosh's address is set, only this one.
+  - **What HTTPS gives** (the installed app, downloads, passkeys and
+    notifications, at home as well as away) is said once, on the Address
+    page while it's home only, as the reason to set Bosh's address up.
+    Once it's set, nothing lists what this address lacks.
+  - **Said in place, only when it matters**: at this address (plain
+    HTTP), the Download menu and the Downloads page (where an install tip
+    would be), on a device that could keep downloads, and passkeys, in Account → Sign-in and on the sign-in page,
+    say they need Bosh's address ("Downloads to this device need Bosh's
+    address", "Passkeys need Bosh's address"), with a
+    link opening the same page at Bosh's address; before it's set, that
+    an administrator sets it up in Settings → Network → Address. No
+    banner, no redirect. Browsers allow none of these over plain HTTP (a
+    service worker, a passkey, web push and installing all need a secure
+    origin), so nothing was made at this address for the link to strand.
+  - **Copying it**, as an administrator, confirms with "Downloads and
+    passkeys need Bosh's address" once Bosh's address is set.
 - **HTTPS at home only**: a household that gives the server an HTTPS
   name only at home (its own domain pointed at the server in the home's
   DNS, the HTTPS guide's first way) sets that as Bosh's address too, and
@@ -68,16 +93,19 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 | Way | What the owner does | Suits | Costs |
 |---|---|---|---|
 | **Home only** (the default) | Nothing | A household that watches at home | Nothing; away from home, nothing plays |
+| **HTTPS at home only** | Its own domain pointed at the server in the home's DNS, with a certificate ([the HTTPS guide](https://bosh.media/docs/managing-your-server/https/#with-your-own-domain)) | A household that watches at home and wants the installed app, downloads and passkeys | A domain; away from home, nothing plays |
 | **Tailscale** | Tailscale on the server's computer and each device; Tailscale Serve gives the server an HTTPS address inside the tailnet | A household whose devices all run Tailscale | Tailscale's account; every friend's device joins or is shared in |
 | **Tailscale Funnel** | Funnel on top of Serve, for a public HTTPS address | A few people outside the tailnet | Funnel's own bandwidth limits |
 | **A reverse proxy with a domain** | Caddy, nginx or Traefik in front of the server, with a domain pointed at the home's address and a port forward | Owners who already run one | A domain, a port forward, a home address that can be reached (not behind carrier-grade NAT) |
 | **Cloudflare Tunnel** (never the recommended way; no guide) | `cloudflared` beside the server, with a domain on Cloudflare, and `cloudflared`'s address named as a proxy | Owners already on Cloudflare who accept the two costs | Cloudflare's terms for the network Tunnel's traffic crosses forbid serving video, or a large share of other big files, through it outside its paid media products, so it may slow or close an account that streams; and Cloudflare ends TLS, so it sees everything in plain text: passwords, sessions, what's watched and the video itself |
 | **The away relay** | Turns it on | Everyone else: no router, domain or VPN | The relay sees who connects and how much; the project's relay limits speed ([below](#the-away-relay)) |
 
-- One address at a time, Bosh's address, which is what invitations, the links in
-  emails, web push and notifier messages (ntfy, Discord), Quick Connect's
-  page and the hint for adding the server to a Jellyfin app show. The others stay as they are: a household on Tailscale can also
-  have the relay for friends.
+- One address at a time, Bosh's address, which is what the links in
+  emails, web push and notifier messages (ntfy, Discord) use, and what
+  invitations, Quick Connect's page and the hint for adding the server to
+  a Jellyfin app show first, with the address [on this
+  network](#one-address) beneath it. The others stay as they are: a
+  household on Tailscale can also have the relay for friends.
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP
   port for pairings when the owner turns on
@@ -92,8 +120,9 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   a phone at home ("Watch away from home too?"), of the owner alone and
   while nothing plays away (Home only, or HTTPS at home only). The
   first-run setup doesn't ask ([web.md](web.md#first-run-setup)).
-- **Each way has a guide** on the website, linked from the way where it's
-  chosen: what to install, the settings to use (the paths the event
+- **Each way has a guide** on the website
+  ([Watch away from home](https://bosh.media/docs/managing-your-server/away-from-home/),
+  one section a way), linked from the way where it's chosen: what to install, the settings to use (the paths the event
   stream and the remote socket need through a proxy, as
   [ops.md](ops.md#ports) says), the at-home path, and the checks at the
   end. The page finds what it can: Tailscale's name when the server sees
@@ -151,8 +180,9 @@ Settings then shows it read-only, naming which
 ([ops.md](ops.md#configuration)). A named network must hold proxies
 alone: a client inside one is taken for a proxy, so its own connections
 count as outside ones (it adds no forwarded header) and what it puts in a
-chain is believed. The guides will set it; until they're written, the
-owner does.
+chain is believed. The owner sets it, as
+[the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy)
+says.
 
 - **Who changes it**: the owner alone, with administration confirmed
   ([accounts.md](accounts.md#confirming-for-administration), the usual
@@ -249,7 +279,6 @@ One helper reads who each request is from, for every route of both APIs:
   their app and device names alone
   ([accounts.md](accounts.md#apps-and-tools)): two installs with no
   `DeviceId` behind it would end each other's.
-- Not yet: the guides (SEC4).
 
 ## The check
 

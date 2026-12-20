@@ -72,9 +72,9 @@
   // Why passkeys can't be added or used in this browser, or "" where they can.
   const elsewhere = () =>
     !names().length
-      ? "Passkeys need Bosh at an HTTPS address. An administrator gives it one in Settings → Network → Address."
+      ? "<strong>Passkeys need Bosh’s address.</strong> An administrator sets it up in Settings → Network → Address."
       : K.at === "plain"
-        ? `Open Bosh at its HTTPS address, <a class="mono" href="#account/sign-in">https://${esc(K.pkName)}</a>, to use passkeys.`
+        ? `<strong>${K.pkName === K.awayName ? "Passkeys need Bosh’s address." : `Passkeys work at <span class="mono">${esc(K.pkName)}</span>.`}</strong> <a class="ad-open" href="https://${esc(K.pkName)}/${esc(location.hash)}">Open this page at <span class="mono">${esc(K.pkName)}</span></a>`
         : K.at === "other"
           ? `Passkeys here belong to <span class="mono">${esc(K.pkName)}</span>. Open Bosh there to use them.`
           : "";
@@ -494,7 +494,7 @@
                 )
                 .join("")}</fieldset>
         <p class="hint">A passkey works only at the name it was made at, so people open Bosh there to use theirs. ${count(K.pkMade, "passkey")} ${K.pkMade === 1 ? "was" : "were"} made at <span class="mono">${esc(K.pkName)}</span>.${owner ? "" : ` Only ${esc(ownerName())}, the owner, changes it.`}</p>`
-            : `<p class="area-sub">Passkeys need Bosh at an HTTPS address, which it gets in <a href="#settings/network/address">Network → Address</a>.</p>`
+            : `<p class="area-sub">Passkeys need Bosh’s address, set up in <a href="#settings/network/address">Network → Address</a>.</p>`
         }
       </section>`;
   }

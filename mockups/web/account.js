@@ -621,7 +621,10 @@
           ${qc.error ? `<p class="field-error" id="qc-code-error" role="alert">${svg("alert")}${qc.error}</p>` : `<p class="hint" id="qc-code-hint">In the app, choose Quick Connect. It shows 6 digits, which last 10 minutes.</p>`}
         </div>
         ${locked ? "" : '<button class="btn primary">Continue</button>'}
-      </form>`;
+      </form>
+      <section class="qc-where" aria-labelledby="qc-where-h"><h2 id="qc-where-h">Adding Bosh to an app</h2>
+        <p class="hint">In the app, add a server at</p>
+        ${window.boshAddress.addresses()}</section>`;
   }
 
   // Appearance's own address scrolls to it once, when it's arrived at.

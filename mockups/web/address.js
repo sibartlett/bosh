@@ -57,10 +57,10 @@
     proxy: ["A reverse proxy with a domain", "Caddy, nginx or Traefik, your own domain and a port forward."],
   };
   const GUIDES = {
-    tailscale: "managing-your-server/https/#use-tailscale-away-from-home",
-    funnel: "managing-your-server/https/#use-tailscale-away-from-home",
+    tailscale: "managing-your-server/away-from-home/#tailscale",
+    funnel: "managing-your-server/away-from-home/#tailscale-funnel",
     lan: "managing-your-server/https/#with-your-own-domain",
-    proxy: "managing-your-server/https/",
+    proxy: "managing-your-server/away-from-home/#your-own-domain",
   };
   const NAMES = {
     lan: "bosh.example.com",
@@ -392,15 +392,19 @@
   // Tailscale's ways: devices at home arrive over the tailnet, and count as away for now.
   const overTailscale = () => ["tailscale", "funnel"].includes(AD.way);
 
+  const guide = (anchor, label = "How to do it") =>
+    `<a class="ad-guide" href="https://bosh.media/docs/managing-your-server/away-from-home/#${anchor}" target="_blank" rel="noopener noreferrer">${label}<span class="adm-sr"> (opens in a new tab)</span></a>`;
+
   function homeFix(r) {
     const n = mono(AD.name);
     if (r === "long" && AD.way === "funnel")
       return `<div class="ad-fix"><h4>What to do</h4><ul>
         <li>Install Tailscale on the TV where it can run (Apple TV, Android TV and Fire TV can).</li>
-        <li>A TV that can’t can open Bosh at ${mono(LAN)}. It can’t keep downloads or passkeys there, which a TV doesn’t use.</li></ul></div>`;
+        <li>A TV that can’t uses Bosh on this network, at ${mono(LAN)}.</li></ul>
+        ${guide("at-home-with-funnel")}</div>`;
     if (r === "long" || r === "unreach")
       return `<div class="ad-fix"><h4>What to do, either of</h4><ul>
-        <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s or Pi-hole’s local DNS, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. <a class="ad-guide" href="https://bosh.media/docs/managing-your-server/https/#use-caddy-at-home" target="_blank" rel="noopener noreferrer">How to do it<span class="adm-sr"> (opens in a new tab)</span></a></li>
+        <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s or Pi-hole’s local DNS, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
         <li><strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.</li></ul></div>`;
     if (r === "proxy")
       return `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>Is ${mono("127.0.0.1")} your proxy?</strong> Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.</p><button type="button" class="btn secondary small" data-ad-trust>Trust 127.0.0.1</button></div></div>`;
@@ -475,21 +479,66 @@
   function addressSection() {
     if (AD.way === "home")
       return `<section class="pb-section ad" aria-labelledby="ad-h">
-        <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Only at home, at ${mono(LAN)}</h2></div>
+        <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Only at home</h2></div>
+        ${addresses({ page: true })}
+        <p class="ad-why">Once Bosh has its own address, people can install it as an app, keep downloads, and use passkeys and notifications, at home as well as away.</p>
         ${AD.owner ? wayChoice() + setupForm() : lock()}
       </section>`;
     const where = AD.way === "lan" ? "at home" : "at home and away";
     const actions = AD.draft
       ? wayChoice() + setupForm()
-      : `<div class="row-actions"><button type="button" class="btn secondary small" data-ad-copy>${svg("copy")}Copy the address</button>${AD.owner ? `<button type="button" class="btn quiet small" data-ad-change>Change how it’s reached…</button>` : ""}</div>${AD.owner ? "" : lock()}`;
+      : `<div class="row-actions"><button type="button" class="btn secondary small" data-ad-copy-url="https://${esc(AD.name)}">${svg("copy")}Copy the address</button>${AD.owner ? `<button type="button" class="btn quiet small" data-ad-change>Change how it’s reached…</button>` : ""}</div>${AD.owner ? "" : lock()}`;
     return `<section class="pb-section ad" aria-labelledby="ad-h">
       <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Use <span class="mono ad-name">${esc(AD.name)}</span> ${where}</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <dl class="facts ad-facts">
         <div><dt>Reached through</dt><dd>${WAYS[AD.way][0]}${AD.way === "proxy" ? " (Caddy)" : ""}</dd></div>
       </dl>
       ${actions}
+      ${AD.draft ? "" : addresses({ page: true })}
     </section>`;
   }
+
+  /* ---------- Handing the address out ---------- */
+
+  // Wherever Bosh hands its address out (Network, the Address page, an invitation, Quick
+  // Connect), both go together: Bosh's address first and larger, then the address on this
+  // network, smaller, for a TV or app at home. Before Bosh's address is set, only the latter.
+  // page: the Address page and Network's summary, where Bosh's address has its own line already.
+  function addresses({ path = "", purpose = "For a TV or app at home", page = false, label } = {}) {
+    const main = AD.way === "home" ? "" : `https://${AD.name}${path}`,
+      local = LAN + path;
+    const row = (kind, name, url, line) =>
+      `<li class="ad-hand-row is-${kind}"><span class="ad-hand-text"><span class="ad-hand-name">${name}</span><span class="mono ad-url">${esc(url).replaceAll("/", "/<wbr>")}</span>${line ? `<small>${line}</small>` : ""}</span><button type="button" class="btn ${kind === "main" ? "secondary" : "quiet"} small" data-ad-copy-url="${esc(url)}"${kind === "local" ? " data-ad-local" : ""}>${svg("copy")}Copy<span class="adm-sr"> ${kind === "main" ? "Bosh’s address" : "the address on this network"}</span></button></li>`;
+    return `<div class="ad-hand${page ? " is-page" : ""}"><ul>${
+      main && !page ? row("main", label || "Bosh’s address", main) : ""
+    }${row("local", "On this network", local, purpose)}</ul><p class="hint ad-copied" role="status"></p></div>`;
+  }
+  // At the address on this network (plain HTTP), what needs Bosh's address says so where it's
+  // asked for: the Download menu, installing, passkeys. A link opens the same page at Bosh's
+  // address. These never work over plain HTTP, so the link strands nothing. No banner, no
+  // redirect. Before Bosh's address is set, who sets it up. lead: "Downloads need".
+  const openAt = () =>
+    AD.way === "home"
+      ? "An administrator sets it up in Settings → Network → Address."
+      : `<a class="ad-open" href="https://${esc(AD.name)}/${esc(location.hash)}">Open this page at <span class="mono">${esc(AD.name)}</span></a>`;
+  const needs = (lead) => `<strong>${lead} Bosh’s address.</strong> ${openAt()}`;
+  // Copying an address, wherever it's handed out. For an administrator, the local one adds
+  // what it lacks, once Bosh's address is there to point to.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ad-copy-url]");
+    if (!b) return;
+    const url = b.dataset.adCopyUrl,
+      local = "adLocal" in b.dataset,
+      said = `Copied ${local ? "the address on this network" : "Bosh’s address"}.${local && AD.way !== "home" && mock.admin ? " Downloads and passkeys need Bosh’s address." : ""}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    const out = b.closest(".ad-hand, .ad, .ad-sum")?.querySelector(".ad-copied");
+    // Emptied first, so a second copy is announced again.
+    if (out) {
+      out.textContent = "";
+      setTimeout(() => (out.textContent = said), 50);
+    } else A.say(said);
+  });
+
   // Another administrator reads the address and runs the checks; the owner alone changes it.
   const lock = () => `<p class="rp-locked">${svg("lock")}<span>Only Simon, the owner, changes this.</span></p>`;
 
@@ -539,11 +588,16 @@
             : '<span class="pill">Not checked</span>';
     return `<section class="pb-section ad-sum" aria-labelledby="ad-sum-h">
       <div class="pb-head"><h2 id="ad-sum-h">Address</h2>${status}</div>
-      <a class="ad-sum-link" href="#settings/network/address">${svg("globe")}<span>${
+      <div class="ad-sum-main"><a class="ad-sum-link" href="#settings/network/address">${svg("globe")}<span>${
         AD.way === "home"
-          ? `<strong>Only at home</strong><small>Set up an address to watch away from home too</small>`
-          : `<strong>Use <span class="mono">${esc(AD.name)}</span> ${AD.way === "lan" ? "at home" : "at home and away"}</strong><small>${WAYS[AD.way][0]}${bad ? " · see what failed" : ""}</small>`
-      }</span>${svg("right", "nav-go")}</a>
+          ? `<strong>Only at home</strong><small>Set up Bosh’s address to watch away from home too</small>`
+          : `<strong class="mono">${esc(AD.name)}</strong><small>${AD.way === "lan" ? "At home only" : `At home and away, through ${{ proxy: "a reverse proxy", tailscale: "Tailscale", funnel: "Tailscale Funnel" }[AD.way]}`}${bad ? " · see what failed" : ""}</small>`
+      }</span>${svg("right", "nav-go")}</a>${
+        AD.way === "home"
+          ? ""
+          : `<button type="button" class="btn secondary small" data-ad-copy-url="https://${esc(AD.name)}">${svg("copy")}Copy<span class="adm-sr"> Bosh’s address</span></button>`
+      }</div>
+      ${addresses({ page: true })}
     </section>`;
   }
 
@@ -648,6 +702,8 @@
       AD.home = "none";
       const S = window.boshSafety?.K;
       if (S) {
+        // Passkeys move with the address when they belonged to the old name.
+        if (S.pkName === S.awayName) S.pkName = name;
         S.awayName = name;
         // Signing in safely: an address gives passkeys a name; the internet brings the firm offer.
         S.away = true;
@@ -754,10 +810,6 @@
         A.say("Trusted 127.0.0.1. Checking from home again.");
         return startHome();
       }
-      if (t.closest("[data-ad-copy]")) {
-        navigator.clipboard?.writeText(`https://${AD.name}`).catch(() => {});
-        return A.say(`Copied https://${AD.name}`);
-      }
       if (t.closest("[data-ad-change]")) {
         AD.draft = AD.way;
         AD.typed = AD.name;
@@ -803,7 +855,7 @@
     A.dialogEl().querySelector(".btn.primary").focus();
   }
 
-  window.boshAddress = { AD, prompt, summary };
+  window.boshAddress = { AD, prompt, summary, addresses, needs, openAt, LAN };
 
   /* ---------- The mockup's controls ---------- */
 
@@ -818,6 +870,13 @@
     <a href="#settings/network" data-mock-prompt="invite">“Watch away from home too?”: the first invitation outside</a>
     <a href="#settings/network" data-mock-prompt="quick">… the first Jellyfin app by Quick Connect</a>
     <a href="#settings/network" data-mock-prompt="phone">… the first sign-in from a phone at home</a>
+    <hr><p class="mock-note">On this network, beside Bosh’s address (pick “Home only” above for the address alone):</p>
+    <a href="#settings/users/invitations/new">Invite someone, then Make the invitation</a>
+    <a href="#account/quick-connect">Account → Quick Connect</a>
+    <a href="?http=1#title/film-1538251548">At http://, a film’s Download</a>
+    <a href="?http=1#downloads">At http://, Downloads</a>
+    <a href="signin.html?at=plain">At http://, the sign-in page</a>
+    <p class="mock-note">At http://, passkeys in Account → Sign-in: the “This browser’s address” control in the sign-in mock group.</p>
     <p class="mock-note">The proxy Bosh doesn’t trust (N3) is Reverse proxies’ “The suggestion” scene.</p>`,
   );
   group.querySelector("#mock-address").onchange = (e) => {

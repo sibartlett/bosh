@@ -81,7 +81,11 @@
   const avatar = (p, size = "") =>
     `<span class="hh-avatar tone-${p.tone}${size ? " " + size : ""}" aria-hidden="true">${esc(p.name[0])}</span>`;
   const seen = (s) => (s === "now" ? "Watching now" : A.cap(A.when(s)));
-  const inviteLink = "http://192.168.1.20:2674/invite/K7QM-3XRP-9TWD-H4NB";
+  // The invitation's link: at Bosh's address, with the address on this network beneath it
+  // (address.js); before Bosh's address is set, only the latter.
+  const invitePath = "/invite/K7QM-3XRP-9TWD-H4NB";
+  const AA = () => window.boshAddress;
+  const inviteLink = () => (AA().AD.way === "home" ? AA().LAN : `https://${AA().AD.name}`) + invitePath;
   // Single sign-on and Tailscale (sign-on.js, loaded after this file).
   const SO = () => window.boshSignOn;
 
@@ -442,8 +446,9 @@
     return `${A.areaHead("users", { title: "Invitation made", back: ["#settings/users/invitations", "Invitations"] })}
       <div class="inv-made">
         <p class="lede">Send ${i.for ? `${esc(i.for)} ` : ""}this link. It makes one account, and works until ${A.when(i.expires + "T23:59")}.</p>
-        <div class="field"><label for="inv-link">Invitation link</label><div class="copy-row"><input id="inv-link" class="mono" readonly value="${inviteLink}"><button type="button" class="btn secondary" data-copy="inv-link">${svg("copy")}Copy</button></div>
-          <p class="hint copy-said" id="copy-said" role="status"></p></div>
+        <div class="field"><label for="inv-link">Invitation link</label><div class="copy-row"><input id="inv-link" class="mono" readonly value="${inviteLink()}"><button type="button" class="btn secondary" data-copy="inv-link">${svg("copy")}Copy</button></div>
+          <p class="hint copy-said" id="copy-said" role="status"></p>
+          ${AA().AD.way === "home" ? "" : AA().addresses({ path: invitePath, purpose: "Works only on your home network", page: true })}</div>
         <div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> Copy it now. If it's lost, withdraw this invitation and make another.</p></div>
         <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === "admin" ? "" : `<div><dt>Labels</dt><dd>${esc(lblText(i) || "None")}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? "Yes" : "No"}</dd></div></dl>
         <div class="form-actions"><a class="btn primary" href="#settings/users/invitations" data-made-done>Done</a></div>

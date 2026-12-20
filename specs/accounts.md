@@ -591,7 +591,9 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
 - **Opened elsewhere** (plain HTTP, an IP address, another name), the
   sign-in page's public options say where passkeys work and whether this
   page is it, and the web client says where to open Bosh instead of
-  offering them.
+  offering them. At the address [on this
+  network](remote.md#one-address): "Passkeys need Bosh's address", with
+  a link opening the same page there.
 - The password stays, for Jellyfin's apps and for when no passkey is at
   hand; an account can't be passkey-only, and an account without a
   password (single sign-on) follows its provider and adds none.

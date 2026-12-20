@@ -2465,9 +2465,17 @@ Downloads**, its states by `?dl=…`).
 - **Where it shows**: a film's page, a season and an episode, where the
   profile may download (its limits' Download on isn't Off, nor only
   Jellyfin apps; [Who may download where](#who-may-download-where)), the copy can
-  be converted, and the address is secure. At a plain `http://` address there's no Download and no
-  Downloads page at all, rather than one that explains why
-  (`?http=1#title/film-1538251548`).
+  be converted. At a plain `http://` address (the one [on this
+  network](#boshs-address)), nothing is kept on this device, but Download
+  still shows and sends to the profile's other devices: where this device
+  could keep downloads at Bosh's address, the line saying why it isn't
+  among them (or, with nowhere to send, the menu's one line, with the
+  browser icon) is "**Downloads to this device need Bosh's address.**
+  Open this page at bosh.example.com", the link underlined, opening the
+  same page there; before Bosh's address is set, "An administrator sets
+  it up in Settings → Network → Address." in place of the link. A TV, or
+  a browser that can't keep downloads anywhere, says what it says at
+  HTTPS (`?http=1#title/film-1538251548`).
 - **On a film's page** (`index.html#title/film-1538251548`): **Download**,
   a quiet action between My List and Rate, with the download icon (an
   arrow onto a line). A show's page has none of its own: its seasons and
@@ -2648,12 +2656,16 @@ Downloads**, its states by `?dl=…`).
 
 **The Downloads page** (`index.html#downloads`), a destination of its own:
 in the sidebar under My List and in the bottom bar after it, before Live
-TV. Like Live TV's, the entry is there only where it can be used: at a
-secure (`https://`) address, for a profile whose limits allow downloads.
+TV. Like Live TV's, the entry is there only where it can be used: for a
+profile whose limits allow downloads.
 That includes a device that can't keep downloads (a TV's browser, Safari
 on an iPhone or iPad outside the Home Screen app, a browser without the
 storage), where the page follows the other devices' downloads instead
-(below). At a plain `http://` address there's no entry and no page. At
+(below). At a plain `http://` address the page is as for a device that
+can't keep downloads, its panel headed "Downloads to this device need
+Bosh's address", over "Installing Bosh as an app does too." and the
+link, in place of the install tip, then the other devices' downloads
+(`?http=1#downloads`). At
 the list's measure (52rem); no lede.
 
 **Two tabs** under the title, the section links Activity's use: **This
@@ -3808,8 +3820,10 @@ signs in by itself whether two-step is on or not.
   passkey was used. Try again, or sign in another way.") or one on no
   account here (`#signin/passkey-unknown`, `problem`). Opened anywhere
   else, there's no button, and the aside says where passkeys work: over
-  plain HTTP or an IP address, "Open Bosh at its HTTPS address,
-  https://bosh.example.com, to use passkeys."; at another HTTPS name,
+  plain HTTP or an IP address, "**Passkeys need Bosh's address.** Open
+  this page at bosh.example.com", the link to this page there ("Passkeys
+  work at bosh-nas.example.ts.net." when they belong to a name other than
+  Bosh's address); at another HTTPS name,
   "Passkeys here belong to bosh.example.com. Open Bosh there to use them."
 - **The second step** (`#two-step`): a [one-time code
   field](#a-one-time-code-field), "Code from your app", Continue and
@@ -5595,20 +5609,46 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
 `home-away`, `funnel-long`, `lan`, `admin`).
 
+**On this network**: the server's own address at home
+(`http://192.168.1.10:2674`) keeps working beside Bosh's address, for a TV
+or an app at home, and Bosh encourages Bosh's address without hiding or
+hindering it (the owner's call, 2026-12-20). Wherever addresses are shown
+or handed out, both go together, ranked: Bosh's address first and larger,
+then a row with "On this network" (`text-sm`, `ink-soft`), the address in
+mono a size down, and its purpose under it in `muted` ("For a TV or app
+at home"), with a quiet **Copy**. Never "primary", "secondary" or "main".
+Before Bosh's address is set, the row alone. Copying the local address,
+as an administrator, says under the rows "Copied the address on this
+network. Downloads and passkeys need Bosh's address." (without the second
+sentence before it's set, or for others; "Copied Bosh's address." for
+the other). The handouts: an invitation's page (its link
+at Bosh's address in the field, the local one beneath, "Works only on
+your home network"), and Quick Connect's page, which ends with **Adding
+Bosh to an app**, "In the app, add a server at" and both rows, Bosh's
+address with a secondary Copy. At the local address, what needs Bosh's
+address says so where it's asked for, and nowhere else: the Download
+menu and Downloads page ([Downloads](#downloads)), passkeys in Account →
+Sign-in and on the sign-in page. No banner, no redirect.
+
 **Network's page** leads with a section headed **Address**: one bordered
-row with the globe, linking to the page. "Only at home" over "Set up an
-address to watch away from home too", or "Use bosh.example.com at home
-and away" over the way. A pill: none at home only, **Checked** (`ok`)
+row with the globe, linking to the page, and a secondary **Copy** beside
+it; under it, the On this network row. "Only at home" over "Set up Bosh's
+address to watch away from home too" (no Copy), or bosh.example.com in
+mono over "At home and away, through a reverse proxy" ("At home only"
+for HTTPS at home only). A pill: none at home only, **Checked** (`ok`)
 when both checks passed, **Not checked**, or **A check failed** (`bad`),
 the row adding "see what failed".
 
 **The page** has no lede. Its back link is **Network**, its guide the
-website's HTTPS guide. Three sections:
+website's away-from-home guide. Three sections:
 
 - **The address**, whose heading is the address itself, the page's one
   large line (`subheading` size, sans, no section title above it):
-  - **Home only** (the default): "Only at home, at
-    http://192.168.1.10:2674", then **How it's reached**, one bordered choice per way,
+  - **Home only** (the default): "Only at home", the On this network row,
+    and one line on what Bosh's address gives, the one place it's said:
+    "Once Bosh has its own address, people can install it as an app,
+    keep downloads, and use passkeys and notifications, at home as well
+    as away." Then **How it's reached**, one bordered choice per way,
     each its name over a `muted` line, the chosen one on `tint-soft`:
     Home only, HTTPS at home only, Tailscale, Tailscale Funnel, A reverse
     proxy with a domain. The away relay isn't offered until it's built.
@@ -5631,7 +5671,8 @@ website's HTTPS guide. Three sections:
     mono and `primary-strong`; a fact, Reached through ("A reverse proxy
     with a domain (Caddy)"); **Copy the address** (to the clipboard) and
     a quiet **Change how it's reached…**, which opens the choices and the
-    field in place. Choosing Home only from there asks first, `danger`:
+    field in place; then, past a rule, the On this network row. Nothing
+    lists what the local address lacks. Choosing Home only from there asks first, `danger`:
     "Stop watching away from home?", the address stopping for everyone,
     at home too, and what was made at it staying behind. Saving another
     name asks the same way ("Move Bosh from bosh.example.com to
@@ -5641,7 +5682,8 @@ website's HTTPS guide. Three sections:
     away from home?" for HTTPS at home only, "Only devices with
     Tailscale?" from Funnel to Tailscale). Saving the same name the same
     way just closes the choices; the checks stand. A name that isn't one
-    ("Type the name only, like bosh.example.com.") is a field error.
+    ("Type a name, like bosh.example.com, with a port only if it needs
+    one. An IP address has no certificate.") is a field error.
   - **HTTPS at home only**: "Use bosh.example.com at home"; only the check
     from home is shown, and no internet question or firm offer.
   - **Another administrator**: the address and Copy, without Change, and
@@ -5710,7 +5752,7 @@ website's HTTPS guide. Three sections:
     at the server in the home's DNS (router or Pi-hole), with a link to
     how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
-    it, or the home address for a TV that can't run it. On Tailscale's
+    it, or the address on this network for a TV that can't run it. On Tailscale's
     ways a browser that came over Tailscale is a caution, and the pill
     says **Over Tailscale** (`late`): Bosh can't yet tell a tailnet device
     at home from one away, so it counts as away.
