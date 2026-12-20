@@ -105,14 +105,15 @@ Replace it with your own.
 
 - **A domain** whose DNS records you can change.
 - **A router that can forward a port** to the server.
-- **An internet address others can reach.** Compare the internet (WAN)
-  address on your router’s status page with the one
-  [ipv4.icanhazip.com](https://ipv4.icanhazip.com) shows. If the router’s
-  address is between `100.64.0.0` and `100.127.255.255`, or the two
-  differ, your provider probably shares the address with other
-  customers and port forwarding won’t work. Use [Tailscale](#tailscale)
-  or [Funnel](#tailscale-funnel) instead. If your router sits behind
-  another router of your own, forward the port on both.
+- **An internet address others can reach.** Find the internet (WAN)
+  address on your router’s status page. If it’s a private one, such as
+  `192.168.0.2`, your router sits behind another one, such as your
+  provider’s modem: check that one instead, and forward the port on both.
+  Compare the address with the one [ipv4.icanhazip.com](https://ipv4.icanhazip.com)
+  shows. If they differ, or the router’s address is between `100.64.0.0`
+  and `100.127.255.255`, your provider shares it with other customers
+  and port forwarding won’t work. Use [Tailscale](#tailscale) or
+  [Funnel](#tailscale-funnel) instead.
 
 If your home’s address changes from time to time, use your router’s
 or DNS provider’s dynamic DNS to keep the record up to date.
@@ -159,8 +160,8 @@ anywhere, not just your home network.
 
 ### nginx
 
-1. Forward TCP port `80` to the server too. Certbot needs it to get and
-   renew the certificate.
+1. Forward TCP port `80` to the server too, and allow it through the
+   server’s firewall. Certbot needs it to get and renew the certificate.
 2. Install [Certbot](https://certbot.eff.org/) and its nginx plugin, then
    get a certificate.
 
@@ -168,7 +169,9 @@ anywhere, not just your home network.
    sudo certbot certonly --nginx -d bosh.example.com
    ```
 
-3. Add this site to nginx’s configuration, then reload nginx.
+3. Add this site to nginx’s configuration, then reload nginx. On nginx
+   1.25.1 or later, you can write `listen 443 ssl;` and `http2 on;`
+   in place of the deprecated `http2` on each `listen` line.
 
    ```nginx wrap
    map $http_upgrade $connection_upgrade {
@@ -212,7 +215,8 @@ files. Traefik gets and renews the certificate through port `443`.
 
 1. In Traefik’s static configuration (`traefik.yml`), add an entry point
    on port `443`, a certificate resolver and the file with Bosh’s route.
-   `readTimeout: 0s` lets a large upload take as long as it needs.
+   `readTimeout: 1h` gives a large upload, such as a backup to restore,
+   up to an hour.
 
    ```yaml wrap
    entryPoints:
@@ -220,7 +224,7 @@ files. Traefik gets and renews the certificate through port `443`.
        address: ":443"
        transport:
          respondingTimeouts:
-           readTimeout: 0s
+           readTimeout: 1h
 
    certificatesResolvers:
      letsencrypt:
@@ -269,9 +273,9 @@ Choose one of these:
   on, often as *NAT loopback*, *hairpin NAT* or *NAT reflection*.
   Streams then turn around at the router.
 
-Use your home’s DNS if you can. Some routers hide each device’s own
-address when they turn connections around, so Bosh may count devices at
-home as away and have them share one limit on wrong passwords.
+Use your home’s DNS if you can. When the router turns connections
+around, Bosh may see every device at home as the router, so they all
+share one limit on wrong passwords.
 
 ## Trust the proxy
 

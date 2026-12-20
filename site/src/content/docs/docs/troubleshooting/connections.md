@@ -39,8 +39,8 @@ Compare the address with the one you opened. If there’s no address,
 [check the Serve setup](/docs/managing-your-server/https/#use-tailscale-away-from-home).
 
 With [Tailscale Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
-the status should list the address under **Available on the internet**.
-If it doesn’t, turn Funnel on again.
+the status should show the address with **(Funnel on)**. If it shows
+**(tailnet only)**, turn Funnel on again.
 
 With [your own domain](/docs/managing-your-server/away-from-home/#your-own-domain),
 check each step from a phone on mobile data:
@@ -53,7 +53,7 @@ check each step from a phone on mobile data:
   port forwarding can’t work.
 - **The browser warns about the certificate.** Check the proxy’s log
   for a certificate it couldn’t get, often because a port isn’t
-  forwarded.
+  forwarded or the server’s firewall blocks it.
 - **It works away but not at home.** Set up
   [the at-home path](/docs/managing-your-server/away-from-home/#at-home-with-your-domain).
 
