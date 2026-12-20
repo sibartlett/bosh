@@ -407,7 +407,8 @@ Wave 1 settled these:
   not only another query, where tokens that change each time go) has it
   tried at once. So is an Xtream-style guide (`xmltv.php` with a
   `username` and `password`) once its playlist's connection is changed,
-  as new credentials are: a token that changes on its own still waits. It reaches no further than its playlist: one
+  as new credentials are, its count started afresh: a token that changes
+  on its own still waits. It reaches no further than its playlist: one
   set up with a public address can't name a guide on the local network. A connection's cache folder (a guide's copy)
   goes when the connection does.
 - **Failed refreshes** of a lineup or a guide are tried again 15 minutes

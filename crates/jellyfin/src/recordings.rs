@@ -416,13 +416,13 @@ async fn has_rule(
     else {
         return Ok((false, Vec::new()));
     };
-    // One with something still to record has it; one whose recording was
-    // taken off is replaced; any other, which recorded the program
-    // already, takes up this airing, a repeat.
-    if !recorder.recordings.spent(made).await.map_err(failed)? {
-        return Ok((true, Vec::new()));
+    // One whose recording was taken off is replaced; a one-program rule
+    // that recorded the program already takes up this airing, a repeat.
+    let taken_off = recorder.recordings.taken_off(&own, &[made]).await.map_err(failed)?;
+    if taken_off.is_empty() && recorder.recordings.spent(made).await.map_err(failed)? {
+        return Ok((false, Vec::new()));
     }
-    Ok((false, recorder.recordings.taken_off(&own, &[made]).await.map_err(failed)?))
+    Ok((taken_off.is_empty(), taken_off))
 }
 
 /// Makes a rule of `kind` for the program at `start` on `channel`, as

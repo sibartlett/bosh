@@ -950,7 +950,14 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     let address = serde_json::json!({ "address": format!("{base}/a.m3u") });
     connections.store().update(a, m3u.as_ref(), "a", &[Role::LiveProvider], address).await.unwrap();
     setup.live.refresh(a).await.unwrap();
-    assert!(setup.guide_asked() > xtream, "tried at once after the change");
+    let changed = setup.guide_asked();
+    assert!(changed > xtream, "tried at once after the change");
+    // Counted afresh: the next try is 6 hours on, not a week.
+    setup.live.refresh(a).await.unwrap();
+    assert_eq!(setup.guide_asked(), changed);
+    setup.clock.advance(Duration::from_secs(6 * 3600));
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > changed, "6 hours on");
 }
 
 #[tokio::test]

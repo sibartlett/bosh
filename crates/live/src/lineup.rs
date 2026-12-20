@@ -329,15 +329,20 @@ impl Live {
 
         if let Some(guide) = lineup.guide
             && known.header_guide_offered == 0
-            && (known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
+        {
+            // An Xtream-style guide's account is the playlist's: the
+            // playlist changed since it was tried (new credentials), it's
+            // tried at once, and counted afresh.
+            let edited = xtream_style(&guide)
+                && known.header_guide_tried.is_some_and(|tried| known.edited.is_some_and(|edited| edited > tried));
+            if edited
+                || known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
                 || known.header_guide_tried.is_none_or(|tried| {
                     tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
-                        // An Xtream-style guide's account is the playlist's:
-                        // the playlist changed since (new credentials), at once.
-                        || (xtream_style(&guide) && known.edited.is_some_and(|edited| edited > tried))
-                }))
-        {
-            self.add_header_guide(id, guide).await;
+                })
+            {
+                self.add_header_guide(id, guide, edited).await;
+            }
         }
         // A refresh is how a provider fixed is tried again: its logos too.
         self.0.logos_failed.forget();
@@ -350,22 +355,24 @@ impl Live {
     /// doesn't open is tried again at a later refresh, later each time
     /// ([`HEADER_GUIDE_AGAIN`] doubled, up to [`HEADER_GUIDE_AGAIN_AT_MOST`]),
     /// and one an administrator removes stays gone.
-    async fn add_header_guide(&self, provider: Uuid, guide: url::Url) {
+    async fn add_header_guide(&self, provider: Uuid, guide: url::Url, afresh: bool) {
         let address = address_key(&guide);
         if !self.add_header_guide_inner(provider, guide).await {
             let now = self.now();
             let counted = async {
                 let mut tx = self.0.db.write().await?;
-                // Counted for this address; another starts again at one.
+                // Counted for this address; another, or this one afresh,
+                // starts again at one.
                 sqlx::query!(
                     "UPDATE live_providers SET
-                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3
+                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3 AND NOT ?4
                              THEN header_guide_failures + 1 ELSE 1 END,
                          header_guide_tried = ?2, header_guide_tried_address = ?3
                      WHERE connection_id = ?1",
                     provider,
                     now,
-                    address
+                    address,
+                    afresh
                 )
                 .execute(&mut *tx)
                 .await?;
