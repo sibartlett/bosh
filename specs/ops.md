@@ -607,7 +607,8 @@ Then:
   whatever its levels; the transcoder writes JSON
   lines (`--log-format json`) on its standard error, which the server
   keeps as `logs/transcoder.log` in the same shape. A line that isn't
-  JSON (a panic) is kept as a message.
+  JSON is kept as a message. A panic, in the server or the transcoder,
+  is logged as an error with where it happened and a backtrace.
 - **Areas** are what the levels, the filters and Settings → Logs name,
   each covering parts of the code (`crates/logs/src/areas.rs`). The
   server's: requests, signin, scan, metadata, playback, live, jobs,

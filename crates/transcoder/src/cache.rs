@@ -112,7 +112,13 @@ pub fn prune(dir: &Path, policy: &Policy, now: SystemTime) -> Pruned {
         let used = last_used(&path, &meta);
         let age = now.duration_since(used).unwrap_or_default();
         let temporary = path.extension().is_some_and(|e| e == "tmp" || e == "part");
-        let limit = if temporary { STALE_TEMPORARY } else { policy.max_age };
+        // A folder of them is a part-made set of seek previews, which a run
+        // goes on with from where it stopped: kept as an entry is.
+        let limit = match temporary {
+            true if meta.is_dir() => policy.max_age.max(STALE_TEMPORARY),
+            true => STALE_TEMPORARY,
+            false => policy.max_age,
+        };
         if age > limit {
             remove(&path, meta.is_dir(), size, &mut pruned);
         } else if !temporary {
@@ -203,9 +209,15 @@ mod tests {
         let hour = Duration::from_secs(3600);
         // An hour on, they may still be being written.
         assert_eq!(prune(dir.path(), &policy, SystemTime::now() + hour), Pruned::default());
-        // Four hours on, they are abandoned; finished entries stay.
-        assert_eq!(prune(dir.path(), &policy, SystemTime::now() + 4 * hour).entries, 3);
-        assert!(!part.exists() && !tmp.exists() && !set.exists() && entry.exists());
+        // Four hours on, they are abandoned; finished entries stay, and so
+        // does a part-made set, which a run goes on with.
+        assert_eq!(prune(dir.path(), &policy, SystemTime::now() + 4 * hour).entries, 2);
+        assert!(!part.exists() && !tmp.exists() && set.exists() && entry.exists());
+        // Kept as long as an entry is.
+        let day = Policy { max_age: DAY, ..policy };
+        assert_eq!(prune(dir.path(), &day, SystemTime::now() + 20 * hour), Pruned::default());
+        assert_eq!(prune(dir.path(), &day, SystemTime::now() + 25 * hour).entries, 2);
+        assert!(!set.exists());
     }
 
     #[test]

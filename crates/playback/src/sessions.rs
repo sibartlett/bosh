@@ -2535,7 +2535,12 @@ impl Playback {
         };
         match transcoder.create_job(&request).await {
             // Made again, it starts when asked.
-            Ok(created) => Ok((created, JobRequest { start_ms: None, deferred: true, ..request })),
+            Ok(created) => {
+                if let Some(file) = part.file.filter(|_| !created.learned.is_empty()) {
+                    tokio::spawn(keep_learned(self.inner.catalog.clone(), file, created.learned.clone()));
+                }
+                Ok((created, JobRequest { start_ms: None, deferred: true, ..request }))
+            }
             // The transcoder can't read this file: another copy may.
             Err(err @ TranscoderError::Refused { status: 400 | 404 | 500, .. }) => {
                 tracing::warn!(copy = %copy.id, "the transcoder can't make a copy's stream: {err}");
@@ -4227,6 +4232,24 @@ fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     Some(Ended { id, profile: session.profile, jobs })
 }
 
+/// Keeps with `file`'s probe what a job read of its video that the probe
+/// didn't say ([`transcoder_api::JobCreated::learned`]: Rockchip's
+/// details), so no job reads it again, after a restart included.
+async fn keep_learned(catalog: Catalog, file: Uuid, learned: Vec<transcoder_api::LearnedVideo>) {
+    let kept = async {
+        let Some(was) = catalog.probe_of(file).await? else { return Ok(false) };
+        let Ok(mut media) = serde_json::from_str::<MediaInfo>(&was) else { return Ok(false) };
+        if !media.learn(&learned) {
+            return Ok(false);
+        }
+        let Ok(now) = serde_json::to_string(&media) else { return Ok(false) };
+        catalog.probe_learned(file, &was, &now).await
+    };
+    if let Err(err) = kept.await {
+        tracing::warn!(%file, "what a job read of a file can't be kept: {err}");
+    }
+}
+
 async fn end_job(transcoder: &Transcoder, job: &str) {
     if let Err(err) = transcoder.delete_job(job).await {
         tracing::warn!("a stream's job can't be ended: {err}");
@@ -4406,8 +4429,8 @@ fn candidates<'a>(
         // What the conversion gets, as its request asks (within the copy's
         // own and the decoder's), and its sound.
         let converted_kbps = original.as_ref().ok().filter(|(d, _)| d.converted_at.is_some()).and_then(|(d, _)| {
-            let video = d.stream.as_ref()?.video.as_ref()?.max_bitrate_kbps?;
-            Some(video.saturating_add(quality::SOUND_KBPS))
+            let stream = d.stream.as_ref()?;
+            Some(stream.video.as_ref()?.max_bitrate_kbps?.saturating_add(stream.sound_kbps))
         });
         let original_kbps = converted_kbps.or(size.kbps());
         // Without a transcoder no quality is made.
@@ -4842,6 +4865,7 @@ mod tests {
             stream: Some(crate::decide::StreamPlan {
                 video: Some(transcoder_api::VideoRequest { mode, ..Default::default() }),
                 audio: None,
+                sound_kbps: 0,
                 segments: SegmentFormat::Fmp4,
                 variants: Vec::new(),
                 subtitle: None,

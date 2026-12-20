@@ -130,13 +130,42 @@ impl Drop for Reading {
 /// How far a run has read its file, from a line of FFmpeg's `-progress`
 /// output: the furthest of its outputs, the sheets' (which come a hundred
 /// thumbnails at a time) or the video copied to nowhere beside them (which
-/// keeps up with the reading). `None` for other lines.
-fn progress_of(line: &str, duration_ms: i64) -> Option<f64> {
+/// keeps up with the reading), after `from_ms`, where it started reading.
+/// `None` for other lines.
+fn progress_of(line: &str, duration_ms: i64, from_ms: i64) -> Option<f64> {
     let us: f64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
     if duration_ms <= 0 || !us.is_finite() {
         return None;
     }
-    Some((us / 1000.0 / duration_ms as f64).clamp(0.0, 1.0))
+    Some(((us / 1000.0 + from_ms as f64) / duration_ms as f64).clamp(0.0, 1.0))
+}
+
+/// The whole sheets of a set made in part, in `part`, which a run stopped
+/// (a playback starting, the end of quiet hours, a title opened): those
+/// numbered on from 0 but the last, which may have been cut short, and is
+/// removed. None where there's no such folder, or fewer than two sheets.
+/// Blocking.
+fn sheets_kept(part: &Path) -> u32 {
+    if !part.is_dir() {
+        return 0;
+    }
+    let made = count_sheets(part);
+    if made < 2 {
+        return 0;
+    }
+    let last = made - 1;
+    match std::fs::remove_file(part.join(format!("{last}.jpg"))) {
+        Ok(()) => last,
+        Err(_) => 0,
+    }
+}
+
+/// Where a set's run starts: its first sheet's number, and the time in the
+/// file that sheet starts at; 0 for a set made from the start.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Resume {
+    sheet: u32,
+    ms: i64,
 }
 
 /// What decodes a set's keyframes and makes them small.
@@ -407,23 +436,34 @@ impl Trickplay {
 
         // The set's folder is made once the run may start: made before
         // waiting out a transcode, which may last hours, it would look
-        // abandoned.
+        // abandoned. One a run made in part and stopped is gone on with,
+        // from its last whole sheet (decision 55 in #492).
         self.background.wait().await;
         let part = self.dir.join(format!("{id}.part"));
-        let _ = tokio::fs::remove_dir_all(&part).await;
+        let kept = {
+            let part = part.clone();
+            tokio::task::spawn_blocking(move || sheets_kept(&part)).await.unwrap_or(0)
+        };
+        if kept == 0 {
+            let _ = tokio::fs::remove_dir_all(&part).await;
+        }
         tokio::fs::create_dir_all(&part).await?;
+        let per_sheet = COLUMNS * ROWS;
         let threads = threads(self.cpu.quota());
         let started = std::time::Instant::now();
         let reading = Reading::start(&self.reading, &req.path);
         let mut fell_back = false;
+        let mut from = kept;
         let sheets = loop {
             let (filter, placebo) = filter(decoder);
-            let cmd = self.command(path, video.index, &filter, placebo, decoder, threads.as_deref(), &part);
+            let from_ms = i64::from(from * per_sheet) * interval;
+            let at = Resume { sheet: from, ms: from_ms };
+            let cmd = self.command(path, video.index, &filter, placebo, decoder, threads.as_deref(), &part, at);
             // The run writes nothing while it is paused (a transcode may last
             // hours): its folder is marked as being written meanwhile.
-            reading.set(0.0);
+            reading.set(from_ms as f64 / duration as f64);
             let progress = |line: &str| {
-                if let Some(progress) = progress_of(line, duration) {
+                if let Some(progress) = progress_of(line, duration, from_ms) {
                     reading.set(progress);
                 }
             };
@@ -447,7 +487,7 @@ impl Trickplay {
                 );
                 let _ = tokio::fs::remove_dir_all(&part).await;
                 tokio::fs::create_dir_all(&part).await?;
-                (decoder, fell_back) = (Decoder::Software, true);
+                (decoder, fell_back, from) = (Decoder::Software, true, 0);
                 continue;
             }
             match result {
@@ -469,7 +509,6 @@ impl Trickplay {
                 }
             }
         };
-        let per_sheet = COLUMNS * ROWS;
         let count = ((duration + interval - 1) / interval) as u32;
         let info = TrickplayInfo {
             id: id.clone(),
@@ -486,19 +525,20 @@ impl Trickplay {
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::rename(&part, &dir).await?;
         tracing::info!(
-            "seek previews for {} ({} thumbnails, {}{}) made in {:.1}s",
+            "seek previews for {} ({} thumbnails, {}{}{}) made in {:.1}s",
             path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
             info.count,
             decoder.name(),
             if fell_back { " after VAAPI failed" } else { "" },
+            if kept > 0 && !fell_back { format!(", on from sheet {kept}") } else { String::new() },
             started.elapsed().as_secs_f32()
         );
         Ok(info)
     }
 
     /// FFmpeg's command for a set: `filter` over the video stream `stream` of
-    /// `path`, decoded by `decoder`, its sheets written into `part`. Under a
-    /// CPU limit, its decoder and filters take `threads`.
+    /// `path`, decoded by `decoder`, its sheets written into `part` from
+    /// `at` on. Under a CPU limit, its decoder and filters take `threads`.
     #[allow(clippy::too_many_arguments)]
     fn command(
         &self,
@@ -509,6 +549,7 @@ impl Trickplay {
         decoder: Decoder,
         threads: Option<&str>,
         part: &Path,
+        at: Resume,
     ) -> Command {
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "2"]);
@@ -527,9 +568,15 @@ impl Trickplay {
             cmd.args(["-hwaccel", "vaapi", "-hwaccel_device", vaapi_device(), "-hwaccel_output_format", "vaapi"]);
         }
         // Decoding keyframes only is what makes this cheap.
-        cmd.args(["-skip_frame", "nokey"]).args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path));
+        cmd.args(["-skip_frame", "nokey"]).args(MEDIA_INPUT_OPTIONS);
+        if at.ms > 0 {
+            // A set made in part goes on where its last whole sheet ends.
+            cmd.args(["-ss", &format!("{:.3}", at.ms as f64 / 1000.0)]);
+        }
+        cmd.arg("-i").arg(input_arg(path));
         cmd.args(["-map", &format!("0:{stream}"), "-an", "-sn", "-dn", "-vf", filter]);
-        cmd.args(["-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", QUALITY, "-start_number", "0"]);
+        let first = at.sheet.to_string();
+        cmd.args(["-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", QUALITY, "-start_number", &first]);
         cmd.arg(part.join("%d.jpg"));
         // How far it has read, for Activity: the sheets' output says so a
         // hundred thumbnails at a time, so the video is copied to nowhere
@@ -594,12 +641,13 @@ mod tests {
 
     #[test]
     fn progress_is_read_from_ffmpegs_lines() {
-        assert_eq!(progress_of("out_time_us=30000000", 60_000), Some(0.5));
-        assert_eq!(progress_of("out_time_us=90000000", 60_000), Some(1.0), "never past the end");
-        assert_eq!(progress_of("out_time_us=N/A", 60_000), None);
-        assert_eq!(progress_of("out_time_us=-5", 60_000), Some(0.0));
-        assert_eq!(progress_of("frame=12", 60_000), None);
-        assert_eq!(progress_of("out_time_us=1000", 0), None, "no length");
+        assert_eq!(progress_of("out_time_us=30000000", 60_000, 0), Some(0.5));
+        assert_eq!(progress_of("out_time_us=90000000", 60_000, 0), Some(1.0), "never past the end");
+        assert_eq!(progress_of("out_time_us=N/A", 60_000, 0), None);
+        assert_eq!(progress_of("out_time_us=-5", 60_000, 0), Some(0.0));
+        assert_eq!(progress_of("frame=12", 60_000, 0), None);
+        assert_eq!(progress_of("out_time_us=1000", 0, 0), None, "no length");
+        assert_eq!(progress_of("out_time_us=15000000", 60_000, 30_000), Some(0.75), "after where it started");
     }
 
     /// A set's run says how far it has read as it goes, not only a sheet at
@@ -632,10 +680,10 @@ mod tests {
         std::fs::create_dir(&part).unwrap();
         // Two seconds apart: 120 thumbnails, two sheets.
         let filter = "fps=1000/2000,scale=160:90:flags=bilinear,tile=10x10";
-        let cmd = trickplay.command(&movie, 0, filter, false, Decoder::Software, None, &part);
+        let cmd = trickplay.command(&movie, 0, filter, false, Decoder::Software, None, &part, Resume::default());
         let mut seen = Vec::new();
         let run = background.run_reading(cmd, Duration::from_secs(120), |line| {
-            if let Some(progress) = progress_of(line, 240_000) {
+            if let Some(progress) = progress_of(line, 240_000, 0) {
                 seen.push(progress);
             }
         });
@@ -645,6 +693,63 @@ mod tests {
         // The copy beside the sheets reads to the end, which the sheets'
         // output alone says only as its last sheet comes.
         assert!(seen.last().is_some_and(|last| *last > 0.99), "{seen:?}");
+    }
+
+    /// A set a run made in part and stopped is gone on with from its last
+    /// whole sheet, the one after it made again (decision 55 in #492).
+    #[tokio::test]
+    async fn a_set_made_in_part_is_gone_on_with() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("movie.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc2=duration=240:size=320x180:rate=12"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "12"])
+            .arg(&movie)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let ff = Arc::new(Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: transcoder_api::Capabilities { ffprobe_available: true, ..Default::default() },
+            segment_times_relative: true,
+        });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::new(crate::metrics::Metrics::default()), 1));
+        let sets = dir.path().join("trickplay");
+        let trickplay = Trickplay::new(ff, prober, Background::new(), sets.clone(), 1, Arc::default());
+        // A thumbnail a second: 240, in three sheets.
+        let req =
+            TrickplayRequest { path: movie.to_string_lossy().into_owned(), interval_ms: Some(1000), width: Some(96) };
+        let whole = trickplay.generate(&req).await.unwrap();
+        assert_eq!((whole.sheets, whole.count), (3, 240));
+        let set = sets.join(&whole.id);
+        let second = std::fs::read(set.join("1.jpg")).unwrap();
+
+        // Stopped as it made its third sheet: the first two kept, the third
+        // cut short.
+        let part = sets.join(format!("{}.part", whole.id));
+        std::fs::create_dir(&part).unwrap();
+        std::fs::write(part.join("0.jpg"), b"kept").unwrap();
+        std::fs::copy(set.join("1.jpg"), part.join("1.jpg")).unwrap();
+        std::fs::write(part.join("2.jpg"), b"cut sh").unwrap();
+        std::fs::remove_dir_all(&set).unwrap();
+        let again = trickplay.generate(&req).await.unwrap();
+        assert_eq!(again, whole);
+        assert_eq!(std::fs::read(set.join("0.jpg")).unwrap(), b"kept", "not made again");
+        assert_eq!(std::fs::read(set.join("1.jpg")).unwrap(), second);
+        let third = std::fs::read(set.join("2.jpg")).unwrap();
+        assert!(third.len() > 100 && third.ends_with(&[0xFF, 0xD9]), "made again whole");
+
+        // One sheet alone, maybe cut short: made from the start.
+        std::fs::remove_dir_all(&set).unwrap();
+        std::fs::create_dir(&part).unwrap();
+        std::fs::write(part.join("0.jpg"), b"cut sh").unwrap();
+        trickplay.generate(&req).await.unwrap();
+        assert_ne!(std::fs::read(set.join("0.jpg")).unwrap(), b"cut sh");
     }
 
     #[tokio::test]
@@ -694,6 +799,7 @@ mod tests {
                 Decoder::Software,
                 threads,
                 Path::new("set.part"),
+                Resume::default(),
             );
             cmd.as_std().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
         };
@@ -761,8 +867,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, _) = without_ffmpeg(dir.path());
         let args = |decoder| {
-            let cmd =
-                trickplay.command(Path::new("movie.mkv"), 0, "fps=1", false, decoder, None, Path::new("set.part"));
+            let cmd = trickplay.command(
+                Path::new("movie.mkv"),
+                0,
+                "fps=1",
+                false,
+                decoder,
+                None,
+                Path::new("set.part"),
+                Resume::default(),
+            );
             cmd.as_std().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
         };
         let vaapi = args(Decoder::Vaapi);

@@ -281,6 +281,9 @@ impl Delivery {
 pub struct StreamPlan {
     pub video: Option<VideoRequest>,
     pub audio: Option<AudioRequest>,
+    /// What the sound takes of the stream's bitrate, kbit/s, which
+    /// converted video gives up ([`quality::video_kbps`]).
+    pub sound_kbps: u32,
     pub segments: SegmentFormat,
     /// Lower sizes of converted video, for a player that moves between
     /// them ([`quality::ladder`]).
@@ -416,6 +419,19 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts, fmp4));
     let copy =
         CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
+    // The sound in `segments`: copied where it plays as it is and its
+    // streams take the codec, else converted. What it takes of the
+    // stream's bitrate, the video gives up.
+    let audio_in = |segments: SegmentFormat| {
+        audio.map(|a| {
+            if audio_plays && !recode_audio && carries_audio(&a.codec, segments) && profile.streams_audio(&a.codec) {
+                AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
+            } else {
+                convert_audio(a, profile, recode_audio)
+            }
+        })
+    };
+    let sound_in = |segments| audio.zip(audio_in(segments)).map_or(0, |(a, request)| sound_kbps(&request, a));
     let mut converted_at = None;
     let mut variants = Vec::new();
     let (method, video_request, segments) = match (video, copied) {
@@ -430,8 +446,17 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             // as the player may have failed on HEVC, copied or made; but HDR
             // the device shows is kept, as HEVC, rather than tone mapped.
             let hdr_only = recode_video && profile.video.iter().any(|d| d.codec == "h264");
-            let (request, segments, at) =
-                transcode_video(v, copy, profile, input.converter, input.quality, burn.is_some(), hdr_only, ts, fmp4);
+            let (request, segments, at) = transcode_video(
+                v,
+                copy,
+                profile,
+                input.converter,
+                input.quality,
+                burn.is_some(),
+                hdr_only,
+                (ts, fmp4),
+                &sound_in,
+            );
             converted_at = Some(at);
             if hls.variants {
                 let (width, height) = shown_size(v);
@@ -440,17 +465,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             (Some(Method::Transcode), Some(request), segments)
         }
     };
-    // Copied where its streams take the codec too.
-    let audio_copied = audio.is_some_and(|a| {
-        audio_plays && !recode_audio && carries_audio(&a.codec, segments) && profile.streams_audio(&a.codec)
-    });
-    let audio_request = audio.map(|a| {
-        if audio_copied {
-            AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
-        } else {
-            convert_audio(a, profile, recode_audio)
-        }
-    });
+    let audio_request = audio_in(segments);
+    let audio_copied = audio_request.as_ref().is_some_and(|r| r.mode == AudioMode::Copy);
     let method = method.unwrap_or(if audio_copied || audio.is_none() { Method::Remux } else { Method::Audio });
     if method == Method::Audio && audio_plays && !recode_audio {
         // It plays the codec, but not inside these segments, or not in its
@@ -472,7 +488,14 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     Ok(Decision {
         method,
         audio: audio_index,
-        stream: Some(StreamPlan { video: video_request, audio: audio_request, segments, variants, subtitle: burn }),
+        stream: Some(StreamPlan {
+            video: video_request,
+            audio: audio_request,
+            sound_kbps: sound_in(segments),
+            segments,
+            variants,
+            subtitle: burn,
+        }),
         reasons: dedup(reasons),
         converted_at,
         subtitles,
@@ -567,7 +590,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let at = input.quality.map(|q| {
         let lines = q.lines();
         let width = u32::try_from(quality::box_width(i64::from(lines))).ok();
-        (width, lines, quality::video_kbps(q, CopySize::default()))
+        (width, lines, quality::video_kbps(q, CopySize::default(), AudioCodec::Aac.default_kbps(2)))
     });
     let video = VideoRequest {
         mode: VideoMode::Transcode,
@@ -587,6 +610,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         audio: None,
         stream: Some(StreamPlan {
             video: Some(video),
+            sound_kbps: audio.codec.default_kbps(audio.channels.unwrap_or(2)),
             audio: Some(audio),
             segments,
             variants: Vec::new(),
@@ -715,6 +739,24 @@ fn carries_audio(codec: &str, format: SegmentFormat) -> bool {
     }
 }
 
+/// What `request` of track `a` takes of a stream's bitrate, kbit/s: a
+/// copied track its own (where it isn't known, as much as AC-3 of its
+/// channels), a converted one what the transcoder makes it at.
+fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
+    let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2).max(1);
+    match request.mode {
+        AudioMode::Copy => a
+            .bitrate
+            .and_then(|b| u32::try_from(b / 1000).ok())
+            .filter(|kbps| *kbps > 0)
+            .unwrap_or_else(|| AudioCodec::Ac3.default_kbps(source)),
+        AudioMode::Transcode => {
+            let channels = request.channels.unwrap_or(2).clamp(1, source);
+            request.bitrate_kbps.unwrap_or_else(|| request.codec.default_kbps(channels)).clamp(64, 640)
+        }
+    }
+}
+
 fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
     let dolby_vision = if v.dynamic_range() == DynamicRange::DolbyVision && profile.shows(Hdr::DolbyVision) {
         DolbyVisionMode::Signal
@@ -728,7 +770,8 @@ fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
 /// the device plays it, else H.264; at the quality asked for, or else the
 /// server's own for the copy, within the device's decoder; HDR kept only
 /// in HEVC, where the device shows it, and without subtitles drawn in
-/// (`burn`), which the transcoder draws on SDR.
+/// (`burn`), which the transcoder draws on SDR. The video gives up what
+/// the sound takes in the segments chosen (`sound_kbps`).
 #[allow(clippy::too_many_arguments, reason = "the decision's parts, passed down")]
 fn transcode_video(
     v: &MediaStream,
@@ -738,8 +781,8 @@ fn transcode_video(
     asked: Option<QualityId>,
     burn: bool,
     hevc_for_hdr_only: bool,
-    ts: bool,
-    fmp4: bool,
+    (ts, fmp4): (bool, bool),
+    sound_kbps: &dyn Fn(SegmentFormat) -> u32,
 ) -> (VideoRequest, SegmentFormat, QualityId) {
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     // HDR is kept only as HEVC Main 10, which the transcoder must make and
@@ -798,7 +841,7 @@ fn transcode_video(
     let lines = at.lines();
     let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
     let (box_width, box_height) = if portrait { (lines, box_width) } else { (box_width, lines) };
-    let kbps = quality::video_kbps(at, copy);
+    let kbps = quality::video_kbps(at, copy, sound_kbps(segments));
     let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
     let request = VideoRequest {
         stream_index: Some(v.index),
@@ -1555,6 +1598,47 @@ mod tests {
             ..DeviceProfile::default()
         }
         .bounded()
+    }
+
+    #[test]
+    fn under_a_quality_cap_surround_is_kept_and_the_video_gives_up_its_bitrate() {
+        let at = |m: &MediaInfo, profile: &DeviceProfile, quality| {
+            decide(&Input {
+                media: Some(m),
+                container: Some("mkv"),
+                profile,
+                audio: None,
+                audio_languages: &[],
+                asked: None,
+                no_copy: NoCopy::default(),
+                converter: Converter::default(),
+                quality: Some(quality),
+                subtitles: &Wanted::Unchosen,
+            })
+            .unwrap()
+            .stream
+            .unwrap()
+        };
+        // DTS 5.1 on a Roku with a receiver: E-AC-3 5.1 at 640 kbit/s, and
+        // the video 2 Mbps less that, so the stream keeps to 2 Mbps.
+        let dts = media(vec![video("h264", 1920, 1080), audio(1, "dts", 6, "eng")]);
+        let stream = at(&dts, &roku(true), QualityId::M2);
+        let a = stream.audio.as_ref().unwrap();
+        assert_eq!((a.codec, a.channels), (AudioCodec::Eac3, Some(6)));
+        assert_eq!(stream.sound_kbps, 640);
+        assert_eq!(stream.video.unwrap().max_bitrate_kbps, Some(2_000 - 640));
+        // Stereo AAC: 192 of it.
+        let stream = at(&dts, &roku(false), QualityId::M2);
+        assert_eq!(stream.sound_kbps, 192);
+        assert_eq!(stream.video.unwrap().max_bitrate_kbps, Some(2_000 - 192));
+        // A track copied gives up its own bitrate.
+        let mut ac3 = audio(1, "ac3", 6, "eng");
+        ac3.bitrate = Some(448_000);
+        let m = media(vec![video("h264", 1920, 1080), ac3]);
+        let stream = at(&m, &roku(true), QualityId::M2);
+        assert_eq!(stream.audio.as_ref().unwrap().mode, AudioMode::Copy);
+        assert_eq!(stream.sound_kbps, 448);
+        assert_eq!(stream.video.unwrap().max_bitrate_kbps, Some(2_000 - 448));
     }
 
     #[test]

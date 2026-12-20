@@ -266,6 +266,30 @@ async fn the_transcoder_takes_its_own_token_alone() {
     assert!(matches!(err, TranscoderError::Refused { status: 401, .. }), "{err}");
 }
 
+/// A transcoder of another release is refused, even one speaking the same
+/// protocol, and the message names both versions.
+#[tokio::test]
+async fn a_transcoder_of_another_release_is_refused() {
+    async fn serve(info: serde_json::Value) -> Url {
+        let router = axum::Router::new().route("/v1/info", axum::routing::get(move || async move { axum::Json(info) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Url::parse(&format!("http://{addr}/")).unwrap()
+    }
+    let ours = env!("CARGO_PKG_VERSION");
+    let other = serve(serde_json::json!({"version": "9.8.7", "api_version": transcoder_api::API_VERSION})).await;
+    let err = Transcoder::connect(other, TOKEN).await.unwrap_err();
+    assert!(matches!(&err, TranscoderError::Release { theirs } if theirs == "9.8.7"), "{err}");
+    let message = err.to_string();
+    assert!(message.contains("9.8.7") && message.contains(ours), "{message}");
+    let older = serve(serde_json::json!({"version": "0.0.1-old", "api_version": 0})).await;
+    let err = Transcoder::connect(older, TOKEN).await.unwrap_err();
+    assert!(matches!(&err, TranscoderError::Version { theirs: 0, release } if release == "0.0.1-old"), "{err}");
+    let message = err.to_string();
+    assert!(message.contains("0.0.1-old") && message.contains(ours), "{message}");
+}
+
 /// Runs `jobs` until no probe is queued (what they queue for others stays).
 async fn run_queue(jobs: &jobs::Jobs) {
     let handle = tokio::spawn({

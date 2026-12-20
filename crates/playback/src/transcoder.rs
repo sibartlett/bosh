@@ -69,9 +69,24 @@ pub enum TranscoderError {
     #[error("the transcoder's answer can't be read: {0}")]
     Unreadable(String),
     /// It speaks another version of the protocol.
-    #[error("the transcoder speaks version {theirs} of its protocol, and this server version {API_VERSION}")]
-    Version { theirs: u32 },
+    #[error(
+        "the transcoder is version {release} and speaks version {theirs} of its protocol, and this server is \
+         version {RELEASE} and speaks version {API_VERSION}: use the transcoder of the same release"
+    )]
+    Version { theirs: u32, release: String },
+    /// It is from another release: the server and the transcoder are built
+    /// together, and neither keeps fallbacks for another's (ops.md#upgrades).
+    #[error(
+        "the transcoder is version {theirs} and this server version {RELEASE}: use the transcoder of the same release"
+    )]
+    Release { theirs: String },
 }
+
+/// This server's release, which the transcoder's must match exactly.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
+/// The longest release name kept from a transcoder's answer, for the
+/// message refusing it.
+const RELEASE_AT_MOST: usize = 64;
 
 impl TranscoderError {
     /// The code of an error the transcoder answered with.
@@ -124,7 +139,7 @@ fn install_tls_provider() {
 impl Transcoder {
     /// Connects to the transcoder at `base` (`http://127.0.0.1:7540/`) with
     /// `token`, and reads what it is: one that speaks another version of
-    /// the protocol is refused.
+    /// the protocol, or is from another release, is refused.
     pub async fn connect(base: Url, token: &str) -> Result<Self, TranscoderError> {
         install_tls_provider();
         let client = reqwest::Client::builder()
@@ -139,10 +154,17 @@ impl Transcoder {
         // Its version first: another version's answer may not read as this one's.
         let said: serde_json::Value = transcoder.get_json("v1/info", INFO_TIMEOUT).await?;
         let version = said.get("api_version").and_then(serde_json::Value::as_u64).and_then(|v| u32::try_from(v).ok());
+        let release = said.get("version").and_then(serde_json::Value::as_str);
+        let shown = || release.unwrap_or("unknown").chars().take(RELEASE_AT_MOST).collect::<String>();
         match version {
             Some(API_VERSION) => {}
-            Some(theirs) => return Err(TranscoderError::Version { theirs }),
+            Some(theirs) => return Err(TranscoderError::Version { theirs, release: shown() }),
             None => return Err(TranscoderError::Unreadable("it doesn't say its protocol version".into())),
+        }
+        match release {
+            Some(RELEASE) => {}
+            Some(_) => return Err(TranscoderError::Release { theirs: shown() }),
+            None => return Err(TranscoderError::Unreadable("it doesn't say its version".into())),
         }
         let info: TranscoderInfo =
             serde_json::from_value(said).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;

@@ -1440,7 +1440,7 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
     let info = || async {
         axum::Json(transcoder_api::TranscoderInfo {
             name: "bosh-transcoder".into(),
-            version: "0.0.0".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
             api_version: transcoder_api::API_VERSION,
             capabilities: transcoder_api::Capabilities::default(),
             ..transcoder_api::TranscoderInfo::default()

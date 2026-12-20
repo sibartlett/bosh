@@ -586,16 +586,23 @@ impl Api {
     }
 
     /// Tells each profile of its downloads that changed
-    /// (`conversion_changed`), and the administrators who see it in
-    /// Activity (`activity_downloads`), until the server stops.
+    /// (`conversion_changed`), and the profiles that manage its account's
+    /// downloads, and the administrators who see it in Activity
+    /// (`activity_downloads`), until the server stops.
     pub async fn send_download_changes(self) {
         let Some(downloads) = self.state.downloads.get().cloned() else { return };
         let mut changes = downloads.changes();
         loop {
             match changes.recv().await {
                 Ok(changed) => {
-                    self.state.hub.publish(events::Event::conversion_changed(&changed));
-                    if let Some(audience) = activity::audience_of(&self.state.accounts, changed.profile).await {
+                    self.state.hub.publish(events::Event::conversion_changed(&changed, changed.profile));
+                    let audience = activity::audience_of(&self.state.accounts, changed.profile).await;
+                    if let Some(events::Audience::Activity { account, .. }) = &audience {
+                        for manager in downloads::managers_of(&self.state, *account, changed.profile).await {
+                            self.state.hub.publish(events::Event::conversion_changed(&changed, manager));
+                        }
+                    }
+                    if let Some(audience) = audience {
                         self.state.hub.publish(events::Event::activity_downloads(&changed, audience));
                     }
                 }

@@ -648,7 +648,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   ([playback.md](playback.md#progress-and-markers)).
 - When a profile's converted downloads change (asked for, converted,
   ready, collected, ended), that profile's clients get
-  `conversion_changed` with the `downloads` that changed
+  `conversion_changed` with the `downloads` that changed, and so do the
+  clients of the account's profiles that manage its downloads, who list
+  them too
   ([playback.md](playback.md#converted-downloads)); with `progress`, only
   how far they've come changed (each percent converted, or fetched by
   their device), which a device doesn't check in for.

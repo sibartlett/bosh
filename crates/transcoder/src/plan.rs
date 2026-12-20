@@ -1575,12 +1575,7 @@ impl Plan {
                 // stop at 5.1; AAC goes to 7.1.
                 let most = if codec == AudioCodec::Aac { 8 } else { 6 };
                 let channels = areq.channels.unwrap_or(2).clamp(1, most).min(src_channels);
-                let default_bitrate = match codec {
-                    _ if channels <= 2 => 192,
-                    AudioCodec::Aac => 64 * channels,
-                    AudioCodec::Ac3 | AudioCodec::Eac3 => 640,
-                };
-                let bitrate = areq.bitrate_kbps.unwrap_or(default_bitrate).clamp(64, 640);
+                let bitrate = areq.bitrate_kbps.unwrap_or(codec.default_kbps(channels)).clamp(64, 640);
                 // FFmpeg's AC-3 encoders take 32, 44.1 and 48 kHz only.
                 // A rate it can't make is as none asked: AC-3's encoders take
                 // 32, 44.1 and 48 kHz; AAC's, 8 to 96 kHz.

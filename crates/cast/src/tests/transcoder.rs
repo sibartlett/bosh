@@ -136,7 +136,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     }
     Json(TranscoderInfo {
         name: "bosh-transcoder".into(),
-        version: "0.0.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION,
         capabilities: Capabilities {
             ffprobe_available: fake.ffprobe,

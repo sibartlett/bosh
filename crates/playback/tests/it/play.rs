@@ -402,6 +402,39 @@ async fn a_file_the_device_doesnt_play_is_converted_by_the_transcoder() {
     assert!(matches!(s.playback.stream(&played.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
+/// What a job read of the file's video that its probe didn't say
+/// (Rockchip's details) is kept with the probe, so no job reads it again.
+#[tokio::test]
+async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
+    let fake = Fake::new(TOKEN);
+    let learned = transcoder_api::LearnedVideo { index: 0, sample_aspect_ratio: Some("32:27".into()), mirrored: None };
+    fake.learns.lock().unwrap().push(learned);
+    let s = setup(Some(fake.clone())).await;
+    let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
+    s.playback.play(sam_on(PHONE), s.request(browser())).await.unwrap();
+    let video = |probe: &str| {
+        let media: transcoder_api::MediaInfo = serde_json::from_str(probe).unwrap();
+        media.video().cloned().unwrap()
+    };
+    let mut kept = None;
+    for _ in 0..200 {
+        let probe = s.catalog.probe_of(file).await.unwrap().unwrap();
+        if video(&probe).rockchip_details {
+            kept = Some(video(&probe));
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let kept = kept.expect("kept with the probe");
+    assert_eq!(kept.sample_aspect_ratio.as_deref(), Some("32:27"));
+    // The next job is given it, and has nothing new to say.
+    fake.learns.lock().unwrap().clear();
+    s.playback.play(sam_on(LAPTOP), s.request(browser())).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let media = jobs.last().unwrap().1.media.clone().unwrap();
+    assert!(media.video().unwrap().rockchip_details, "{media:?}");
+}
+
 #[tokio::test]
 async fn a_job_the_transcoder_lost_answers_gone() {
     let fake = Fake::new(TOKEN);

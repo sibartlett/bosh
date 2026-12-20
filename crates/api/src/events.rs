@@ -184,7 +184,8 @@ pub enum EventType {
     /// from then on (playback.md#progress-and-markers).
     PreviewsReady,
     /// Some of the profile's converted downloads changed (sent to that
-    /// profile alone): their ids, `downloads`. Asked for, converting, made,
+    /// profile, and to those that manage its account's downloads, who see
+    /// them too): their ids, `downloads`. Asked for, converting, made,
     /// collected, removed or failed; the list is asked for again
     /// (playback.md#converted-downloads). With `progress`, only how far
     /// they've come (another percent converted, or fetched by their
@@ -414,9 +415,9 @@ impl Event {
     }
 
     /// Some of a profile's converted downloads changed: `conversion_changed`,
-    /// to that profile alone.
-    pub(crate) fn conversion_changed(changed: &playback::downloads::Changed) -> Self {
-        Self::downloads(EventType::ConversionChanged, Audience::Profile(changed.profile), changed)
+    /// to `to`, that profile or one that manages its account's downloads.
+    pub(crate) fn conversion_changed(changed: &playback::downloads::Changed, to: Uuid) -> Self {
+        Self::downloads(EventType::ConversionChanged, Audience::Profile(to), changed)
     }
 
     /// The same change, for Activity's queue: `activity_downloads`, to the
