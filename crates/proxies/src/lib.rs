@@ -501,38 +501,29 @@ pub struct Client {
     pub https: bool,
     /// The host (and port) it asked for, as a named proxy said.
     pub host: Option<String>,
-    /// Whether `address` is a client's own away from home, so a limit may
+    /// Whether `address` is a client's own on the internet, so a limit may
     /// hold it alone: a peer on the internet (taken at its word, its
     /// forwarded headers never read, so sending them frees it of nothing),
-    /// a tailnet device sending no forwarded headers, or a client a named
-    /// proxy forwarded from either. Never another nearby address (this
-    /// computer, a local network), where a proxy the owner hasn't named, a
-    /// container's port forwarding or a router's hairpin can put many
-    /// clients behind one; nor a tailnet device that forwards (a proxy
-    /// there); nor a named proxy's client it gave no address for
-    /// ([`UNKNOWN_CLIENT`]).
+    /// or a client a named proxy forwarded from there. Never a nearby
+    /// address (this computer, a local network, a tailnet), where a proxy
+    /// the owner hasn't named, a container's port forwarding, a router's
+    /// hairpin or a subnet router can put many clients behind one; nor a
+    /// named proxy's client it gave no address for ([`UNKNOWN_CLIENT`]).
     pub address_outside: bool,
 }
 
-/// Whether `ip` is away from home, as a client's own: on the internet, or
-/// a tailnet device (which may be anywhere) when it isn't forwarding.
-fn away(ip: IpAddr, forwarded: bool) -> bool {
-    !nearby(ip) || (addresses::tailscale(ip) && !forwarded)
-}
-
 impl Client {
-    /// A client that reached the server itself, at `peer`, with forwarded
-    /// headers or none.
-    fn direct(peer: Option<IpAddr>, forwarded: bool) -> Self {
+    /// A client that reached the server itself, at `peer`.
+    fn direct(peer: Option<IpAddr>) -> Self {
         let address = peer.map(|ip| ip.to_canonical());
-        Self { address, address_outside: address.is_some_and(|ip| away(ip, forwarded)), ..Self::default() }
+        Self { address, address_outside: address.is_some_and(|ip| !nearby(ip)), ..Self::default() }
     }
 
     /// The client of a connection from `peer` with `headers`: the
     /// forwarded headers are read only when `peer` is a named proxy.
     pub fn of(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &Trusted) -> Self {
         if !peer.is_some_and(|ip| trusted.contains(ip)) {
-            return Self::direct(peer, forwards(headers));
+            return Self::direct(peer);
         }
         // `Forwarded` only when it's there and `X-Forwarded-For` isn't.
         let x_forwarded = headers.contains_key(X_FORWARDED_FOR) || !headers.contains_key(header::FORWARDED);
@@ -558,7 +549,7 @@ impl Client {
             via: peer.map(|ip| ip.to_canonical()),
             https,
             host,
-            address_outside: address != UNKNOWN_CLIENT && away(address, false),
+            address_outside: address != UNKNOWN_CLIENT && !nearby(address),
         }
     }
 
@@ -572,7 +563,7 @@ impl Client {
     pub fn of_request(extensions: &Extensions) -> Self {
         match extensions.get::<Self>() {
             Some(client) => client.clone(),
-            None => Self::direct(extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()), false),
+            None => Self::direct(extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())),
         }
     }
 }
@@ -832,9 +823,8 @@ mod tests {
         assert!(outside("203.0.113.9", "", &forwarded), "sending the headers frees no one of a limit");
         assert!(!outside("192.168.1.20", "", &[]), "one from the home network, which may be a bridge's");
         assert!(!outside("192.168.1.20", "", &forwarded), "a proxy at home that isn't named");
-        assert!(outside("100.101.102.103", "", &[]), "a tailnet device, which may be anywhere");
-        assert!(outside("fd7a:115c:a1e0::5", "", &[]), "over IPv6 too");
-        assert!(!outside("100.101.102.103", "", &forwarded), "a proxy on the tailnet that isn't named");
+        assert!(!outside("100.101.102.103", "", &[]), "a tailnet's, which a subnet router may share");
+        assert!(!outside("100.101.102.103", "", &forwarded), "headers or none");
         assert!(!outside("127.0.0.1", "", &forwarded), "one on this computer");
         assert!(outside("127.0.0.1", "127.0.0.1", &forwarded), "a named one's client on the internet");
         assert!(

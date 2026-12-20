@@ -282,7 +282,7 @@ impl Unchecked {
 /// The address a request came from, when it's known: the peer's, or
 /// behind a proxy the owner named, the client's own it forwarded
 /// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
-/// Beside it, whether it's a client's own away from home
+/// Beside it, whether it's a client's own on the internet
 /// ([`proxies::Client::address_outside`]).
 pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>, pub(crate) bool);
 

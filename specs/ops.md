@@ -154,8 +154,8 @@ allows 65,536) and starve everyone else:
 - **From the internet in all, 4,096**, leaving the home room.
 - **In all, 16,384**, from anywhere: a hard bound, so a flood through a
   proxy nearby that isn't named can't use up the file handles either.
-- **Nearby peers** (this computer, the home network, a tailnet,
-  100.64.0.0/10, link-local) count in all alone, so a home's TVs, casting
+- **Nearby peers** (this computer, its own addresses, the home network, a
+  tailnet, 100.64.0.0/10, link-local) count in all alone, so a home's TVs, casting
   devices and players are held by nothing from the internet. It's by the
   address alone: the home's own global IPv6 prefix isn't nearby (on a
   hosted server, strangers share the server's /64), so devices at home

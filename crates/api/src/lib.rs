@@ -901,6 +901,9 @@ impl Api {
         let peer_is = move |ip| {
             if state.proxies.get().is_some_and(|proxies| proxies.trusted().contains(ip)) {
                 serving::Peer::NamedProxy
+            } else if places::home(&state).is_own(ip) {
+                // The server's own address: from this computer.
+                serving::Peer::Home
             } else {
                 serving::Peer::by_address(ip)
             }

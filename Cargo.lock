@@ -4584,7 +4584,6 @@ dependencies = [
 name = "proxies"
 version = "0.0.0"
 dependencies = [
- "addresses",
  "axum",
  "context",
  "db",

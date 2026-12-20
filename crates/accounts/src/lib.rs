@@ -68,7 +68,7 @@ const FAILURES_FROM_AN_ADDRESS: usize = 5;
 const FAILURES_FROM_ALL: usize = 50;
 /// Sign-in failures counted from each address whatever the name, so one
 /// address can't try a password on every name (or keep the hashing busy):
-/// for a client away from home ([`Device::address_outside`]).
+/// for a client on the internet ([`Device::address_outside`]).
 const FAILURES_ACROSS_NAMES: usize = 20;
 /// Wrong setup codes allowed from each address in the window, and in all
 /// until a restart.
@@ -123,11 +123,11 @@ pub struct Device {
     pub user_agent: String,
     /// Its address, for the attempt limits; none when it isn't known.
     pub address: Option<IpAddr>,
-    /// Whether `address` is a client's own away from home
+    /// Whether `address` is a client's own on the internet
     /// (`proxies::Client::address_outside`): only then are its sign-in
     /// failures across every name limited, which at an address many share
     /// (a proxy the owner hasn't named, a container's bridge, a router's
-    /// hairpin) would hold everyone there.
+    /// hairpin, a subnet router) would hold everyone there.
     pub address_outside: bool,
 }
 
@@ -1015,7 +1015,7 @@ impl Accounts {
         }
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
-        // Whatever the name: only for a client away from home at its own
+        // Whatever the name: only for a client on the internet at its own
         // address.
         let across = limits::address_key(device.address).filter(|_| device.address_outside);
         // Counted before the password is checked; taken back if it was
