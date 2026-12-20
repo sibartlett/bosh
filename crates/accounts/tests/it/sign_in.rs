@@ -153,6 +153,30 @@ async fn failures_across_every_name_are_limited_from_an_address_thats_surely_the
 }
 
 #[tokio::test]
+async fn a_wait_says_the_longest_of_the_limits_holding_it() {
+    let s = setup().await;
+    with_owner(&s).await;
+    // Sam's 50 from all addresses, now: held for 15 minutes.
+    for n in 0..50 {
+        let _ = s.accounts.sign_in("Sam", "wrong password", &device(&format!("198.51.100.{}", n + 1))).await;
+    }
+    s.clock.advance(Duration::from_secs(10 * 60));
+    // One address's 20 across names, 10 minutes on: held for 15 more.
+    for n in 0..20 {
+        let _ = s.accounts.sign_in(&format!("name{n}"), "spring2026!", &device("203.0.113.20")).await;
+    }
+    match s.accounts.sign_in("Sam", PASSWORD, &device("203.0.113.20")).await {
+        Err(AccountsError::TooManyAttempts { retry_after }) => {
+            assert!(
+                retry_after > Duration::from_secs(10 * 60),
+                "the longer wait, not Sam's 5 minutes: {retry_after:?}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn names_and_passwords_longer_than_any_are_refused_before_they_count() {
     let s = setup().await;
     with_owner(&s).await;

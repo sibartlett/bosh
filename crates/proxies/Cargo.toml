@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+addresses.workspace = true
 axum.workspace = true
 context.workspace = true
 db.workspace = true

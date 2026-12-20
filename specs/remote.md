@@ -280,12 +280,13 @@ One helper reads who each request is from, for every route of both APIs:
 - **Connections are capped** before a request is read
   ([ops.md](ops.md#connections)), so by the connection's peer: a named
   proxy's connections aren't capped as one network's (each request's
-  limits then count its client), and a nearby or home peer's never are. A
-  proxy on the internet that isn't named holds everyone behind it to one
-  network's cap together. The sign-in failures counted from one address
-  across every name count only a client on the internet at its own
-  address ([accounts.md](accounts.md#passwords)): never a nearby or home
-  one, which a proxy that isn't named may share among everyone.
+  limits then count its client), and a nearby peer's count only in all.
+  A proxy on the internet that isn't named holds everyone behind it to
+  one network's cap together. The sign-in failures counted from one
+  address across every name count only a client away from home at its
+  own address ([accounts.md](accounts.md#passwords)): never this
+  computer's or a local network's, which a proxy that isn't named may
+  share among everyone.
 - At `100::`, an app password's sign-in never replaces another's by
   their app and device names alone
   ([accounts.md](accounts.md#apps-and-tools)): two installs with no

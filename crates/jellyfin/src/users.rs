@@ -391,20 +391,17 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
 }
 
 /// The device a password is checked from, for the sign-in limits: its
-/// user agent, and its address as [`Peer`] says, outside when it's a
-/// client's own on the internet and not at home.
+/// user agent, and its address as [`Peer`] says.
 pub(crate) struct SignInFrom(Device);
 
-impl FromRequestParts<Jellyfin> for SignInFrom {
+impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, jellyfin: &Jellyfin) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
         let user_agent =
             parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-        let address_outside =
-            client.address_outside && client.address.is_some_and(|ip| !jellyfin.inner.playback.at_home(ip));
-        Ok(Self(Device { user_agent, address: client.address, address_outside }))
+        Ok(Self(Device { user_agent, address: client.address, address_outside: client.address_outside }))
     }
 }
 

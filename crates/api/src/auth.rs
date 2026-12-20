@@ -282,19 +282,16 @@ impl Unchecked {
 /// The address a request came from, when it's known: the peer's, or
 /// behind a proxy the owner named, the client's own it forwarded
 /// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
-/// Beside it, whether it's a client's own on the internet
-/// ([`proxies::Client::address_outside`]), and not one of the home's own
-/// networks (its global IPv6 prefix among them).
+/// Beside it, whether it's a client's own away from home
+/// ([`proxies::Client::address_outside`]).
 pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>, pub(crate) bool);
 
-impl FromRequestParts<AppState> for PeerAddress {
+impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
-        let outside = client.address_outside
-            && client.address.is_some_and(|ip| !places::network::at_home(ip, &crate::places::home(state)));
-        Ok(Self(client.address, outside))
+        Ok(Self(client.address, client.address_outside))
     }
 }
 

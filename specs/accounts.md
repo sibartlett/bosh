@@ -461,14 +461,17 @@ As Pley's:
   try a password on every name or keep the hashing busy. Then every
   sign-in from it waits, the right password too; a wait answered says
   the longest of the limits holding it. That last limit counts only a
-  client on the internet at its own address: a connection straight from
-  one, or the client a named proxy forwarded
-  ([remote.md](remote.md#named-proxies)). Never a nearby address (this
-  computer, a local network, a tailnet) nor one of the home's own networks
-  (its global IPv6 prefix among them), where a proxy that isn't named, a
-  container's port forwarding or a router's hairpin can put many behind
-  one address, so one person's failures would hold everyone; nor a named
-  proxy's client it gives no address for. A peer on the internet is taken
+  client away from home at its own address: one on the internet, or a
+  tailnet device sending no forwarded headers (it may be anywhere),
+  straight or through a named proxy ([remote.md](remote.md#named-proxies)).
+  Never this computer or a local network's address, where a proxy that
+  isn't named, a container's port forwarding or a router's hairpin can
+  put many behind one, so one person's failures would hold everyone;
+  nor a tailnet device that forwards (a proxy there); nor a named
+  proxy's client it gives no address for. It's by the address alone:
+  devices at home reaching the server at its global IPv6 address count
+  by their /64 as any other on the internet, since on a hosted server
+  strangers share that prefix. A peer on the internet is taken
   at its word whatever headers it sends, so sending them frees no one of
   it; a proxy on the internet that isn't named holds everyone behind it to
   the limit together, until it's named. A name longer than any account's (64 characters) or a
