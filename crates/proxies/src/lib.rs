@@ -537,6 +537,23 @@ impl Client {
         Self { address: Some(address), via: peer.map(|ip| ip.to_canonical()), https, host }
     }
 
+    /// Whether [`Self::address`] is surely the client's own, so a limit
+    /// may hold it alone: the address a named proxy forwarded, or a
+    /// connection's peer that isn't a nearby one sending forwarded headers
+    /// (a proxy on this computer or the home network the owner hasn't
+    /// named, which every client behind it would share). Not a named
+    /// proxy's client it gave no address for ([`UNKNOWN_CLIENT`]). A peer
+    /// on the internet is taken at its word: its forwarded headers are
+    /// never read, so sending them mustn't free it of a limit.
+    pub fn address_is_own(&self, headers: &HeaderMap) -> bool {
+        match self.address {
+            None => false,
+            Some(address) if address == UNKNOWN_CLIENT => false,
+            Some(_) if self.via.is_some() => true,
+            Some(address) => !(nearby(address) && forwards(headers)),
+        }
+    }
+
     /// The connection's peer: the proxy it came through, else the client.
     pub fn peer(&self) -> Option<IpAddr> {
         self.via.or(self.address)
@@ -797,6 +814,21 @@ mod tests {
         let none = client("203.0.113.9", "", &spoofed);
         assert_eq!(none.address, Some(ip("203.0.113.9")));
         assert_eq!(client("::ffff:203.0.113.9", "", &[]).address, Some(ip("203.0.113.9")), "given as IPv4");
+    }
+
+    #[test]
+    fn an_address_is_the_clients_own_unless_an_unnamed_proxy_nearby_or_unknown() {
+        let own =
+            |peer: &str, list: &str, pairs: &[(&str, &str)]| client(peer, list, pairs).address_is_own(&headers(pairs));
+        let forwarded = [("x-forwarded-for", "198.51.100.7")];
+        assert!(own("203.0.113.9", "", &[]), "a connection straight from the internet");
+        assert!(own("192.168.1.20", "", &[]), "one straight from the home network");
+        assert!(own("203.0.113.9", "", &forwarded), "sending the headers frees no one of a limit");
+        assert!(!own("192.168.1.20", "", &forwarded), "a proxy at home that isn't named");
+        assert!(!own("127.0.0.1", "", &forwarded), "one on this computer");
+        assert!(own("127.0.0.1", "127.0.0.1", &forwarded), "a named one's client");
+        assert!(!own("127.0.0.1", "127.0.0.1", &[]), "a named one's client it gave no address for");
+        assert!(!Client::default().address_is_own(&HeaderMap::new()), "none known");
     }
 
     #[test]

@@ -27,7 +27,7 @@ async fn setup() -> Setup {
 }
 
 fn device(address: &str) -> Device {
-    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()) }
+    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()), address_is_own: true }
 }
 
 const PASSWORD: &str = "correct horse battery";
@@ -117,6 +117,39 @@ async fn failures_are_limited_from_each_address_and_from_all() {
     assert!(matches!(everywhere, Err(AccountsError::TooManyAttempts { .. })), "{everywhere:?}");
     s.clock.advance(Duration::from_secs(15 * 60));
     s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.8")).await.expect("after the window");
+}
+
+#[tokio::test]
+async fn failures_across_every_name_are_limited_from_an_address_thats_surely_the_clients() {
+    let s = setup().await;
+    with_owner(&s).await;
+    // A password tried on 20 names, four failures each at most.
+    for n in 0..20 {
+        let wrong = s.accounts.sign_in(&format!("name{}", n % 5), "spring2026!", &device("203.0.113.9")).await;
+        assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)), "{n}: {wrong:?}");
+    }
+    let held = s.accounts.sign_in("Sam", PASSWORD, &device("203.0.113.9")).await;
+    assert!(matches!(held, Err(AccountsError::TooManyAttempts { .. })), "any name waits: {held:?}");
+    s.accounts.sign_in("Sam", PASSWORD, &device("203.0.113.10")).await.expect("another address doesn't");
+
+    // A public IPv6 address counts by its /64.
+    for n in 0..20 {
+        let address = format!("2001:db8:5:6::{:x}", n + 1);
+        assert!(s.accounts.sign_in(&format!("other{n}"), "spring2026!", &device(&address)).await.is_err());
+    }
+    let held = s.accounts.sign_in("Sam", PASSWORD, &device("2001:db8:5:6::ff")).await;
+    assert!(matches!(held, Err(AccountsError::TooManyAttempts { .. })), "{held:?}");
+
+    // Behind a proxy that isn't named, everyone shares its address: not
+    // limited across names there, as it would hold everyone behind it.
+    let behind = Device { address_is_own: false, ..device("192.168.1.50") };
+    for n in 0..25 {
+        assert!(s.accounts.sign_in(&format!("guess{n}"), "spring2026!", &behind).await.is_err());
+    }
+    s.accounts.sign_in("Sam", PASSWORD, &behind).await.expect("not held across names");
+
+    s.clock.advance(Duration::from_secs(15 * 60));
+    s.accounts.sign_in("Sam", PASSWORD, &device("203.0.113.9")).await.expect("after the window");
 }
 
 #[tokio::test]

@@ -73,6 +73,9 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 schemars = { version = "1.2.3", default-features = false, features = ["std"] }
 url = "2.5.9"
 zeroize = "1.9.2"
+# Comparing secrets in the same time whatever matches: stream keys, codes,
+# tokens and ids that are secrets (already in the tree through the hashes).
+subtle = { version = "2.6.1", default-features = false }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "matched-path"] }
 bytes = "1.12.2"
 # Opening files beneath a location's root without leaving it

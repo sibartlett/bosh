@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use crate::limits::address_key;
 use crate::{
     Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, Gone, InvitationLimits, NAME_AT_MOST, Refused, Role,
     SessionViewer, SignedIn, check_name, check_password, hash_token, ms, normalize_code,
@@ -240,9 +241,10 @@ impl Accounts {
     }
 
     /// The waiting invitation with `code`, by the attempt limits: wrong
-    /// codes from an address count, so codes can't be guessed.
+    /// codes from an address count (a public IPv6 one by its /64,
+    /// [`address_key`]), so codes can't be guessed.
     pub(crate) async fn waiting_invitation(&self, code: &str, device: &Device) -> Result<Waiting, AccountsError> {
-        let address: Option<IpAddr> = device.address;
+        let address: Option<IpAddr> = address_key(device.address);
         let at = self.elapsed();
         // Counted before it's looked up, so many at once can't all pass
         // before the first is counted; taken back if it's an invitation's,

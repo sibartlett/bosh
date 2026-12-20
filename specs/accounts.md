@@ -431,7 +431,9 @@ so every rule that reads it compares ages.
 - The list shows each invitation as waiting, used, expired or withdrawn,
   with who made it and who it made. Withdrawing one keeps it in the list.
 - Opening one is limited like setup codes: 5 wrong codes in 15 minutes per
-  address. A used, withdrawn or expired code says which
+  address, a public IPv6 one by its /64 (one home's, which it may rotate
+  through; a local IPv6 address alone, and everyone whose address the
+  server can't tell, on this computer or unknown, shares one count). A used, withdrawn or expired code says which
   (`invitation_gone`, with `details.gone` `used`, `expired` or
   `withdrawn`), and makes nothing.
 - An invitation's limits are kept with it, and given to the new main
@@ -454,7 +456,20 @@ As Pley's:
   characters and at most 256, not the sign-in name, not a common password.
 - Sign-ins limited to 5 failures in 15 minutes per account from each
   address, and 50 from all addresses, so someone guessing elsewhere doesn't
-  lock the owner out. A name longer than any account's (64 characters) or a
+  lock the owner out; and 20 failures in 15 minutes from one address
+  whatever the name (a public IPv6 one by its /64), so one address can't
+  try a password on every name or keep the hashing busy. Then every
+  sign-in from it waits, the right password too. That last limit holds
+  only where the address is surely the client's own: a connection
+  straight from the client, or the client a named proxy forwarded
+  ([remote.md](remote.md#named-proxies)). Behind a proxy that isn't named
+  (one on this computer, or one nearby that sends forwarded headers), or
+  a named one's client it gives no address for, everyone would share it,
+  so one person's failures would hold everyone: there it doesn't count. A
+  peer on the internet is taken at its word whatever headers it sends,
+  so sending them frees no one of it; a proxy on the internet that isn't
+  named holds everyone behind it to the limit together, until it's named.
+  A name longer than any account's (64 characters) or a
   password longer than any (256) is wrong at once, before it's counted or
   hashed, so the limits never hold a name of a megabyte.
 - An unknown name costs as much to check as a real one, so names can't be
@@ -1213,9 +1228,17 @@ The web client's sign-ins:
 
 - A session token is 256 random bits, stored hashed, kept in an
   `HttpOnly`, `SameSite=Lax` cookie no script can read
-  ([api.md](api.md#signing-in)). The cookie is also `Secure` when the
-  page is on HTTPS. Over plain HTTP, which a server on the local network
-  often is, browsers drop a `Secure` cookie.
+  ([api.md](api.md#signing-in)). When the page is on HTTPS the cookie is
+  `__Host-bosh_session`, `Secure`: a browser takes a `__Host-` cookie only
+  from a secure page, for the whole site, so no other name under the
+  domain (nor anyone on the network, over plain HTTP) can set or shadow
+  it. Over plain HTTP, which a server on the local network often is, it's
+  `bosh_session`, without `Secure` (browsers drop a `Secure` cookie, and
+  refuse a `__Host-` one, there). A request carrying both is taken by the
+  `__Host-` one. A plain one from a page on HTTPS, as sessions were kept
+  before the prefix, still signs in, so nobody was signed out by the
+  change; a sign-in on HTTPS clears it, and signing out there clears
+  both. The two-step cookie is named the same way.
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address,
   whether that address is at home, as playback tells it
@@ -1567,7 +1590,7 @@ in from Pley: the two servers stay separate.
 ## Security
 
 - Everything above that limits attempts counts behind a proxy by each
-  client's address, from proxies the owner named (by their forwarded
+  client's address (a public IPv6 one by its /64), from proxies the owner named (by their forwarded
   header, [remote.md](remote.md#named-proxies)), never by a forwarded
   header from anywhere else. Built (RP1). Behind a proxy that isn't named, every request
   shares its address, so the limits per address act as limits for

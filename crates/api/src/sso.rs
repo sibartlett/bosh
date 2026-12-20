@@ -493,10 +493,14 @@ pub(crate) async fn callback(
     let mut response = see_other(&location);
     let cookies = response.headers_mut();
     if let Some(token) = session {
-        cookies.append(header::SET_COOKIE, session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
+        for cookie in session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https) {
+            cookies.append(header::SET_COOKIE, cookie);
+        }
     }
     if let Some(ticket) = ticket {
-        cookies.append(header::SET_COOKIE, crate::two_step::ticket_cookie(&ticket, https));
+        for cookie in crate::two_step::ticket_cookie(&ticket, https) {
+            cookies.append(header::SET_COOKIE, cookie);
+        }
     }
     match keep_flow_cookie {
         Some(binding) => cookies.append(header::SET_COOKIE, flow_cookie(binding, https)),

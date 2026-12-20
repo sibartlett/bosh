@@ -1538,7 +1538,7 @@ join the other's.
   in any answer.
 - Discovery answers only the local network.
 - Every input is bounded: query sizes, list lengths, body sizes, pictures
-  uploaded (at most 25 MiB, re-encoded).
+  uploaded (at most 20 MiB, re-encoded, as the server's own API takes them).
 
 ## Apps tested
 

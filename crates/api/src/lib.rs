@@ -895,10 +895,19 @@ impl Api {
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
         // limits (behind a named proxy, the client's: `proxies`).
-        serving::serve(listener, self.router(), async move {
-            // Ends on the stop, or if the API is gone.
-            let _ = stopping.wait_for(|&stop| stop).await;
-        })
+        // A named proxy's connections are its clients', so they aren't
+        // capped as one network's (ops.md#connections).
+        let state = self.state.clone();
+        let named = move |peer| state.proxies.get().is_some_and(|proxies| proxies.trusted().contains(peer));
+        serving::serve(
+            listener,
+            self.router(),
+            async move {
+                // Ends on the stop, or if the API is gone.
+                let _ = stopping.wait_for(|&stop| stop).await;
+            },
+            named,
+        )
     }
 
     /// Stops taking requests: `/health/ready` and the API answer `503`,

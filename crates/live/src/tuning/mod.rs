@@ -1872,7 +1872,7 @@ fn stream_key(context: &Context) -> String {
 /// Whether two stream keys are the same, compared in the same time
 /// whatever matches: a key is all a stream's address asks for.
 fn same_key(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+    subtle::ConstantTimeEq::ct_eq(a.as_bytes(), b.as_bytes()).into()
 }
 
 fn gone_by_key(state: &State, key: &str) -> Gone {

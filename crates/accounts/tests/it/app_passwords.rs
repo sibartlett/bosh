@@ -36,7 +36,11 @@ async fn setup() -> Setup {
 }
 
 fn device() -> Device {
-    Device { user_agent: "HomeAssistant/2026.11".into(), address: Some("192.168.1.9".parse::<IpAddr>().unwrap()) }
+    Device {
+        user_agent: "HomeAssistant/2026.11".into(),
+        address: Some("192.168.1.9".parse::<IpAddr>().unwrap()),
+        address_is_own: true,
+    }
 }
 
 fn home_assistant() -> AppDevice {

@@ -72,7 +72,7 @@ async fn a_passkey_signs_in_by_itself() {
     let body = json!({ "id": challenge["id"], "credential": answer });
     let signed_in = send(&s.api, Method::POST, "/api/v1/auth/passkey", &[], Some(body.clone())).await;
     assert_eq!(signed_in.status(), StatusCode::OK);
-    let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("bosh_session=")).unwrap();
+    let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("__Host-bosh_session=")).unwrap();
     assert_eq!(json(signed_in).await["account"]["name"], "Sam");
     // Confirmed: administration opens at once.
     let settings = send(&s.api, Method::GET, "/api/v1/sign-in/settings", &[&session], None).await;
@@ -97,7 +97,7 @@ async fn a_passkey_is_the_second_step_and_confirms() {
 
     let body = json!({ "name": "Sam", "password": PASSWORD });
     let due = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body)).await;
-    let ticket = cookies(&due).into_iter().find(|c| c.starts_with("bosh_two_step=")).unwrap();
+    let ticket = cookies(&due).into_iter().find(|c| c.starts_with("__Host-bosh_two_step=")).unwrap();
     assert_eq!(json(due).await["details"]["ways"], json!(["passkey", "recovery"]));
     let options = send(&s.api, Method::POST, "/api/v1/auth/two-step/passkey", &[&ticket], None).await;
     assert_eq!(options.status(), StatusCode::OK);
@@ -105,7 +105,9 @@ async fn a_passkey_is_the_second_step_and_confirms() {
     let taken =
         send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(json!({ "passkey": answer }))).await;
     assert_eq!(taken.status(), StatusCode::OK);
-    assert!(cookies(&taken).iter().any(|c| c.starts_with("bosh_session=") && c.len() > "bosh_session=".len()));
+    assert!(
+        cookies(&taken).iter().any(|c| c.starts_with("__Host-bosh_session=") && c.len() > "__Host-bosh_session=".len())
+    );
 
     // Confirming with a passkey alone.
     let answer = own_answer(&s, &owner, &mut phone).await;

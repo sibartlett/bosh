@@ -217,9 +217,13 @@ async fn the_owner_sets_a_provider_up_and_people_sign_in_through_it() {
     let signed_in = s.through_provider(&provider, "sign_in", None).await;
     assert_eq!(location(&signed_in), "/");
     let set = signed_in.headers().get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap()).collect::<Vec<_>>();
-    assert!(set.iter().any(|c| c.starts_with("bosh_session=") && c.contains("Secure")), "{set:?}");
+    assert!(set.iter().any(|c| c.starts_with("__Host-bosh_session=") && c.contains("Secure")), "{set:?}");
+    assert!(
+        set.iter().any(|c| c.starts_with("bosh_session=;") && c.contains("Max-Age=0")),
+        "the old one cleared: {set:?}"
+    );
     assert!(set.iter().any(|c| c.starts_with("__Host-bosh_sso=;") && c.contains("Max-Age=0")), "cleared: {set:?}");
-    let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("bosh_session=")).unwrap();
+    let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("__Host-bosh_session=")).unwrap();
     let me = json(send(&s.api, Method::GET, "/api/v1/me", &[&session], None).await).await;
     assert_eq!(me["account"]["name"], "ada");
     assert_eq!(me["profile"]["role"], "member");

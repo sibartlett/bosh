@@ -55,7 +55,7 @@ async fn approve(
 
 async fn owner(s: &Setup) -> SessionViewer {
     let code = s.accounts.setup_code().await.unwrap().unwrap();
-    let device = Device { user_agent: "Firefox".into(), address: address() };
+    let device = Device { user_agent: "Firefox".into(), address: address(), address_is_own: true };
     let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device).await.unwrap();
     s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
 }

@@ -32,6 +32,7 @@ sha2.workspace = true
 sources-api.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
 tracing.workspace = true

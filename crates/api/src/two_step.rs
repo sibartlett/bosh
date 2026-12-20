@@ -20,12 +20,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::auth::{MeInfo, PeerAddress, cookie, device, error, page_is_https, session, set_cookie};
+use crate::auth::{CookieName, MeInfo, PeerAddress, device, error, page_is_https, session, with_cookies};
 use crate::error::{ApiError, ErrorCode};
 
 /// The cookie that holds a sign-in waiting for its second step: as the
 /// session's, no script reads it.
-pub(crate) const TICKET_COOKIE: &str = "bosh_two_step";
+pub(crate) const TICKET_COOKIE: CookieName = CookieName { plain: "bosh_two_step", secure: "__Host-bosh_two_step" };
 
 /// Whether a request is from the home network, for password sign-in's
 /// exception for the owner: stricter than playing's home, as a proxy or
@@ -117,17 +117,16 @@ fn asked_error(code: ErrorCode, words: &'static str, reason: &str, asked: &Asked
     }))
 }
 
-/// The cookie that holds `ticket`, for as long as its sign-in waits.
-pub(crate) fn ticket_cookie(ticket: &Ticket, https: bool) -> HeaderValue {
-    set_cookie(TICKET_COOKIE, ticket.expose(), accounts::two_step::SECOND_STEP_LASTS.as_secs(), https)
+/// The cookies that hold `ticket`, for as long as its sign-in waits:
+/// `__Host-` and `Secure` for a page on HTTPS when `https`.
+pub(crate) fn ticket_cookie(ticket: &Ticket, https: bool) -> Vec<HeaderValue> {
+    TICKET_COOKIE.set(ticket.expose(), accounts::two_step::SECOND_STEP_LASTS.as_secs(), https)
 }
 
 /// The answer for a sign-in waiting for its second step: `two_step`, with
 /// the ticket's cookie.
 pub(crate) fn second_step_due(headers: &HeaderMap, due: &SecondStepDue) -> Response {
-    let mut response = due_error(&due.asked).into_response();
-    response.headers_mut().append(header::SET_COOKIE, ticket_cookie(&due.ticket, page_is_https(headers)));
-    response
+    with_cookies(due_error(&due.asked).into_response(), ticket_cookie(&due.ticket, page_is_https(headers)))
 }
 
 /// `wrong_code`, saying why.
@@ -144,13 +143,12 @@ pub(crate) fn refused(refused: &CodeRefused) -> ApiError {
 
 /// The ticket the request's cookie holds.
 fn ticket(headers: &HeaderMap) -> Option<&str> {
-    cookie(headers, &[TICKET_COOKIE])
+    TICKET_COOKIE.read(headers)
 }
 
 /// Clears the ticket's cookie on `response`.
-fn clear_ticket(headers: &HeaderMap, mut response: Response) -> Response {
-    response.headers_mut().append(header::SET_COOKIE, set_cookie(TICKET_COOKIE, "", 0, page_is_https(headers)));
-    response
+fn clear_ticket(headers: &HeaderMap, response: Response) -> Response {
+    with_cookies(response, TICKET_COOKIE.set("", 0, page_is_https(headers)))
 }
 
 // The sign-in page -------------------------------------------------------------
@@ -321,10 +319,8 @@ pub(crate) async fn take(
                 stopped: taken.taken.stopped,
                 return_to: taken.return_to,
             };
-            let mut response = Json(view).into_response();
-            let cookie = crate::auth::session_cookie(&headers, token.expose(), crate::auth::COOKIE_MAX_AGE.as_secs());
-            response.headers_mut().append(header::SET_COOKIE, cookie);
-            clear_ticket(&headers, response)
+            let cookies = crate::auth::session_cookie(&headers, token.expose(), crate::auth::COOKIE_MAX_AGE.as_secs());
+            clear_ticket(&headers, with_cookies(Json(view).into_response(), cookies))
         }
         Err(err @ AccountsError::SecondStepGone) => clear_ticket(&headers, error(err)),
         Err(err) => error(err),
