@@ -5637,8 +5637,11 @@ website's HTTPS guide. Three sections:
     name asks the same way ("Move Bosh from bosh.example.com to
     media.example.org?", each device installing, downloading and signing
     up again), then the internet question if the old way wasn't on it.
-    Saving the same name the same way just closes the choices; the checks
-    stand.
+    Keeping the name but reaching fewer people asks too ("Stop watching
+    away from home?" for HTTPS at home only, "Only devices with
+    Tailscale?" from Funnel to Tailscale). Saving the same name the same
+    way just closes the choices; the checks stand. A name that isn't one
+    ("Type the name only, like bosh.example.com.") is a field error.
   - **HTTPS at home only**: "Use bosh.example.com at home"; only the check
     from home is shown, and no internet question or firm offer.
   - **Another administrator**: the address and Copy, without Change, and
@@ -5707,8 +5710,9 @@ website's HTTPS guide. Three sections:
     at the server in the home's DNS (router or Pi-hole), with a link to
     how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
-    it, or the home address for a TV that can't run it. A browser that
-    came over Tailscale is a caution: Bosh can't yet tell a tailnet device
+    it, or the home address for a TV that can't run it. On Tailscale's
+    ways a browser that came over Tailscale is a caution, and the pill
+    says **Over Tailscale** (`late`): Bosh can't yet tell a tailnet device
     at home from one away, so it counts as away.
   - **Through a proxy Bosh doesn't trust**: that browser's request came
     through 127.0.0.1, and Reverse proxies' suggestion in its place,
@@ -5730,8 +5734,9 @@ website's HTTPS guide. Three sections:
   **Check**; a code the server doesn't know says it was mistyped or
   another server answered. A code used or past its 10 minutes says to
   show a new one.
-- **"Watch away from home too?"** at the moments remote.md lists, while
-  Bosh is at home only: a small dialog with the globe chip, one sentence
+- **"Watch away from home too?"** at the moments remote.md lists, to the
+  owner alone, while nothing plays away (Home only, or HTTPS at home
+  only): a small dialog with the globe chip, one sentence
   for the moment (the first invitation to someone who doesn't live here,
   the first Jellyfin app by Quick Connect, the first sign-in from a phone
   at home), **Not now** and **Set up an address**, which opens the page.

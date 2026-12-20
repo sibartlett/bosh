@@ -89,8 +89,9 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 - **Where**: Settings → Network → Address, and asked at the moments
   it matters: the first invitation to someone outside the household, the
   first Jellyfin app added with Quick Connect, and the first sign-in from
-  a phone at home ("Watch away from home too?"). The first-run setup
-  doesn't ask ([web.md](web.md#first-run-setup)).
+  a phone at home ("Watch away from home too?"), of the owner alone and
+  while nothing plays away (Home only, or HTTPS at home only). The
+  first-run setup doesn't ask ([web.md](web.md#first-run-setup)).
 - **Each way has a guide** on the website, linked from the way where it's
   chosen: what to install, the settings to use (the paths the event
   stream and the remote socket need through a proxy, as
@@ -103,8 +104,11 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   ([accounts.md](accounts.md#two-step-sign-in)). Moving to another name,
   or back to Home only, asks first: the old address stops working for
   everyone, and what was made at it (installed apps, downloads, push
-  subscriptions, passkeys) stays behind. Saving the same name the same
-  way changes nothing and keeps the checks.
+  subscriptions, passkeys) stays behind. Keeping the name but reaching
+  fewer people (a reverse proxy to HTTPS at home only, Funnel to
+  Tailscale) asks first too. HTTPS at home only and Tailscale ask no
+  internet question. Saving the same name the same way changes nothing
+  and keeps the checks.
 - **A proxy on the server's own computer** (Tailscale Serve and Funnel,
   or Caddy or nginx beside the server) hands it every connection from the
   computer itself, which would look local: Jellyfin's public profile list
@@ -112,16 +116,18 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   ([jellyfin.md](jellyfin.md#profiles-on-the-sign-in-screen)), and every
   outside client would share one address for sign-in limits
   ([accounts.md](accounts.md#security)). So the server has to learn each
-  client's own address from the proxy, in one of two ways:
-  - **A forwarded header**, from Caddy, nginx or Traefik: the guide names
-    that proxy as trusted, and the server reads the header it adds
-    ([Named proxies](#named-proxies)).
-  - **PROXY protocol**, from Tailscale: Serve's HTTP proxy adds no
-    forwarded header (its docs list only Tailscale's identity headers), so
-    the guide sets Serve, and Funnel on top of it, to forward TLS-ended TCP
-    with PROXY protocol v2 (`--tls-terminated-tcp` with
-    `--proxy-protocol=2`) to the server's PROXY port, which listens only
-    on the computer itself ([ops.md](ops.md#ports)).
+  client's own address from the proxy, by a forwarded header: the guide
+  names that proxy as trusted, and the server reads the header it adds
+  ([Named proxies](#named-proxies)). Caddy, nginx and Traefik add one,
+  and so do Tailscale Serve and Funnel: their HTTP proxy sets
+  `X-Forwarded-For` to the client's address, replacing any the client
+  sent (Tailscale's source; checked in SEC4), so their guide names
+  `127.0.0.1` too. A tailnet client arrives as its 100.64.0.0/10
+  address, a Funnel client as its own public one.
+  - **PROXY protocol** (RP2, the PROXY port in [ops.md](ops.md#ports))
+    was planned for Tailscale on the belief that Serve adds no forwarded
+    header. It isn't needed for Serve's HTTP proxy; whether to drop it is
+    the owner's ([Open questions](#open-questions)).
 
   While Bosh's address is set, a connection from the server's own
   computer counts as local only when it comes from no named proxy, or
@@ -242,7 +248,7 @@ One helper reads who each request is from, for every route of both APIs:
   their app and device names alone
   ([accounts.md](accounts.md#apps-and-tools)): two installs with no
   `DeviceId` behind it would end each other's.
-- Not yet: PROXY protocol on a local port, for Tailscale; the guides.
+- Not yet: the guides (SEC4).
 
 ## The check
 
@@ -385,7 +391,7 @@ internet. That is what accounts.md is built for, and the setup says so:
   the phone check reports the right server; a check id works once and
   expires; a request from the home's public address counts as the long
   way, and one from a home address through a named proxy as direct; behind a named proxy (Caddy,
-  and Tailscale's PROXY port), the server sees each client's own address,
+  and Tailscale Serve), the server sees each client's own address,
   `/Users/Public` lists no one, and wrong passwords from one client don't
   lock out another. The relay's own tests are in
   [considered/away-relay.md](considered/away-relay.md#testing).
@@ -394,15 +400,19 @@ internet. That is what accounts.md is built for, and the setup says so:
 
 ## Open questions
 
-- **Tailscale devices at home.** With the Tailscale way, a device at home
-  reaches Bosh's address over the tailnet, from 100.64.0.0/10, so it
-  counts as away and may be converted. Recommended: ask Tailscale's local
-  API which endpoint the peer uses (its whois), and count a peer whose
-  current endpoint is on the home network as home; until then the check
-  from home says it as a caution.
+- **Tailscale devices at home.** With Tailscale as Bosh's address, a
+  device on the sofa reaches it over the tailnet, from 100.64.0.0/10, so
+  it counts as away, and once away limits apply it's limited at home.
+  Options: ask Tailscale's local API about the peer (its whois and
+  current endpoint) and count one whose direct endpoint is on the home
+  network as home; or count every device of the owner's own tailnet as
+  home, which is simpler but lets a phone on mobile data play as if at
+  home. Recommended: the first, with the endpoint read again as it
+  changes; until it's built the check from home says it as a caution
+  ("Over Tailscale").
 
-- **Funnel with PROXY protocol.** Tailscale's docs show PROXY protocol on
-  Serve's TCP forwarding and link it from Funnel's page; the Tailscale
-  guide confirms it works through Funnel when it's written in phase 1d,
-  and until then a Funnel's clients count as outside ones sharing one
-  address.
+- **PROXY protocol (RP2).** Serve and Funnel's HTTP proxy sets
+  `X-Forwarded-For`, so naming `127.0.0.1` gives each Funnel client its
+  own address without it. Recommended: drop RP2 and ops.md's PROXY port,
+  keeping PROXY protocol only if a way that forwards raw TCP is added
+  later.

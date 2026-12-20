@@ -337,6 +337,15 @@
         ["busy", `This browser is opening ${n}`],
         ["wait", "Devices at home this week"],
       ];
+    if (r === "pass" && overTailscale())
+      return [
+        [
+          "warn",
+          "This browser came over Tailscale",
+          `From ${mono("100.101.7.20")}. Bosh can’t yet tell a Tailscale device at home from one away, so it counts as away`,
+        ],
+        ["ok", "Devices at home this week", "None came the long way"],
+      ];
     if (r === "pass")
       return [
         [
@@ -380,6 +389,9 @@
     return [];
   }
 
+  // Tailscale's ways: devices at home arrive over the tailnet, and count as away for now.
+  const overTailscale = () => ["tailscale", "funnel"].includes(AD.way);
+
   function homeFix(r) {
     const n = mono(AD.name);
     if (r === "long" && AD.way === "funnel")
@@ -402,12 +414,12 @@
         <div class="row-actions"><button type="button" class="btn secondary" aria-disabled="true">Check from this browser</button></div>`;
     if (r === "none")
       return `<p class="ad-status">Not checked yet.</p>
-        <div class="row-actions"><button type="button" class="btn ${AD.away === "pass" ? "primary" : "secondary"}" data-ad-home>Check from this browser</button></div>`;
+        <div class="row-actions"><button type="button" class="btn ${!awayApplies() || AD.away === "pass" ? "primary" : "secondary"}" data-ad-home>Check from this browser</button></div>`;
     if (r === "running")
       return `<div role="status">${steps(homeSteps("running"), "The check from home, so far")}</div>`;
     const ok = r === "pass";
     const report = ok
-      ? `<p class="ad-status">Devices at home reach Bosh directly.</p><details class="ad-more"><summary>What was checked</summary>${steps(homeSteps(r), "The check from home")}</details>`
+      ? `<p class="ad-status">${overTailscale() ? "Devices at home reach Bosh over Tailscale, and count as away for now." : "Devices at home reach Bosh directly."}</p><details class="ad-more"><summary>What was checked</summary>${steps(homeSteps(r), "The check from home")}</details>`
       : steps(homeSteps(r), "The check from home");
     return `${report}
       ${homeFix(r)}
@@ -421,7 +433,7 @@
       {
         none: "",
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
-        pass: '<span class="pill ok">Passed</span>',
+        pass: overTailscale() ? '<span class="pill late">Over Tailscale</span>' : '<span class="pill ok">Passed</span>',
       }[AD.home] ?? '<span class="pill bad">Failed</span>'
     );
   }
@@ -551,8 +563,13 @@
       timers[k] = [];
     });
   const after = (which, ms, fn) => timers[which].push(setTimeout(fn, ms));
+  // Leaving the page ends a check in flight; coming back shows what was there before it.
   addEventListener("hashchange", () => {
-    if (!onPage()) clear();
+    if (onPage()) return;
+    clear();
+    if (["waiting", "running", "noshow"].includes(AD.away)) AD.away = AD.prev || "none";
+    if (AD.home === "running") AD.home = "none";
+    AD.prev = "";
   });
 
   function startAway() {
@@ -596,6 +613,13 @@
         .value.trim()
         .replace(/^https?:\/\//, "")
         .replace(/\/$/, "");
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(name)) {
+      const field = document.getElementById("ad-name");
+      field.setAttribute("aria-invalid", "true");
+      document.getElementById("ad-name-hint").outerHTML =
+        `<p class="field-error" id="ad-name-hint" role="alert">${svg("alert")}Type the name only, like bosh.example.com.</p>`;
+      return field.focus();
+    }
     // The same address the same way: nothing changes, and the checks stand.
     if (w === AD.way && name === AD.name) {
       AD.draft = "";
@@ -613,7 +637,8 @@
       const S = window.boshSafety?.K;
       if (S) {
         S.awayName = name;
-        S.away = true;
+        // Signing in safely reads this as "the sign-in is on the internet".
+        S.away = ["funnel", "proxy"].includes(w);
       }
       redraw("#ad-h");
       // Signing in safely's firm offer follows, for an administrator without two-step, once the sign-in is on the internet.
@@ -636,6 +661,18 @@
         body: `<p>${mono(AD.name)} stops working. Installed apps, downloads, notifications and passkeys made there stay behind: each device installs, downloads and signs up again at ${mono(name)}.</p>`,
         confirm: `Move to ${esc(name)}`,
         onConfirm: () => (onInternet ? setTimeout(internet, 50) : done()),
+      });
+    // Keeping the name but reaching fewer people (away to home only, Funnel to Tailscale) asks first too.
+    const reach = (way) => ({ lan: 0, tailscale: 1, funnel: 2, proxy: 2 })[way] ?? 0;
+    if (AD.name && reach(w) < reach(AD.way))
+      return A.askFirst({
+        title: w === "lan" ? "Stop watching away from home?" : "Only devices with Tailscale?",
+        body:
+          w === "lan"
+            ? `<p>${mono(name)} keeps working at home. Away, nothing plays, and Jellyfin apps away lose Bosh.</p>`
+            : `<p>People without Tailscale, friends among them, can’t reach ${mono(name)} any more.</p>`,
+        confirm: w === "lan" ? "Use it at home only" : "Use Tailscale only",
+        onConfirm: done,
       });
     if (onInternet) return internet();
     done();
@@ -670,7 +707,9 @@
         });
       }
       AD.draft = w;
-      AD.typed = w === AD.way ? AD.name : ["proxy", "lan"].includes(w) ? AD.name : NAMES[w];
+      // A name of your own carries over between the ways that use one; Tailscale's ways use Tailscale's.
+      const own = (x) => ["proxy", "lan"].includes(x);
+      AD.typed = w === AD.way || (own(w) && own(AD.way)) ? AD.name : own(w) ? "" : NAMES[w];
       redraw("#ad-name");
     });
     body.addEventListener("submit", (e) => {
