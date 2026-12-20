@@ -12,6 +12,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use accounts::AppDevice;
 use accounts::household::AccountChange;
 use accounts::invitations::NewInvitation;
+use accounts::passkeys::Given;
 use accounts::sso::{Finished, ProviderChange, Start, VerifiedIdentity};
 use accounts::two_step::{CodeRefused, SignInSettingsChange, Way, base32_decode, code_at};
 use accounts::{AccountsError, Clash, Ended, Forbid, InvitationLimits, Role, SessionViewer};
@@ -137,7 +138,8 @@ async fn five_wrong_codes_lock_the_accounts_codes_for_a_while() {
     let locked = s.accounts.second_step(ticket, &codes[1]).await.unwrap_err();
     assert!(matches!(locked, AccountsError::CodesLocked { .. }), "a recovery code too: {locked:?}");
     // Confirming, which asks for a code too, is locked with it.
-    let confirm = s.accounts.confirm(&s.owner, PASSWORD, Some(&app.code(&s)), &device(), false).await.unwrap_err();
+    let confirm =
+        s.accounts.confirm(&s.owner, PASSWORD, Some(Given::Code(&app.code(&s))), &device(), false).await.unwrap_err();
     assert!(matches!(confirm, AccountsError::CodesLocked { .. }), "{confirm:?}");
 
     s.clock.advance(Duration::from_secs(15 * 60));
@@ -169,7 +171,7 @@ async fn after_a_hundred_wrong_codes_in_a_row_only_a_recovery_code_works() {
     // Moving to an app again takes the password and a recovery code.
     let needed = s.accounts.begin_app(&viewer, Some(PASSWORD), None, &device()).await.unwrap_err();
     assert!(matches!(needed, AccountsError::CodeRefused(CodeRefused::Needed(_))), "{needed:?}");
-    let new = s.accounts.begin_app(&viewer, Some(PASSWORD), Some(&codes[1]), &device()).await.unwrap();
+    let new = s.accounts.begin_app(&viewer, Some(PASSWORD), Some(Given::Code(&codes[1])), &device()).await.unwrap();
     let new_app = App(base32_decode(&new.secret).unwrap());
     let moved = s.accounts.finish_app(&viewer, &new_app.code(&s), None, &device()).await.unwrap();
     assert_eq!(moved, None, "moved: the recovery codes stay");
@@ -211,7 +213,7 @@ async fn confirming_changing_the_password_and_handing_over_take_the_second_step(
     next_code(&s);
     let needed = s.accounts.confirm(&s.owner, PASSWORD, None, &device(), false).await.unwrap_err();
     assert!(matches!(needed, AccountsError::CodeRefused(CodeRefused::Needed(_))), "{needed:?}");
-    s.accounts.confirm(&s.owner, PASSWORD, Some(&app.code(&s)), &device(), false).await.unwrap();
+    s.accounts.confirm(&s.owner, PASSWORD, Some(Given::Code(&app.code(&s))), &device(), false).await.unwrap();
 
     let needed = s.accounts.change_password(&s.owner, PASSWORD, None, "another long password", false, &device()).await;
     assert!(matches!(needed, Err(AccountsError::CodeRefused(CodeRefused::Needed(_)))), "{needed:?}");
@@ -220,24 +222,26 @@ async fn confirming_changing_the_password_and_handing_over_take_the_second_step(
     s.accounts.set_role(&s.owner, jo.profile, Role::Administrator).await.unwrap();
     let needed = s.accounts.hand_over(&s.owner, jo.profile, PASSWORD, None, &device()).await;
     assert!(matches!(needed, Err(AccountsError::CodeRefused(CodeRefused::Needed(_)))), "{needed:?}");
-    s.accounts.hand_over(&s.owner, jo.profile, PASSWORD, Some(&codes[0]), &device()).await.unwrap();
+    s.accounts.hand_over(&s.owner, jo.profile, PASSWORD, Some(Given::Code(&codes[0])), &device()).await.unwrap();
 }
 
 #[tokio::test]
 async fn recovery_codes_are_made_again_and_two_step_turned_off_with_a_second_step() {
     let s = setup().await;
     let (app, codes) = turn_on(&s, &s.owner).await;
-    let fresh = s.accounts.new_recovery_codes(&s.owner, PASSWORD, Some(&codes[0]), &device()).await.unwrap();
+    let fresh =
+        s.accounts.new_recovery_codes(&s.owner, PASSWORD, Some(Given::Code(&codes[0])), &device()).await.unwrap();
     assert_eq!(fresh.len(), 10);
     let due = due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
     let old = s.accounts.second_step(due.ticket.expose(), &codes[1]).await.unwrap_err();
     assert!(matches!(old, AccountsError::CodeRefused(CodeRefused::Wrong)), "the old ones stop: {old:?}");
 
-    let wrong = s.accounts.turn_off_two_step(&s.owner, "not it", Some(&fresh[0]), &device()).await.unwrap_err();
+    let wrong =
+        s.accounts.turn_off_two_step(&s.owner, "not it", Some(Given::Code(&fresh[0])), &device()).await.unwrap_err();
     assert!(matches!(wrong, AccountsError::WrongPassword), "{wrong:?}");
     let waiting = self::due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
     next_code(&s);
-    s.accounts.turn_off_two_step(&s.owner, PASSWORD, Some(&app.code(&s)), &device()).await.unwrap();
+    s.accounts.turn_off_two_step(&s.owner, PASSWORD, Some(Given::Code(&app.code(&s))), &device()).await.unwrap();
     assert!(!s.accounts.has_second_step(s.owner.account).await.unwrap());
     let gone = s.accounts.second_step(waiting.ticket.expose(), "000000").await.unwrap_err();
     assert!(matches!(gone, AccountsError::SecondStepGone), "it starts again: {gone:?}");
@@ -250,7 +254,7 @@ async fn requiring_two_step_signs_out_everyone_without_one_who_sets_it_up_next()
     let (_, jo_token) = jo(&s).await;
     let jo_session = s.accounts.sign_in("jo", JOS, &device()).await.unwrap();
     let require = SignInSettingsChange { two_step_required: Some(true), ..SignInSettingsChange::default() };
-    let refused = s.accounts.change_sign_in_settings(&s.owner, require).await.unwrap_err();
+    let refused = s.accounts.change_sign_in_settings(&s.owner, require.clone()).await.unwrap_err();
     assert!(matches!(refused, AccountsError::Forbidden(Forbid::NoSecondStep)), "{refused:?}");
 
     turn_on(&s, &s.owner).await;
@@ -259,7 +263,7 @@ async fn requiring_two_step_signs_out_everyone_without_one_who_sets_it_up_next()
     assert_eq!(names, ["Jo Lee"], "as the household knows them, not their sign-in names");
     let jo_id = before.without_second_step[0].id;
     assert!(!s.accounts.account(&s.owner, jo_id).await.unwrap().two_step_required);
-    let settings = s.accounts.change_sign_in_settings(&s.owner, require).await.unwrap();
+    let settings = s.accounts.change_sign_in_settings(&s.owner, require.clone()).await.unwrap();
     assert!(settings.two_step_required);
     assert!(s.accounts.account(&s.owner, jo_id).await.unwrap().two_step_required, "its account says so");
     assert!(s.accounts.session(jo_session.token.expose()).await.unwrap().is_none(), "signed out everywhere");
@@ -278,7 +282,7 @@ async fn requiring_two_step_signs_out_everyone_without_one_who_sets_it_up_next()
     let app = App(base32_decode(&new.secret).unwrap());
     s.accounts.finish_app(&jo, &app.code(&s), None, &device()).await.unwrap().unwrap();
     assert!(!s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap().two_step_setup_needed);
-    let off = s.accounts.turn_off_two_step(&jo, JOS, Some(&app.code(&s)), &device()).await.unwrap_err();
+    let off = s.accounts.turn_off_two_step(&jo, JOS, Some(Given::Code(&app.code(&s))), &device()).await.unwrap_err();
     assert!(matches!(off, AccountsError::Conflict(Clash::TwoStepRequired)), "{off:?}");
     // The Jellyfin-compatible API's password sign-in sends apps to Quick
     // Connect.
@@ -312,16 +316,16 @@ async fn an_administrator_turns_someones_two_step_off_and_signs_them_out() {
     let first = due(s.accounts.sign_in("jo", JOS, &device()).await);
     let signed_in = s.accounts.second_step(first.ticket.expose(), &codes[0]).await.unwrap();
     let waiting = due(s.accounts.sign_in("jo", JOS, &device()).await);
-    let yourself = s.accounts.turn_off_two_step_for(&s.owner, s.owner.account).await.unwrap_err();
+    let yourself = s.accounts.turn_off_two_step_for(&s.owner, s.owner.account, false).await.unwrap_err();
     assert!(matches!(yourself, AccountsError::Forbidden(Forbid::Yourself)), "{yourself:?}");
-    s.accounts.turn_off_two_step_for(&s.owner, jo.account).await.unwrap();
+    s.accounts.turn_off_two_step_for(&s.owner, jo.account, false).await.unwrap();
     assert!(s.accounts.session(signed_in.signed_in.token.expose()).await.unwrap().is_none(), "signed out everywhere");
     assert!(!s.accounts.has_second_step(jo.account).await.unwrap());
     assert!(!s.accounts.account(&s.owner, jo.account).await.unwrap().two_step);
     let gone = s.accounts.second_step(waiting.ticket.expose(), "000000").await.unwrap_err();
     assert!(matches!(gone, AccountsError::SecondStepGone), "a sign-in waiting meanwhile starts again: {gone:?}");
     s.accounts.sign_in("jo", JOS, &device()).await.unwrap();
-    let again = s.accounts.turn_off_two_step_for(&s.owner, jo.account).await.unwrap_err();
+    let again = s.accounts.turn_off_two_step_for(&s.owner, jo.account, false).await.unwrap_err();
     assert!(matches!(again, AccountsError::Conflict(Clash::TwoStepOff)), "{again:?}");
 }
 
@@ -368,7 +372,7 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     let s = setup().await;
     let (jo, token) = jo(&s).await;
     let off = SignInSettingsChange { password_sign_in: Some(false), ..SignInSettingsChange::default() };
-    let refused = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap_err();
+    let refused = s.accounts.change_sign_in_settings(&s.owner, off.clone()).await.unwrap_err();
     match refused {
         AccountsError::PasswordOnly(accounts) => {
             assert_eq!(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Jo Lee"], "never the owner")
@@ -381,14 +385,14 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
 
     // An administrator who isn't the owner can't.
     let admin = SessionViewer { role: Role::Administrator, ..s.owner };
-    let not_owner = s.accounts.change_sign_in_settings(&admin, off).await;
+    let not_owner = s.accounts.change_sign_in_settings(&admin, off.clone()).await;
     assert!(matches!(not_owner, Err(AccountsError::Forbidden(Forbid::OwnerOnly))), "{not_owner:?}");
     let jo_app_password = s.accounts.make_app_password(&jo, "Kodi").await.unwrap();
     // A disabled account signs in no way: it doesn't keep passwords on.
     let sam = s.accounts.make_account(&s.owner, "sam", PASSWORD, None).await.unwrap();
     let disable = |disabled| AccountChange { disabled: Some(disabled), ..AccountChange::default() };
     s.accounts.change_account(&s.owner, sam.id, disable(true)).await.unwrap();
-    let settings = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap();
+    let settings = s.accounts.change_sign_in_settings(&s.owner, off.clone()).await.unwrap();
     assert!(!settings.password_sign_in);
     assert!(!s.accounts.password_sign_in().await.unwrap());
 
@@ -453,7 +457,7 @@ async fn password_sign_in_stays_on_while_the_provider_is_off() {
     let change = ProviderChange { enabled: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, change).await.unwrap();
     let off = SignInSettingsChange { password_sign_in: Some(false), ..SignInSettingsChange::default() };
-    let refused = s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap_err();
+    let refused = s.accounts.change_sign_in_settings(&s.owner, off.clone()).await.unwrap_err();
     assert!(matches!(refused, AccountsError::Conflict(Clash::ProviderOff)), "{refused:?}");
 }
 

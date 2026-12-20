@@ -230,9 +230,15 @@ pub(crate) struct AccountView {
     /// have none: it signs in only through its link, and its Jellyfin apps
     /// with Quick Connect or an app password.
     password: bool,
-    /// Its two-step sign-in is on: it has a second step, for Users'
-    /// filter.
+    /// Its two-step sign-in is on.
     two_step: bool,
+    /// With an authenticator app.
+    two_step_app: bool,
+    /// Its passkeys that work.
+    passkeys: i64,
+    /// It has a second step, for Users' filter: two-step on, or a passkey
+    /// that works.
+    has_second_step: bool,
     /// The server requires two-step sign-in of it: of everyone, and it has
     /// a password. Off, it sets it up at its next sign-in; on, it stays on.
     two_step_required: bool,
@@ -268,6 +274,9 @@ impl AccountView {
             password_change_needed: a.password_change_needed,
             password: a.password,
             two_step: a.two_step,
+            two_step_app: a.two_step_app,
+            passkeys: a.passkeys,
+            has_second_step: a.two_step || a.passkeys > 0,
             two_step_required: a.two_step_required,
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
@@ -525,6 +534,11 @@ pub(crate) struct PasswordChange {
     /// from the authenticator app, or a recovery code.
     #[serde(default)]
     code: Option<String>,
+    /// Or one of the account's passkeys as the second step, answering the
+    /// challenge of `POST /account/passkeys/challenge`.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
     new: String,
     /// Sign out everywhere else: other sessions and Jellyfin apps. True
     /// unless sent false.
@@ -563,7 +577,7 @@ pub(crate) async fn change_password(
             .change_password(
                 &viewer,
                 &request.current,
-                request.code.as_deref(),
+                crate::two_step::given(request.code.as_deref(), request.passkey.as_ref(), viewer.session),
                 &request.new,
                 request.sign_out_elsewhere,
                 &device,
@@ -996,6 +1010,11 @@ pub(crate) struct OwnershipRequest {
     /// The owner's second step, where their two-step sign-in is on.
     #[serde(default)]
     code: Option<String>,
+    /// Or one of the account's passkeys as the second step, answering the
+    /// challenge of `POST /account/passkeys/challenge`.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
 }
 
 /// Hands ownership to this profile: another account's main profile that's
@@ -1028,7 +1047,8 @@ pub(crate) async fn hand_over(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let device = device(&headers, address);
-    done(state.accounts.hand_over(&viewer, id, &request.password, request.code.as_deref(), &device).await)
+    let given = crate::two_step::given(request.code.as_deref(), request.passkey.as_ref(), viewer.session);
+    done(state.accounts.hand_over(&viewer, id, &request.password, given, &device).await)
 }
 
 // Administrators' accounts ----------------------------------------------------
@@ -1550,6 +1570,8 @@ mod tests {
             sessions_seen: true,
             granted_admin: false,
             two_step: false,
+            two_step_app: false,
+            passkeys: 0,
             two_step_required: false,
             profiles: vec![profile(2), profile(3), profile(4)],
         };

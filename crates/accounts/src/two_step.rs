@@ -4,7 +4,8 @@
 //!
 //! - **Second steps**: a code from an authenticator app (TOTP, RFC 6238:
 //!   HMAC-SHA1, 6 digits, 30-second steps, which every app reads), or one
-//!   of ten recovery codes, each used once. Passkeys join them in SEC7.
+//!   of ten recovery codes, each used once, or one of the account's
+//!   passkeys ([`crate::passkeys`]).
 //! - **Kept**: the app's secret sealed with a key from `secret.key`
 //!   (ops.md#keys), bound to its account; recovery codes as SHA-256 hashes
 //!   (80 random bits each), so they still sign in when that key is lost. A
@@ -32,6 +33,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::household::end_everything;
+use crate::passkeys::{Given, Key, Used};
 use crate::sso::SessionStart;
 use crate::{
     Accounts, AccountsError, Clash, Counted, Device, Forbid, Refused, Role, SessionToken, SessionViewer, SignedIn,
@@ -79,6 +81,8 @@ const APP_PURPOSE: &[u8] = b"bosh accounts: authenticator apps' secrets, XChaCha
 pub enum Way {
     /// A code from the authenticator app.
     App,
+    /// One of the account's passkeys.
+    Passkey,
     /// One of its recovery codes.
     Recovery,
 }
@@ -87,6 +91,7 @@ impl Way {
     pub fn name(self) -> &'static str {
         match self {
             Self::App => "totp",
+            Self::Passkey => "passkey",
             Self::Recovery => "recovery",
         }
     }
@@ -175,6 +180,9 @@ pub struct TwoStepView {
     /// The app's codes stopped after 100 wrong in a row.
     pub stopped: bool,
     pub recovery_codes_left: i64,
+    /// Two-step was turned on by Require, with the account's passkeys: its
+    /// recovery codes are made once it asks for them.
+    pub recovery_codes_due: bool,
 }
 
 /// A secret for an authenticator app, waiting for its first code.
@@ -225,13 +233,23 @@ pub struct SignInSettings {
     /// Accounts, other than the owner's, that sign in only with a password:
     /// password sign-in stays on while there are any.
     pub password_only: Vec<Named>,
+    /// Where passkeys belong; none until one is chosen.
+    pub passkeys: Option<crate::passkeys::Place>,
+    /// How many passkeys were made at each name, most first.
+    pub passkeys_made_at: Vec<(String, i64)>,
+    /// Requiring two-step just now turned the administrator's own on, with
+    /// their passkeys: their recovery codes, shown once.
+    pub recovery_codes: Option<Vec<String>>,
 }
 
 /// A change to how people sign in.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SignInSettingsChange {
     pub two_step_required: Option<bool>,
     pub password_sign_in: Option<bool>,
+    /// Where passkeys belong: an origin, HTTPS at a domain name (or
+    /// localhost). The owner's to choose.
+    pub passkeys_address: Option<String>,
 }
 
 /// A sign-in waiting for its second step.
@@ -311,6 +329,8 @@ struct Row {
     app: Option<seal::Sealed>,
     last_step: i64,
     wrong_in_a_row: i64,
+    /// The account has passkeys that work.
+    passkeys: bool,
 }
 
 impl Row {
@@ -319,7 +339,7 @@ impl Row {
     }
 }
 
-type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+pub(crate) type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 /// A code as it reads, before anything is written.
 enum Entered {
@@ -327,6 +347,8 @@ enum Entered {
     App(i64),
     /// A recovery code's hash, if it's one left.
     Recovery(Vec<u8>),
+    /// One of the account's passkeys, checked.
+    Passkey(Used),
     Wrong,
 }
 
@@ -353,7 +375,9 @@ impl Accounts {
 
     async fn two_step_row(&self, account: Uuid) -> Result<Option<Row>, AccountsError> {
         let row = sqlx::query!(
-            "SELECT app_nonce, app_sealed, app_last_step, wrong_in_a_row FROM two_step WHERE account_id = ?1",
+            r#"SELECT app_nonce, app_sealed, app_last_step, wrong_in_a_row,
+                      EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = t.account_id) AS "passkeys!: bool"
+               FROM two_step t WHERE account_id = ?1"#,
             account
         )
         .fetch_optional(self.inner.db.read())
@@ -362,6 +386,7 @@ impl Accounts {
             app: r.app_nonce.zip(r.app_sealed).map(|(nonce, sealed)| seal::Sealed { nonce, sealed }),
             last_step: r.app_last_step,
             wrong_in_a_row: r.wrong_in_a_row,
+            passkeys: r.passkeys,
         }))
     }
 
@@ -378,12 +403,26 @@ impl Accounts {
         if !row.stopped() && row.app.as_ref().is_some_and(|app| self.open_app(account, app).is_some()) {
             ways.push(Way::App);
         }
+        if row.passkeys {
+            ways.push(Way::Passkey);
+        }
         ways.push(Way::Recovery);
         Asked { ways, stopped: row.stopped() }
     }
 
-    /// Whether `account` has a second step: its two-step is on.
+    /// Whether `account` has a second step: its two-step is on, or it has
+    /// a passkey that works.
     pub async fn has_second_step(&self, account: Uuid) -> Result<bool, AccountsError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM accounts_with_second_step WHERE account_id = ?1) AS "has!: bool""#,
+            account
+        )
+        .fetch_one(self.inner.db.read())
+        .await?)
+    }
+
+    /// Whether `account`'s two-step sign-in is on.
+    pub async fn two_step_on(&self, account: Uuid) -> Result<bool, AccountsError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM two_step WHERE account_id = ?1) AS "on!: bool""#,
             account
@@ -438,7 +477,7 @@ impl Accounts {
 
     /// The account a sign-in waiting with `ticket` is for, if it still
     /// waits.
-    fn waiting_account(&self, ticket: &str) -> Option<Uuid> {
+    pub(crate) fn waiting_account(&self, ticket: &str) -> Option<Uuid> {
         let hash = crate::session_hash(ticket)?;
         let now = self.now();
         let waiting = &mut self.two_step().waiting().tickets;
@@ -465,6 +504,21 @@ impl Accounts {
     /// from the app or a recovery code, by the code limits. Right, it
     /// starts the session the password (or the provider) began.
     pub async fn second_step(&self, ticket: &str, code: &str) -> Result<SecondStepTaken, AccountsError> {
+        self.second_step_given(ticket, Given::Code(code)).await
+    }
+
+    /// Takes the second step of the sign-in waiting with `ticket` with one
+    /// of the account's passkeys, answering the challenge asked for it
+    /// ([`Accounts::begin_second_step_passkey`]).
+    pub async fn second_step_passkey(
+        &self,
+        ticket: &str,
+        credential: &serde_json::Value,
+    ) -> Result<SecondStepTaken, AccountsError> {
+        self.second_step_given(ticket, Given::Passkey { session: Uuid::nil(), credential }).await
+    }
+
+    async fn second_step_given(&self, ticket: &str, given: Given<'_>) -> Result<SecondStepTaken, AccountsError> {
         let hash = crate::session_hash(ticket).ok_or(AccountsError::SecondStepGone)?;
         // Claimed before the code is checked, so two requests with it don't
         // both use a code up; back while the code is refused.
@@ -485,8 +539,17 @@ impl Accounts {
             Err(err) => return Err(self.wait_on(hash, waiting, err)),
         }
         // Read before the write, which holds only what's written: a code
-        // the limits or the row refuse never waits for it.
-        let read = self.code_given(account, &row, Some(code)).and_then(|code| self.read_code(account, &row, code));
+        // the limits or the row refuse never waits for it. A passkey can't
+        // be guessed, so it isn't counted.
+        let read = match given {
+            Given::Code(code) => {
+                self.code_given(account, &row, Some(code)).and_then(|code| self.read_code(account, &row, code))
+            }
+            Given::Passkey { credential, .. } => self
+                .passkey_answer(&Key::Ticket(hash.clone()), Some(account), credential)
+                .await
+                .map(|used| (Entered::Passkey(used), self.uncounted())),
+        };
         let (entered, counted) = match read {
             Ok(read) => read,
             Err(err) => return Err(self.wait_on(hash, waiting, err)),
@@ -531,6 +594,15 @@ impl Accounts {
         if !self.waits_still(account, waiting, &mut **tx).await? {
             return Err(AccountsError::SecondStepGone);
         }
+        if let Entered::Passkey(used) = &entered {
+            let token =
+                self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
+            // Removed, or stopped working, meanwhile: rolled back.
+            if !crate::passkeys::write_use(tx, used, Some(&token), self.now()).await? {
+                return Err(AccountsError::PasskeyRefused(crate::passkeys::PasskeyRefused::Unknown));
+            }
+            return Ok((CodeTaken::default(), token));
+        }
         let taken = self.spend_code(tx, account, row, entered, counted).await?;
         let token =
             self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
@@ -573,14 +645,29 @@ impl Accounts {
     pub(crate) fn forget_waiting(&self, account: Uuid) {
         let mut waits = self.two_step().waiting();
         *waits.ended.entry(account).or_default() += 1;
+        let gone: Vec<Vec<u8>> =
+            waits.tickets.iter().filter(|(_, w)| w.account == account).map(|(hash, _)| hash.clone()).collect();
         waits.tickets.retain(|_, w| w.account != account);
+        drop(waits);
+        for hash in gone {
+            self.forget_ticket_ceremony(&hash);
+        }
     }
 
-    /// Checks `code` as `account`'s second step, by the limits: 5 wrong in
-    /// 15 minutes, and the app's codes stopping after 100 wrong in a row.
-    /// Nothing is asked of an account whose two-step is off.
-    pub(crate) async fn take_code(&self, account: Uuid, code: Option<&str>) -> Result<CodeTaken, AccountsError> {
+    /// Checks `given` as `account`'s second step: a code by the limits (5
+    /// wrong in 15 minutes, and the app's codes stopping after 100 wrong in
+    /// a row), or one of its passkeys. Nothing is asked of an account whose
+    /// two-step is off.
+    pub(crate) async fn take_code(&self, account: Uuid, given: Option<Given<'_>>) -> Result<CodeTaken, AccountsError> {
         let Some(row) = self.two_step_row(account).await? else { return Ok(CodeTaken::default()) };
+        let code = match given {
+            Some(passkey @ Given::Passkey { .. }) => {
+                self.take_own_passkey(account, passkey).await?;
+                return Ok(CodeTaken::default());
+            }
+            Some(Given::Code(code)) => Some(code),
+            None => None,
+        };
         let code = self.code_given(account, &row, code)?;
         let (entered, counted) = self.read_code(account, &row, code)?;
         let mut tx = self.inner.db.write().await?;
@@ -671,6 +758,8 @@ impl Accounts {
                 // counted (the next one works).
                 return Err(AccountsError::CodeRefused(CodeRefused::Used));
             }
+            // Written with its session, in [`Self::take_second_step`].
+            Entered::Passkey(_) => return Err(AccountsError::PasskeyRefused(crate::passkeys::PasskeyRefused::Failed)),
             Entered::Recovery(hash) => {
                 let used =
                     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1 AND code_hash = ?2", account, hash)
@@ -714,11 +803,11 @@ impl Accounts {
         &self,
         account: Uuid,
         password: &str,
-        code: Option<&str>,
+        given: Option<Given<'_>>,
         device: &Device,
     ) -> Result<CodeTaken, AccountsError> {
         self.own_password(account, password, device).await?;
-        self.take_code(account, code).await
+        self.take_code(account, given).await
     }
 
     // The account's own -----------------------------------------------------
@@ -727,7 +816,7 @@ impl Accounts {
     pub async fn own_two_step(&self, viewer: &SessionViewer) -> Result<TwoStepView, AccountsError> {
         main_profile(viewer)?;
         let row = sqlx::query!(
-            r#"SELECT t.app_added, t.wrong_in_a_row AS "wrong!: i64",
+            r#"SELECT t.app_added, t.wrong_in_a_row AS "wrong!: i64", t.recovery_codes_due AS "due!: bool",
                       (SELECT COUNT(*) FROM recovery_codes r WHERE r.account_id = t.account_id) AS "left!: i64"
                FROM two_step t WHERE t.account_id = ?1"#,
             viewer.account
@@ -742,8 +831,16 @@ impl Accounts {
                 app_added: row.app_added,
                 stopped: row.wrong >= WRONG_IN_A_ROW,
                 recovery_codes_left: row.left,
+                recovery_codes_due: row.due,
             },
-            None => TwoStepView { on: false, required, app_added: None, stopped: false, recovery_codes_left: 0 },
+            None => TwoStepView {
+                on: false,
+                required,
+                app_added: None,
+                stopped: false,
+                recovery_codes_left: 0,
+                recovery_codes_due: false,
+            },
         })
     }
 
@@ -757,7 +854,7 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         password: Option<&str>,
-        code: Option<&str>,
+        given: Option<Given<'_>>,
         device: &Device,
     ) -> Result<NewApp, AccountsError> {
         main_profile(viewer)?;
@@ -783,7 +880,7 @@ impl Accounts {
         }
         let password = password.filter(|p| !p.is_empty());
         let proven = if row.on {
-            self.prove(viewer.account, needed(password)?, code, device).await?;
+            self.prove(viewer.account, needed(password)?, given, device).await?;
             true
         } else if let Some(password) = password {
             self.own_password(viewer.account, password, device).await?;
@@ -909,18 +1006,38 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         password: &str,
-        code: Option<&str>,
+        given: Option<Given<'_>>,
         device: &Device,
     ) -> Result<Vec<String>, AccountsError> {
         main_profile(viewer)?;
-        if !self.has_second_step(viewer.account).await? {
+        if !self.two_step_on(viewer.account).await? {
             return Err(AccountsError::Conflict(Clash::TwoStepOff));
         }
-        self.prove(viewer.account, password, code, device).await?;
+        self.prove(viewer.account, password, given, device).await?;
         let mut tx = self.inner.db.write().await?;
         let codes = self.store_recovery_codes(&mut tx, viewer.account).await?;
         tx.commit().await?;
         tracing::info!(account = %viewer.account, "new recovery codes were made");
+        Ok(codes)
+    }
+
+    /// The recovery codes due to an account whose two-step Require turned
+    /// on with its passkeys: made now, once, and shown once.
+    pub async fn due_recovery_codes(&self, viewer: &SessionViewer) -> Result<Vec<String>, AccountsError> {
+        main_profile(viewer)?;
+        let mut tx = self.inner.db.write().await?;
+        let due = sqlx::query!(
+            "UPDATE two_step SET recovery_codes_due = 0 WHERE account_id = ?1 AND recovery_codes_due = 1",
+            viewer.account
+        )
+        .execute(&mut *tx)
+        .await?;
+        if due.rows_affected() == 0 {
+            return Err(AccountsError::Conflict(Clash::RecoveryCodesNotDue));
+        }
+        let codes = self.store_recovery_codes(&mut tx, viewer.account).await?;
+        tx.commit().await?;
+        tracing::info!(account = %viewer.account, "recovery codes due were made");
         Ok(codes)
     }
 
@@ -930,17 +1047,17 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         password: &str,
-        code: Option<&str>,
+        given: Option<Given<'_>>,
         device: &Device,
     ) -> Result<(), AccountsError> {
         main_profile(viewer)?;
-        if !self.has_second_step(viewer.account).await? {
+        if !self.two_step_on(viewer.account).await? {
             return Err(AccountsError::Conflict(Clash::TwoStepOff));
         }
         if self.sign_in_setting_required().await? {
             return Err(AccountsError::Conflict(Clash::TwoStepRequired));
         }
-        self.prove(viewer.account, password, code, device).await?;
+        self.prove(viewer.account, password, given, device).await?;
         let mut tx = self.inner.db.write().await?;
         turn_off(&mut tx, viewer.account).await?;
         self.forget_waiting(viewer.account);
@@ -952,8 +1069,14 @@ impl Accounts {
 
     /// Turns another account's two-step off, for someone who has lost both
     /// their app and their recovery codes: by whoever can set its
-    /// password. It signs the account out everywhere.
-    pub async fn turn_off_two_step_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
+    /// password. It signs the account out everywhere, and removes its
+    /// passkeys too where `remove_passkeys` says so.
+    pub async fn turn_off_two_step_for(
+        &self,
+        viewer: &SessionViewer,
+        id: Uuid,
+        remove_passkeys: bool,
+    ) -> Result<(), AccountsError> {
         let account = self.account_row(id).await?;
         self.manage(viewer, &account).await?;
         if id == viewer.account {
@@ -963,18 +1086,21 @@ impl Accounts {
         if !turn_off(&mut tx, id).await? {
             return Err(AccountsError::Conflict(Clash::TwoStepOff));
         }
+        if remove_passkeys {
+            sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
+        }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         self.two_step().setups().remove(&id);
-        tracing::info!(account = %id, by = %viewer.account, "an administrator turned an account's two-step sign-in off");
+        tracing::info!(account = %id, by = %viewer.account, remove_passkeys, "an administrator turned an account's two-step sign-in off");
         Ok(())
     }
 
     /// Replaces `account`'s recovery codes with ten new ones, returned to
     /// show once.
-    async fn store_recovery_codes(&self, tx: &mut Tx, account: Uuid) -> Result<Vec<String>, AccountsError> {
+    pub(crate) async fn store_recovery_codes(&self, tx: &mut Tx, account: Uuid) -> Result<Vec<String>, AccountsError> {
         let codes: Vec<String> = (0..RECOVERY_CODES).map(|_| new_recovery_code(self.random())).collect();
         sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
         for code in &codes {
@@ -1025,7 +1151,7 @@ impl Accounts {
             r#"SELECT a.id AS "id!: Uuid", p.name FROM accounts a
                JOIN profiles p ON p.account_id = a.id AND p.main = 1
                WHERE a.password_hash IS NOT NULL
-                 AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
+                 AND NOT EXISTS (SELECT 1 FROM accounts_with_second_step s WHERE s.account_id = a.id)
                ORDER BY p.name COLLATE NOCASE, a.id"#
         )
         .fetch_all(self.inner.db.read())
@@ -1038,6 +1164,9 @@ impl Accounts {
             with_second_step: row.with_password - i64::try_from(without.len()).unwrap_or(i64::MAX),
             without_second_step: without.into_iter().map(|r| Named { id: r.id, name: r.name }).collect(),
             password_only: self.password_only().await?,
+            passkeys: self.passkeys_place().await?,
+            passkeys_made_at: self.passkeys_made_at().await?,
+            recovery_codes: None,
         })
     }
 
@@ -1057,16 +1186,19 @@ impl Accounts {
     /// Changes how people sign in. Requiring two-step is for an
     /// administrator who has a second step: every account with a password
     /// and none is signed out everywhere, and sets it up at its next
-    /// sign-in. Password sign-in is the owner's, and goes off only while
-    /// the provider is on and no account but the owner's signs in only
-    /// with a password.
+    /// sign-in; one with passkeys that work has its two-step turned on with
+    /// them, and its recovery codes are made at its next sign-in (at once,
+    /// for the administrator). Password sign-in is the owner's, and goes
+    /// off only while the provider is on and no account but the owner's
+    /// signs in only with a password. Where passkeys belong is the
+    /// owner's too.
     pub async fn change_sign_in_settings(
         &self,
         viewer: &SessionViewer,
         change: SignInSettingsChange,
     ) -> Result<SignInSettings, AccountsError> {
         self.administration(viewer).await?;
-        if change.password_sign_in.is_some() {
+        if change.password_sign_in.is_some() || change.passkeys_address.is_some() {
             self.owner_only(viewer).await?;
         }
         if change.two_step_required == Some(true) && !self.has_second_step(viewer.account).await? {
@@ -1083,12 +1215,37 @@ impl Accounts {
         }
         let mut tx = self.inner.db.write().await?;
         let mut signed_out = 0;
+        let mut own_codes = None;
+        if let Some(address) = &change.passkeys_address {
+            self.move_passkeys(&mut tx, address).await?;
+        }
         if let Some(required) = change.two_step_required {
             let was = two_step_required(&mut *tx).await?;
             sqlx::query!("UPDATE sign_in_settings SET two_step_required = ?1 WHERE id = 1", required)
                 .execute(&mut *tx)
                 .await?;
             if required && !was {
+                // Passkeys meet it: two-step turns on with them.
+                let now = self.now();
+                sqlx::query!(
+                    "INSERT INTO two_step (account_id, created, recovery_codes_due)
+                     SELECT a.id, ?1, 1 FROM accounts a
+                     WHERE a.password_hash IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
+                       AND EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)",
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
+                let due = sqlx::query!(
+                    "UPDATE two_step SET recovery_codes_due = 0 WHERE account_id = ?1 AND recovery_codes_due = 1",
+                    viewer.account
+                )
+                .execute(&mut *tx)
+                .await?;
+                if due.rows_affected() > 0 {
+                    own_codes = Some(self.store_recovery_codes(&mut tx, viewer.account).await?);
+                }
                 let accounts = sqlx::query_scalar!(r#"SELECT account_id AS "id!: Uuid" FROM two_step_setup_needed"#)
                     .fetch_all(&mut *tx)
                     .await?;
@@ -1124,7 +1281,12 @@ impl Accounts {
         if let Some(on) = change.password_sign_in {
             tracing::info!(by = %viewer.account, on, "password sign-in was turned {}", if on { "on" } else { "off" });
         }
-        self.read_sign_in_settings().await
+        if change.passkeys_address.is_some() {
+            tracing::info!(by = %viewer.account, "where passkeys belong was changed");
+        }
+        let mut settings = self.read_sign_in_settings().await?;
+        settings.recovery_codes = own_codes;
+        Ok(settings)
     }
 }
 
@@ -1153,14 +1315,14 @@ pub(crate) async fn password_sign_in_holds(tx: &mut Tx) -> Result<(), AccountsEr
 }
 
 /// Whether two-step sign-in is required of everyone.
-async fn two_step_required<'e>(db: impl sqlx::SqliteExecutor<'e>) -> Result<bool, AccountsError> {
+pub(crate) async fn two_step_required<'e>(db: impl sqlx::SqliteExecutor<'e>) -> Result<bool, AccountsError> {
     Ok(sqlx::query_scalar!(r#"SELECT two_step_required AS "required!: bool" FROM sign_in_settings WHERE id = 1"#)
         .fetch_one(db)
         .await?)
 }
 
 /// Turns `account`'s two-step off in `tx`: whether it was on.
-async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, AccountsError> {
+pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, AccountsError> {
     let removed = sqlx::query!("DELETE FROM two_step WHERE account_id = ?1", account).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(removed.rows_affected() > 0)
@@ -1168,12 +1330,12 @@ async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, AccountsError> {
 
 /// The password given, or why it's needed: one left out isn't checked,
 /// so it counts as no wrong one.
-fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
+pub(crate) fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
     password.ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
 }
 
 /// The account's own sign-in pages are its main profile's.
-fn main_profile(viewer: &SessionViewer) -> Result<(), AccountsError> {
+pub(crate) fn main_profile(viewer: &SessionViewer) -> Result<(), AccountsError> {
     if viewer.main { Ok(()) } else { Err(AccountsError::Forbidden(Forbid::MainProfileOnly)) }
 }
 

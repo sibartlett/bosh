@@ -5,6 +5,7 @@
 //! two-step, and the server's sign-in settings.
 
 use accounts::AccountsError;
+use accounts::passkeys::Given;
 use accounts::two_step::{
     Asked, CodeRefused, SecondStepDue, SignInSettings, SignInSettingsChange, Ticket, TwoStepView,
 };
@@ -61,6 +62,20 @@ pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::C
     })
 }
 
+/// The second step given: a passkey (answering the challenge given to
+/// `session`) where there's one, or else a code.
+pub(crate) fn given<'a>(
+    code: Option<&'a str>,
+    passkey: Option<&'a serde_json::Value>,
+    session: Uuid,
+) -> Option<Given<'a>> {
+    match (passkey, code) {
+        (Some(credential), _) => Some(Given::Passkey { session, credential }),
+        (None, Some(code)) => Some(Given::Code(code)),
+        (None, None) => None,
+    }
+}
+
 /// Whether the server has an away address (remote.md#being-on-the-internet),
 /// which asks administrators without two-step sign-in to turn it on. None
 /// can be set yet (SEC5).
@@ -71,8 +86,9 @@ pub(crate) fn away_address_set(_: &AppState) -> bool {
 /// What can follow the password.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct AskedView {
-    /// `totp` (a code from the authenticator app), `recovery` (one of the
-    /// recovery codes); `passkey` once passkeys come. More may come.
+    /// `totp` (a code from the authenticator app), `passkey` (one of the
+    /// account's passkeys, `POST /auth/two-step/passkey` for its
+    /// challenge), `recovery` (one of the recovery codes). More may come.
     ways: Vec<String>,
     /// The app's codes stopped after 100 wrong in a row: someone may know
     /// the password. A recovery code signs in.
@@ -150,6 +166,35 @@ pub(crate) struct SignInOptionsView {
     owner_password: bool,
     /// This request is from the home network.
     home: bool,
+    /// Where passkeys work; left out until the owner chooses
+    /// (`PATCH /sign-in/settings`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    passkeys: Option<PasskeysHere>,
+}
+
+/// Where passkeys work, for the sign-in page.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PasskeysHere {
+    /// The address they're made and used at: `https://bosh.example.com`.
+    address: String,
+    /// Its name, which they belong to: `bosh.example.com`.
+    name: String,
+    /// This page is open at that address, so passkeys can work here (the
+    /// page checks its own origin too: this goes by the request's
+    /// `Origin`, or its `Host`).
+    here: bool,
+}
+
+/// Whether the page that sent `headers` is at `address`: by its `Origin`
+/// where it says, or else by the host and port it asked for.
+fn at_address(headers: &HeaderMap, address: &str) -> bool {
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        return origin.eq_ignore_ascii_case(address);
+    }
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else { return false };
+    let wanted = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let default_port = if address.starts_with("https://") { ":443" } else { ":80" };
+    host.eq_ignore_ascii_case(wanted) || host.strip_suffix(default_port).is_some_and(|h| h.eq_ignore_ascii_case(wanted))
 }
 
 /// How this server signs people in: whether passwords do, and whether this
@@ -168,8 +213,18 @@ pub(crate) async fn sign_in_options(
     headers: HeaderMap,
 ) -> Response {
     let home = at_home(&state, &headers, &client);
-    match state.accounts.password_sign_in().await {
-        Ok(password) => Json(SignInOptionsView { password, owner_password: !password && home, home }).into_response(),
+    let read = async {
+        Ok::<_, AccountsError>((state.accounts.password_sign_in().await?, state.accounts.passkeys_place().await?))
+    };
+    match read.await {
+        Ok((password, place)) => {
+            let passkeys = place.map(|p| PasskeysHere {
+                here: at_address(&headers, &p.address),
+                address: p.address,
+                name: p.name,
+            });
+            Json(SignInOptionsView { password, owner_password: !password && home, home, passkeys }).into_response()
+        }
         Err(err) => error(err),
     }
 }
@@ -202,7 +257,13 @@ pub(crate) async fn asked(State(state): State<AppState>, headers: HeaderMap) -> 
 #[serde(deny_unknown_fields)]
 pub(crate) struct SecondStepRequest {
     /// A code from the authenticator app, or a recovery code.
-    code: String,
+    #[serde(default)]
+    code: Option<String>,
+    /// Or one of the account's passkeys, answering the challenge of
+    /// `POST /auth/two-step/passkey`.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
 }
 
 /// Signed in with the second step.
@@ -225,8 +286,9 @@ pub(crate) struct SecondStepView {
 }
 
 /// Takes the second step of the sign-in waiting in this browser: a code
-/// from the authenticator app or a recovery code. 5 wrong codes in 15
-/// minutes lock the account's codes for a while.
+/// from the authenticator app or a recovery code, or one of the account's
+/// passkeys. 5 wrong codes in 15 minutes lock the account's codes for a
+/// while.
 #[utoipa::path(
     post,
     path = "/auth/two-step",
@@ -236,7 +298,7 @@ pub(crate) struct SecondStepView {
     responses(
         (status = 200, description = "Signed in; the session cookie is set", body = SecondStepView),
         (status = 401, description = "No sign-in waits here (`two_step_expired`): sign in again", body = ApiError),
-        (status = 422, description = "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`", body = ApiError),
+        (status = 422, description = "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`; or `passkey_refused`", body = ApiError),
         (status = 429, description = "`two_step_locked`: too many wrong codes; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
@@ -248,7 +310,11 @@ pub(crate) async fn take(
     Json(request): Json<SecondStepRequest>,
 ) -> Response {
     let Some(ticket) = ticket(&headers) else { return error(AccountsError::SecondStepGone) };
-    match state.accounts.second_step(ticket, &request.code).await {
+    let taken = match (&request.passkey, &request.code) {
+        (Some(credential), _) => state.accounts.second_step_passkey(ticket, credential).await,
+        (None, code) => state.accounts.second_step(ticket, code.as_deref().unwrap_or_default()).await,
+    };
+    match taken {
         Ok(taken) => {
             let token = taken.signed_in.token;
             let me = crate::auth::me_info(&state, taken.signed_in.me, address.0).await;
@@ -268,6 +334,29 @@ pub(crate) async fn take(
     }
 }
 
+/// A challenge for the sign-in waiting in this browser, for its second
+/// step with one of its account's passkeys: the options for
+/// `navigator.credentials.get`, its answer sent to `POST /auth/two-step`.
+#[utoipa::path(
+    post,
+    path = "/auth/two-step/passkey",
+    operation_id = "second_step_passkey",
+    tag = "auth",
+    responses(
+        (status = 200, description = "The options for the browser", body = Object),
+        (status = 401, description = "No sign-in waits here (`two_step_expired`): sign in again", body = ApiError),
+        (status = 409, description = "`no_passkeys`, or `passkeys_not_set_up`", body = ApiError),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn passkey_challenge(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(ticket) = ticket(&headers) else { return error(AccountsError::SecondStepGone) };
+    match state.accounts.begin_second_step_passkey(ticket).await {
+        Ok(options) => Json(options).into_response(),
+        Err(err) => error(err),
+    }
+}
+
 // The account's own --------------------------------------------------------------
 
 /// The account's two-step sign-in, as Account → Sign-in shows it.
@@ -283,6 +372,10 @@ pub(crate) struct TwoStepInfo {
     /// The app's codes stopped after 100 wrong in a row: set it up again.
     stopped: bool,
     recovery_codes_left: i64,
+    /// Requiring two-step turned it on with the account's passkeys: its
+    /// recovery codes wait to be made
+    /// (`POST /account/two-step/recovery-codes/due`).
+    recovery_codes_due: bool,
 }
 
 impl From<TwoStepView> for TwoStepInfo {
@@ -293,6 +386,7 @@ impl From<TwoStepView> for TwoStepInfo {
             app_added: view.app_added.map(context::time::rfc3339),
             stopped: view.stopped,
             recovery_codes_left: view.recovery_codes_left,
+            recovery_codes_due: view.recovery_codes_due,
         }
     }
 }
@@ -328,6 +422,11 @@ pub(crate) struct ProveRequest {
     /// A code from the authenticator app, or a recovery code.
     #[serde(default)]
     code: Option<String>,
+    /// Or one of the account's passkeys, answering the challenge of
+    /// `POST /account/passkeys/challenge`.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
 }
 
 /// A secret for an authenticator app, waiting for its first code.
@@ -375,7 +474,8 @@ pub(crate) async fn begin_app(
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
-    let begun = state.accounts.begin_app(&viewer, request.password.as_deref(), request.code.as_deref(), &device).await;
+    let given = given(request.code.as_deref(), request.passkey.as_ref(), viewer.session);
+    let begun = state.accounts.begin_app(&viewer, request.password.as_deref(), given, &device).await;
     match begun {
         Ok(app) => Json(NewAppView {
             secret: app.secret,
@@ -453,7 +553,19 @@ pub(crate) struct ProveAllRequest {
     /// The account's password.
     password: String,
     /// A code from the authenticator app, or a recovery code.
-    code: String,
+    #[serde(default)]
+    code: Option<String>,
+    /// Or one of the account's passkeys, answering the challenge of
+    /// `POST /account/passkeys/challenge`.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    passkey: Option<serde_json::Value>,
+}
+
+impl ProveAllRequest {
+    fn given(&self, session: Uuid) -> Option<Given<'_>> {
+        given(self.code.as_deref(), self.passkey.as_ref(), session)
+    }
 }
 
 /// New recovery codes, with the password and a second step: the old ones
@@ -482,7 +594,31 @@ pub(crate) async fn new_recovery_codes(
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
-    match state.accounts.new_recovery_codes(&viewer, &request.password, Some(&request.code), &device).await {
+    match state.accounts.new_recovery_codes(&viewer, &request.password, request.given(viewer.session), &device).await {
+        Ok(recovery_codes) => Json(RecoveryCodesView { recovery_codes }).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// The recovery codes due to an account whose two-step Require turned on
+/// with its passkeys: made now and shown once. Asked by the web client as
+/// `recovery_codes_due` says, once.
+#[utoipa::path(
+    post,
+    path = "/account/two-step/recovery-codes/due",
+    operation_id = "due_recovery_codes",
+    tag = "household",
+    responses(
+        (status = 200, description = "Ten codes, shown once", body = RecoveryCodesView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Another profile than the main one", body = ApiError),
+        (status = 409, description = "`recovery_codes_not_due`", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn due_recovery_codes(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    match state.accounts.due_recovery_codes(&viewer).await {
         Ok(recovery_codes) => Json(RecoveryCodesView { recovery_codes }).into_response(),
         Err(err) => error(err),
     }
@@ -514,21 +650,32 @@ pub(crate) async fn turn_off_own(
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
-    match state.accounts.turn_off_two_step(&viewer, &request.password, Some(&request.code), &device).await {
+    match state.accounts.turn_off_two_step(&viewer, &request.password, request.given(viewer.session), &device).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }
 }
 
+/// What turning someone's two-step off does besides.
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TurnOffRequest {
+    /// Remove their passkeys too.
+    #[serde(default)]
+    remove_passkeys: bool,
+}
+
 /// Turns another account's two-step sign-in off, for someone who lost both
 /// their app and their recovery codes: whoever can set its password can.
-/// It signs the account out everywhere.
+/// It signs the account out everywhere, and removes its passkeys where
+/// asked.
 #[utoipa::path(
     post,
     path = "/accounts/{id}/two-step/off",
     operation_id = "turn_off_two_step",
     tag = "household",
     params(("id" = Uuid, Path, description = "The account")),
+    request_body(content = Option<TurnOffRequest>, description = "Optional: remove their passkeys too"),
     responses(
         (status = 204, description = "Off; the account is signed out everywhere"),
         (status = 401, description = "Not signed in", body = ApiError),
@@ -538,9 +685,16 @@ pub(crate) async fn turn_off_own(
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
-pub(crate) async fn turn_off(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+pub(crate) async fn turn_off(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: axum::body::Bytes,
+) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    match state.accounts.turn_off_two_step_for(&viewer, id).await {
+    // A body that isn't one removes nothing more.
+    let request: TurnOffRequest = serde_json::from_slice(&body).unwrap_or_default();
+    match state.accounts.turn_off_two_step_for(&viewer, id, request.remove_passkeys).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
     }
@@ -577,6 +731,33 @@ pub(crate) struct SignInSettingsView {
     /// Accounts, other than the owner's, that sign in only with a
     /// password: password sign-in can't be turned off while there are any.
     password_only: Vec<NamedAccount>,
+    /// Where passkeys belong; left out until the owner chooses. The away
+    /// address becomes the default once there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    passkeys: Option<PasskeysPlaceView>,
+    /// How many passkeys were made at each name, most first: those at
+    /// another name than where they belong work nowhere.
+    passkeys_made_at: Vec<PasskeysMadeAt>,
+    /// Requiring two-step just now turned this administrator's on with
+    /// their passkeys: their ten recovery codes, shown once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_codes: Option<Vec<String>>,
+}
+
+/// Where passkeys belong.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PasskeysPlaceView {
+    /// `https://bosh.example.com`.
+    address: String,
+    /// `bosh.example.com`.
+    name: String,
+}
+
+/// Passkeys made at a name.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PasskeysMadeAt {
+    name: String,
+    count: i64,
 }
 
 fn named(accounts: Vec<accounts::two_step::Named>) -> Vec<NamedAccount> {
@@ -593,6 +774,13 @@ impl From<SignInSettings> for SignInSettingsView {
             with_second_step: settings.with_second_step,
             without_second_step: named(settings.without_second_step),
             password_only: named(settings.password_only),
+            passkeys: settings.passkeys.map(|p| PasskeysPlaceView { address: p.address, name: p.name }),
+            passkeys_made_at: settings
+                .passkeys_made_at
+                .into_iter()
+                .map(|(name, count)| PasskeysMadeAt { name, count })
+                .collect(),
+            recovery_codes: settings.recovery_codes,
         }
     }
 }
@@ -630,6 +818,11 @@ pub(crate) struct SignInSettingsPatch {
     /// on and every other account has another way in.
     #[serde(default)]
     password_sign_in: Option<bool>,
+    /// Where passkeys belong: the owner's to choose. An HTTPS address at a
+    /// domain name (or `http://localhost`), with no path; passkeys made at
+    /// another name stop working.
+    #[serde(default)]
+    passkeys_address: Option<String>,
 }
 
 /// Changes how people sign in.
@@ -642,8 +835,9 @@ pub(crate) struct SignInSettingsPatch {
     responses(
         (status = 200, description = "Changed", body = SignInSettingsView),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in, or `no_second_step`", body = ApiError),
+        (status = 403, description = "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in or passkeys' address, or `no_second_step`", body = ApiError),
         (status = 409, description = "`sso_off`: password sign-in goes off only while the provider is on; `password_only` (with `accounts`): these sign in only with a password", body = ApiError),
+        (status = 422, description = "`passkeys_address` isn't one passkeys can work at", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -653,8 +847,11 @@ pub(crate) async fn change_settings(
     Json(patch): Json<SignInSettingsPatch>,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    let change =
-        SignInSettingsChange { two_step_required: patch.two_step_required, password_sign_in: patch.password_sign_in };
+    let change = SignInSettingsChange {
+        two_step_required: patch.two_step_required,
+        password_sign_in: patch.password_sign_in,
+        passkeys_address: patch.passkeys_address,
+    };
     match state.accounts.change_sign_in_settings(&viewer, change).await {
         Ok(settings) => Json(SignInSettingsView::from(settings)).into_response(),
         Err(err) => error(err),

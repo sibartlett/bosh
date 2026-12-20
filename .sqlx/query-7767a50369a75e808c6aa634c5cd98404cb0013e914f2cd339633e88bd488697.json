@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rp_id, COUNT(*) AS \"count!: i64\" FROM passkeys GROUP BY rp_id ORDER BY 2 DESC, rp_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "rp_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "passkeys",
+            "name": "rp_id"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7767a50369a75e808c6aa634c5cd98404cb0013e914f2cd339633e88bd488697"
+}

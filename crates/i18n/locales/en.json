@@ -1032,6 +1032,18 @@
     "yoursFirst": "Turn on two-step sign-in for your own account before requiring it of everyone.",
     "passwordSignInOff": "Password sign-in is off. Sign in through your provider.",
     "passwordNeeded": "Enter your password.",
-    "setupNeeded": "Set up two-step sign-in before anything else: this server requires it."
+    "setupNeeded": "Set up two-step sign-in before anything else: this server requires it.",
+    "codesNotDue": "There are no recovery codes waiting to be shown."
+  },
+  "passkeys": {
+    "notSetUp": "Passkeys aren't set up on this server yet. The owner chooses the address they belong to, in Settings.",
+    "none": "This account has no passkeys.",
+    "tooMany": "An account can have at most {{most}} passkeys. Remove one first.",
+    "added": "That passkey is added already.",
+    "lastSecondStep": "Two-step sign-in is required on this server, so the last passkey can't be removed. Set up an authenticator app first.",
+    "gone": "That took too long, or was finished already. Try again.",
+    "unknown": "This server doesn't know that passkey.",
+    "failed": "That passkey couldn't be checked.",
+    "address": "Passkeys need an HTTPS address with a domain name, or localhost."
   }
 }

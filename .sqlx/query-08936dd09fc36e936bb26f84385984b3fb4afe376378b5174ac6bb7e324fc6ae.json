@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM working_passkeys w WHERE w.id = k.id) AS \"works!: bool\",\n                      (SELECT COUNT(*) FROM working_passkeys w WHERE w.account_id = k.account_id) AS \"working!: i64\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = k.account_id AND t.app_sealed IS NULL)\n                          AS \"passkeys_only!: bool\"\n               FROM passkeys k WHERE k.id = ?1 AND k.account_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "works!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "working!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "passkeys_only!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "08936dd09fc36e936bb26f84385984b3fb4afe376378b5174ac6bb7e324fc6ae"
+}

@@ -111,7 +111,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   ([Configuration](#configuration)); the docs
   give Caddy, nginx, Traefik and Tailscale Serve setups, with the paths
   the relay and the event stream need (`/relay`, long-lived connections,
-  no buffering). Passkeys, if taken on, need HTTPS one
+  no buffering). Passkeys need HTTPS at a domain name one
   way or another ([accounts.md](accounts.md#passkeys)). Getting certificates itself
   (ACME) comes after version 1: for an away relay's address with the
   relay ([remote.md](remote.md#the-away-relay)), and for other addresses.

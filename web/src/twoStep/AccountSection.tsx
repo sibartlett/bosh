@@ -4,7 +4,9 @@
 // another app…, New recovery codes… and Turn off… (not while the server
 // requires it). The app stopped after 100 wrong codes says someone may know
 // the password, and Set up your app again… leads. Each change but turning
-// it on asks for the password and the second step first.
+// it on asks for the password and the second step first. With passkeys, it
+// turns on with them or an app, and with passkeys only, Add an
+// authenticator app… takes Move's place.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -14,8 +16,22 @@ import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
 import { meQuery } from "../signin/session";
-import { Badge, Button, cx, Dialog, DialogCancel, Field, Notice, Problem, Skeleton, asError } from "../ui";
-import { CodeField } from "./CodeField";
+import {
+  Badge,
+  Button,
+  Choice,
+  cx,
+  Dialog,
+  DialogCancel,
+  Field,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  asError,
+} from "../ui";
+import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
+import { canceled } from "../passkeys/webauthn";
 import {
   codeProblem,
   useLockedFor,
@@ -26,11 +42,16 @@ import {
   type NewApp,
   type TwoStep,
 } from "./data";
+import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "./ProveStep";
 import { RecoveryCodes } from "./RecoveryCodes";
 import { AppForm, useNewApp } from "./SetUp";
 
-/** What's being changed: turning it on, moving to another app, new recovery codes, or turning it off. */
-type Doing = "on" | "move" | "codes" | "off";
+/**
+ * What's being changed: choosing how to turn it on, turning it on with an
+ * app or with passkeys, moving to another app (or adding one beside
+ * passkeys), new recovery codes, or turning it off.
+ */
+type Doing = "choose" | "on" | "passkeys" | "move" | "add" | "codes" | "off";
 
 /** Fewer than this many recovery codes left, and new ones are asked for. */
 const LOW = 3;
@@ -38,6 +59,8 @@ const LOW = 3;
 export function TwoStepSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
   const { t } = useTranslation("account");
   const own = useQuery(ownTwoStepQuery);
+  const keys = useQuery(ownPasskeysQuery);
+  const passkeys = working(keys.data);
   const [doing, setDoing] = useState<Doing | null>(null);
   const done = (said?: string) => {
     setDoing(null);
@@ -62,11 +85,18 @@ export function TwoStepSection({ me, onDone }: { me: Me; onDone: (said: string) 
       ) : !s ? (
         <Skeleton className="h-32 w-full" />
       ) : s.on ? (
-        <On info={s} onDo={setDoing} />
+        <On info={s} passkeys={passkeys.length} onDo={setDoing} />
       ) : (
-        <Off offer={isAdmin(me) && me.account.two_step_offer} onDo={setDoing} />
+        <Off
+          offer={isAdmin(me) && me.account.two_step_offer}
+          onDo={(what) => setDoing(what === "on" && passkeys.length ? "choose" : what)}
+        />
       )}
-      {doing && s && <Change doing={doing} info={s} onDone={done} />}
+      {doing === "choose" && <ChooseWay passkeys={passkeys} onChosen={setDoing} onClose={() => setDoing(null)} />}
+      {doing === "passkeys" && <OnWithPasskeys onDone={done} />}
+      {doing && doing !== "choose" && doing !== "passkeys" && s && (
+        <Change doing={doing} info={s} passkeys={me.account.passkeys} onDone={done} />
+      )}
     </Section>
   );
 }
@@ -88,7 +118,7 @@ function Off({ offer, onDo }: { offer: boolean; onDo: (doing: Doing) => void }) 
   );
 }
 
-function On({ info, onDo }: { info: TwoStep; onDo: (doing: Doing) => void }) {
+function On({ info, passkeys, onDo }: { info: TwoStep; passkeys: number; onDo: (doing: Doing) => void }) {
   const { t } = useTranslation("account");
   const left = info.recovery_codes_left;
   const low = !info.stopped && left < LOW;
@@ -109,13 +139,25 @@ function On({ info, onDo }: { info: TwoStep; onDo: (doing: Doing) => void }) {
               ? t("twoStep.appAdded", { when: when(info.app_added) })
               : t("twoStep.appNone")}
         </dd>
+        {passkeys > 0 && (
+          <>
+            <dt className="text-ink-soft">{t("passkeys.title")}</dt>
+            <dd>{t("twoStep.passkeysWork", { count: passkeys })}</dd>
+          </>
+        )}
         <dt className="text-ink-soft">{t("twoStep.codes")}</dt>
         <dd>{t("twoStep.codesLeft", { count: left })}</dd>
       </dl>
       <div className="flex flex-wrap gap-3">
-        <Button kind={info.stopped ? "primary" : "secondary"} onClick={() => onDo("move")}>
-          {info.stopped ? t("twoStep.setUpAgain") : t("twoStep.move")}
-        </Button>
+        {info.stopped || info.app_added ? (
+          <Button kind={info.stopped ? "primary" : "secondary"} onClick={() => onDo("move")}>
+            {info.stopped ? t("twoStep.setUpAgain") : t("twoStep.move")}
+          </Button>
+        ) : (
+          <Button kind="secondary" onClick={() => onDo("add")}>
+            {t("twoStep.addApp")}
+          </Button>
+        )}
         <Button kind={low ? "primary" : "secondary"} onClick={() => onDo("codes")}>
           {t("twoStep.newCodes")}
         </Button>
@@ -145,7 +187,7 @@ function On({ info, onDo }: { info: TwoStep; onDo: (doing: Doing) => void }) {
  * password and the second step), the new app's key and first code, then
  * recovery codes where there are new ones.
  */
-function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) => void }) {
+function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone: (said?: string) => void }) {
   const { t } = useTranslation(["account", "signin"]);
   const client = useQueryClient();
   const { doing, info } = props;
@@ -168,9 +210,11 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
         ? info.stopped
           ? t("twoStep.setUpAgainTitle")
           : t("twoStep.moveTitle")
-        : doing === "codes"
-          ? t("twoStep.newCodesTitle")
-          : t("twoStep.turnOffTitle");
+        : doing === "add"
+          ? t("twoStep.addAppTitle")
+          : doing === "codes"
+            ? t("twoStep.newCodesTitle")
+            : t("twoStep.turnOffTitle");
   const cancel = <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>;
   const appStage = (shown: NewApp) => (
     <>
@@ -178,12 +222,19 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
       <AppForm
         app={shown}
         submit={t("twoStep.check")}
-        codeHint={doing === "move" ? t("twoStep.oldStops") : undefined}
+        codeHint={doing === "move" && !info.stopped ? t("twoStep.oldStops") : undefined}
         cancel={cancel}
         onSet={(answer) => {
           changed();
           if (answer.recovery_codes) setCodes(answer.recovery_codes);
-          else props.onDone(info.stopped ? t("twoStep.setUpAgainDone") : t("twoStep.moved"));
+          else
+            props.onDone(
+              doing === "add"
+                ? t("twoStep.appAddedNow")
+                : info.stopped
+                  ? t("twoStep.setUpAgainDone")
+                  : t("twoStep.moved"),
+            );
         }}
         onStartAgain={() => {
           if (doing === "on") fresh.again();
@@ -212,10 +263,11 @@ function Change(props: { doing: Doing; info: TwoStep; onDone: (said?: string) =>
       ) : proving ? (
         <Prove
           doing={doing}
-          stopped={info.stopped}
+          appWorks={!info.stopped && info.app_added != null}
+          passkeys={props.passkeys}
           cancel={cancel}
           onProved={(answer) => {
-            if (doing === "move") setApp(answer as NewApp);
+            if (doing === "move" || doing === "add") setApp(answer as NewApp);
             else if (doing === "codes") {
               changed();
               setCodes((answer as { recovery_codes: string[] }).recovery_codes);
@@ -267,16 +319,26 @@ function StepsLine({ at }: { at: number }) {
  * The password and the second step, before a change: the app's code (a
  * recovery code works too), or, with the app stopped, a recovery code.
  */
-function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onProved: (answer: unknown) => void }) {
+function Prove(props: {
+  doing: Doing;
+  /** The app's code asked; else (passkeys only, or the app stopped) a recovery code. */
+  appWorks: boolean;
+  /** The account has passkeys that work, to use in place of a code. */
+  passkeys: boolean;
+  cancel: ReactNode;
+  onProved: (answer: unknown) => void;
+}) {
   const { t } = useTranslation(["account", "signin"]);
   const form = useRef<HTMLFormElement>(null);
+  const step = usePasskeyStep(props.passkeys);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const prove = useMutation({
-    mutationFn: (body: { password: string; code: string }) => {
+    mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) => {
       switch (props.doing) {
         case "move":
+        case "add":
           return call(api.POST("/api/v1/account/two-step/app", { body }));
         case "codes":
           return call(api.POST("/api/v1/account/two-step/recovery-codes", { body }));
@@ -288,7 +350,7 @@ function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onPro
     onError: (error) => {
       if (wrongPassword(error)) setProblems({ password: (error as Failure).message });
       else {
-        const wrong = codeProblem(error, props.stopped);
+        const wrong = codeProblem(error, !props.appWorks) ?? passkeyProblem(error);
         if (!wrong) return;
         setCode("");
         setProblems({ code: wrong });
@@ -298,28 +360,43 @@ function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onPro
   });
   const wait = useLockedFor(prove.error, prove.reset);
   const other = prove.error && wait === null && !problems.password && !problems.code ? prove.error : null;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (prove.isPending) return;
+  const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
-      code: sendable(code) ? undefined : props.stopped ? t("twoStep.enterRecovery") : t("signin:twoStep.sixDigits"),
+      code:
+        !withCode || sendable(code)
+          ? undefined
+          : props.appWorks
+            ? t("signin:twoStep.sixDigits")
+            : t("twoStep.enterRecovery"),
     };
     setProblems(now);
-    if (now.password || now.code) {
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
+    if (!now.password && !now.code) return false;
+    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    return true;
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (prove.isPending || step.busy || missing(true)) return;
     prove.mutate({ password, code: sendable(code) });
+  };
+  const usePasskey = async () => {
+    if (prove.isPending || step.busy || missing(false)) return;
+    const passkey = await step.ask();
+    if (passkey) prove.mutate({ password, passkey });
   };
   const line =
     props.doing === "move"
-      ? props.stopped
-        ? t("twoStep.proveStopped")
-        : t("twoStep.proveMove")
-      : props.doing === "codes"
-        ? t("twoStep.proveCodes")
-        : t("twoStep.proveOff");
+      ? props.appWorks
+        ? t("twoStep.proveMove")
+        : t("twoStep.proveStopped")
+      : props.doing === "add"
+        ? t("twoStep.proveAdd")
+        : props.doing === "codes"
+          ? t("twoStep.proveCodes")
+          : props.passkeys
+            ? t("twoStep.proveOffPasskeys")
+            : t("twoStep.proveOff");
   const action =
     props.doing === "off"
       ? t("twoStep.turnItOff")
@@ -342,9 +419,9 @@ function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onPro
           setProblems((was) => ({ ...was, password: undefined }));
         }}
       />
-      <CodeField
-        label={props.stopped ? t("signin:twoStep.recoveryLabel") : t("signin:twoStep.appLabel")}
-        hint={props.stopped ? undefined : t("twoStep.recoveryWorks")}
+      <SecondStepPart
+        appWorks={props.appWorks}
+        passkey={{ ...step, onUse: () => void usePasskey() }}
         value={code}
         error={problems.code}
         locked={wait !== null}
@@ -370,5 +447,158 @@ function Prove(props: { doing: Doing; stopped: boolean; cancel: ReactNode; onPro
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Turning it on with passkeys already: an authenticator app, or the
+ * passkeys (naming them; not where passkeys don't work, saying where they do).
+ */
+function ChooseWay(props: { passkeys: Passkey[]; onChosen: (doing: Doing) => void; onClose: () => void }) {
+  const { t } = useTranslation("account");
+  const where = usePasskeysWhere();
+  const [way, setWay] = useState("app");
+  const names = props.passkeys.map((p) => p.name);
+  return (
+    <Dialog open onClose={props.onClose} title={t("twoStep.turnOnTitle")}>
+      <form
+        noValidate
+        className="flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onChosen(way === "app" ? "on" : "passkeys");
+        }}
+      >
+        <Choice
+          legend={t("twoStep.chooseLegend")}
+          value={way}
+          onChange={setWay}
+          autoFocus
+          options={[
+            { value: "app", label: t("twoStep.chooseApp"), line: t("twoStep.chooseAppLine") },
+            {
+              value: "passkeys",
+              label: t("twoStep.choosePasskeys"),
+              line: where?.usable ? t("twoStep.choosePasskeysLine", { names: orList(names) }) : where?.why,
+              disabled: !where?.usable,
+            },
+          ]}
+        />
+        <div className="flex flex-wrap justify-end gap-3">
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          <Button type="submit" kind="primary">
+            {t("twoStep.continue")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** "MacBook or iPhone", as the language joins them. */
+function orList(names: string[]): string {
+  return new Intl.ListFormat(undefined, { type: "disjunction" }).format(names);
+}
+
+/**
+ * Turning it on with passkeys alone: the password, then one of them, to
+ * check it works; then the recovery codes.
+ */
+function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
+  const { t } = useTranslation(["account", "signin"]);
+  const client = useQueryClient();
+  const [password, setPassword] = useState("");
+  const [problem, setProblem] = useState<string | undefined>();
+  const [waiting, setWaiting] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const turnOn = useMutation({
+    mutationFn: (body: { password: string; passkey: PasskeyAnswer }) =>
+      call(api.POST("/api/v1/account/two-step/passkeys", { body })),
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
+      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      setCodes(answer.recovery_codes);
+    },
+    onError: (error) => {
+      if (wrongPassword(error)) setProblem((error as Failure).message);
+      else setSaid(passkeyProblem(error) ?? null);
+    },
+  });
+  const held = useHeldOpen(waiting || turnOn.isPending, () => onDone(codes ? t("twoStep.onNow") : undefined));
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (waiting || turnOn.isPending) return;
+    if (!password) return setProblem(t("twoStep.enterPassword"));
+    setSaid(null);
+    setWaiting(true);
+    try {
+      const passkey = await provePasskey();
+      turnOn.mutate({ password, passkey });
+    } catch (error) {
+      setSaid(
+        canceled(error) ? t("signin:passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setWaiting(false);
+    }
+  };
+  const other = turnOn.error && !problem && !said ? turnOn.error : null;
+  return (
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={codes ? t("twoStep.onTitle") : t("twoStep.usePasskeysTitle")}
+    >
+      {codes ? (
+        <>
+          <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
+          <RecoveryCodes
+            codes={codes}
+            done={
+              <Button kind="primary" onClick={held.onClose}>
+                {t("signin:twoStep.codes.kept")}
+              </Button>
+            }
+          />
+        </>
+      ) : (
+        <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+          <p className="text-base text-ink-soft">{t("twoStep.usePasskeysLine")}</p>
+          <Field
+            label={t("twoStep.yourPassword")}
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            autoFocus
+            value={password}
+            error={problem}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setProblem(undefined);
+            }}
+          />
+          {waiting && (
+            <p role="status" className="flex items-center gap-2.5 text-base text-ink-soft">
+              <Spinner />
+              {t("signin:passkeys.waiting")}
+            </p>
+          )}
+          {said && (
+            <p role="alert" className="text-sm font-medium text-danger">
+              {said}
+            </p>
+          )}
+          {other && <Problem error={asError(other)} />}
+          <div className="flex flex-wrap justify-end gap-3">
+            <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+            <Button type="submit" kind="primary" busy={(waiting || turnOn.isPending) && t("twoStep.checking")}>
+              {t("twoStep.continue")}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 }

@@ -54,8 +54,8 @@ function Arrived({ code }: { code: string }) {
   // Back to the invitation as it was: the same address, so it's this page's to show.
   const back = () => setAnswer(null);
   // With password sign-in off, the provider's way in stays on sign-in's card: known before either is drawn.
-  const { known, passwordOff } = useJoining();
-  if ((answer === "join" || answer === "taken") && !known) return <Loading />;
+  const { known, failed, passwordOff } = useJoining();
+  if ((answer === "join" || answer === "taken") && !known) return <Loading failed={failed} />;
   if (answer === "join")
     return <ChooseName passwordOff={passwordOff} onTaken={() => setAnswer("taken")} onBack={back} />;
   if (answer === "taken") return <AlreadyHere code={code} passwordOff={passwordOff} onBack={back} />;
@@ -176,29 +176,47 @@ function Unusable({ error }: { error: Failure }) {
 }
 
 /**
- * How people join: whether that's known yet (each read answered once; a
- * later read again keeps what's shown), the provider, and whether password
- * sign-in is off, when they join through the provider alone, on sign-in's card.
+ * How people join: whether that's known yet (each read answered; a later
+ * read again keeps what's shown, and a read that failed isn't known, as it
+ * would show the password way where it may be off), the provider, and
+ * whether password sign-in is off, when they join through the provider
+ * alone, on sign-in's card. `failed`, the read that failed, to try again.
  */
 function useJoining() {
   const options = useQuery(signInOptionsQuery);
   const ways = useQuery(waysQuery);
   const oidc = oidcWay(ways.data);
+  const failed = (!options.data && options.error) || (!ways.data && ways.error) || null;
   return {
-    known: options.isFetched && ways.isFetched,
+    known: options.data !== undefined && ways.data !== undefined,
+    failed: failed
+      ? {
+          error: failed,
+          retry: () => {
+            if (!options.data) void options.refetch();
+            if (!ways.data) void ways.refetch();
+          },
+        }
+      : null,
     oidc,
     passwordOff: options.data?.password === false && oidc !== undefined,
   };
 }
 
-/** Waiting for what the invitation shows. */
-function Loading() {
+/** Waiting for what the invitation shows; or what went wrong reading how people join, to try again. */
+function Loading({ failed }: { failed?: { error: Error; retry: () => void } | null }) {
   return (
     <Door screen="invite-loading">
       <PageTitle />
-      <p className="flex justify-center" aria-busy="true">
-        <Spinner />
-      </p>
+      {failed ? (
+        <Panel>
+          <Problem error={failed.error} retry={failed.retry} />
+        </Panel>
+      ) : (
+        <p className="flex justify-center" aria-busy="true">
+          <Spinner />
+        </p>
+      )}
     </Door>
   );
 }
@@ -245,7 +263,7 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
     );
   }
   // How people join is known first, so the page is drawn once in its look.
-  if (!preview.data || !joining.known) return <Loading />;
+  if (!preview.data || !joining.known) return <Loading failed={preview.data ? joining.failed : null} />;
   return (
     <Accept code={code} preview={preview.data} answer={answer} oidc={joining.oidc} passwordOff={joining.passwordOff} />
   );

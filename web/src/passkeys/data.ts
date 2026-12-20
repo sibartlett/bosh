@@ -1,0 +1,65 @@
+// What passkeys ask the server, and where they work
+// (specs/accounts.md#passkeys; DESIGN.md#signing-in-safely).
+import { useQuery } from "@tanstack/react-query";
+import { api, call } from "../api";
+import { t } from "../i18n";
+import type { components } from "../schema";
+import { signInOptionsQuery } from "../twoStep/data";
+import { askPasskey, browserHasPasskeys } from "./webauthn";
+
+export type OwnPasskeys = components["schemas"]["OwnPasskeysView"];
+export type Passkey = components["schemas"]["PasskeyInfo"];
+export type PasskeysHere = components["schemas"]["PasskeysHere"];
+
+/** The most passkeys an account has. */
+export const PASSKEYS_AT_MOST = 10;
+
+/** The account's passkeys, for its main profile. */
+export const ownPasskeysQuery = {
+  queryKey: ["account", "passkeys"],
+  queryFn: () => call(api.GET("/api/v1/account/passkeys")),
+};
+
+/** Whether `host` is an IP address, which passkeys never work at. */
+function ipAddress(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[") || host.includes(":");
+}
+
+/**
+ * Where passkeys work, from this page: `usable` here, or why not, with the
+ * address to open instead. `null` until the server says.
+ */
+export function passkeysWhere(where: PasskeysHere | null | undefined): { usable: boolean; why: string | null } {
+  if (!where) return { usable: false, why: t("signin:passkeys.notSetUp") };
+  if (where.here && browserHasPasskeys()) return { usable: true, why: null };
+  const page = globalThis.location;
+  const plain = !page || page.protocol !== "https:" || ipAddress(page.hostname);
+  return {
+    usable: false,
+    why: plain
+      ? t("signin:passkeys.openThere", { address: where.address })
+      : t("signin:passkeys.belongElsewhere", { name: where.name }),
+  };
+}
+
+/** Where passkeys work, as the public sign-in options say: `null` while they're read. */
+export function usePasskeysWhere() {
+  const options = useQuery(signInOptionsQuery);
+  if (options.isPending) return null;
+  return { ...passkeysWhere(options.data?.passkeys), where: options.data?.passkeys ?? null };
+}
+
+/**
+ * One of the account's passkeys, confirming it's the person in this
+ * session: the server's challenge, then the browser's answer to send with
+ * the change (`passkey`).
+ */
+export async function provePasskey(): Promise<Record<string, unknown>> {
+  const options = await call(api.POST("/api/v1/account/passkeys/challenge"));
+  return askPasskey(options);
+}
+
+/** The account's passkeys that work (made at the name passkeys belong to). */
+export function working(own: OwnPasskeys | undefined): Passkey[] {
+  return own?.passkeys.filter((p) => p.works) ?? [];
+}

@@ -46,6 +46,8 @@ const CHECKED: Record<string, string> = {
   // Settings → Users → Sign-in's two-step and password sections, kept with two-step sign-in's other screens.
   "twoStep/SettingsSections.tsx": "Settings → Users → Sign-in",
   "twoStep/data.ts": "Settings → Users → Sign-in's read, kept beside the sign-in page's and Account's",
+  // Settings → Users → Sign-in's passkeys section, kept with passkeys' other screens.
+  "passkeys/Settings.tsx": "Settings → Users → Sign-in",
   // Asked for by the person (`ASKS`), so a lapsed confirmation asks.
   "collections/Editor.tsx": "See as",
   "ui/FolderPicker.tsx": "choosing a folder",

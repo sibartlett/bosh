@@ -57,7 +57,7 @@ Off unless the owner turns it on.
   health. The docs say this plainly, and that a reverse proxy with a
   domain of one's own, or Tailscale, avoids it.
 - **What players get**: an ordinary HTTPS address. It works in browsers
-  (web push included, and passkeys if taken on), in Jellyfin's apps and Infuse, and as
+  (web push and passkeys included), in Jellyfin's apps and Infuse, and as
   a source server's player address
   ([pairing.md](../pairing.md#players-and-sources)). Players never see the
   home's own address.

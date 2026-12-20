@@ -278,7 +278,7 @@ function HandOver({ profile }: { profile: Profile }) {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
   // With two-step on, the owner's second step too.
-  const second = useQuery({ ...meQuery, enabled: false }).data?.account.second_step ?? false;
+  const second = useQuery({ ...meQuery, enabled: false }).data?.account.two_step ?? false;
   const [code, setCode] = useState("");
   const [codeNeeded, setCodeNeeded] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);

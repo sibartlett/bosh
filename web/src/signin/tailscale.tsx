@@ -42,7 +42,7 @@ export function nextAfter(error: Failure): string | undefined {
   return undefined;
 }
 
-const way =
+export const way =
   "flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink hover:bg-well aria-disabled:cursor-default aria-disabled:opacity-60";
 
 /** "Sign in with Tailscale", or "Join as … with Tailscale": the answer comes once it's pressed. */

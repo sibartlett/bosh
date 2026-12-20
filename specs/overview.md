@@ -279,8 +279,7 @@ AUTO-2 to AUTO-4 and the rest of AUTO-8 are
 
 - **ACC-1** Accounts and profiles, PINs, age limits by rating, by age or
   following a birthday, and by label.
-- **ACC-2** Two-step sign-in in the web client, with passkeys under
-  consideration; sessions people can see and end.
+- **ACC-2** Two-step sign-in in the web client, and passkeys; sessions people can see and end.
 - **ACC-3** Apps sign in with OAuth 2.1 and PKCE, TVs with a device code;
   each token has scopes.
 - **ACC-4** Administrators, and access to each library and to Live TV set

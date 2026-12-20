@@ -53,7 +53,8 @@ export function RecoveryCodes(props: { codes: string[]; done: ReactNode; classNa
             {t("twoStep.codes.print")}
           </Button>
         )}
-        <span className="wide:ml-auto">{props.done}</span>
+        {/* On phones, a full-width row of its own under Copy and Print. */}
+        <span className="max-wide:basis-full wide:ml-auto max-wide:[&>button]:w-full">{props.done}</span>
       </div>
       {said && (
         <p aria-hidden="true" className="-mt-2 text-sm text-muted">

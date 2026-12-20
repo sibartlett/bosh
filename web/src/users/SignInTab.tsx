@@ -1,5 +1,6 @@
 // Settings → Users → Sign-in (specs/accounts.md#single-sign-on; mockups/web/sign-on.js):
-// two-step sign-in (twoStep/SettingsSections), the provider's sections
+// two-step sign-in (twoStep/SettingsSections), where passkeys belong
+// (passkeys/Settings), the provider's sections
 // (sso/SettingsSignIn), password sign-in while a provider is set up, then signing in with
 // Tailscale (tailscaleSection), as Bosh reaches the `tailscaled` on the
 // server's computer: its tailnet, the server's address on it, how many
@@ -13,6 +14,7 @@ import { count } from "../format";
 import { asError, Section, useFlash, useSaving } from "../settings/common";
 import { ProviderSections } from "../sso/SettingsSignIn";
 import { signInOptionsQuery, signInSettingsQuery } from "../twoStep/data";
+import { PasskeysSettings } from "../passkeys/Settings";
 import { PasswordSettings, TwoStepSettings } from "../twoStep/SettingsSections";
 import { Badge, Button, Icon, mono, Notice, Problem, Skeleton, Switch } from "../ui";
 import { isOwner, tailscaleSettingsQuery } from "./data";
@@ -24,6 +26,7 @@ export function SignInTab({ me }: { me: Me }) {
   return (
     <UsersTabPage guide="sign-in" notice={flash && <Notice tone="good" title={flash} />}>
       <TwoStepSettings me={me} />
+      <PasskeysSettings me={me} />
       <ProviderSections me={me} />
       <PasswordSettings me={me} />
       <TailscaleSection owner={isOwner(me)} />

@@ -150,7 +150,7 @@ impl Accounts {
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
-        let second_step = self.has_second_step(account.id).await?;
+        let second_step = self.two_step_on(account.id).await?;
         if profile.app_password.is_none() {
             if !self.password_sign_in().await? {
                 return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
@@ -208,7 +208,10 @@ impl Accounts {
             // Refused above for the account's password; an app password
             // signs in whatever the account's two-step.
             two_step_setup_needed: false,
-            second_step,
+            second_step: second_step || self.has_second_step(account.id).await?,
+            two_step: second_step,
+            passkeys: false,
+            recovery_codes_due: false,
         };
         Ok(JellyfinSignedIn { token, id, me })
     }
@@ -520,7 +523,7 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
         }
         // An app can't ask for the second step it would take.
-        if self.has_second_step(token.account).await? {
+        if self.two_step_on(token.account).await? {
             return Err(AccountsError::Forbidden(Forbid::SecondStepInWebClient));
         }
         crate::check_password(new, &row.name)?;

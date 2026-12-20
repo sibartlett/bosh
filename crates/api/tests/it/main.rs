@@ -28,6 +28,7 @@ mod moving_in;
 mod my_list;
 mod not_here;
 mod paging;
+mod passkeys;
 mod people;
 mod places;
 mod play;
@@ -41,8 +42,11 @@ mod requests_rows;
 mod routes;
 mod schedules_direct;
 mod search;
+// The accounts' tests' passkey authenticator.
 mod shows;
 mod shows_playing;
+#[path = "../../../accounts/tests/it/soft_passkey.rs"]
+mod soft_passkey;
 mod sso;
 mod tailscale;
 mod task_runs;

@@ -406,6 +406,391 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/passkeys": {
+      "get": {
+        "tags": [
+          "household"
+        ],
+        "summary": "The account's passkeys: the main profile's.",
+        "operationId": "get_own_passkeys",
+        "responses": {
+          "200": {
+            "description": "The account's passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnPasskeysView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Finishes adding a passkey with the browser's answer.",
+        "operationId": "add_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyAddedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_passkeys`, `passkey_added`, or `passkeys_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`passkey_refused` (`gone`: start again), or the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/passkeys/challenge": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "A challenge for one of the account's passkeys, to confirm it's the\nperson in this session: confirming for administration\n(`POST /auth/confirm`), the second step of the account's own changes,\nand turning two-step on with passkeys. The options for\n`navigator.credentials.get`; it waits 5 minutes, for one answer.",
+        "operationId": "own_passkey_challenge",
+        "responses": {
+          "200": {
+            "description": "The options for the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_passkeys`, or `passkeys_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/passkeys/options": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Starts adding a passkey: the options for `navigator.credentials.create`.\nIt takes the password, and the second step where two-step is on. The\nanswer (`POST /account/passkeys`) comes within 5 minutes, from this\nsession.",
+        "operationId": "begin_adding_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The options for the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_passkeys`, `no_password` (the account signs in through its provider), or `passkeys_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, `wrong_code` or `passkey_refused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Removes one of the account's passkeys. The last that works, where\npasskeys are the account's only second step, turns two-step off too, or\nis refused while two-step is required.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRemovedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such passkey of the account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_second_step`: two-step is required, and it's the account's only second step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Renames one of the account's passkeys.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Renamed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such passkey of the account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/password": {
       "post": {
         "tags": [
@@ -1168,6 +1553,88 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/two-step/passkeys": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "Turns two-step sign-in on with the account's passkeys as its second\nstep, and no authenticator app: with the password, and one of them.\nTen recovery codes come with it.",
+        "operationId": "turn_on_two_step_with_passkeys",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnOnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "On",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnedOnView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`two_step_on`, or `passkeys_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or `passkey_refused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/two-step/recovery-codes": {
       "post": {
         "tags": [
@@ -1238,6 +1705,58 @@
           },
           "429": {
             "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/two-step/recovery-codes/due": {
+      "post": {
+        "tags": [
+          "household"
+        ],
+        "summary": "The recovery codes due to an account whose two-step Require turned on\nwith its passkeys: made now and shown once. Asked by the web client as\n`recovery_codes_due` says, once.",
+        "operationId": "due_recovery_codes",
+        "responses": {
+          "200": {
+            "description": "Ten codes, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile than the main one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`recovery_codes_not_due`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2060,7 +2579,7 @@
         "tags": [
           "household"
         ],
-        "summary": "Turns another account's two-step sign-in off, for someone who lost both\ntheir app and their recovery codes: whoever can set its password can.\nIt signs the account out everywhere.",
+        "summary": "Turns another account's two-step sign-in off, for someone who lost both\ntheir app and their recovery codes: whoever can set its password can.\nIt signs the account out everywhere, and removes its passkeys where\nasked.",
         "operationId": "turn_off_two_step",
         "parameters": [
           {
@@ -2074,6 +2593,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Optional: remove their passkeys too",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TurnOffRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Off; the account is signed out everywhere"
@@ -2938,7 +3474,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Confirms administration in this session with the account's password\n(and its second step, where its two-step is on), for 4 hours from administration's last use\n(accounts.md#confirming-for-administration). Wrong passwords count\ntoward the account's sign-in limits.",
+        "summary": "Confirms administration in this session with the account's password\n(and its second step, where its two-step is on), or one of its passkeys\nby itself, for 4 hours from administration's last use\n(accounts.md#confirming-for-administration). Wrong passwords count\ntoward the account's sign-in limits.",
         "operationId": "confirm",
         "requestBody": {
           "content": {
@@ -2975,7 +3511,7 @@
             }
           },
           "422": {
-            "description": "`wrong_password`, or `wrong_code` (`details.reason` `needed` where the account's two-step is on)",
+            "description": "`wrong_password`, `wrong_code` (`details.reason` `needed` where the account's two-step is on), or `passkey_refused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3131,6 +3667,90 @@
           },
           "429": {
             "description": "Too many wrong codes; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/passkey": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in with a passkey by itself, as its account's main profile: both\nsteps at once, and administration confirmed. Passkeys sign in whether\nor not password sign-in is on, and whether or not two-step is.",
+        "operationId": "passkey_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeySignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`passkeys_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`passkey_refused`: `gone` (ask for another challenge), `unknown` (no passkey here), or `failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/passkey/challenge": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "A challenge for signing in with a passkey by itself, from the sign-in\npage's button, or offered as its name field is focused. It waits 5\nminutes, for one answer.",
+        "operationId": "passkey_sign_in_challenge",
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInChallengeView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`passkeys_not_set_up`: the owner hasn't chosen where passkeys belong",
             "content": {
               "application/json": {
                 "schema": {
@@ -4218,7 +4838,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Takes the second step of the sign-in waiting in this browser: a code\nfrom the authenticator app or a recovery code. 5 wrong codes in 15\nminutes lock the account's codes for a while.",
+        "summary": "Takes the second step of the sign-in waiting in this browser: a code\nfrom the authenticator app or a recovery code, or one of the account's\npasskeys. 5 wrong codes in 15 minutes lock the account's codes for a\nwhile.",
         "operationId": "second_step",
         "requestBody": {
           "content": {
@@ -4252,7 +4872,7 @@
             }
           },
           "422": {
-            "description": "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`",
+            "description": "`wrong_code`: `wrong`, `used`, `stopped` or `unreadable`; or `passkey_refused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4263,6 +4883,48 @@
           },
           "429": {
             "description": "`two_step_locked`: too many wrong codes; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/two-step/passkey": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "A challenge for the sign-in waiting in this browser, for its second\nstep with one of its account's passkeys: the options for\n`navigator.credentials.get`, its answer sent to `POST /auth/two-step`.",
+        "operationId": "second_step_passkey",
+        "responses": {
+          "200": {
+            "description": "The options for the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No sign-in waits here (`two_step_expired`): sign in again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_passkeys`, or `passkeys_not_set_up`",
             "content": {
               "application/json": {
                 "schema": {
@@ -24685,7 +25347,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in, or `no_second_step`",
+            "description": "Not an administrator, administration isn't confirmed, `owner_only` for password sign-in or passkeys' address, or `no_second_step`",
             "content": {
               "application/json": {
                 "schema": {
@@ -24696,6 +25358,16 @@
           },
           "409": {
             "description": "`sso_off`: password sign-in goes off only while the provider is on; `password_only` (with `accounts`): these sign in only with a password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`passkeys_address` isn't one passkeys can work at",
             "content": {
               "application/json": {
                 "schema": {
@@ -26699,6 +27371,9 @@
           "password_change_needed",
           "two_step_setup_needed",
           "second_step",
+          "two_step",
+          "passkeys",
+          "recovery_codes_due",
           "two_step_offer"
         ],
         "properties": {
@@ -26710,13 +27385,25 @@
             "type": "string",
             "description": "The sign-in name."
           },
+          "passkeys": {
+            "type": "boolean",
+            "description": "It has a passkey that works here, to sign in and confirm with."
+          },
           "password_change_needed": {
             "type": "boolean",
             "description": "An administrator set the password: the person chooses their own\n(`POST /account/password`) before anything else."
           },
+          "recovery_codes_due": {
+            "type": "boolean",
+            "description": "Requiring two-step turned this account's on with its passkeys: its\nrecovery codes wait to be made and shown once\n(`POST /account/two-step/recovery-codes/due`)."
+          },
           "second_step": {
             "type": "boolean",
-            "description": "The account has a second step: its two-step sign-in is on (and,\nonce they come, a passkey)."
+            "description": "The account has a second step: its two-step sign-in is on, or it\nhas a passkey that works."
+          },
+          "two_step": {
+            "type": "boolean",
+            "description": "Its two-step sign-in is on: the account's changes ask for the\nsecond step with the password."
           },
           "two_step_offer": {
             "type": "boolean",
@@ -26738,6 +27425,9 @@
           "password_change_needed",
           "password",
           "two_step",
+          "two_step_app",
+          "passkeys",
+          "has_second_step",
           "two_step_required",
           "created",
           "profiles",
@@ -26753,6 +27443,10 @@
               "null"
             ],
             "description": "When it was disabled; none while it isn't."
+          },
+          "has_second_step": {
+            "type": "boolean",
+            "description": "It has a second step, for Users' filter: two-step on, or a passkey\nthat works."
           },
           "home": {
             "type": "boolean",
@@ -26772,6 +27466,11 @@
           "name": {
             "type": "string",
             "description": "The sign-in name."
+          },
+          "passkeys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its passkeys that work."
           },
           "password": {
             "type": "boolean",
@@ -26795,7 +27494,11 @@
           },
           "two_step": {
             "type": "boolean",
-            "description": "Its two-step sign-in is on: it has a second step, for Users'\nfilter."
+            "description": "Its two-step sign-in is on."
+          },
+          "two_step_app": {
+            "type": "boolean",
+            "description": "With an authenticator app."
           },
           "two_step_required": {
             "type": "boolean",
@@ -27498,6 +28201,28 @@
         },
         "additionalProperties": false
       },
+      "AddRequest": {
+        "type": "object",
+        "required": [
+          "credential",
+          "name"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "The browser's answer (`PublicKeyCredential` from\n`navigator.credentials.create`, as JSON).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name: this browser and system (\"Chrome on a Mac\") until the\nperson names it."
+          }
+        },
+        "additionalProperties": false
+      },
       "Added": {
         "type": "object",
         "description": "How many were added.",
@@ -27635,6 +28360,38 @@
             "$ref": "#/components/schemas/ProviderView"
           }
         }
+      },
+      "AddingRequest": {
+        "type": "object",
+        "description": "The password, and the second step where two-step is on.",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The second step where two-step is on: a code from the app, or a\nrecovery code."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys, answering the challenge of\n`POST /account/passkeys/challenge`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's password: not asked of a session that must set\ntwo-step up first, which gave it just now."
+          }
+        },
+        "additionalProperties": false
       },
       "AgeLimit": {
         "oneOf": [
@@ -28411,7 +29168,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`totp` (a code from the authenticator app), `recovery` (one of the\nrecovery codes); `passkey` once passkeys come. More may come."
+            "description": "`totp` (a code from the authenticator app), `passkey` (one of the\naccount's passkeys, `POST /auth/two-step/passkey` for its\nchallenge), `recovery` (one of the recovery codes). More may come."
           }
         }
       },
@@ -31623,9 +32380,6 @@
       },
       "ConfirmRequest": {
         "type": "object",
-        "required": [
-          "password"
-        ],
         "properties": {
           "code": {
             "type": [
@@ -31634,9 +32388,23 @@
             ],
             "description": "Its second step, where its two-step sign-in is on: a code from the\nauthenticator app, or a recovery code."
           },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "One of the account's passkeys, answering the challenge of\n`POST /account/passkeys/challenge`: by itself it confirms, and\nafter the password it's the second step.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "password": {
-            "type": "string",
-            "description": "The account's password."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's password; none with a passkey alone."
           }
         },
         "additionalProperties": false
@@ -33755,6 +34523,7 @@
           "unauthorized",
           "two_step",
           "wrong_code",
+          "passkey_refused",
           "forbidden",
           "insufficient_scope",
           "confirmation_required",
@@ -38561,6 +39330,41 @@
           }
         }
       },
+      "OwnPasskeysView": {
+        "type": "object",
+        "description": "The account's passkeys, and where they work.",
+        "required": [
+          "passkeys",
+          "at_most"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where passkeys belong: the address they're made and used at. Left\nout until the owner chooses."
+          },
+          "at_most": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most an account has."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name."
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyInfo"
+            }
+          }
+        }
+      },
       "OwnSignInView": {
         "type": "object",
         "required": [
@@ -38592,6 +39396,17 @@
               "null"
             ],
             "description": "The owner's second step, where their two-step sign-in is on."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys as the second step, answering the\nchallenge of `POST /account/passkeys/challenge`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "password": {
             "type": "string",
@@ -38751,6 +39566,163 @@
           }
         }
       },
+      "PasskeyAddedView": {
+        "type": "object",
+        "description": "A passkey added.",
+        "required": [
+          "passkey"
+        ],
+        "properties": {
+          "passkey": {
+            "$ref": "#/components/schemas/PasskeyInfo"
+          },
+          "recovery_codes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Adding it turned two-step sign-in on (the server requires it, and\nthe account was setting it up): its ten recovery codes, shown once."
+          }
+        }
+      },
+      "PasskeyInfo": {
+        "type": "object",
+        "description": "One of the account's passkeys.",
+        "required": [
+          "id",
+          "name",
+          "added",
+          "made_at",
+          "works",
+          "here"
+        ],
+        "properties": {
+          "added": {
+            "type": "string"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "It signed in this session."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "made_at": {
+            "type": "string",
+            "description": "The name it was made at."
+          },
+          "name": {
+            "type": "string"
+          },
+          "works": {
+            "type": "boolean",
+            "description": "It's made at the name passkeys belong to now, so it signs in.\nOtherwise it works nowhere, and can only be removed."
+          }
+        }
+      },
+      "PasskeyRemovedView": {
+        "type": "object",
+        "description": "A passkey removed.",
+        "required": [
+          "two_step_off"
+        ],
+        "properties": {
+          "two_step_off": {
+            "type": "boolean",
+            "description": "It was the last second step of an account whose two-step had only\npasskeys, so two-step went off with it (its recovery codes too)."
+          }
+        }
+      },
+      "PasskeySignInRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "object",
+            "description": "The browser's answer (`PublicKeyCredential`, as JSON).",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "The challenge's id."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasskeysHere": {
+        "type": "object",
+        "description": "Where passkeys work, for the sign-in page.",
+        "required": [
+          "address",
+          "name",
+          "here"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address they're made and used at: `https://bosh.example.com`."
+          },
+          "here": {
+            "type": "boolean",
+            "description": "This page is open at that address, so passkeys can work here (the\npage checks its own origin too: this goes by the request's\n`Origin`, or its `Host`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, which they belong to: `bosh.example.com`."
+          }
+        }
+      },
+      "PasskeysMadeAt": {
+        "type": "object",
+        "description": "Passkeys made at a name.",
+        "required": [
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PasskeysPlaceView": {
+        "type": "object",
+        "description": "Where passkeys belong.",
+        "required": [
+          "address",
+          "name"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "`https://bosh.example.com`."
+          },
+          "name": {
+            "type": "string",
+            "description": "`bosh.example.com`."
+          }
+        }
+      },
       "PassphraseInfo": {
         "type": "object",
         "description": "The passphrase, as far as anyone may know it: never the passphrase.",
@@ -38802,6 +39774,17 @@
           },
           "new": {
             "type": "string"
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys as the second step, answering the\nchallenge of `POST /account/passkeys/challenge`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "sign_out_elsewhere": {
             "type": "boolean",
@@ -41481,13 +42464,26 @@
       "ProveAllRequest": {
         "type": "object",
         "required": [
-          "password",
-          "code"
+          "password"
         ],
         "properties": {
           "code": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "A code from the authenticator app, or a recovery code."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys, answering the challenge of\n`POST /account/passkeys/challenge`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "password": {
             "type": "string",
@@ -41506,6 +42502,17 @@
               "null"
             ],
             "description": "A code from the authenticator app, or a recovery code."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys, answering the challenge of\n`POST /account/passkeys/challenge`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "password": {
             "type": [
@@ -43507,6 +44514,18 @@
         ],
         "description": "A message to a client."
       },
+      "RenameRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ReplacedInfo": {
         "type": "object",
         "description": "The value an edit replaced: where a field goes back to.",
@@ -45480,13 +46499,24 @@
       },
       "SecondStepRequest": {
         "type": "object",
-        "required": [
-          "code"
-        ],
         "properties": {
           "code": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "A code from the authenticator app, or a recovery code."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Or one of the account's passkeys, answering the challenge of\n`POST /auth/two-step/passkey`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -46548,6 +47578,28 @@
         ],
         "description": "The sign-in: Plex's PIN flow started, or signed in with a token."
       },
+      "SignInChallengeView": {
+        "type": "object",
+        "description": "A challenge for signing in with a passkey by itself.",
+        "required": [
+          "id",
+          "options"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Given back with the answer."
+          },
+          "options": {
+            "type": "object",
+            "description": "The options for `navigator.credentials.get`: with `mediation`\n`conditional`, for offering passkeys as the name field is focused;\na button leaves `mediation` out.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "SignInOptionsView": {
         "type": "object",
         "description": "How this server signs people in, for the sign-in page. The provider's\nbuttons are `GET /auth/sso`'s.",
@@ -46564,6 +47616,17 @@
           "owner_password": {
             "type": "boolean",
             "description": "Password sign-in is off, but this request is from the home network,\nwhere the owner's password still signs in: the page offers it."
+          },
+          "passkeys": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasskeysHere",
+                "description": "Where passkeys work; left out until the owner chooses\n(`PATCH /sign-in/settings`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "password": {
             "type": "boolean",
@@ -46589,6 +47652,13 @@
       "SignInSettingsPatch": {
         "type": "object",
         "properties": {
+          "passkeys_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where passkeys belong: the owner's to choose. An HTTPS address at a\ndomain name (or `http://localhost`), with no path; passkeys made at\nanother name stop working."
+          },
           "password_sign_in": {
             "type": [
               "boolean",
@@ -46616,9 +47686,28 @@
           "with_password",
           "with_second_step",
           "without_second_step",
-          "password_only"
+          "password_only",
+          "passkeys_made_at"
         ],
         "properties": {
+          "passkeys": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasskeysPlaceView",
+                "description": "Where passkeys belong; left out until the owner chooses. The away\naddress becomes the default once there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passkeys_made_at": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeysMadeAt"
+            },
+            "description": "How many passkeys were made at each name, most first: those at\nanother name than where they belong work nowhere."
+          },
           "password_only": {
             "type": "array",
             "items": {
@@ -46633,6 +47722,16 @@
           "provider_on": {
             "type": "boolean",
             "description": "The single sign-on provider is set up and on: password sign-in can\nbe turned off only then."
+          },
+          "recovery_codes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Requiring two-step just now turned this administrator's on with\ntheir passkeys: their ten recovery codes, shown once."
           },
           "two_step_required": {
             "type": "boolean",
@@ -48334,6 +49433,57 @@
           }
         }
       },
+      "TurnOffRequest": {
+        "type": "object",
+        "description": "What turning someone's two-step off does besides.",
+        "properties": {
+          "remove_passkeys": {
+            "type": "boolean",
+            "description": "Remove their passkeys too."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnOnRequest": {
+        "type": "object",
+        "required": [
+          "passkey"
+        ],
+        "properties": {
+          "passkey": {
+            "type": "object",
+            "description": "One of the account's passkeys, answering the challenge of\n`POST /account/passkeys/challenge`, to check it works.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's password: not asked of a session that must set\ntwo-step up first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnedOnView": {
+        "type": "object",
+        "description": "Recovery codes, shown once.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ten codes, each signing in once in place of a passkey."
+          }
+        }
+      },
       "TwoStepInfo": {
         "type": "object",
         "description": "The account's two-step sign-in, as Account → Sign-in shows it.",
@@ -48341,7 +49491,8 @@
           "on",
           "required",
           "stopped",
-          "recovery_codes_left"
+          "recovery_codes_left",
+          "recovery_codes_due"
         ],
         "properties": {
           "app_added": {
@@ -48353,6 +49504,10 @@
           },
           "on": {
             "type": "boolean"
+          },
+          "recovery_codes_due": {
+            "type": "boolean",
+            "description": "Requiring two-step turned it on with the account's passkeys: its\nrecovery codes wait to be made\n(`POST /account/two-step/recovery-codes/due`)."
           },
           "recovery_codes_left": {
             "type": "integer",

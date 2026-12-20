@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5dd81d28a3b85c2c929db4d167732f56cbeaa3446ee3bfacb3022b51978ec2d5"
+}

@@ -1,0 +1,59 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.name, a.password_hash IS NOT NULL AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"on!: bool\",\n                      (SELECT p.name FROM profiles p WHERE p.account_id = a.id AND p.main = 1) AS \"display!: String\",\n                      (SELECT COUNT(*) FROM passkeys k WHERE k.account_id = a.id) AS \"count!: i64\"\n               FROM accounts a WHERE a.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "password!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "on!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "display!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "3968fc2e56394c1ce02824e83aef263394988a7e47fa9a1527c2c15910d342f2"
+}

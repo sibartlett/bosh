@@ -193,6 +193,25 @@
     "offerTitle": "Turn on two-step sign-in?",
     "offerLede": "Bosh is on the internet now, so as an administrator, a stranger with your password could change the whole server.",
     "setItUp": "Set it up",
-    "offerAside": "Bosh asks again at each sign-in until it's on."
+    "offerAside": "Bosh asks again at each sign-in until it's on.",
+    "passkeyLede": "Confirm it's you with your passkey.",
+    "usePasskey": "Use your passkey",
+    "usePasskeyInstead": "Use a passkey instead",
+    "passkeySetUpLede": "Name your passkey, then your browser asks to make it.",
+    "addPasskey": "Add the passkey",
+    "useAppInstead": "Use an authenticator app instead",
+    "dueTitle": "Keep your recovery codes",
+    "dueLede": "This server now requires two-step sign-in, and your passkeys are your second step. Each code signs you in once in place of one, and they're shown only now."
+  },
+  "passkeys": {
+    "notSetUp": "Passkeys aren't set up on this server yet. The owner chooses where they work, in Settings.",
+    "openThere": "Open Bosh at its HTTPS address, {{address}}, to use passkeys.",
+    "belongElsewhere": "Passkeys here belong to {{name}}. Open Bosh there to use them.",
+    "noneUsed": "No passkey was used. Try again, or sign in another way.",
+    "waiting": "Waiting for your passkey…",
+    "useInstead": "Use a passkey instead",
+    "use": "Use a passkey",
+    "noneUsedHere": "No passkey was used.",
+    "signIn": "Sign in with a passkey"
   }
 }

@@ -25,6 +25,10 @@ pub enum ErrorCode {
     /// A two-step code isn't taken; `details.reason` says why (`needed`,
     /// with `ways`; `wrong`, `used`, `stopped`, `unreadable`).
     WrongCode,
+    /// A passkey isn't taken; `details.reason` says why (`gone`: ask for
+    /// another challenge; `unknown`: no passkey here; `failed`: it didn't
+    /// check).
+    PasskeyRefused,
     /// Signed in, but not allowed.
     Forbidden,
     /// The token's scopes don't open the route.
@@ -137,6 +141,7 @@ impl ErrorCode {
             | Self::WrongPassphrase
             | Self::WrongPassword
             | Self::WrongCode
+            | Self::PasskeyRefused
             | Self::PlexRefused
             | Self::PlexNotOwned
             | Self::NoLibrary => StatusCode::UNPROCESSABLE_ENTITY,

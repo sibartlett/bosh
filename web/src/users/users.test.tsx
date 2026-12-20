@@ -42,7 +42,11 @@ const account = (id: string, name: string, profiles: unknown[], more: Record<str
   created: "2026-10-02T09:12:00Z",
   last_seen: "2026-11-20T20:40:00Z",
   profiles,
+  passkeys: 0,
   ...more,
+  // Two-step on is with an app, and a second step, unless said otherwise.
+  two_step_app: more.two_step_app ?? more.two_step ?? false,
+  has_second_step: more.has_second_step ?? more.two_step ?? false,
 });
 
 const simonA = account(

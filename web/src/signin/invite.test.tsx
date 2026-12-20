@@ -35,6 +35,12 @@ function invitations(
         : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
     [`GET /api/v1/auth/invitations/${CODE}`]: preview,
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "GET /api/v1/auth/sign-in-options": () => ({
+      status: 200,
+      body: { password: true, owner_password: false, home: false },
+    }),
+
     "POST /api/v1/auth/invitations/accept": () => {
       const answer = accept();
       if (answer.status === 200) signedIn = true;

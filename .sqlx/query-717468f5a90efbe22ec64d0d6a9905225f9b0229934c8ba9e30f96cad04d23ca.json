@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT credential FROM passkeys WHERE account_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "credential",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "passkeys",
+            "name": "credential"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "717468f5a90efbe22ec64d0d6a9905225f9b0229934c8ba9e30f96cad04d23ca"
+}

@@ -4,8 +4,11 @@
 // Continue, then the recovery codes. Required, the aside is Sign out, and
 // the server refuses everything else until it's done (`two_step_setup_needed`);
 // offered to an administrator once Bosh is on the internet, it's Not now.
+// Required, where passkeys work, Use a passkey instead names one and adds
+// it. An account whose passkeys met Require is shown its recovery codes
+// once, at its next sign-in.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
@@ -27,6 +30,11 @@ import {
   type NewApp,
 } from "./data";
 import { RecoveryCodes } from "./RecoveryCodes";
+import { usePasskeysWhere } from "../passkeys/data";
+import { withWords } from "../i18n";
+
+/** Adding a passkey on the way in, with Account's words for naming it: loaded once chosen. */
+const SetUpPasskey = lazy(() => withWords(import("../passkeys/SetUpPasskey"), ["account"]));
 import { NotNow } from "./SecondStep";
 
 /**
@@ -63,8 +71,12 @@ export function SetUpApp(props: {
   onKept: () => void;
 }) {
   const { t } = useTranslation("signin");
-  const app = useNewApp();
+  const where = usePasskeysWhere();
+  // Required, a passkey sets it up as well as an app, where passkeys work.
+  const [passkey, setPasskey] = useState(false);
+  const app = useNewApp(!passkey);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const passkeyOffered = !props.offered && !!where?.usable;
   if (codes)
     return (
       <>
@@ -84,6 +96,28 @@ export function SetUpApp(props: {
         )}
       </>
     );
+  const shown = (recovery: string[]) => {
+    props.onCodes?.();
+    setCodes(recovery);
+  };
+  if (passkey)
+    return (
+      <>
+        <Title>{t("twoStep.setUpTitle")}</Title>
+        <Lede>{t("twoStep.passkeySetUpLede")}</Lede>
+        <Suspense fallback={<Skeleton className="mt-8 h-44 w-full" />}>
+          <SetUpPasskey className="mt-8" onSet={shown} />
+        </Suspense>
+        <button
+          type="button"
+          className="mt-6 min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
+          onClick={() => setPasskey(false)}
+        >
+          {t("twoStep.useAppInstead")}
+        </button>
+        <div className="mt-8 text-base">{props.aside}</div>
+      </>
+    );
   return (
     <>
       <Title>{t("twoStep.setUpTitle")}</Title>
@@ -98,12 +132,14 @@ export function SetUpApp(props: {
           app={app.app}
           codeHint={t("twoStep.thenCodes")}
           submit={t("twoStep.continue")}
-          onSet={(answer) => {
-            props.onCodes?.();
-            setCodes(answer.recovery_codes ?? []);
-          }}
+          onSet={(answer) => shown(answer.recovery_codes ?? [])}
           onStartAgain={app.again}
         />
+      )}
+      {passkeyOffered && (
+        <Button kind="secondary" icon="passkey" className="mt-6" onClick={() => setPasskey(true)}>
+          {t("twoStep.usePasskeyInstead")}
+        </Button>
       )}
       <div className="mt-8 text-base">{props.aside}</div>
     </>
@@ -198,6 +234,8 @@ export function AppForm(props: {
         ref={field}
         label={t("twoStep.appShows")}
         hint={props.codeHint}
+        // On the way in, a TV's remote starts here, not at the aside below the fold.
+        pageStart={!props.cancel}
         digits
         value={code}
         error={problems.code}
@@ -245,6 +283,8 @@ export function AppForm(props: {
  * signing in goes.
  */
 export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
+  // Two-step is on already, with passkeys Require met: only the codes, once.
+  const due = me.account.recovery_codes_due && !me.account.two_step_setup_needed;
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -263,23 +303,27 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
       <Panel width="wider">
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
-        <SetUpApp
-          onCodes={() => onCodes(true)}
-          onKept={() => void kept()}
-          aside={
-            <>
-              <button
-                type="button"
-                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-primary-strong hover:underline"
-                onClick={() => signOut.mutate()}
-              >
-                <Icon name="left" className="size-5" />
-                {t("twoStep.signOut")}
-              </button>
-              {signOut.error && <Problem className="mt-3" error={signOut.error} />}
-            </>
-          }
-        />
+        {due ? (
+          <DueCodes onCodes={() => onCodes(true)} onKept={() => void kept()} />
+        ) : (
+          <SetUpApp
+            onCodes={() => onCodes(true)}
+            onKept={() => void kept()}
+            aside={
+              <>
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-primary-strong hover:underline"
+                  onClick={() => signOut.mutate()}
+                >
+                  <Icon name="left" className="size-5" />
+                  {t("twoStep.signOut")}
+                </button>
+                {signOut.error && <Problem className="mt-3" error={signOut.error} />}
+              </>
+            }
+          />
+        )}
       </Panel>
     </Door>
   );
@@ -306,6 +350,48 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
         <NotNow onClick={props.onNotNow} />
       </div>
       <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.offerAside")}</p>
+    </>
+  );
+}
+
+/** Recovery codes waiting since passkeys met Require: made now, shown once. */
+function DueCodes(props: { onCodes: () => void; onKept: () => void }) {
+  const { t } = useTranslation("signin");
+  const make = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
+    onSuccess: props.onCodes,
+  });
+  const asked = useRef(false);
+  const { mutate } = make;
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    mutate();
+  }, [mutate]);
+  // Made meanwhile elsewhere (another tab): nothing to show here, so on in.
+  const notDue = make.error instanceof Failure && make.error.reason === "recovery_codes_not_due";
+  useEffect(() => {
+    if (notDue) props.onKept();
+  }, [notDue]);
+  return (
+    <>
+      <Title>{t("twoStep.dueTitle")}</Title>
+      <Lede>{t("twoStep.dueLede")}</Lede>
+      {make.error && !notDue ? (
+        <Problem className="mt-8" error={asError(make.error)} retry={() => mutate()} />
+      ) : !make.data ? (
+        <Skeleton className="mt-8 h-44 w-full" />
+      ) : (
+        <RecoveryCodes
+          className="mt-8"
+          codes={make.data.recovery_codes}
+          done={
+            <Button kind="primary" onClick={props.onKept}>
+              {t("twoStep.codes.kept")}
+            </Button>
+          }
+        />
+      )}
     </>
   );
 }

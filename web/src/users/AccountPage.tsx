@@ -21,6 +21,7 @@ import {
   AskFirst,
   Badge,
   Button,
+  CheckRow,
   cx,
   Dialog,
   DialogCancel,
@@ -353,8 +354,16 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
   const name = nameOf(account);
   const required = account.two_step_required;
   const [asking, setAsking] = useState(false);
+  // Their passkeys stay unless this is ticked: a lost phone needn't mean a lost laptop.
+  const [removePasskeys, setRemovePasskeys] = useState(false);
   const off = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/accounts/{id}/two-step/off", { params: { path: { id: account.id } } })),
+    mutationFn: (remove: boolean) =>
+      call(
+        api.POST("/api/v1/accounts/{id}/two-step/off", {
+          params: { path: { id: account.id } },
+          body: { remove_passkeys: remove },
+        }),
+      ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
@@ -364,19 +373,36 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
   });
   if (account.password === false)
     return <>{t("signing.twoStepProvider", { provider: props.provider || t("signin:sso.yourProvider") })}</>;
-  if (!account.two_step) return <>{required ? t("signing.twoStepOffRequired") : t("signing.twoStepOff")}</>;
+  const passkeys = account.passkeys;
+  if (!account.two_step)
+    return (
+      <>
+        {passkeys > 0
+          ? t("signing.twoStepOffPasskeys", { count: passkeys })
+          : required
+            ? t("signing.twoStepOffRequired")
+            : t("signing.twoStepOff")}
+      </>
+    );
   return (
     <>
       <span className="inline-flex items-center gap-1.5">
         <Icon name="check" className="size-4 stroke-[2.2] text-accent" />
-        {t("signing.twoStepOn")}
+        {!account.two_step_app
+          ? t("signing.twoStepOnPasskeys", { count: passkeys })
+          : passkeys > 0
+            ? t("signing.twoStepOnBoth", { count: passkeys })
+            : t("signing.twoStepOnApp")}
       </span>
       {props.manage && !props.own && !account.disabled && (
         <Button
           kind="quiet-danger"
           className="min-h-9 px-3"
           aria-label={t("signing.turnOffLabel", { name })}
-          onClick={() => setAsking(true)}
+          onClick={() => {
+            setRemovePasskeys(false);
+            setAsking(true);
+          }}
         >
           {t("signing.turnOff")}
         </Button>
@@ -387,10 +413,19 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
           confirm={t("signing.turnItOff")}
           busy={off.isPending && t("signing.turningOff")}
           error={off.error}
-          onConfirm={() => off.mutate()}
+          onConfirm={() => off.mutate(removePasskeys)}
           onCancel={() => setAsking(false)}
         >
           <p>{t(required ? "signing.turnOffLineRequired" : "signing.turnOffLine", { name })}</p>
+          {passkeys > 0 && (
+            <CheckRow
+              className="mt-4"
+              label={t("signing.alsoRemove", { count: passkeys })}
+              hint={t("signing.alsoRemoveHint")}
+              checked={removePasskeys}
+              onChange={setRemovePasskeys}
+            />
+          )}
         </AskFirst>
       )}
     </>

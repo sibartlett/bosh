@@ -3,7 +3,9 @@
 
 mod app_passwords;
 mod household;
+mod passkeys;
 mod quick_connect;
 mod sign_in;
+mod soft_passkey;
 mod sso;
 mod two_step;

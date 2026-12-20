@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM two_step_setup_needed WHERE account_id = ?1) AS \"needed!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "needed!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "335d2528b25fd81c4b400065dc3ce7f1e43a853e0155bec1b50b1549a99a1fc9"
+}

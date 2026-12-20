@@ -8,7 +8,9 @@
 // sign-on, signing in again through the provider confirms too: under the
 // password, or alone for an account with none (or an administrator by the
 // provider's group). That trip leaves the page; what was refused is done
-// again once back (DESIGN.md#single-sign-on).
+// again once back (DESIGN.md#single-sign-on). An account with passkeys
+// confirms with one of them, under the `or` rule, where passkeys work; a
+// passkey takes no password.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -21,6 +23,8 @@ import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
 import { codeProblem, sendable, useCodeNowNeeded } from "../twoStep/data";
+import { provePasskey, usePasskeysWhere } from "../passkeys/data";
+import { canceled } from "../passkeys/webauthn";
 import {
   confirmAdministration,
   isAsking,
@@ -45,7 +49,9 @@ export function ConfirmAdmin() {
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
   const [password, setPassword] = useState("");
   /** With two-step on, the second step too: the app's code, or a recovery code. */
-  const second = account?.second_step ?? false;
+  const second = account?.two_step ?? false;
+  const passkeys = usePasskeysWhere();
+  const [passkeyWaiting, setPasskeyWaiting] = useState(false);
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();
   const codeField = useRef<HTMLInputElement>(null);
@@ -149,7 +155,7 @@ export function ConfirmAdmin() {
     focusPassword();
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     if (checking || lockedUntil !== null) return;
     if (!password) return fail("empty");
@@ -158,11 +164,31 @@ export function ConfirmAdmin() {
       codeField.current?.focus();
       return;
     }
+    void send({ password, ...(second ? { code: sendable(code) } : {}) });
+  };
+
+  /** One of the account's passkeys, which confirms by itself. */
+  const usePasskey = async () => {
+    if (checking || passkeyWaiting) return;
+    setProblem(null);
+    setFieldError(null);
+    setPasskeyWaiting(true);
+    try {
+      const passkey = await provePasskey();
+      await send({ passkey });
+    } catch (error) {
+      setProblem(canceled(error) ? t("noPasskey") : error instanceof Error ? error.message : String(error));
+    } finally {
+      setPasskeyWaiting(false);
+    }
+  };
+
+  const send = async (body: { password?: string; code?: string; passkey?: Record<string, unknown> }) => {
     setChecking(true);
     setProblem(null);
     const mine = round.current;
     try {
-      await call(api.POST("/api/v1/auth/confirm", { body: { password, ...(second ? { code: sendable(code) } : {}) } }));
+      await call(api.POST("/api/v1/auth/confirm", { body }));
       if (round.current === mine) {
         setChecking(false);
         setPassword("");
@@ -202,6 +228,9 @@ export function ConfirmAdmin() {
         setPassword("");
         setFieldError(null);
         setThroughProvider(true);
+      } else if (failure?.code === "passkey_refused") {
+        setFieldError(null);
+        setProblem(failure.message);
       } else if (failure?.code === "wrong_code") {
         codeNowNeeded(failure);
         // The code alone was wrong: the password stays, and focus goes to the code.
@@ -242,7 +271,11 @@ export function ConfirmAdmin() {
         onClose={cancel}
         title={t("title")}
         description={
-          onlyProvider ? t("sso.ledeProvider", { provider: viaProvider.name }) : viaProvider ? t("sso.lede") : t("lede")
+          onlyProvider
+            ? t("sso.ledeProvider", { provider: viaProvider.name })
+            : viaProvider || account?.passkeys
+              ? t("sso.lede")
+              : t("lede")
         }
         icon="lock"
         headingRef={heading}
@@ -282,12 +315,7 @@ export function ConfirmAdmin() {
           </>
         ) : (
           <>
-            <form
-              onSubmit={(event) => void submit(event)}
-              noValidate
-              aria-busy={checking || undefined}
-              className="flex flex-col gap-6"
-            >
+            <form onSubmit={submit} noValidate aria-busy={checking || undefined} className="flex flex-col gap-6">
               <div ref={field}>
                 <Field
                   label={t("password")}
@@ -333,9 +361,9 @@ export function ConfirmAdmin() {
                 </Button>
               </div>
             </form>
+            {(viaProvider || account?.passkeys) && <OrRule />}
             {viaProvider && (
               <>
-                <OrRule />
                 {answered && (
                   <Notice tone={answered.tone} title={answered.title} alert>
                     {answered.more}
@@ -344,6 +372,21 @@ export function ConfirmAdmin() {
                 <ThroughProvider way={viaProvider} />
               </>
             )}
+            {account?.passkeys &&
+              (passkeys?.usable ? (
+                <div>
+                  <Button
+                    kind="secondary"
+                    icon="passkey"
+                    busy={passkeyWaiting && t("signin:passkeys.waiting")}
+                    onClick={() => void usePasskey()}
+                  >
+                    {t("passkey")}
+                  </Button>
+                </div>
+              ) : (
+                passkeys?.why && <p className="text-sm [text-wrap:pretty] text-muted">{passkeys.why}</p>
+              ))}
           </>
         )}
       </Dialog>

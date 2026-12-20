@@ -110,7 +110,7 @@ export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, show
     if (!shown) waiting.current = true;
     // `me` back without a second step: no field comes, and one that shows later is another form's.
     void client.invalidateQueries({ queryKey: ["me"] }).finally(() => {
-      if (!client.getQueryData<Me>(["me"])?.account.second_step) waiting.current = false;
+      if (!client.getQueryData<Me>(["me"])?.account.two_step) waiting.current = false;
     });
   };
 }

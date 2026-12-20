@@ -21,7 +21,11 @@ const accountOf = (more: Record<string, unknown> = {}) => ({
   second_step: false,
   two_step_offer: false,
   two_step_setup_needed: false,
+  passkeys: false,
+  recovery_codes_due: false,
   ...more,
+  // Two-step on is a second step; these tests have no passkeys.
+  two_step: more.two_step ?? more.second_step ?? false,
 });
 const meWith = (more: Record<string, unknown> = {}, role = "owner") => ({
   account: accountOf(more),
@@ -331,8 +335,17 @@ function accountServer(two: Record<string, unknown>, more: Record<string, Route>
     "GET /api/v1/auth/sign-in-options": () => options(),
     "GET /api/v1/account/two-step": () => ({
       status: 200,
-      body: { on: false, required: false, stopped: false, recovery_codes_left: 0, ...two },
+      body: {
+        on: false,
+        required: false,
+        stopped: false,
+        recovery_codes_left: 0,
+        recovery_codes_due: false,
+        app_added: "2026-10-02T09:20:00Z",
+        ...two,
+      },
     }),
+    "GET /api/v1/account/passkeys": () => ({ status: 200, body: { passkeys: [], at_most: 10 } }),
     ...more,
   });
 }

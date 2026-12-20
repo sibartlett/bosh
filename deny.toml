@@ -32,6 +32,32 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 
+# Passkeys (accounts.md#passkeys): webauthn-rs and the crates it's made of,
+# from the same project (kanidm), are MPL-2.0. The owner took passkeys on
+# with them (2026-12-19): WebAuthn is easy to get subtly wrong, and this is
+# the maintained, audited library for it in Rust. They're used unchanged,
+# so the MPL's copyleft, which reaches only its own files, asks nothing of
+# Bosh's code; a change to them would be published under the MPL.
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+
 [licenses.private]
 ignore = true
 

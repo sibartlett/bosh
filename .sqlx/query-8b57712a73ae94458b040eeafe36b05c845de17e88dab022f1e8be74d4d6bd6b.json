@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO two_step (account_id, created) VALUES (?1, ?2) ON CONFLICT (account_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8b57712a73ae94458b040eeafe36b05c845de17e88dab022f1e8be74d4d6bd6b"
+}

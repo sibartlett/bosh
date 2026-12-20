@@ -340,7 +340,12 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   // refuses the rest until then).
   if (me.data.account.password_change_needed) return <ChoosePasswordPage me={me.data} />;
   // Then two-step sign-in, where the server requires it and the account has no second step.
-  if (me.data.account.two_step_setup_needed || keepingCodes)
+  // Or, where passkeys met Require, the recovery codes it made for them, once (the main profile's to see).
+  if (
+    me.data.account.two_step_setup_needed ||
+    keepingCodes ||
+    (me.data.account.recovery_codes_due && me.data.profile.main)
+  )
     return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
