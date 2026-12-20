@@ -144,7 +144,7 @@ pub fn reset_password(flags: &Flags, name: &str, password_file: Option<&Path>) -
                 reset.name
             );
         }
-        say_password_sign_in(&reset);
+        say_password_sign_in(&reset, "this password");
         Ok(())
     })
 }
@@ -159,20 +159,24 @@ pub fn reset_two_step(flags: &Flags, name: &str) -> Result<(), RunError> {
             n => format!(", removed its {n} passkeys"),
         };
         println!("Turned off two-step sign-in for {}{passkeys}, and signed it out everywhere.", reset.name);
-        say_password_sign_in(&reset);
+        if reset.owner {
+            say_password_sign_in(&reset, "its password");
+        } else if !reset.password_sign_in {
+            println!("Password sign-in is off, so it signs in through the provider.");
+        }
         Ok(())
     })
 }
 
-/// Says what the account's password does while password sign-in is off.
-fn say_password_sign_in(reset: &accounts::reset::Reset) {
+/// Says what `the_password` does while password sign-in is off.
+fn say_password_sign_in(reset: &accounts::reset::Reset, the_password: &str) {
     if reset.password_sign_in {
         return;
     }
     if reset.owner {
-        println!("Password sign-in is off, so the password signs in only at home.");
+        println!("Password sign-in is off, so {the_password} signs in only at home.");
     } else {
-        println!("Password sign-in is off, so the password doesn't sign in until it's on again.");
+        println!("Password sign-in is off, so {the_password} doesn't sign in until it's on again.");
     }
 }
 

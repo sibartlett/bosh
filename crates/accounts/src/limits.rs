@@ -24,25 +24,28 @@ pub(crate) fn address_key(address: Option<IpAddr>) -> Option<IpAddr> {
     }
 }
 
-/// Which entry a full table pushes out, so that a flood from many
-/// addresses pushes out its own first: the oldest (`age`, which grows
-/// with time) of the entries from where the most came (`from`, an
-/// [`address_key`]); between as many, from where the newest came, so a
-/// flood of one entry from each of many addresses goes before what was
-/// there first.
+/// Which entry a full table pushes out, so that a flood pushes out its own
+/// first: the oldest (`age`, which grows with time) of the entries from
+/// the network the most came from (`from`, an [`address_key`], an IPv6
+/// one taken by its /48, a site's, so a flood from one site's many /64s
+/// is one network); between as many, the oldest of all.
 pub(crate) fn fairest_to_drop<'a, K: Clone + 'a, V: 'a, A: Ord + Copy>(
     entries: impl Iterator<Item = (&'a K, &'a V)> + Clone,
     from: impl Fn(&V) -> Option<IpAddr>,
     age: impl Fn(&V) -> A,
 ) -> Option<K> {
-    let mut groups: HashMap<Option<IpAddr>, (usize, A)> = HashMap::new();
+    let network = |v: &V| match from(v) {
+        Some(IpAddr::V6(v6)) => Some(IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1)))),
+        other => other,
+    };
+    let mut groups: HashMap<Option<IpAddr>, (usize, std::cmp::Reverse<A>)> = HashMap::new();
     for (_, v) in entries.clone() {
-        let group = groups.entry(from(v)).or_insert((0, age(v)));
+        let group = groups.entry(network(v)).or_insert((0, std::cmp::Reverse(age(v))));
         group.0 += 1;
-        group.1 = group.1.max(age(v));
+        group.1 = group.1.max(std::cmp::Reverse(age(v)));
     }
     let most = groups.into_iter().max_by_key(|(_, group)| *group)?.0;
-    entries.filter(|(_, v)| from(v) == most).min_by_key(|(_, v)| age(v)).map(|(k, _)| k.clone())
+    entries.filter(|(_, v)| network(v) == most).min_by_key(|(_, v)| age(v)).map(|(k, _)| k.clone())
 }
 
 /// A limit by [`address_key`], with a larger one everyone the server can't
@@ -225,8 +228,15 @@ mod tests {
             fairest_to_drop(entries.iter().map(|(k, v)| (k, v)), |v| Some(v.0.parse().unwrap()), |v| v.1)
         };
         assert_eq!(drop(&entries), Some(2), "the oldest of the most");
-        // One each: the newest address's goes, never what was there first.
-        assert_eq!(drop(&[entries[0], entries[3]]), Some(4));
+        // One each: the oldest goes, as a full table always dropped.
+        assert_eq!(drop(&[entries[0], entries[3]]), Some(1));
+        // A site's /64s are one network: its flood goes before someone's.
+        let flood: Vec<(u32, (String, u32))> =
+            (0..3).map(|n| (10 + n, (format!("2001:db8:1:{n}::1"), 5 + n))).collect();
+        let mut all: Vec<(u32, (&str, u32))> = flood.iter().map(|(k, (a, t))| (*k, (a.as_str(), *t))).collect();
+        all.push((1, ("192.0.2.1", 1)));
+        all.push((2, ("2001:db8:2::1", 2)));
+        assert_eq!(drop(&all), Some(10));
     }
 
     #[test]

@@ -167,7 +167,8 @@ struct Pending {
     /// Where passkeys belonged when it was asked: answered only there.
     address: String,
     since: i64,
-    /// Where a sign-in challenge was asked from, as its limit counts it.
+    /// Where a sign-in challenge was asked from ([`address_key`]), for
+    /// which goes when the table is full.
     from: Option<IpAddr>,
 }
 
@@ -237,9 +238,9 @@ impl Accounts {
     }
 
     /// Keeps `ceremony` waiting for its answer, by `key`; past the most of
-    /// its kind, the oldest of that kind goes, of those asked from where
-    /// the most were (`from`: sign-in challenges'), so a flood from many
-    /// addresses pushes out its own first.
+    /// its kind, one of that kind goes, as [`fairest_to_drop`] chooses by
+    /// where each was asked from (`from`: sign-in challenges'), so a flood
+    /// pushes out its own first.
     fn hold(&self, key: Key, ceremony: Ceremony, place: &Place, from: Option<IpAddr>) {
         let now = self.now();
         let mut pending = self.ceremonies().pending();
@@ -363,7 +364,7 @@ impl Accounts {
 
     /// A challenge for signing in with a passkey by itself: from the
     /// button, or offered as the name field is focused.
-    /// Limited by the address `device` asks from.
+    /// Asking isn't limited; `device` is where it was asked from.
     pub async fn begin_passkey_sign_in(&self, device: &Device) -> Result<SignInChallenge, AccountsError> {
         let place = self.place_needed().await?;
         // Not limited: a limit by address would let anyone sharing one (a

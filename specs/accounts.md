@@ -606,9 +606,10 @@ How it's built:
   and is taken when answered, right or wrong; at most 1000 sign-in
   challenges wait, as anyone can ask for one, and at most 1000 others,
   so a flood of the first never pushes out the second. Past the 1000, the
-  sign-in challenge that goes is the oldest of those asked from where the
-  most were (an address, a public IPv6 address by its /64), and between
-  as many, from where the newest was: a flood pushes out its own first.
+  sign-in challenge that goes is the oldest of those asked from the
+  network the most were (an IPv4 address, an IPv6 address by its /48, a
+  site's), and between as many, the oldest of all: a flood pushes out its
+  own first.
   Asking isn't limited by address, which would let anyone sharing one
   (behind a proxy that isn't named) keep everyone else's passkeys out. A restart, or choosing another address,
   drops them. A sign-in's challenge is named by an id given with it; the
@@ -993,7 +994,8 @@ What the rules above leave open, as SSO2 built it:
   this computer (a proxy or tunnel the server isn't told of) or from an
   address not known share 300 in 10 minutes, below the bound of 1,000
   flows. At that bound, the flow that goes is the soonest expiring of
-  those started from where the most were, so a flood from many
+  those started from the network the most were (an IPv4 address, an IPv6
+  address by its /48, a site's), so a flood from one site's many
   addresses, each within its limit, pushes out its own first.
 - **Starting**: signing in starts from a link the sign-in page follows
   (`GET /api/v1/auth/sso/start`), which goes to the saved address first

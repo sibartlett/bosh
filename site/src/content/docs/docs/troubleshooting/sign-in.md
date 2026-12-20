@@ -61,3 +61,13 @@ sign-in name in the message. It isn’t your display name.
 If password sign-in is turned off, the command says so: the owner’s
 password then works only on the home network. Away from home, sign in
 through your [single sign-on provider](/docs/managing-your-server/single-sign-on/).
+
+While password sign-in is off, `bosh reset-two-step` won’t remove the
+passkeys of someone who would then have only a password. Turn password
+sign-in back on in **Settings → Users → Sign-in** and run it again. Turn
+it off once they’ve linked their account to your provider in
+**Account → Sign-in**.
+
+If you restored a backup with `bosh restore` and haven’t started Bosh
+since, the command puts that backup in place first, so run it after the
+restore, not before.

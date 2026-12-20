@@ -114,7 +114,8 @@ pub(super) struct Flow {
     /// ever the `__Host-` cookie's, which no other site can set.
     pub(super) https: bool,
     expires: i64,
-    /// Where a start nobody signed in for came from, as its limit counts it.
+    /// Where a start nobody signed in for came from, as its limit counts it
+    /// ([`address_key`]).
     from: Option<IpAddr>,
 }
 
