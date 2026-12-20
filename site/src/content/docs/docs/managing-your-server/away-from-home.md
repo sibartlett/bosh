@@ -42,8 +42,9 @@ Funnel and your own domain put Bosh’s sign-in page on the internet.
 Before you share the address:
 
 - Turn on [two-step sign-in](/docs/managing-your-household/two-step-sign-in/)
-  or [add a passkey](/docs/managing-your-household/passkeys/) for every
-  administrator account, starting with yours.
+  for every administrator account, starting with yours. It can use an
+  authenticator app or [your passkeys](/docs/managing-your-household/passkeys/).
+  A passkey on its own doesn’t stop someone signing in with your password.
 - Ask everyone else with an account to do the same.
 
 ## Tailscale
@@ -61,11 +62,6 @@ They install Tailscale and accept the invitation.
 
 Keep Tailscale on when you’re at home. Devices on the same network
 connect to each other directly, so your movies stay on your network.
-
-Bosh counts every device that connects through Tailscale as
-away from home, since it can’t tell where the device is. Each profile’s
-[away-from-home limits](#choose-quality-away-from-home) apply, and Bosh
-checks the connection’s speed before choosing a quality.
 
 ## Tailscale Funnel
 
@@ -88,7 +84,8 @@ watching at once.
 4. [Trust the proxy](#trust-the-proxy) at `127.0.0.1`, if you haven’t already.
 5. [Check that it works](#check-that-it-works).
 
-To make Bosh private again, run `tailscale funnel reset`, then
+To make Bosh private again, run `tailscale funnel reset` (with the
+sidecar, `docker compose exec tailscale tailscale funnel reset`), then
 [turn Serve back on](/docs/managing-your-server/https/#use-tailscale-away-from-home).
 
 ### At home with Funnel
@@ -109,11 +106,13 @@ Replace it with your own.
 - **A domain** whose DNS records you can change.
 - **A router that can forward a port** to the server.
 - **An internet address others can reach.** Compare the internet (WAN)
-  address on your router’s status page with the one a site such as
-  [icanhazip.com](https://icanhazip.com) shows. If they differ, or the router’s
-  address is between `100.64.0.0` and `100.127.255.255`, your provider
-  shares it with other customers and port forwarding won’t work. Use
-  [Tailscale](#tailscale) or [Funnel](#tailscale-funnel) instead.
+  address on your router’s status page with the one
+  [ipv4.icanhazip.com](https://ipv4.icanhazip.com) shows. If the router’s
+  address is between `100.64.0.0` and `100.127.255.255`, or the two
+  differ, your provider probably shares the address with other
+  customers and port forwarding won’t work. Use [Tailscale](#tailscale)
+  or [Funnel](#tailscale-funnel) instead. If your router sits behind
+  another router of your own, forward the port on both.
 
 If your home’s address changes from time to time, use your router’s
 or DNS provider’s dynamic DNS to keep the record up to date.
@@ -126,7 +125,8 @@ or DNS provider’s dynamic DNS to keep the record up to date.
    `bosh.example.com` pointing to your home’s internet address. On
    Cloudflare, choose **DNS only**.
 3. On your router, forward TCP port `443` to the server’s private
-   address, port `443`. Never forward port `2674`.
+   address, port `443`. Never forward port `2674`. If the server has a
+   firewall, allow connections to port `443` from anywhere.
 4. Make sure `http://127.0.0.1:2674` opens Bosh on the server. The
    [Docker and Linux installation examples](/docs/getting-started/install-bosh/)
    already listen there.
@@ -154,7 +154,8 @@ bosh.example.com {
 
 If you followed [Use Caddy at home with your own domain](/docs/managing-your-server/https/#with-your-own-domain),
 keep your Caddyfile. Change the **A** record to your home’s internet
-address and forward the port.
+address, forward the port and allow connections to port `443` from
+anywhere, not just your home network.
 
 ### nginx
 
@@ -167,8 +168,7 @@ address and forward the port.
    sudo certbot certonly --nginx -d bosh.example.com
    ```
 
-3. Add this site to nginx’s configuration, then reload nginx. It needs
-   nginx 1.25.1 or later.
+3. Add this site to nginx’s configuration, then reload nginx.
 
    ```nginx wrap
    map $http_upgrade $connection_upgrade {
@@ -177,9 +177,8 @@ address and forward the port.
    }
 
    server {
-       listen 443 ssl;
-       listen [::]:443 ssl;
-       http2 on;
+       listen 443 ssl http2;
+       listen [::]:443 ssl http2;
        server_name bosh.example.com;
 
        ssl_certificate     /etc/letsencrypt/live/bosh.example.com/fullchain.pem;
@@ -213,11 +212,15 @@ files. Traefik gets and renews the certificate through port `443`.
 
 1. In Traefik’s static configuration (`traefik.yml`), add an entry point
    on port `443`, a certificate resolver and the file with Bosh’s route.
+   `readTimeout: 0s` lets a large upload take as long as it needs.
 
    ```yaml wrap
    entryPoints:
      websecure:
        address: ":443"
+       transport:
+         respondingTimeouts:
+           readTimeout: 0s
 
    certificatesResolvers:
      letsencrypt:
@@ -266,16 +269,16 @@ Choose one of these:
   on, often as *NAT loopback*, *hairpin NAT* or *NAT reflection*.
   Streams then turn around at the router.
 
-Your home’s DNS is the better choice if your router offers both, as Bosh
-then sees each device’s own address at home.
+Use your home’s DNS if you can. Some routers hide each device’s own
+address when they turn connections around, so Bosh may count devices at
+home as away and have them share one limit on wrong passwords.
 
 ## Trust the proxy
 
 Tailscale Serve, Funnel and each proxy above pass Bosh the address of
 every viewer. Bosh uses it only from a proxy you trust. Until you trust
-it, every viewer looks like the proxy, which is at home: viewers count
-as at home, so away-from-home limits don’t apply, and they all share
-one limit on wrong passwords.
+it, every viewer looks like the proxy: viewers from anywhere count as
+at home, and they all share one limit on wrong passwords.
 
 1. Open Bosh through its new address. As the owner, go to
    **Settings → Network → Reverse proxies**.
@@ -287,29 +290,24 @@ one limit on wrong passwords.
 
 If Bosh runs in Docker and the proxy runs on the host, Bosh may suggest
 Docker’s gateway instead. Before you trust it, read
-[Identify reverse proxies in Bosh](/docs/managing-your-server/https/#identify-reverse-proxies-in-bosh),
-which also covers a proxy on another computer.
+[Identify reverse proxies in Bosh](/docs/managing-your-server/https/#identify-reverse-proxies-in-bosh).
+A proxy in its own container or on another computer reaches Bosh from
+its own address. Give it a fixed address and trust only that address.
 
 Once you trust `127.0.0.1`, a browser on the server itself that opens
 Bosh at `localhost` counts as away from home.
 
-## Choose quality away from home
+## Plan for quality away from home
 
 Everyone watching away from home shares your home’s upload speed. With
 20 Mbps of upload, two people can watch at 1080p and 8 Mbps at once.
-You can limit each profile:
 
-1. Open **Settings → Users**, choose the account, then the profile. For
-   your own profiles, open **Account → Profiles**.
-2. On the **Can do** tab, under **Playing**, turn **Watch away from home**
-   on or off.
-3. Under **Best quality away from home**, choose **Original**,
-   **1080p, 8 Mbps**, **720p, 4 Mbps** or **480p, 2 Mbps**. It appears
-   when **Convert video when a device needs it** is on.
-
-These limits don’t apply to administrators’ profiles. Bosh chooses the quality
-for each stream automatically, up to the profile’s limit, and lowers it
-if the connection can’t keep up.
+Bosh starts each movie at its original quality and lowers it when
+playback struggles. Someone on a slow connection can also choose a lower
+quality in the player’s **Settings → Quality**, as
+[Adjust playback quality](/docs/using-bosh/playback/#adjust-playback-quality)
+explains. To watch without relying on the connection,
+[download a movie](/docs/using-bosh/watch-offline/) before leaving home.
 
 ## Check that it works
 

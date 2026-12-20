@@ -12,10 +12,6 @@ sidebar:
 - **At home and away** — [Use Tailscale](#use-tailscale-away-from-home)
   on the server or [run it alongside Bosh in Docker](#run-tailscale-in-docker).
 
-To let people without Tailscale watch too, with Tailscale Funnel or your
-own domain, see [Watch away from home](/docs/managing-your-server/away-from-home/).
-It also explains how to use one address at home and away.
-
 Both examples use a reverse proxy on the same computer as Bosh. It
 accepts HTTPS connections and passes them to Bosh over HTTP. First,
 check that `http://127.0.0.1:2674` opens Bosh on that computer.
@@ -24,6 +20,10 @@ Keep port `2674` private. Neither option needs port forwarding on your router.
 The [Docker and Linux installation examples](/docs/getting-started/install-bosh/)
 already limit access to that computer. This also means a TV can’t fetch
 a stream directly from Bosh for [casting](/docs/using-bosh/watch-on-tv/).
+
+To let people without Tailscale watch too, with Tailscale Funnel or your
+own domain, see [Watch away from home](/docs/managing-your-server/away-from-home/).
+It also explains how to use one address at home and away.
 
 ## Use Caddy at home
 

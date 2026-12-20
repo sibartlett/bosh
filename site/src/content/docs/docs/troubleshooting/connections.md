@@ -38,6 +38,25 @@ docker compose exec tailscale tailscale serve status
 Compare the address with the one you opened. If there’s no address,
 [check the Serve setup](/docs/managing-your-server/https/#use-tailscale-away-from-home).
 
+With [Tailscale Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
+the status should list the address under **Available on the internet**.
+If it doesn’t, turn Funnel on again.
+
+With [your own domain](/docs/managing-your-server/away-from-home/#your-own-domain),
+check each step from a phone on mobile data:
+
+- **The name doesn’t resolve.** Check the **A** record and that it
+  points to your home’s current internet address.
+- **Nothing answers.** Check the port forward to the server’s private
+  address, the server’s firewall, and that the proxy is running. If
+  your provider shares your internet address with other customers,
+  port forwarding can’t work.
+- **The browser warns about the certificate.** Check the proxy’s log
+  for a certificate it couldn’t get, often because a port isn’t
+  forwarded.
+- **It works away but not at home.** Set up
+  [the at-home path](/docs/managing-your-server/away-from-home/#at-home-with-your-domain).
+
 ## The TV is missing
 
 If you’re controlling Bosh in a TV browser, leave it open and use the
