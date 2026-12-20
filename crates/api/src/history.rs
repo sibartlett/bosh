@@ -397,16 +397,13 @@ pub(crate) async fn kept_out(
     }
 }
 
-/// Says what the browser `headers` come from is, as History names it: the
-/// name the person gave it, else its browser and system ("Firefox on
-/// Windows", in the server's language), for plays on the account's
-/// `device`. A failure only leaves the play's device unnamed.
-pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, account: Uuid, device: Uuid) {
+/// Says what the browser `headers` come from is, as History names it:
+/// `named`, the name the person gave it, else its browser and system
+/// ("Firefox on Windows", in the server's language), for plays on the
+/// account's `device`. A failure only leaves the play's device unnamed.
+pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, device: Uuid, named: Option<String>) {
     let Some(playback) = state.playback.get() else { return };
-    let name = match chosen_name(state, account, Some(device)).await {
-        Some(name) => name,
-        None => browser_name(state, headers).await,
-    };
+    let name = named_or_worded(state, headers, named).await;
     let about =
         playback::DeviceAbout { kind: playback::DeviceKind::Browser, name, app: "Bosh".into(), version: String::new() };
     if let Err(err) = playback.describe_device(device, &about).await {
@@ -417,9 +414,10 @@ pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, acco
 /// The name the person gave the account's `device`, if they gave one
 /// (playback.md#an-accounts-devices): what Activity, History and the
 /// queue call it. One that can't be read now is none.
-pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Option<Uuid>) -> Option<String> {
-    let (downloads, device) = (state.downloads.get()?, device?);
-    downloads
+pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Uuid) -> Option<String> {
+    state
+        .downloads
+        .get()?
         .chosen_name(account, device)
         .await
         .inspect_err(|err| tracing::warn!("a device's name can't be read: {err}"))
@@ -432,7 +430,16 @@ pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Option<
 /// and system as History names them.
 pub(crate) async fn asking_device_name(state: &AppState, headers: &HeaderMap, account: Uuid) -> String {
     let device = headers.get(DEVICE_HEADER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<Uuid>().ok());
-    match chosen_name(state, account, device).await {
+    let named = match device {
+        Some(device) => chosen_name(state, account, device).await,
+        None => None,
+    };
+    named_or_worded(state, headers, named).await
+}
+
+/// `named`, else the browser `headers` come from as History names it.
+async fn named_or_worded(state: &AppState, headers: &HeaderMap, named: Option<String>) -> String {
+    match named {
         Some(name) => name,
         None => browser_name(state, headers).await,
     }

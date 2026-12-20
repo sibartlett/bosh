@@ -28,8 +28,8 @@
 //! that plays, else the one focused last (`focus`). Each tab has an id of
 //! its own besides, the same each time it connects (made from the
 //! account, its device and its tab), which a duplicated tab is told from
-//! by. A browser's name is the one the account gave it
-//! (`/account/browsers/{id}`), else codes for its browser and system,
+//! by. A browser's name is the one the person gave it in its record
+//! (playback.md#an-accounts-devices), else codes for its browser and system,
 //! worded by the server in each reader's language, as are the reasons a
 //! player gives for refusing a command.
 //!
@@ -1198,7 +1198,7 @@ impl Remote {
                     let mut hello = Hello {
                         device,
                         tab,
-                        name: name.unwrap_or_default(),
+                        name: targets::cut(name.unwrap_or_default().trim().to_owned()),
                         browser: code(browser).as_deref().and_then(Browser::of),
                         system: code(system).as_deref().and_then(System::of),
                         can,
@@ -1288,11 +1288,10 @@ impl Remote {
     /// used; `None` where it isn't recorded, or can't be read now.
     async fn connected(&self, hello: &Hello) -> Option<playback::downloads::Connected> {
         let downloads = self.state.downloads.get()?;
-        let given = targets::cut(hello.name.trim().to_owned());
-        let own = if given.is_empty() {
+        let own = if hello.name.is_empty() {
             crate::history::worded_browser(&self.state, hello.browser, hello.system).await
         } else {
-            given
+            hello.name.clone()
         };
         downloads
             .browser_connected(self.who.account, hello.device, &own)
@@ -1355,7 +1354,7 @@ impl Remote {
         can.sort_by_key(|c| *c as u8);
         can.dedup();
         // No name is kept as none: each reader words one in their language.
-        let name = targets::cut(hello.name.trim().to_owned());
+        let name = hello.name;
         let player = Arc::new(SocketPlayer {
             owned: Mutex::new(Owned {
                 owner: self.who,
@@ -1452,10 +1451,6 @@ impl Drop for Remote {
         }
     }
 }
-
-/// One naming of a browser at a time, so the names listed follow the
-/// stored ones in the order they were stored.
-pub(crate) static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What a `hello` says, read.
 struct Hello {

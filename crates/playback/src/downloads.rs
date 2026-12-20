@@ -820,7 +820,7 @@ impl Downloads {
     /// downloads (playback.md#converted-downloads): a target only while it
     /// does.
     pub async fn set_device(&self, account: Uuid, device: Uuid, name: &str, keeps: bool) -> Result<(), DownloadError> {
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect();
+        let name = own_name(name);
         if name.is_empty() {
             return Err(DownloadError::DeviceName);
         }
@@ -829,14 +829,7 @@ impl Downloads {
         // Browsers come and go (site data cleared, a private window), and
         // each is a new device: those long unseen make room.
         let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
-        let known = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices
-               WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
-            account,
-            device
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let known = other_browsers(&mut tx, account, device).await?;
         if known >= DEVICES_AT_MOST {
             return Err(DownloadError::TooManyDevices);
         }
@@ -878,8 +871,7 @@ impl Downloads {
         name: &str,
         device_id: &str,
     ) -> Result<(), DownloadError> {
-        let clean = |s: &str| -> String { s.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect() };
-        let (app, name) = (clean(app), clean(name));
+        let (app, name) = (own_name(app), own_name(name));
         let app = if app.is_empty() { "App".to_owned() } else { app };
         let shown: String = if name.is_empty() { app.clone() } else { format!("{app} · {name}") };
         let shown: String = shown.chars().take(NAME_AT_MOST).collect();
@@ -944,7 +936,8 @@ impl Downloads {
     /// The account's devices that keep downloads, and its Jellyfin apps'
     /// devices, the last seen first.
     pub async fn devices(&self, account: Uuid) -> Result<Vec<Device>, DbError> {
-        Ok(sqlx::query!(
+        Ok(sqlx::query_as!(
+            Device,
             r#"SELECT id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS own_name, seen,
                       keeps AS "keeps!: bool", remove_watched AS "remove_watched!: bool"
                FROM account_devices
@@ -952,23 +945,13 @@ impl Downloads {
             account
         )
         .fetch_all(self.db().read())
-        .await?
-        .into_iter()
-        .map(|r| Device {
-            id: r.id,
-            app: r.app,
-            name: r.name,
-            own_name: r.own_name,
-            seen: r.seen,
-            keeps: r.keeps,
-            remove_watched: r.remove_watched,
-        })
-        .collect())
+        .await?)
     }
 
     /// One of `account`'s devices, whether or not it keeps downloads.
     pub async fn device(&self, account: Uuid, device: Uuid) -> Result<Option<Device>, DbError> {
-        Ok(sqlx::query!(
+        Ok(sqlx::query_as!(
+            Device,
             r#"SELECT id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS own_name, seen,
                       keeps AS "keeps!: bool", remove_watched AS "remove_watched!: bool"
                FROM account_devices WHERE account_id = ?1 AND id = ?2"#,
@@ -976,16 +959,7 @@ impl Downloads {
             device
         )
         .fetch_optional(self.db().read())
-        .await?
-        .map(|r| Device {
-            id: r.id,
-            app: r.app,
-            name: r.name,
-            own_name: r.own_name,
-            seen: r.seen,
-            keeps: r.keeps,
-            remove_watched: r.remove_watched,
-        }))
+        .await?)
     }
 
     /// The name the person gave `account`'s device `device`, if they gave
@@ -1002,7 +976,7 @@ impl Downloads {
     }
 
     /// A browser of `account` connected (its remote socket's `hello`):
-    /// recorded, as `own_name` says it ("Chrome on Mac"), if it isn't
+    /// recorded, as `said` names it ("Chrome on Mac"), if it isn't
     /// yet, but neither its own name nor when it was last used changes for
     /// one that is. Its record, or `None` where it isn't recorded: the
     /// account has [`DEVICES_AT_MOST`] browsers, or the id is an app's.
@@ -1010,9 +984,9 @@ impl Downloads {
         &self,
         account: Uuid,
         device: Uuid,
-        own_name: &str,
+        said: &str,
     ) -> Result<Option<Connected>, DbError> {
-        let own: String = own_name.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect();
+        let own = own_name(said);
         let found = sqlx::query!(
             r#"SELECT chosen, seen, name, app IS NOT NULL AS "app!: bool" FROM account_devices
                WHERE account_id = ?1 AND id = ?2"#,
@@ -1024,7 +998,7 @@ impl Downloads {
         match found {
             Some(row) if row.app => return Ok(None),
             // One named before it was recorded takes its own name now.
-            Some(row) if !(row.name.is_empty() && !own.is_empty()) => {
+            Some(row) if !row.name.is_empty() || own.is_empty() => {
                 return Ok(Some(Connected { chosen: row.chosen, seen: row.seen }));
             }
             _ => {}
@@ -1032,14 +1006,7 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
-        let known = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices
-               WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
-            account,
-            device
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let known = other_browsers(&mut tx, account, device).await?;
         let row = sqlx::query!(
             r#"INSERT INTO account_devices (account_id, id, name, keeps, seen)
                SELECT ?1, ?2, ?3, 0, ?4
@@ -1144,7 +1111,8 @@ impl Downloads {
             None => None,
         };
         let mut tx = self.db().write().await?;
-        let row = sqlx::query!(
+        let device = sqlx::query_as!(
+            Device,
             r#"UPDATE account_devices SET
                    -- The device's own name, chosen, is no name of its own.
                    chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,
@@ -1162,15 +1130,7 @@ impl Downloads {
         .await?
         .ok_or(DownloadError::NotFound)?;
         tx.commit().await?;
-        Ok(Device {
-            id: row.id,
-            app: row.app,
-            name: row.name,
-            own_name: row.own_name,
-            seen: row.seen,
-            keeps: row.keeps,
-            remove_watched: row.remove_watched,
-        })
+        Ok(device)
     }
 
     /// Forgets one of `account`'s devices, as the person asks: its
@@ -2445,6 +2405,29 @@ fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Op
         // The first of the best: copies come newest first.
         .min_by_key(|(_, rank)| *rank)
         .map(|(copy, _)| copy)
+}
+
+/// A device's name as it says it: trimmed, without control characters,
+/// at most [`NAME_AT_MOST`] characters.
+fn own_name(said: &str) -> String {
+    said.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect()
+}
+
+/// How many browsers `account` has recorded apart from `device`: up to
+/// [`DEVICES_AT_MOST`] are.
+async fn other_browsers(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    account: Uuid,
+    device: Uuid,
+) -> Result<i64, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices
+           WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
+        account,
+        device
+    )
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing

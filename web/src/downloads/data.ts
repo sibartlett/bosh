@@ -59,8 +59,20 @@ export const thisDeviceQuery = () => ({
       if (error instanceof Failure && error.status === 404) return null;
       throw error;
     }),
-  refetchInterval: (query: { state: { data?: AccountDevice | null } }) => (query.state.data === null ? 2000 : false),
+  // For a minute: one the server can't record (the account has as many browsers as it keeps) never comes.
+  refetchInterval: (query: { state: { data?: AccountDevice | null; dataUpdateCount: number } }) =>
+    query.state.data === null && query.state.dataUpdateCount < 30 ? 2000 : false,
 });
+
+/** The longest name a person gives a device. */
+export const CHOSEN_NAME_AT_MOST = 40;
+
+/** Gives device `id` the name `to`, spaces run together as the server keeps them; empty, it goes back to its own. */
+export const renameDevice = (id: string, to: string) =>
+  call(api.PATCH("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: tidyName(to) || null } }));
+
+/** A name as the server keeps it: spaces run together. */
+export const tidyName = (name: string): string => name.trim().replace(/\s+/g, " ");
 
 /** The name given this browser, or null for its own. */
 export const givenName = (d: AccountDevice | null | undefined): string | null =>

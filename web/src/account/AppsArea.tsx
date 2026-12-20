@@ -11,7 +11,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
-import { devicesQuery, givenName, thisDeviceQuery } from "../downloads/data";
+import {
+  CHOSEN_NAME_AT_MOST,
+  devicesQuery,
+  givenName,
+  renameDevice,
+  thisDeviceQuery,
+  tidyName,
+} from "../downloads/data";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
@@ -185,8 +192,7 @@ function BrowserName() {
   const query = useQuery(thisDeviceQuery());
   const saved = givenName(query.data) ?? "";
   const change = useSaving({
-    mutationFn: (name: string) =>
-      call(api.PATCH("/api/v1/devices/{id}", { params: { path: { id: deviceId() } }, body: { name: name || null } })),
+    mutationFn: (name: string) => renameDevice(deviceId(), name),
     said: (answer) => {
       client.setQueryData(thisDeviceQuery().queryKey, answer);
       void client.invalidateQueries({ queryKey: devicesQuery.queryKey, exact: true });
@@ -197,8 +203,7 @@ function BrowserName() {
   const sending = change.isPending ? change.variables : undefined;
   const [name, setName] = useEdited(saved, sending);
   const save = () => {
-    // Spaces run together, as the server keeps it.
-    const next = name.trim().replace(/\s+/g, " ");
+    const next = tidyName(name);
     if (!query.data || next === (sending ?? saved)) return;
     if (change.isError && next === change.variables) return;
     change.mutate(next);
@@ -216,7 +221,7 @@ function BrowserName() {
           required={false}
           disabled={!query.data}
           placeholder={wordedName(browserCodes())}
-          maxLength={40}
+          maxLength={CHOSEN_NAME_AT_MOST}
           autoComplete="off"
           error={fieldError(change.error, "name") ?? (change.error ? asError(change.error).message : undefined)}
           onChange={(event) => setName(event.target.value)}
@@ -463,7 +468,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
           hint={t("apps.newNameHint")}
           placeholder={t("apps.newNamePlaceholder")}
           autoComplete="off"
-          maxLength={40}
+          maxLength={CHOSEN_NAME_AT_MOST}
           autoFocus
           value={name}
           error={problem ?? fieldError(make.error, "name")}

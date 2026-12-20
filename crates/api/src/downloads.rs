@@ -701,8 +701,19 @@ pub(crate) async fn device(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return unreadable(err),
     };
+    device_view(downloads, &viewer, &effective, device).await
+}
+
+/// `device` as `viewer` sees it: what's on it is only their own unless
+/// they manage the account's downloads.
+async fn device_view(
+    downloads: &Downloads,
+    viewer: &Viewer,
+    effective: &limits::Effective,
+    device: Device,
+) -> Response {
     let whose = (!effective.downloading.manage).then_some(viewer.profile);
-    let may_download = may_download(&effective, &device);
+    let may_download = may_download(effective, &device);
     match downloads.on_devices(viewer.account, whose, viewer.profile).await {
         Ok(on) => Json(AccountDeviceView::of(device, &on, may_download)).into_response(),
         Err(err) => unreadable(err),
@@ -820,7 +831,7 @@ pub(crate) async fn change_device(
     let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
     // Its players are listed by the name stored, in the order stored.
-    let naming = crate::remote::NAMING.lock().await;
+    let naming = NAMING.lock().await;
     let device = match downloads.change_device(viewer.account, id, change).await {
         Ok(device) => device,
         Err(err) => return failed(&err),
@@ -830,13 +841,12 @@ pub(crate) async fn change_device(
         state.targets.name_browser(browser, chosen);
     }
     drop(naming);
-    let may_download = may_download(&effective, &device);
-    let whose = (!manage).then_some(viewer.profile);
-    match downloads.on_devices(viewer.account, whose, viewer.profile).await {
-        Ok(on) => Json(AccountDeviceView::of(device, &on, may_download)).into_response(),
-        Err(err) => unreadable(err),
-    }
+    device_view(downloads, &viewer, &effective, device).await
 }
+
+/// One naming of a browser at a time, so the names listed follow the
+/// stored ones in the order they were stored.
+static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Removes one of the account's devices: its downloads end, those under
 /// way canceled and those on it removed when it next checks in, where it's
@@ -865,7 +875,7 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    let naming = crate::remote::NAMING.lock().await;
+    let naming = NAMING.lock().await;
     let removed = match downloads.remove_device(viewer.account, id).await {
         Ok(removed) => removed,
         Err(err) => return failed(&err),

@@ -773,7 +773,7 @@ pub(crate) async fn play(
     };
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     // Activity calls a browser the person named by that name.
-    let named = crate::history::chosen_name(&state, viewer.account, Some(body.device)).await;
+    let named = crate::history::chosen_name(&state, viewer.account, body.device).await;
     let request = PlayRequest {
         no_copy: playback::NoCopy::default(),
         work: body.work,
@@ -800,7 +800,7 @@ pub(crate) async fn play(
         direct_only: false,
         limits: effective.into(),
         client: playback::Client {
-            device: named.unwrap_or_default(),
+            device: named.clone().unwrap_or_default(),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },
@@ -816,7 +816,7 @@ pub(crate) async fn play(
             app: false,
         },
     };
-    crate::history::describe_browser(&state, &headers, viewer.account, body.device).await;
+    crate::history::describe_browser(&state, &headers, body.device, named).await;
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => {
             // One thing plays on a device: the channel it watched ends.

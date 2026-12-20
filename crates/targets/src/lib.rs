@@ -909,12 +909,8 @@ impl Targets {
     /// Whether `who` is using `browser` now: a tab of it is registered as
     /// one of `who`'s own players.
     pub fn uses_browser(&self, who: &Who, browser: Uuid) -> bool {
-        let tabs: Vec<_> = {
-            let registered = self.registered();
-            let ids = registered.tabs.get(&browser).cloned().unwrap_or_default();
-            ids.iter().filter_map(|id| registered.all.get(id).cloned()).collect()
-        };
-        tabs.iter().any(|t| t.reach(who) == Reach::Yes)
+        let resolved = self.registered().resolve(browser);
+        matches!(resolved, Some(Resolved::Browser(tabs)) if tabs.iter().any(|t| t.reach(who) == Reach::Yes))
     }
 
     /// Changes from now on.
