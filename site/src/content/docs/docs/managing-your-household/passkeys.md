@@ -5,10 +5,13 @@ sidebar:
   order: 5
 ---
 
-A passkey signs you in with your fingerprint, face or screen lock. It
-counts as both your password and your second step, and nobody can use it
-from a fake sign-in page. Your password stays, for Jellyfin apps and for
-when no passkey is at hand.
+A passkey replaces both your password and your second step when you
+sign in to Bosh. It won’t work on a fake sign-in page.
+
+Adding a passkey doesn’t remove your password. If you use two-step
+sign-in or the owner has turned off password sign-in, use
+[Quick Connect or an app password](/docs/reference/devices/#jellyfin-apps)
+to sign in to Jellyfin apps.
 
 ## What you need
 
@@ -17,15 +20,14 @@ name, such as `https://bosh.example.com`. They don’t work over plain HTTP
 or at an IP address such as `http://192.168.1.20:2674`. To give Bosh an
 HTTPS address, see [Set up HTTPS and remote access](/docs/managing-your-server/https/).
 
-A passkey also works only at the address it was made at. The owner
-chooses that address once:
+The server owner chooses the address everyone will use for passkeys:
 
 1. Open Bosh at its HTTPS address.
 2. Open **Settings → Users → Sign-in**.
 3. Under **Passkeys belong to**, choose this address.
 
-Until then, Bosh doesn’t offer passkeys. Opened anywhere else, Bosh says
-where to open it to use them.
+Until then, Bosh doesn’t offer passkeys. If you open Bosh at another
+address, it tells you which address to use for passkeys.
 
 ## Add a passkey
 

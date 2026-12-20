@@ -55,18 +55,20 @@ unless everyone in that group should manage Bosh.
 
 ## Turn off password sign-in
 
-Once everyone signs in through your provider, the owner can turn off
-password sign-in, so your provider’s own second step covers everyone.
-Each account other than yours needs its provider account linked first.
+As the owner, you can turn off password sign-in while your single sign-on
+provider is enabled. Everyone else with an active account needs another
+way to sign in first.
 
-1. Open **Settings → Users → Sign-in**. Under **Password sign-in**, check
-   whether anyone still signs in only with a password. Bosh names them, and
-   keeps password sign-in on until each links your provider.
+1. Open **Settings → Users → Sign-in**. Under **Password sign-in**, ask
+   anyone listed to [link their provider account](#link-an-existing-account),
+   [add a passkey](/docs/managing-your-household/passkeys/) or
+   [link their Tailscale account](#sign-in-with-tailscale).
 2. Turn off **Sign in with a password**, then choose **Turn it off**.
 
-The sign-in page then offers only your provider and Tailscale, and new
-people join through your provider. Jellyfin apps sign in with Quick Connect
-or an app password. Browsers and apps already signed in stay signed in.
+People can still sign in through your provider, with a passkey or through
+Tailscale. New members join through your provider. For Jellyfin apps, use
+[Quick Connect or an app password](/docs/reference/devices/#jellyfin-apps).
+Browsers and apps already signed in stay signed in.
 
 If your provider is down, your owner password still works on the home
 network: choose **Sign in with the owner’s password** on the sign-in page.

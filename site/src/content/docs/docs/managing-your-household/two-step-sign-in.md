@@ -1,21 +1,23 @@
 ---
 title: Use two-step sign-in
-description: Ask for a code from your phone after your password, so a password alone can’t get in.
+description: Use an authenticator app or a passkey to protect your account if someone learns your password.
 sidebar:
   order: 4
 ---
 
 ## Turn it on
 
-You’ll need an authenticator app on your phone, such as 1Password, Google
-Authenticator or Aegis, and your Bosh password. Accounts that sign in only
-through single sign-on use their provider’s own second step instead.
+Choose an authenticator app or [use your passkeys instead](#with-your-passkeys-instead).
+You’ll need your Bosh password for either option. If you sign in only
+through single sign-on, use your provider’s own second step.
 
-1. Open **Account → Sign-in** and choose **Turn on…** under
-   **Two-step sign-in**.
-2. In your authenticator app, add an account by scanning the code Bosh
-   shows. On a phone, choose **Open in your authenticator app**, or copy
-   the key and paste it into the app.
+### With an authenticator app
+
+1. Open **Account → Sign-in** and choose **Turn on…** under **Two-step sign-in**.
+   If Bosh offers a choice, select **An authenticator app**, then **Continue**.
+2. Scan the code with an app such as 1Password, Google Authenticator or
+   Aegis. If you’re using Bosh on your phone, choose **Open in your
+   authenticator app** or copy the key and paste it into the app.
 3. Enter your password and the 6-digit code your app shows, then choose
    **Check the code**.
 4. Keep the ten recovery codes Bosh shows. Copy them into your password
@@ -26,13 +28,15 @@ for the code from your app after your password.
 
 ### With your passkeys instead
 
-If you already have [passkeys](/docs/managing-your-household/passkeys/),
-you can use them as your second step without an authenticator app.
+If you haven’t already, [add a passkey](/docs/managing-your-household/passkeys/#add-a-passkey)
+before turning on two-step sign-in.
 
-1. Choose **Turn on…**, then **Your passkeys**, then **Continue**.
+1. Open **Account → Sign-in** and choose **Turn on…** under **Two-step sign-in**.
+   Select **Your passkeys**, then **Continue**.
 2. Enter your password, then choose **Continue** and use one of your
    passkeys.
-3. Keep the ten recovery codes Bosh shows.
+3. Save the ten recovery codes in your password manager or choose **Print**.
+   Bosh shows them only once.
 
 To add an app later, choose **Add an authenticator app…**.
 
