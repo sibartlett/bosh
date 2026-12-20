@@ -760,10 +760,10 @@
         n = stepsOf(a).passkeys;
       return A.askFirst({
         title: `Turn off ${who(a)}'s two-step sign-in?`,
-        body: `<p>For when ${who(a)} has lost their phone and recovery codes. ${who(a)} is signed out everywhere, and ${required() ? "sets it up again at the next sign-in" : "their password alone signs them in until they set it up again"}.</p>${n ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
+        body: `<p>For when ${who(a)} has lost their phone and recovery codes. ${who(a)} is signed out everywhere, ${required() ? (n ? "their passkeys are removed, and they set it up again at the next sign-in" : "and sets it up again at the next sign-in") : "and their password alone signs them in until they set it up again"}.</p>${n && !required() ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
         confirm: "Turn it off",
         onConfirm: () => {
-          const pk = A.dialogEl().querySelector("#sx-reset-pk")?.checked;
+          const pk = required() || A.dialogEl().querySelector("#sx-reset-pk")?.checked;
           a.twoStep = false;
           K.others[a.id] = { app: "off", passkeys: pk ? 0 : n };
           A.say(`${mainOf(a).name}'s two-step sign-in is off, and they're signed out everywhere.`);

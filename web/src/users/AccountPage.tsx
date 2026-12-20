@@ -416,8 +416,13 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
           onConfirm={() => off.mutate(removePasskeys)}
           onCancel={() => setAsking(false)}
         >
-          <p>{t(required ? "signing.turnOffLineRequired" : "signing.turnOffLine", { name })}</p>
-          {passkeys > 0 && (
+          <p>
+            {required
+              ? t(passkeys > 0 ? "signing.turnOffLineRequiredPasskeys" : "signing.turnOffLineRequired", { name })
+              : t("signing.turnOffLine", { name })}
+          </p>
+          {/* Required, kept passkeys would meet it again: they go too. */}
+          {passkeys > 0 && !required && (
             <CheckRow
               className="mt-4"
               label={t("signing.alsoRemove", { count: passkeys })}

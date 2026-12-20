@@ -147,3 +147,16 @@ async fn the_last_second_step_stays() {
     let still = send(&s.api, Method::DELETE, &path, &[&owner], None).await;
     assert_eq!(still.status(), StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn an_administrators_turn_off_refuses_a_body_that_isnt_one() {
+    let s = setup().await;
+    let owner = owner(&s).await;
+    let path = format!("/api/v1/accounts/{}/two-step/off", uuid::Uuid::nil());
+    let body = json!({ "remove_passkeys": "yes" });
+    let refused = send(&s.api, Method::POST, &path, &[&owner], Some(body)).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    // No body is no more than turning it off: here, no such account.
+    let none = send(&s.api, Method::POST, &path, &[&owner], None).await;
+    assert_eq!(none.status(), StatusCode::NOT_FOUND);
+}

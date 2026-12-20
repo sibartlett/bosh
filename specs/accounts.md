@@ -537,8 +537,13 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   only there. So passkeys belong to one address the owner chooses, in
   Settings → Users → Sign-in; until one is chosen, none can be made.
   Choosing another stops those made at the old one: they're listed as made
-  there, and can only be removed. With the count of passkeys made at the
-  chosen name beside it, the owner sees what moving costs.
+  there, and can only be removed. An account whose only second step was
+  passkeys signs in with a recovery code until it adds one again; with no
+  recovery codes left (or none made yet), its two-step goes off, and while
+  two-step is required it sets it up again at its next sign-in. An
+  account left with only a password turns password sign-in back on. With
+  the count of passkeys made at the chosen name beside it, the owner sees
+  what moving costs.
 - **Until the away address** (SEC5), the server knows no HTTPS name of its
   own, so the owner chooses the address Settings is open at, where
   passkeys can work there. Once there's an away address it's the
@@ -558,8 +563,9 @@ How it's built:
   it was added and last used, and the session it last signed in. Nothing
   kept signs in by itself. Its credential id is unique across the server.
 - **Challenges**: each waits in memory for one answer, at most 5 minutes,
-  and is taken when answered, right or wrong; at most 1000 wait, as anyone
-  can ask for one to sign in with. A restart, or choosing another address,
+  and is taken when answered, right or wrong; at most 1000 sign-in
+  challenges wait, as anyone can ask for one, and at most 1000 others,
+  so a flood of the first never pushes out the second. A restart, or choosing another address,
   drops them. A sign-in's challenge is named by an id given with it; the
   second step's is the waiting sign-in's; the rest are the session's.
 - **Checks**: the answer's origin must be the chosen address exactly
@@ -581,7 +587,9 @@ How it's built:
   never needs the address: one made at an old name can go anywhere.
 - **Turned off by an administrator**: Turn off two-step leaves the
   account's passkeys, unless "Also remove their passkeys" is ticked
-  ([Two-step sign-in](#two-step-sign-in)).
+  ([Two-step sign-in](#two-step-sign-in)). While two-step is required
+  they're removed too: kept, they'd meet it again, and nothing would
+  change.
 
 ## Single sign-on
 

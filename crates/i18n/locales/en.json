@@ -1040,7 +1040,7 @@
     "none": "This account has no passkeys.",
     "tooMany": "An account can have at most {{most}} passkeys. Remove one first.",
     "added": "That passkey is added already.",
-    "lastSecondStep": "It's the account's only second step, so it can't be removed. Add an authenticator app or another passkey first, or turn two-step sign-in off.",
+    "lastSecondStep": "It's the account's only second step, so it can't be removed until an authenticator app or another passkey is added.",
     "gone": "That took too long, or was finished already. Try again.",
     "unknown": "This server doesn't know that passkey.",
     "failed": "That passkey couldn't be checked.",

@@ -661,17 +661,20 @@ impl Accounts {
         }
         sqlx::query!("DELETE FROM passkeys WHERE id = ?1", id).execute(&mut *tx).await?;
         // While password sign-in is off, every account but the owner's
-        // keeps a way in other than its password, as unlinking does.
-        let password_only = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
-                      AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
-                      AS "refused!: bool""#,
-            viewer.account
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if password_only {
-            return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
+        // keeps a way in other than its password, as unlinking does. One
+        // made at an old name was none, so it goes anyway.
+        if row.works {
+            let password_only = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                          AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                          AS "refused!: bool""#,
+                viewer.account
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if password_only {
+                return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
+            }
         }
         tx.commit().await?;
         tracing::info!(account = %viewer.account, "a passkey was removed");
@@ -717,8 +720,9 @@ impl Accounts {
 
     /// Where passkeys belong now, from `address` (the owner's to choose):
     /// those made at another name stop working. In `tx`, from the sign-in
-    /// settings' change.
-    pub(crate) async fn move_passkeys(&self, tx: &mut Tx, address: &str) -> Result<Place, AccountsError> {
+    /// settings' change. The accounts whose two-step went off with it, for
+    /// [`Self::passkeys_moved`] once it's written.
+    pub(crate) async fn move_passkeys(&self, tx: &mut Tx, address: &str) -> Result<Vec<Uuid>, AccountsError> {
         let place = Place::parse(address)
             .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
         sqlx::query!(
@@ -741,14 +745,21 @@ impl Accounts {
         )
         .fetch_all(&mut **tx)
         .await?;
-        for account in stranded {
+        // Accounts left with only a password keep password sign-in on.
+        crate::two_step::password_sign_in_holds(tx).await?;
+        Ok(stranded)
+    }
+
+    /// After passkeys moved (written): the sign-ins waiting on a two-step
+    /// that went off are forgotten, and challenges asked at the old
+    /// address are answered nowhere now.
+    pub(crate) fn passkeys_moved(&self, stranded: &[Uuid]) {
+        for &account in stranded {
             self.forget_waiting(account);
             tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
         }
-        // Challenges asked at the old address are answered nowhere now.
         self.ceremonies().pending().clear();
         self.ceremonies().registering().clear();
-        Ok(place)
     }
 
     /// How many passkeys were made at each name, most first.

@@ -3935,7 +3935,9 @@ passkeys", "Off: sets it up at the next sign-in", "Through Authentik,
 which has its own" with no password), and, while it's on, a quiet
 danger **Turn off…** for
 someone who's lost their phone and recovery codes: it asks first, signs
-them out everywhere, and offers an unticked "Also remove their passkey".
+them out everywhere, and offers an unticked "Also remove their passkey"
+(while two-step is required, its line says their passkeys are removed
+instead, with no box).
 Whoever can set the account's password can do it.
 
 **Password sign-in off** (`signin.html?pw=off`): the ways in are the

@@ -95,4 +95,6 @@ To turn it off for someone who lost their phone and recovery codes, open
 their account in **Settings → Users**, then choose **Turn off…** beside
 **Two-step sign-in**. They’re signed out everywhere. Their passkeys still
 sign them in, unless you tick **Also remove their passkeys**, for when a
-device with one was lost too.
+device with one was lost too. While two-step sign-in is required, their
+passkeys are always removed, and they set it up again at their next
+sign-in.

@@ -1069,7 +1069,8 @@ impl Accounts {
     /// Turns another account's two-step off, for someone who has lost both
     /// their app and their recovery codes: by whoever can set its
     /// password. It signs the account out everywhere, and removes its
-    /// passkeys too where `remove_passkeys` says so.
+    /// passkeys too where `remove_passkeys` says so, or two-step is
+    /// required (kept, they'd meet it again, and nothing would change).
     pub async fn turn_off_two_step_for(
         &self,
         viewer: &SessionViewer,
@@ -1085,20 +1086,10 @@ impl Accounts {
         if !turn_off(&mut tx, id).await? {
             return Err(AccountsError::Conflict(Clash::TwoStepOff));
         }
+        let remove_passkeys = remove_passkeys || two_step_required(&mut *tx).await?;
         if remove_passkeys {
             sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
-        } else if two_step_required(&mut *tx).await? {
-            // Required, the passkeys kept meet it again as they did when it
-            // was first required: new recovery codes at the next sign-in.
-            let now = self.now();
-            sqlx::query!(
-                "INSERT INTO two_step (account_id, created, recovery_codes_due)
-                 SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = ?1)",
-                id,
-                now
-            )
-            .execute(&mut *tx)
-            .await?;
+            password_sign_in_holds(&mut tx).await?;
         }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
@@ -1234,8 +1225,9 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let mut signed_out = 0;
         let mut own_codes = None;
+        let mut moved = None;
         if let Some(address) = &change.passkeys_address {
-            self.move_passkeys(&mut tx, address).await?;
+            moved = Some(self.move_passkeys(&mut tx, address).await?);
             // Passkeys made elsewhere stop working: still one to require
             // it with?
             if change.two_step_required == Some(true) && !has_second_step(&mut *tx, viewer.account).await? {
@@ -1295,6 +1287,9 @@ impl Accounts {
             password_sign_in_holds(&mut tx).await?;
         }
         tx.commit().await?;
+        if let Some(stranded) = moved {
+            self.passkeys_moved(&stranded);
+        }
         if signed_out > 0 {
             self.sign_ins_may_have_ended();
         }
@@ -1351,8 +1346,6 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
     Ok(removed.rows_affected() > 0)
 }
 
-/// The password given, or why it's needed: one left out (or empty) isn't
-/// checked, so it counts as no wrong one.
 /// Whether `account` has a second step, as `db` reads it.
 async fn has_second_step<'e>(db: impl sqlx::SqliteExecutor<'e>, account: Uuid) -> Result<bool, AccountsError> {
     Ok(sqlx::query_scalar!(
@@ -1363,6 +1356,8 @@ async fn has_second_step<'e>(db: impl sqlx::SqliteExecutor<'e>, account: Uuid) -
     .await?)
 }
 
+/// The password given, or why it's needed: one left out (or empty) isn't
+/// checked, so it counts as no wrong one.
 pub(crate) fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
     password.filter(|p| !p.is_empty()).ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
 }

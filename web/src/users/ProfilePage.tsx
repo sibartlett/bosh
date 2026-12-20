@@ -283,7 +283,8 @@ function HandOver({ profile }: { profile: Profile }) {
   const second = account?.two_step ?? false;
   const twoStep = useQuery({ ...ownTwoStepQuery, enabled: open && second });
   // Passkeys only, or the app stopped: a recovery code in place of the app's.
-  const appWorks = !(twoStep.data?.stopped ?? false) && twoStep.data?.app_added != null;
+  // Not read yet, the app's.
+  const appWorks = !twoStep.data || (!twoStep.data.stopped && twoStep.data.app_added != null);
   const step = usePasskeyStep(account?.passkeys ?? false);
   const [code, setCode] = useState("");
   const [codeNeeded, setCodeNeeded] = useState(false);

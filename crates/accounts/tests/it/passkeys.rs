@@ -342,7 +342,7 @@ async fn an_administrators_turn_off_removes_passkeys_only_when_asked() {
 }
 
 #[tokio::test]
-async fn turned_off_while_required_their_passkeys_stay_the_second_step() {
+async fn turned_off_while_required_their_passkeys_go_too() {
     let s = setup().await;
     belong_at(&s, HERE).await;
     let (jo, _) = jo(&s).await;
@@ -353,10 +353,11 @@ async fn turned_off_while_required_their_passkeys_stay_the_second_step() {
     let change = SignInSettingsChange { two_step_required: Some(true), ..Default::default() };
     s.accounts.change_sign_in_settings(&s.owner, change).await.unwrap();
     s.accounts.turn_off_two_step_for(&s.owner, jo.account, false).await.unwrap();
-    // Required, the passkeys kept meet it again: on, new codes due.
-    assert!(s.accounts.two_step_on(jo.account).await.unwrap());
-    let me = s.accounts.me(jo.account, jo.profile).await.unwrap().unwrap();
-    assert!(me.recovery_codes_due && !me.two_step_setup_needed);
+    // Kept, they'd meet it again: removed, and jo sets it up again.
+    assert!(!s.accounts.two_step_on(jo.account).await.unwrap());
+    let jo = signed_in_as_with(&s, "jo", JOS).await;
+    assert!(jo.two_step_setup_needed);
+    assert!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.is_empty(), "removed");
 }
 
 #[tokio::test]

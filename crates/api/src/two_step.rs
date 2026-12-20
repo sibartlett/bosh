@@ -687,11 +687,19 @@ pub(crate) async fn turn_off(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-    request: Option<Json<TurnOffRequest>>,
+    body: axum::body::Bytes,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    // No body removes nothing more.
-    let request = request.map(|Json(r)| r).unwrap_or_default();
+    // No body removes nothing more; one that isn't a request is refused,
+    // whatever its content type says.
+    let request = if body.is_empty() {
+        TurnOffRequest::default()
+    } else {
+        match serde_json::from_slice::<TurnOffRequest>(&body) {
+            Ok(request) => request,
+            Err(_) => return StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+        }
+    };
     match state.accounts.turn_off_two_step_for(&viewer, id, request.remove_passkeys).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),

@@ -128,6 +128,7 @@
     "turnOffTitle": "Turn off {{name}}'s two-step sign-in?",
     "turnOffLine": "For when {{name}} has lost their phone and recovery codes. {{name}} is signed out everywhere, and their password alone signs them in until they set it up again.",
     "turnOffLineRequired": "For when {{name}} has lost their phone and recovery codes. {{name}} is signed out everywhere, and sets it up again at the next sign-in.",
+    "turnOffLineRequiredPasskeys": "For when {{name}} has lost their phone and recovery codes. {{name}} is signed out everywhere, their passkeys are removed, and they set it up again at the next sign-in.",
     "turnItOff": "Turn it off",
     "turningOff": "Turning off…",
     "twoStepOffSaid": "{{name}}'s two-step sign-in is off, and they're signed out everywhere.",

@@ -26,6 +26,7 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
   const [said, setSaid] = useState<PasskeySaid | null>(null);
   const [round, setRound] = useState(0);
   const autofill = useRef<AbortController | null>(null);
+  const renew = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const signIn = useSignIn(
     (body: { id: string; credential: Record<string, unknown> }) => call(api.POST("/api/v1/auth/passkey", { body })),
     props.onSignedIn,
@@ -55,15 +56,17 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
       // Stopped for the button, or the page left: nothing to say.
     });
     // The server's challenge lasts five minutes: a new one before then.
-    const renew = setTimeout(() => setRound((n) => n + 1), AUTOFILL_RENEWED_MS);
+    renew.current = setTimeout(() => setRound((n) => n + 1), AUTOFILL_RENEWED_MS);
     return () => {
-      clearTimeout(renew);
+      clearTimeout(renew.current);
       stop.abort();
     };
     // Again after each try.
   }, [offering, round]);
   const start = async () => {
     if (waiting || signIn.isPending) return;
+    // The button's own request instead, renewed by nothing meanwhile.
+    clearTimeout(renew.current);
     autofill.current?.abort();
     setSaid(null);
     setWaiting(true);
