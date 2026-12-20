@@ -1429,8 +1429,9 @@ reads it. Decided by the owner (#482, 2026-12-19).
   `GET /api/v1/devices/{id}` reads one of the account's devices, for any
   of its profiles.
 - **How many**: 64 browsers an account, and as many Jellyfin apps'
-  devices. Past the most browsers, those longest unseen that hold no
-  downloads, weren't named and don't remove downloads once watched make
+  devices. Past the most browsers, those longest unseen that only
+  connected (never keeping downloads, so in no profile's chosen devices),
+  hold none, weren't named and don't remove downloads once watched make
   way (one with a tab still open is recorded again as it next connects);
   with too few, a browser
   connecting isn't recorded (it plays and is listed as a player all the

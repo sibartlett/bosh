@@ -90,8 +90,10 @@ pub const FORGET_DEVICE_MS: i64 = 365 * DAY_MS;
 /// named, or set to remove downloads once watched, is kept the full year.
 pub const FORGET_EMPTY_DEVICE_MS: i64 = 30 * DAY_MS;
 /// Browsers an account keeps at most, and Jellyfin apps' devices as many
-/// again: past it, the browsers longest unseen that hold no downloads and
-/// weren't named make way, and with none, a new one isn't recorded.
+/// again: past it, the browsers longest unseen only connected (never
+/// keeping downloads) that hold none, weren't named and don't remove
+/// downloads once watched make way, and with too few, a new one isn't
+/// recorded.
 pub const DEVICES_AT_MOST: i64 = 64;
 /// A device's name, as it says it, in characters, at most.
 pub const NAME_AT_MOST: usize = 80;
@@ -2415,28 +2417,30 @@ fn own_name(said: &str) -> String {
 }
 
 /// Whether `account` has room for browser `device`: up to
-/// [`DEVICES_AT_MOST`] are recorded. Past it, those longest unseen that
-/// hold no downloads, weren't named and don't remove downloads once
-/// watched make way (a private window, a browser whose site data was
-/// cleared), as many as it takes or none.
+/// [`DEVICES_AT_MOST`] are recorded, and one recorded already has its
+/// place. Past it, those longest unseen only connected (never saying they
+/// keep downloads, so in no profile's chosen devices) that hold no
+/// downloads, weren't named and don't remove downloads once watched make
+/// way: a private window, a browser on an address that can't keep
+/// downloads. As many as it takes, or none.
 async fn room_for_browser(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Uuid,
     device: Uuid,
 ) -> Result<bool, DbError> {
     let counted = sqlx::query!(
-        r#"SELECT COUNT(*) AS "known!: i64",
-                  IFNULL(SUM(chosen IS NULL AND remove_watched = 0 AND NOT EXISTS (
+        r#"SELECT COUNT(*) AS "known!: i64", IFNULL(SUM(id = ?2), 0) AS "recorded!: i64",
+                  IFNULL(SUM(id <> ?2 AND keeps = 0 AND chosen IS NULL AND remove_watched = 0 AND NOT EXISTS (
                       SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)), 0)
                       AS "spare!: i64"
-           FROM account_devices a WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
+           FROM account_devices a WHERE account_id = ?1 AND app IS NULL"#,
         account,
         device
     )
     .fetch_one(&mut **tx)
     .await?;
-    let over = counted.known - DEVICES_AT_MOST + 1;
-    if over <= 0 {
+    let over = counted.known - counted.recorded - DEVICES_AT_MOST + 1;
+    if counted.recorded > 0 || over <= 0 {
         return Ok(true);
     }
     if counted.spare < over {
@@ -2445,7 +2449,7 @@ async fn room_for_browser(
     sqlx::query!(
         "DELETE FROM account_devices WHERE account_id = ?1 AND id IN (
              SELECT a.id FROM account_devices a
-             WHERE a.account_id = ?1 AND a.id <> ?2 AND a.app IS NULL AND a.chosen IS NULL
+             WHERE a.account_id = ?1 AND a.id <> ?2 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL
                AND a.remove_watched = 0
                AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)
              ORDER BY a.seen, a.id LIMIT ?3)",

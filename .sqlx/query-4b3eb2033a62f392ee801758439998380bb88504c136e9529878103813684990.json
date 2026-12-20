@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"known!: i64\", IFNULL(SUM(id = ?2), 0) AS \"recorded!: i64\",\n                  IFNULL(SUM(id <> ?2 AND keeps = 0 AND chosen IS NULL AND remove_watched = 0 AND NOT EXISTS (\n                      SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)), 0)\n                      AS \"spare!: i64\"\n           FROM account_devices a WHERE account_id = ?1 AND app IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "known!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "recorded!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "spare!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4b3eb2033a62f392ee801758439998380bb88504c136e9529878103813684990"
+}
