@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::extract::KEEP_FRESH;
 use crate::util::dir_size;
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -125,12 +126,14 @@ pub fn prune(dir: &Path, policy: &Policy, now: SystemTime) -> Pruned {
         if age > limit {
             remove(&path, meta.is_dir(), size, &mut pruned);
         } else if !temporary {
-            // One still being made counts, but isn't taken from its run.
-            let running = resumable && age <= STALE_TEMPORARY;
+            // One still being made (its run marks it every KEEP_FRESH)
+            // isn't taken from its run.
+            let running = resumable && age <= 2 * KEEP_FRESH;
             kept.push((used, size, path, meta.is_dir(), running));
         }
     }
-    let mut total: u64 = kept.iter().map(|(_, size, ..)| size).sum();
+    // What may go: one still being made doesn't count against the others.
+    let mut total: u64 = kept.iter().filter(|(.., running)| !running).map(|(_, size, ..)| size).sum();
     if total > policy.max_bytes {
         kept.sort_by_key(|(used, ..)| *used);
         for (_, size, path, is_dir, running) in kept {
@@ -229,19 +232,19 @@ mod tests {
     }
 
     #[test]
-    fn a_part_made_set_counts_toward_the_size_once_stopped() {
+    fn a_stopped_part_made_set_counts_toward_the_size() {
         let dir = tempfile::tempdir().unwrap();
         let set = dir.path().join("id-2000-320.part");
         std::fs::create_dir(&set).unwrap();
         file(&set, "0.jpg", 100, Duration::ZERO);
         let entry = file(dir.path(), "k.txt", 10, Duration::ZERO);
         let policy = Policy { max_age: DAY, max_bytes: 50 };
-        // Being made: it counts, so the entry goes, but it stays.
-        assert_eq!(prune(dir.path(), &policy, SystemTime::now()), Pruned { entries: 1, bytes: 10 });
-        assert!(set.exists() && !entry.exists());
-        // Stopped hours ago: it goes too.
-        let later = SystemTime::now() + Duration::from_secs(4 * 3600);
-        assert_eq!(prune(dir.path(), &policy, later).entries, 1);
+        // Being made: it stays, and the entry, within the size alone, too.
+        assert_eq!(prune(dir.path(), &policy, SystemTime::now()), Pruned::default());
+        assert!(set.exists() && entry.exists());
+        // Stopped an hour ago: it counts, and goes.
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        assert!(prune(dir.path(), &policy, later).entries >= 1);
         assert!(!set.exists());
     }
 

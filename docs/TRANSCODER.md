@@ -107,8 +107,8 @@ or `~/.cache/bosh-transcoder` on Linux.
 - Temporaries left by a crash go after 3 hours untouched (a long subtitle pass
   touches its outputs every 10 minutes, and seek previews their folder, even
   while paused). A seek-preview set made in part is kept and counted as a set
-  is (a day), for its next run to go on with; one being made counts, but
-  isn't removed for the size.
+  is (a day), for its next run to go on with; one being made (marked in
+  the last 20 minutes) is neither counted nor removed for the size.
 - What the transcoder keeps here is private to its user, live channels'
   segments included, and so is the work folder when the transcoder creates
   it or it is the default. A folder that already exists (such as `/tmp`)

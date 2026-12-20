@@ -472,7 +472,10 @@ impl Trickplay {
             // start, on the same decoder.
             let stalled = match &result {
                 Ok(sheets) => *sheets <= from,
-                Err(ApiError::Failed(_)) => count_sheets(&part) <= from,
+                Err(ApiError::Failed(_)) => {
+                    let part = part.clone();
+                    tokio::task::spawn_blocking(move || count_sheets(&part)).await.unwrap_or(0) <= from
+                }
                 Err(_) => false,
             };
             if from > 0 && stalled {
