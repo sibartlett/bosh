@@ -165,7 +165,7 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         tailscale_name,
         away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
         // The devices that came the long way since, too, not only those at the check.
-        home: found.home.map(|home| away::HomeReport { long_way: away.long_way(), ..home }),
+        home: found.home.map(|home| away::HomeReport { long_way: away.long_way_with(&home.long_way), ..home }),
         open,
         home_address: found.home_public.last().map(ToString::to_string),
         browser,

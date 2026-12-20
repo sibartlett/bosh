@@ -315,8 +315,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   192.168.65.1, say) is the failure "outside taken for home". A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
-  address. A download that comes through short fails the check rather
-  than measuring a speed. On a phone, Settings also offers to open the
+  address (a host that's an IP address isn't a name: a proxy that
+  rewrites it is the check's to find). A download that comes through
+  short measures nothing: the phone shows the check stopped, and
+  Settings asks what it showed, as when no phone gets through. On a phone, Settings also offers to open the
   check there.
 - **The typed code** carries no key, so the phone can't check the
   signature itself. Only this server knows the code, though: a report
@@ -346,6 +348,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   certificate is wrong, another server answered, too slow for 1080p (a
   caution, not a failure), outside taken for home. Each failure says what
   to do, for the way in use (DESIGN.md's [Bosh's address](../DESIGN.md#boshs-address)).
+- **Its routes are limited per address** (an IPv6 one by its /64), and
+  past 4,096 addresses in a minute the count forgets one rather than
+  refuse a newcomer.
 - **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
   network changes. With only a phone, the server looks the name up daily

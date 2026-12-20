@@ -313,6 +313,7 @@ function Body({ stage, name, onCode }: { stage: Stage; name: string; onCode: (co
                 <Trans t={t} i18nKey="awayCheck.elsewhereOpen" components={{ mono }} values={{ to: stage.to }} />
               </a>
             </p>
+            {!globalThis.location?.hash && <p>{t("awayCheck.elsewhereCode")}</p>}
           </Result>
         </>
       );

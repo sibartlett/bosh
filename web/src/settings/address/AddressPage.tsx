@@ -916,16 +916,23 @@ function HomeSection({ view }: { view: AddressView }) {
       // A page opened before the address was set isn't allowed to reach it yet.
       const origin = new URL(started.url).origin;
       let blocked = false;
+      let heard = () => {};
       const onBlocked = (event: SecurityPolicyViolationEvent) => {
-        if (event.blockedURI.startsWith(origin)) blocked = true;
+        if (!event.blockedURI.startsWith(origin)) return;
+        blocked = true;
+        heard();
       };
       document.addEventListener("securitypolicyviolation", onBlocked);
       try {
         const answer = await fetch(started.url, { cache: "no-store", credentials: "omit" });
         reached = answer.ok;
       } catch {
-        // The violation's event comes after the refusal.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        // The violation's event may come after the refusal: a moment's wait for it.
+        if (!blocked)
+          await new Promise<void>((resolve) => {
+            heard = resolve;
+            setTimeout(resolve, 500);
+          });
       } finally {
         document.removeEventListener("securitypolicyviolation", onBlocked);
       }

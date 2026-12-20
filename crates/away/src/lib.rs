@@ -128,9 +128,11 @@ impl Address {
     /// `$host` drops the port.
     pub fn is(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let host = host.strip_suffix(":443").unwrap_or(&host);
-        self.name.as_deref().is_some_and(|name| {
-            host == name || (!host.contains(':') && name.split_once(':').is_some_and(|(bare, _)| bare == host))
+        self.name.as_deref().is_some_and(|name| match name.split_once(':') {
+            // A name on its own port: that port, or none.
+            Some((bare, _)) => host == name || host == bare,
+            // A name on 443: HTTPS's port, said or not.
+            None => host.strip_suffix(":443").unwrap_or(&host) == name,
         })
     }
 }
@@ -441,15 +443,21 @@ impl Away {
     }
 
     /// Whether `ip` may ask for `what` again this minute: each address has
-    /// its own count.
+    /// its own count, an IPv6 one by its /64 (a device's network).
     pub fn allow(&self, ip: IpAddr, what: Limited) -> bool {
+        let ip = match ip.to_canonical() {
+            IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !u128::from(u64::MAX)).into()),
+            v4 => v4,
+        };
         let minute = self.now().div_euclid(60_000);
         let mut counted = lock(&self.0.counted);
         if counted.len() >= COUNTED_AT_MOST {
             counted.retain(|_, (at, _)| *at == minute);
-            // Still full this minute: a new address waits for the next.
-            if counted.len() >= COUNTED_AT_MOST && !counted.contains_key(&(ip, what)) {
-                return false;
+            // Still full this minute: one goes, so a newcomer isn't refused.
+            if counted.len() >= COUNTED_AT_MOST
+                && let Some(gone) = counted.keys().next().copied()
+            {
+                counted.remove(&gone);
             }
         }
         let entry = counted.entry((ip, what)).or_insert((minute, 0));
@@ -566,20 +574,8 @@ impl Away {
         let now = self.now();
         {
             let mut guard = lock(&self.0.open);
+            names_open(&mut guard, key)?;
             let Some(open) = guard.as_mut() else { return Err(PhoneRefused::Unknown) };
-            let by_id = key == open.check.id;
-            let by_code =
-                !by_id && code_of(key).is_some_and(|code| code == code_of(&open.check.code).unwrap_or_default());
-            if !by_id && !by_code {
-                // Only a typed code counts as a guess: an id is too long to guess.
-                if code_of(key).is_some() {
-                    open.wrong_codes += 1;
-                    if open.wrong_codes >= WRONG_CODES_AT_MOST {
-                        *guard = None;
-                    }
-                }
-                return Err(PhoneRefused::Unknown);
-            }
             if open.check.until <= now || open.check.phase == Phase::Running {
                 // A check runs once: a second phone, or the same one again, shows a new code.
                 if open.check.until <= now {
@@ -637,6 +633,15 @@ impl Away {
 
     /// The phone checking with `id` reports: the check ends, and its
     /// result is kept.
+    /// A phone opened the check `key` names at another name for this
+    /// server: Bosh's address, to send it there, where `key` names the
+    /// check open (a wrong code counts as a guess, as at the address).
+    pub fn phone_elsewhere(&self, key: &str) -> Result<String, PhoneRefused> {
+        let name = self.address().name.ok_or(PhoneRefused::Unknown)?;
+        names_open(&mut lock(&self.0.open), key)?;
+        Ok(name)
+    }
+
     pub async fn phone_report(&self, id: &str, found: PhoneReport) -> Result<AwayReport, PhoneRefused> {
         let name = self.address().name.ok_or(PhoneRefused::Unknown)?;
         {
@@ -794,6 +799,21 @@ impl Away {
         lock(&self.0.long_way).iter().filter(|d| d.at + LONG_WAY_FOR_MS > now).cloned().collect()
     }
 
+    /// The devices that came the long way this week: those `kept` with a
+    /// report (which outlast a restart) and those noted since, the latest first.
+    pub fn long_way_with(&self, kept: &[LongWayDevice]) -> Vec<LongWayDevice> {
+        let now = self.now();
+        let mut devices = self.long_way();
+        for device in kept {
+            if device.at + LONG_WAY_FOR_MS > now && !devices.iter().any(|d| d.device == device.device) {
+                devices.push(device.clone());
+            }
+        }
+        devices.sort_by_key(|d| std::cmp::Reverse(d.at));
+        devices.truncate(LONG_WAY_AT_MOST);
+        devices
+    }
+
     fn random_id(&self) -> String {
         use base64::Engine;
         let mut bytes = [0; 16];
@@ -820,6 +840,24 @@ impl Away {
 
 /// A typed code as it's compared: its letters and digits, uppercase, six
 /// of them; none for what isn't one.
+/// Whether `key` (an id, or a typed code) names the check open. Only a
+/// typed code counts as a guess: an id is too long to guess.
+fn names_open(guard: &mut Option<Open>, key: &str) -> Result<(), PhoneRefused> {
+    let Some(open) = guard.as_mut() else { return Err(PhoneRefused::Unknown) };
+    let by_id = key == open.check.id;
+    let by_code = !by_id && code_of(key).is_some_and(|code| code == code_of(&open.check.code).unwrap_or_default());
+    if by_id || by_code {
+        return Ok(());
+    }
+    if code_of(key).is_some() {
+        open.wrong_codes += 1;
+        if open.wrong_codes >= WRONG_CODES_AT_MOST {
+            *guard = None;
+        }
+    }
+    Err(PhoneRefused::Unknown)
+}
+
 fn code_of(typed: &str) -> Option<String> {
     let code: String = typed.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
     (code.len() == 6).then_some(code)

@@ -223,6 +223,7 @@
     "downloadFailed": "The test download didn’t come through whole.",
     "elsewhereTitle": "This check runs at Bosh’s address",
     "elsewhereOpen": "Open it at <mono>{{to}}</mono>",
+    "elsewhereCode": "Then type the code there.",
     "check": "Check <mono>{{name}}</mono> from away",
     "enterCode": "Enter the code Settings shows beside the QR code.",
     "code": "Code",

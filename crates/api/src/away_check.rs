@@ -155,7 +155,7 @@ fn refused(refused: PhoneRefused) -> Response {
         (status = 200, description = "Placed", body = PhoneStartedView),
         (status = 400, description = "No check named", body = ApiError),
         (status = 404, description = "No check open has that id or code", body = ApiError),
-        (status = 409, description = "Asked at a name that isn't Bosh's address, given as `details.name`", body = ApiError),
+        (status = 409, description = "The check, opened at a name that isn't Bosh's address: that is `details.name`", body = ApiError),
         (status = 410, description = "That check was used, or ran out", body = ApiError),
         (status = 429, description = "Tried too often from this address", body = ApiError),
     ),
@@ -174,14 +174,18 @@ pub(crate) async fn start(
     if !allowed(&state, &client, Limited::Phone) {
         return too_many();
     }
-    // The check is of Bosh's address: a phone at another name for this server would pass it untested.
-    let address = away.address();
-    if let Some(name) = address.name.clone()
-        && !host_asked(&client, &headers).is_some_and(|host| address.is(&host))
-    {
-        return ApiError::new(ErrorCode::Conflict, "awayCheck.elsewhere")
-            .with_details(serde_json::json!({ "name": name }))
-            .into_response();
+    // The check is of Bosh's address: a phone at another name for this
+    // server (an old one, say) would pass it untested, so it's sent there.
+    // A host that's an address isn't a name: a proxy that rewrites it, say,
+    // which the check itself finds out.
+    let host = host_asked(&client, &headers).unwrap_or_default();
+    if away::name::parse(&host).is_some() && !away.address().is(&host) {
+        return match away.phone_elsewhere(body.check.trim()) {
+            Ok(name) => ApiError::new(ErrorCode::Conflict, "awayCheck.elsewhere")
+                .with_details(serde_json::json!({ "name": name }))
+                .into_response(),
+            Err(err) => refused(err),
+        };
     }
     let Some(ip) = client.address else { return refused(PhoneRefused::Unknown) };
     let at = if on_lan(&state, ip) {

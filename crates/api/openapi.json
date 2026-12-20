@@ -4972,7 +4972,7 @@
             }
           },
           "409": {
-            "description": "Asked at a name that isn't Bosh's address, given as `details.name`",
+            "description": "The check, opened at a name that isn't Bosh's address: that is `details.name`",
             "content": {
               "application/json": {
                 "schema": {

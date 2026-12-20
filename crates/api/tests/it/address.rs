@@ -237,6 +237,9 @@ async fn a_phone_away_checks_and_settings_shows_it() {
     // At another name for this server, it's sent to Bosh's address, the check untouched.
     let (status, elsewhere) = server.phone("198.51.100.9", "bosh.duckdns.org", &id).await;
     assert_eq!((status, elsewhere["details"]["name"].as_str()), (StatusCode::CONFLICT, Some("bosh.example.com")));
+    // Without the check, the address isn't told.
+    let (status, unknown) = server.phone("198.51.100.9", "bosh.duckdns.org", "nothing").await;
+    assert_eq!((status, unknown["details"]["name"].as_str()), (StatusCode::NOT_FOUND, None));
     let (status, at_home) = server.phone("192.168.1.30", "bosh.example.com", &id).await;
     assert_eq!((status, at_home["result"].as_str()), (StatusCode::OK, Some("at_home")), "{at_home}");
     assert_eq!(server.view("owner", "192.168.1.20").await["open"]["phase"], "at_home");

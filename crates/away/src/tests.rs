@@ -221,6 +221,7 @@ fn an_address_is_matched_as_asked_for() {
     // A proxy passing on `$host` drops the port.
     assert!(proxy("bosh.example.com:8443").is("bosh.example.com"));
     assert!(!proxy("bosh.example.com:8443").is("bosh.example.com:9443"));
+    assert!(!proxy("bosh.example.com:8443").is("bosh.example.com:443"));
     assert!(!Address::default().is("bosh.example.com"));
 }
 
@@ -236,4 +237,15 @@ async fn an_address_a_proxy_hides_is_not_learned() {
     );
     assert_eq!(away.finish_home(&nonce, true).await.unwrap().outcome, HomeOutcome::LongWay);
     assert!(!away.is_home_public(edge));
+}
+
+#[tokio::test]
+async fn a_rate_limit_counts_an_ipv6_network_as_one() {
+    let (away, _, _dir) = away().await;
+    let per_minute = Limited::Answer.per_minute();
+    for n in 0..per_minute {
+        assert!(away.allow(ip(&format!("2001:db8:1:2::{:x}", n + 1)), Limited::Answer));
+    }
+    assert!(!away.allow(ip("2001:db8:1:2::ffff"), Limited::Answer), "one /64");
+    assert!(away.allow(ip("2001:db8:1:3::1"), Limited::Answer), "another /64");
 }
