@@ -9,9 +9,9 @@ import { askPasskey, browserHasPasskeys } from "./webauthn";
 
 export type OwnPasskeys = components["schemas"]["OwnPasskeysView"];
 export type Passkey = components["schemas"]["PasskeyInfo"];
-export type PasskeysHere = components["schemas"]["PasskeysHere"];
+type PasskeysHere = components["schemas"]["PasskeysHere"];
 
-/** The most passkeys an account has. */
+/** The most passkeys an account has, until the server says. */
 export const PASSKEYS_AT_MOST = 10;
 
 /** The account's passkeys, for its main profile. */
@@ -29,7 +29,7 @@ function ipAddress(host: string): boolean {
  * Where passkeys work, from this page: `usable` here, or why not, with the
  * address to open instead. `null` until the server says.
  */
-export function passkeysWhere(where: PasskeysHere | null | undefined): { usable: boolean; why: string | null } {
+function passkeysWhere(where: PasskeysHere | null | undefined): { usable: boolean; why: string | null } {
   if (!where) return { usable: false, why: t("signin:passkeys.notSetUp") };
   if (where.here && browserHasPasskeys()) return { usable: true, why: null };
   const page = globalThis.location;
@@ -43,8 +43,8 @@ export function passkeysWhere(where: PasskeysHere | null | undefined): { usable:
 }
 
 /** Where passkeys work, as the public sign-in options say: `null` while they're read. */
-export function usePasskeysWhere() {
-  const options = useQuery(signInOptionsQuery);
+export function usePasskeysWhere(enabled = true) {
+  const options = useQuery({ ...signInOptionsQuery, enabled });
   if (options.isPending) return null;
   return { ...passkeysWhere(options.data?.passkeys), where: options.data?.passkeys ?? null };
 }

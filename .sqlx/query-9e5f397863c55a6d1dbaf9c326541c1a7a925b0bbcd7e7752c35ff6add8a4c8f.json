@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT credential FROM passkeys WHERE account_id = ?1",
+  "query": "SELECT credential_id FROM passkeys WHERE account_id = ?1",
   "describe": {
     "columns": [
       {
-        "name": "credential",
+        "name": "credential_id",
         "ordinal": 0,
-        "type_info": "Text",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "passkeys",
-            "name": "credential"
+            "name": "credential_id"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "717468f5a90efbe22ec64d0d6a9905225f9b0229934c8ba9e30f96cad04d23ca"
+  "hash": "9e5f397863c55a6d1dbaf9c326541c1a7a925b0bbcd7e7752c35ff6add8a4c8f"
 }

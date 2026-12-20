@@ -186,15 +186,12 @@ pub(crate) struct PasskeysHere {
 }
 
 /// Whether the page that sent `headers` is at `address`: by its `Origin`
-/// where it says, or else by the host and port it asked for.
-fn at_address(headers: &HeaderMap, address: &str) -> bool {
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        return origin.eq_ignore_ascii_case(address);
+/// where it says, or else by the host (and a named proxy's) it asked for.
+fn at_address(headers: &HeaderMap, client: &proxies::Client, address: &str) -> bool {
+    if headers.contains_key(header::ORIGIN) {
+        return crate::sso::from_saved_address(headers, address);
     }
-    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else { return false };
-    let wanted = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let default_port = if address.starts_with("https://") { ":443" } else { ":80" };
-    host.eq_ignore_ascii_case(wanted) || host.strip_suffix(default_port).is_some_and(|h| h.eq_ignore_ascii_case(wanted))
+    crate::sso::at_saved_address(headers, client, address)
 }
 
 /// How this server signs people in: whether passwords do, and whether this
@@ -219,7 +216,7 @@ pub(crate) async fn sign_in_options(
     match read.await {
         Ok((password, place)) => {
             let passkeys = place.map(|p| PasskeysHere {
-                here: at_address(&headers, &p.address),
+                here: at_address(&headers, &client, &p.address),
                 address: p.address,
                 name: p.name,
             });
@@ -502,8 +499,8 @@ pub(crate) struct FinishAppRequest {
 /// Recovery codes, shown once.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RecoveryCodesView {
-    /// Ten codes, each signing in once in place of the app's.
-    recovery_codes: Vec<String>,
+    /// Ten codes, each signing in once in place of the second step.
+    pub(crate) recovery_codes: Vec<String>,
 }
 
 /// Two-step set up, or moved.

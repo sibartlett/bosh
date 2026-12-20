@@ -74,7 +74,7 @@ fn is_https(address: &str) -> bool {
 /// another address (a LAN one, the tailnet's) can't finish where the
 /// provider sends it back. Behind a named proxy that rewrites `Host`, the
 /// host it forwards counts too ([`proxies::Client`]).
-fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str) -> bool {
+pub(crate) fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str) -> bool {
     let Ok(saved) = url::Url::parse(address) else { return false };
     let hosts = [headers.get(header::HOST).and_then(|v| v.to_str().ok()), asked.host.as_deref()];
     hosts.into_iter().flatten().any(|host| {
@@ -87,7 +87,7 @@ fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str)
 
 /// Whether a request that starts a flow came from a page at the saved
 /// address, by its `Origin`, which a browser sends with every `POST`.
-fn from_saved_address(headers: &HeaderMap, address: &str) -> bool {
+pub(crate) fn from_saved_address(headers: &HeaderMap, address: &str) -> bool {
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     origin.is_some_and(|o| Some(o.to_ascii_lowercase()) == accounts::sso::address_origin(address))
 }

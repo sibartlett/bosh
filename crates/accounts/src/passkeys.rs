@@ -23,10 +23,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use context::ms;
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    DiscoverableAuthentication, Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
+    CredentialID, DiscoverableAuthentication, Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
     RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder, WebauthnError,
 };
 
@@ -216,10 +217,7 @@ impl Accounts {
     /// The relying party for `place`, named after the server.
     async fn relying_party(&self, place: &Place) -> Result<Webauthn, AccountsError> {
         let origin = Url::parse(&place.address).map_err(|_| AccountsError::Conflict(Clash::NoPasskeysPlace))?;
-        let name = match self.server_name().await? {
-            Some(name) if !name.trim().is_empty() => name,
-            _ => "Bosh".to_owned(),
-        };
+        let name = self.shown_server_name().await?;
         WebauthnBuilder::new(&place.name, &origin)
             .map(|builder| builder.rp_name(&name).timeout(CEREMONY_LASTS))
             .and_then(WebauthnBuilder::build)
@@ -296,7 +294,7 @@ impl Accounts {
     ) -> Result<Used, AccountsError> {
         let place = self.place_needed().await?;
         let ceremony = self.take_ceremony(key, &place)?;
-        let answer: PublicKeyCredential = serde_json::from_value(credential.clone())
+        let answer = PublicKeyCredential::deserialize(credential)
             .map_err(|_| AccountsError::PasskeyRefused(PasskeyRefused::Failed))?;
         let cred_id = answer.get_credential_id().to_vec();
         let row = sqlx::query!(
@@ -384,9 +382,7 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let start = crate::sso::SessionStart::password(self.now());
         let token = self.insert_session_as(&mut tx, account, profile, device, start).await?;
-        if !write_use(&mut tx, &used, Some(&token), self.now()).await? {
-            return Err(AccountsError::PasskeyRefused(PasskeyRefused::Unknown));
-        }
+        write_use(&mut tx, &used, Some(&token), self.now()).await?;
         tx.commit().await?;
         tracing::info!(account = %account, "signed in with a passkey");
         let me = self.me(account, profile).await?.ok_or(AccountsError::NotFound)?;
@@ -415,9 +411,7 @@ impl Accounts {
         };
         let used = self.passkey_answer(&Key::Session(session), Some(account), credential).await?;
         let mut tx = self.inner.db.write().await?;
-        if !write_use(&mut tx, &used, None, self.now()).await? {
-            return Err(AccountsError::PasskeyRefused(PasskeyRefused::Unknown));
-        }
+        write_use(&mut tx, &used, None, self.now()).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -493,18 +487,17 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::TooManyPasskeys));
         }
         if row.on {
-            self.prove(viewer.account, needed(password.filter(|p| !p.is_empty()))?, given, device).await?;
+            self.prove(viewer.account, needed(password)?, given, device).await?;
         } else if !viewer.two_step_setup_needed {
-            self.own_password(viewer.account, needed(password.filter(|p| !p.is_empty()))?, device).await?;
+            self.own_password(viewer.account, needed(password)?, device).await?;
         }
-        let made = sqlx::query_scalar!("SELECT credential FROM passkeys WHERE account_id = ?1", viewer.account)
-            .fetch_all(self.inner.db.read())
-            .await?;
-        let exclude: Vec<_> = made
-            .iter()
-            .filter_map(|json| serde_json::from_str::<Passkey>(json).ok())
-            .map(|p| p.cred_id().clone())
-            .collect();
+        let exclude: Vec<CredentialID> =
+            sqlx::query_scalar!("SELECT credential_id FROM passkeys WHERE account_id = ?1", viewer.account)
+                .fetch_all(self.inner.db.read())
+                .await?
+                .into_iter()
+                .map(CredentialID::from)
+                .collect();
         let (options, state) = self
             .relying_party(&place)
             .await?
@@ -557,7 +550,7 @@ impl Accounts {
         if registering.address != place.address {
             return Err(AccountsError::PasskeyRefused(PasskeyRefused::Gone));
         }
-        let answer: RegisterPublicKeyCredential = serde_json::from_value(credential.clone())
+        let answer = RegisterPublicKeyCredential::deserialize(credential)
             .map_err(|_| AccountsError::PasskeyRefused(PasskeyRefused::Failed))?;
         let passkey =
             self.relying_party(&place).await?.finish_passkey_registration(&answer, &registering.state).map_err(
@@ -686,14 +679,12 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::TwoStepOn));
         }
         if !viewer.two_step_setup_needed {
-            self.own_password(viewer.account, needed(password.filter(|p| !p.is_empty()))?, device).await?;
+            self.own_password(viewer.account, needed(password)?, device).await?;
         }
         let used = self.passkey_answer(&Key::Session(viewer.session), Some(viewer.account), credential).await?;
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
-        if !write_use(&mut tx, &used, None, now).await? {
-            return Err(AccountsError::PasskeyRefused(PasskeyRefused::Unknown));
-        }
+        write_use(&mut tx, &used, None, now).await?;
         let added = sqlx::query!(
             "INSERT INTO two_step (account_id, created) VALUES (?1, ?2) ON CONFLICT (account_id) DO NOTHING",
             viewer.account,
@@ -741,14 +732,14 @@ impl Accounts {
 }
 
 /// Writes a passkey's use in `tx`: its counter moved on, when it was used,
-/// and the session it signed in (by its token), if it did. False when it's
-/// gone or stopped working meanwhile.
+/// and the session it signed in (by its token), if it did. Refused as
+/// unknown when it's gone or stopped working meanwhile.
 pub(crate) async fn write_use(
     tx: &mut Tx,
     used: &Used,
     session: Option<&crate::SessionToken>,
     now: i64,
-) -> Result<bool, AccountsError> {
+) -> Result<(), AccountsError> {
     let token_hash = session.map(|t| hash_token(t.expose()));
     let written = sqlx::query!(
         "UPDATE passkeys SET credential = ?2, last_used = ?3,
@@ -761,7 +752,10 @@ pub(crate) async fn write_use(
     )
     .execute(&mut **tx)
     .await?;
-    Ok(written.rows_affected() == 1)
+    if written.rows_affected() != 1 {
+        return Err(AccountsError::PasskeyRefused(PasskeyRefused::Unknown));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

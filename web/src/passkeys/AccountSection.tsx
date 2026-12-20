@@ -52,7 +52,8 @@ export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string)
   const addButton = useRef<HTMLButtonElement>(null);
   const list = own.data?.passkeys ?? [];
   const n = list.length;
-  const full = n >= (own.data?.at_most ?? PASSKEYS_AT_MOST);
+  const most = own.data?.at_most ?? PASSKEYS_AT_MOST;
+  const full = n >= most;
   return (
     <Section id="sign-in-passkeys" title={t("passkeys.title")}>
       <p className="max-w-[36rem] text-base [text-wrap:pretty] text-ink-soft">{t("passkeys.line")}</p>
@@ -88,9 +89,7 @@ export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string)
                 {t("passkeys.add")}
               </Button>
               <p id="passkeys-room" className="text-sm text-muted">
-                {full
-                  ? t("passkeys.full", { most: PASSKEYS_AT_MOST })
-                  : t("passkeys.room", { count: n, most: PASSKEYS_AT_MOST })}
+                {full ? t("passkeys.full", { most }) : t("passkeys.room", { count: n, most })}
               </p>
             </div>
           )}

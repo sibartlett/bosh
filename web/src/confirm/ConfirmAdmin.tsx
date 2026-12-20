@@ -53,7 +53,8 @@ export function ConfirmAdmin() {
   // With passkeys, the account may have no authenticator app: then the field takes a recovery code.
   const ownTwoStep = useQuery({ ...ownTwoStepQuery, enabled: open && second && (account?.passkeys ?? false) });
   const recoveryOnly = ownTwoStep.data !== undefined && (ownTwoStep.data.app_added == null || ownTwoStep.data.stopped);
-  const passkeys = usePasskeysWhere();
+  // Read only while asking, for an account with passkeys.
+  const passkeys = usePasskeysWhere(open && (account?.passkeys ?? false));
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();

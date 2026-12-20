@@ -598,9 +598,7 @@ impl Accounts {
             let token =
                 self.insert_session_as(tx, account, waiting.profile, &waiting.device, waiting.start.clone()).await?;
             // Removed, or stopped working, meanwhile: rolled back.
-            if !crate::passkeys::write_use(tx, used, Some(&token), self.now()).await? {
-                return Err(AccountsError::PasskeyRefused(crate::passkeys::PasskeyRefused::Unknown));
-            }
+            crate::passkeys::write_use(tx, used, Some(&token), self.now()).await?;
             return Ok((CodeTaken::default(), token));
         }
         let taken = self.spend_code(tx, account, row, entered, counted).await?;
@@ -892,10 +890,7 @@ impl Accounts {
                 .is_some_and(|began| self.now() - began <= ms(FRESH_SESSION) || viewer.two_step_setup_needed)
         };
         let secret: Zeroizing<[u8; SECRET_BYTES]> = Zeroizing::new(self.random());
-        let issuer = match self.server_name().await? {
-            Some(name) if !name.trim().is_empty() => name,
-            _ => "Bosh".to_owned(),
-        };
+        let issuer = self.shown_server_name().await?;
         let encoded = base32(secret.as_ref());
         let uri = otpauth_uri(&issuer, &row.name, &encoded);
         let now = self.now();
@@ -928,7 +923,7 @@ impl Accounts {
             (setup.secret.clone(), setup.proven, setup.was_on)
         };
         if !proven {
-            self.own_password(viewer.account, needed(password.filter(|p| !p.is_empty()))?, device).await?;
+            self.own_password(viewer.account, needed(password)?, device).await?;
         }
         let step = digits(code).and_then(|entered| matching_step(secret.as_ref(), entered, now.div_euclid(1000)));
         let Some(step) = step else {
@@ -1328,10 +1323,10 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
     Ok(removed.rows_affected() > 0)
 }
 
-/// The password given, or why it's needed: one left out isn't checked,
-/// so it counts as no wrong one.
+/// The password given, or why it's needed: one left out (or empty) isn't
+/// checked, so it counts as no wrong one.
 pub(crate) fn needed(password: Option<&str>) -> Result<&str, AccountsError> {
-    password.ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
+    password.filter(|p| !p.is_empty()).ok_or(AccountsError::Invalid { field: "password", why: Refused::PasswordNeeded })
 }
 
 /// The account's own sign-in pages are its main profile's.

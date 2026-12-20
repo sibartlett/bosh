@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS \"admin_until?: i64\",\n                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)\n                          AS \"two_step_setup_needed!: bool\",\n                      EXISTS (SELECT 1 FROM accounts_with_second_step s WHERE s.account_id = a.id)\n                          AS \"second_step!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"two_step!: bool\",\n                      EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS \"passkeys!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)\n                          AS \"recovery_codes_due!: bool\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\", pp.updated AS \"picture?: i64\",\n                      p.theme, p.fonts, p.text_size,\n                      (SELECT MAX(g.admin_until) FROM admin_grants g\n                       WHERE g.account_id = a.id AND g.admin_until > ?3) AS \"admin_until?: i64\",\n                      EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)\n                          AS \"two_step_setup_needed!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS \"two_step!: bool\",\n                      EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS \"passkeys!: bool\",\n                      EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)\n                          AS \"recovery_codes_due!: bool\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id\n                    LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.id = ?1 AND a.id = ?2",
   "describe": {
     "columns": [
       {
@@ -115,26 +115,20 @@
         "origin": "Expression"
       },
       {
-        "name": "second_step!: bool",
+        "name": "two_step!: bool",
         "ordinal": 11,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "two_step!: bool",
+        "name": "passkeys!: bool",
         "ordinal": 12,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "passkeys!: bool",
-        "ordinal": 13,
-        "type_info": "Integer",
-        "origin": "Expression"
-      },
-      {
         "name": "recovery_codes_due!: bool",
-        "ordinal": 14,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -148,7 +142,7 @@
       false,
       false,
       false,
-      false,
+      true,
       false,
       false,
       false,
@@ -156,9 +150,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "770522885576cc6e9bc9750b774cbbb71fecdc4c2e6d93c66add943f8cc9eba1"
+  "hash": "adf42f5871f8c39e7ecd8926adcd3b886cd204e714536e1300ca341f3bd46de5"
 }

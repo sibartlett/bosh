@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { usePasskeysWhere, provePasskey } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
+import { OrRule } from "../sso/parts";
 import { Button } from "../ui";
 import { CodeField } from "./CodeField";
 
@@ -110,11 +111,7 @@ export function SecondStepPart(props: {
             </Button>
           </div>
           {said}
-          <p className="flex items-center gap-3 text-sm text-muted" aria-hidden>
-            <span className="h-px flex-1 bg-line" />
-            {t("or")}
-            <span className="h-px flex-1 bg-line" />
-          </p>
+          <OrRule />
         </>
       )}
       {field}

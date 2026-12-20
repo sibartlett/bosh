@@ -1417,8 +1417,6 @@ impl Accounts {
                        WHERE g.account_id = a.id AND g.admin_until > ?3) AS "admin_until?: i64",
                       EXISTS (SELECT 1 FROM two_step_setup_needed n WHERE n.account_id = a.id)
                           AS "two_step_setup_needed!: bool",
-                      EXISTS (SELECT 1 FROM accounts_with_second_step s WHERE s.account_id = a.id)
-                          AS "second_step!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
                       EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS "passkeys!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)
@@ -1443,7 +1441,7 @@ impl Accounts {
             picture: row.picture,
             appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
             two_step_setup_needed: row.two_step_setup_needed,
-            second_step: row.second_step,
+            second_step: row.two_step || row.passkeys,
             two_step: row.two_step,
             passkeys: row.passkeys,
             recovery_codes_due: row.recovery_codes_due,

@@ -385,13 +385,6 @@ pub(crate) struct TurnOnRequest {
     passkey: serde_json::Value,
 }
 
-/// Recovery codes, shown once.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct TurnedOnView {
-    /// Ten codes, each signing in once in place of a passkey.
-    recovery_codes: Vec<String>,
-}
-
 /// Turns two-step sign-in on with the account's passkeys as its second
 /// step, and no authenticator app: with the password, and one of them.
 /// Ten recovery codes come with it.
@@ -402,7 +395,7 @@ pub(crate) struct TurnedOnView {
     tag = "household",
     request_body = TurnOnRequest,
     responses(
-        (status = 200, description = "On", body = TurnedOnView),
+        (status = 200, description = "On", body = crate::two_step::RecoveryCodesView),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Another profile than the main one", body = ApiError),
         (status = 409, description = "`two_step_on`, or `passkeys_not_set_up`", body = ApiError),
@@ -420,7 +413,7 @@ pub(crate) async fn turn_on(
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
     match state.accounts.turn_on_with_passkeys(&viewer, request.password.as_deref(), &request.passkey, &device).await {
-        Ok(recovery_codes) => Json(TurnedOnView { recovery_codes }).into_response(),
+        Ok(recovery_codes) => Json(crate::two_step::RecoveryCodesView { recovery_codes }).into_response(),
         Err(err) => error(err),
     }
 }

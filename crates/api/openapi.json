@@ -1576,7 +1576,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TurnedOnView"
+                  "$ref": "#/components/schemas/RecoveryCodesView"
                 }
               }
             }
@@ -44026,7 +44026,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Ten codes, each signing in once in place of the app's."
+            "description": "Ten codes, each signing in once in place of the second step."
           }
         }
       },
@@ -49467,22 +49467,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "TurnedOnView": {
-        "type": "object",
-        "description": "Recovery codes, shown once.",
-        "required": [
-          "recovery_codes"
-        ],
-        "properties": {
-          "recovery_codes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Ten codes, each signing in once in place of a passkey."
-          }
-        }
       },
       "TwoStepInfo": {
         "type": "object",

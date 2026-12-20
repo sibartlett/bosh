@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { Lede, Title } from "../signin/Door";
+import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
 import { Button, buttonClass, Icon, Notice, useUntil } from "../ui";
 import { CodeField } from "./CodeField";
@@ -222,9 +223,7 @@ export function SecondStep(props: {
       </form>
       {hasPasskeys && (
         <>
-          <p className="mt-6 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-            {t("or")}
-          </p>
+          <OrRule className="mt-6" />
           {passkeyAlert}
           <div className="mt-5">{passkeyPart}</div>
         </>

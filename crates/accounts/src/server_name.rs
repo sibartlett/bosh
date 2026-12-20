@@ -10,6 +10,15 @@ impl Accounts {
         Ok(sqlx::query_scalar!("SELECT name FROM server_name WHERE id = 1").fetch_one(self.inner.db.read()).await?)
     }
 
+    /// The server's name as apps and devices show it: "Bosh" until one is
+    /// given.
+    pub(crate) async fn shown_server_name(&self) -> Result<String, AccountsError> {
+        Ok(match self.server_name().await? {
+            Some(name) if !name.trim().is_empty() => name,
+            _ => "Bosh".to_owned(),
+        })
+    }
+
     /// A name the server can take, trimmed; or why not.
     pub fn check_server_name(name: &str) -> Result<String, AccountsError> {
         check_name("name", name)
