@@ -1059,6 +1059,8 @@
       "wifiOff": "Turn Wi-Fi off first.",
       "waiting": "Waiting for the phone… The code works for 10 minutes.",
       "running": "The phone reached Bosh. Checking…",
+      "stalled": "The phone stopped partway.",
+      "newCode": "Show a new code",
       "cancel": "Cancel",
       "shownSaid": "A code to scan is showing. Waiting for the phone.",
       "runningSaid": "The phone reached Bosh. Checking.",

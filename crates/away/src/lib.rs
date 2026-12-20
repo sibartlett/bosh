@@ -453,11 +453,20 @@ impl Away {
         let mut counted = lock(&self.0.counted);
         if counted.len() >= COUNTED_AT_MOST {
             counted.retain(|_, (at, _)| *at == minute);
-            // Still full this minute: one goes, so a newcomer isn't refused.
-            if counted.len() >= COUNTED_AT_MOST
-                && let Some(gone) = counted.keys().next().copied()
-            {
-                counted.remove(&gone);
+            // Still full this minute: the least used that's under its limit
+            // goes, so a newcomer isn't refused and none at its limit starts over.
+            if counted.len() >= COUNTED_AT_MOST && !counted.contains_key(&(ip, what)) {
+                let gone = counted
+                    .iter()
+                    .filter(|((_, w), (_, n))| *n < w.per_minute())
+                    .min_by_key(|(_, (_, n))| *n)
+                    .map(|(key, _)| *key);
+                match gone {
+                    Some(gone) => {
+                        counted.remove(&gone);
+                    }
+                    None => return false,
+                }
             }
         }
         let entry = counted.entry((ip, what)).or_insert((minute, 0));
@@ -631,8 +640,6 @@ impl Away {
         }
     }
 
-    /// The phone checking with `id` reports: the check ends, and its
-    /// result is kept.
     /// A phone opened the check `key` names at another name for this
     /// server: Bosh's address, to send it there, where `key` names the
     /// check open (a wrong code counts as a guess, as at the address).
@@ -642,6 +649,8 @@ impl Away {
         Ok(name)
     }
 
+    /// The phone checking with `id` reports: the check ends, and its
+    /// result is kept.
     pub async fn phone_report(&self, id: &str, found: PhoneReport) -> Result<AwayReport, PhoneRefused> {
         let name = self.address().name.ok_or(PhoneRefused::Unknown)?;
         {
@@ -838,8 +847,6 @@ impl Away {
     }
 }
 
-/// A typed code as it's compared: its letters and digits, uppercase, six
-/// of them; none for what isn't one.
 /// Whether `key` (an id, or a typed code) names the check open. Only a
 /// typed code counts as a guess: an id is too long to guess.
 fn names_open(guard: &mut Option<Open>, key: &str) -> Result<(), PhoneRefused> {
@@ -858,6 +865,8 @@ fn names_open(guard: &mut Option<Open>, key: &str) -> Result<(), PhoneRefused> {
     Err(PhoneRefused::Unknown)
 }
 
+/// A typed code as it's compared: its letters and digits, uppercase, six
+/// of them; none for what isn't one.
 fn code_of(typed: &str) -> Option<String> {
     let code: String = typed.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
     (code.len() == 6).then_some(code)

@@ -6,6 +6,8 @@
 //! limited per address, and only the check's id (or, for opening, its
 //! short code) opens anything.
 
+use std::net::IpAddr;
+
 use away::{Limited, PhoneAt, PhoneRefused, PhoneReport, PhoneStarted};
 use axum::Json;
 use axum::body::{Body, Bytes};
@@ -175,11 +177,12 @@ pub(crate) async fn start(
         return too_many();
     }
     // The check is of Bosh's address: a phone at another name for this
-    // server (an old one, say) would pass it untested, so it's sent there.
-    // A host that's an address isn't a name: a proxy that rewrites it, say,
-    // which the check itself finds out.
+    // server, or at its IP address from outside, would pass it untested, so
+    // it's sent there. An IP address from nearby is a phone at home (told
+    // so below) or a proxy that rewrites the host, which the check finds.
     let host = host_asked(&client, &headers).unwrap_or_default();
-    if away::name::parse(&host).is_some() && !away.address().is(&host) {
+    let nearby_ip = ip_host(&host) && client.peer().is_some_and(proxies::nearby);
+    if !away.address().is(&host) && !nearby_ip {
         return match away.phone_elsewhere(body.check.trim()) {
             Ok(name) => ApiError::new(ErrorCode::Conflict, "awayCheck.elsewhere")
                 .with_details(serde_json::json!({ "name": name }))
@@ -211,6 +214,13 @@ pub(crate) async fn start(
         }
     };
     Json(answer).into_response()
+}
+
+/// Whether `host` (with a port or not) is an IP address, not a name.
+fn ip_host(host: &str) -> bool {
+    host.parse::<IpAddr>().is_ok()
+        || host.parse::<std::net::SocketAddr>().is_ok()
+        || host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().is_ok()
 }
 
 /// 10 MB to measure the phone's speed by, only while its check runs.

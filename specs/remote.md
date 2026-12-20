@@ -317,8 +317,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that
   rewrites it is the check's to find). A download that comes through
-  short measures nothing: the phone shows the check stopped, and
-  Settings asks what it showed, as when no phone gets through. On a phone, Settings also offers to open the
+  short measures nothing: the phone shows the check stopped, and once a
+  phone that started hasn't reported in five minutes, Settings offers a
+  new code. On a phone, Settings also offers to open the
   check there.
 - **The typed code** carries no key, so the phone can't check the
   signature itself. Only this server knows the code, though: a report

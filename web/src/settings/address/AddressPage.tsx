@@ -53,6 +53,8 @@ import { signInSettingsQuery } from "../../twoStep/data";
 
 /** How long a check from away waits for a phone before it asks what the phone showed. */
 const NO_SHOW_MS = 2 * 60_000;
+/** How long a phone that started may take to report before Settings offers a new code. */
+const STALLED_MS = 5 * 60_000;
 
 /** When a check ran, as Settings says it: "today at 9:14 AM". */
 const at = (ms: number) => when(new Date(ms).toISOString());
@@ -597,6 +599,7 @@ function AwaySection({ view }: { view: AddressView }) {
             onCancel={() => cancel.mutate()}
             cancelling={cancel.isPending}
             onAgain={() => again.mutate()}
+            onNew={() => start.mutate(true)}
             onTold={(shown) => told.mutate(shown)}
             telling={told.isPending}
           />
@@ -631,6 +634,7 @@ function Open(props: {
   onCancel: () => void;
   cancelling: boolean;
   onAgain: () => void;
+  onNew: () => void;
   onTold: (shown: Shown) => void;
   telling: boolean;
 }) {
@@ -640,6 +644,9 @@ function Open(props: {
   // Two minutes on, and no phone yet: what did it show?
   const [late, setLate] = useState(() => Date.now() > open.opened_at + NO_SHOW_MS);
   useUntil(late ? null : open.opened_at + NO_SHOW_MS, () => setLate(true));
+  // Five minutes on, and a phone that started hasn't reported: it stopped partway.
+  const [stalled, setStalled] = useState(() => Date.now() > open.opened_at + STALLED_MS);
+  useUntil(stalled ? null : open.opened_at + STALLED_MS, () => setStalled(true));
   const legend = useId();
   if (open.phase === "at_home")
     return (
@@ -691,10 +698,18 @@ function Open(props: {
             {t("address.away.waiting")}
           </p>
         )}
-        {open.phase === "running" && (
+        {open.phase === "running" && !stalled && (
           <p className="flex items-center gap-2 text-base text-ink-soft">
             <Spinner />
             {t("address.away.running")}
+          </p>
+        )}
+        {open.phase === "running" && stalled && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-base text-ink-soft">
+            {t("address.away.stalled")}
+            <Button kind="secondary" onClick={props.onNew}>
+              {t("address.away.newCode")}
+            </Button>
           </p>
         )}
         {open.phase === "waiting" && late && (

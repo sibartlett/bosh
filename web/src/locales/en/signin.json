@@ -247,7 +247,7 @@
     "wifiDo": "Turn Wi-Fi off and open the code again.",
     "unknownMore": "Either it was typed wrong, or <mono>{{name}}</mono> leads to another server. Check the code; if it’s right, tell Bosh on the other screen: <strong>Something else opened</strong>.",
     "expiredMore": "A code works once, for 10 minutes. Show a new one in Settings → Network → Address, and scan it again.",
-    "failedMore": "The connection dropped partway. Open the code again to start over.",
+    "failedMore": "The connection dropped partway. Show a new code in Settings → Network → Address, and scan it again.",
     "sent": "Sent to Bosh. You can close this page.",
     "state": {
       "ok": "Passed",
