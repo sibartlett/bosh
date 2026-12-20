@@ -40,7 +40,8 @@ Compare the address with the one you opened. If there’s no address,
 
 With [Tailscale Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
 the status should show the address with **(Funnel on)**. If it shows
-**(tailnet only)**, turn Funnel on again.
+**(tailnet only)**, [turn Funnel on](/docs/managing-your-server/away-from-home/#tailscale-funnel)
+again.
 
 With [your own domain](/docs/managing-your-server/away-from-home/#your-own-domain),
 check each step from a phone on mobile data:
