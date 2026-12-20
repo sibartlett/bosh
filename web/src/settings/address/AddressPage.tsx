@@ -574,8 +574,10 @@ function AwaySection({ view }: { view: AddressView }) {
   const report = view.away;
   const pill = view.open ? (
     <Badge>
-      <Spinner className="size-3" />
-      {t("address.pill.checking")}
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        {t("address.pill.checking")}
+      </span>
     </Badge>
   ) : !report ? null : report.outcome === "passed" ? (
     <Badge tone="ok">{t("address.pill.passed")}</Badge>
@@ -984,8 +986,10 @@ function HomeSection({ view }: { view: AddressView }) {
   const standing = homeStanding(view);
   const pill = run.isPending ? (
     <Badge>
-      <Spinner className="size-3" />
-      {t("address.pill.checking")}
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        {t("address.pill.checking")}
+      </span>
     </Badge>
   ) : !report ? null : standing === "failed" ? (
     <Badge tone="bad">{t("address.pill.failed")}</Badge>
