@@ -76,7 +76,7 @@ to reach Bosh from other devices.
 
 If **Reverse proxies** is read-only in **Settings → Network**, check
 `--trusted-proxies`, `BOSH_TRUSTED_PROXIES` and `trusted_proxies`.
-Only [trust addresses you’ve verified](/docs/managing-your-server/https/#identify-reverse-proxies-in-bosh).
+Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 
 ## Logs and video tools
 

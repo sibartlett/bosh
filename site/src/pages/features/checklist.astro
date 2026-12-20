@@ -103,10 +103,10 @@ const description = "Check what Bosh supports today and what is planned, from pl
                 <tr><th scope="col">Feature</th><th scope="col">Status</th></tr>
               </thead>
               <tbody>
-                {features.map(([name, status, detail]) => (
+                {features.map(([name, status, detail, guide]) => (
                   <tr data-status={status}>
                     <th scope="row">
-                      <strong>{name}</strong>
+                      <strong>{status === "implemented" && guide ? <a href={guide}>{name}</a> : name}</strong>
                       <span class="checklist-detail">{detail}</span>
                     </th>
                     <td>

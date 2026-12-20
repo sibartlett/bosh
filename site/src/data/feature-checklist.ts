@@ -5,7 +5,7 @@ export const priorities = {
 } as const;
 
 type Feature =
-  | readonly [name: string, status: "implemented", detail: string]
+  | readonly [name: string, status: "implemented", detail: string, guide?: string]
   | readonly [name: string, status: "planned", detail: string, priority: keyof typeof priorities];
 type Topic = { id: string; title: string; features: readonly Feature[] };
 
@@ -331,9 +331,9 @@ export const topics: readonly Topic[] = [
       ],
       [
         "Remote access setup guides",
-        "planned",
-        "Set up and check access away from home using Tailscale, Funnel, or a reverse proxy.",
-        "next",
+        "implemented",
+        "Set up Tailscale, Funnel, or a reverse proxy and check that Bosh works at home and away.",
+        "/docs/managing-your-server/away-from-home/",
       ],
       ["Windows and Unraid", "planned", "Set up Bosh with a Windows installer or an Unraid template.", "later"],
       ["Pair your own servers", "planned", "Use another Bosh server you own as a library source.", "later"],

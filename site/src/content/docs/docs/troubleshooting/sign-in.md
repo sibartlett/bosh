@@ -11,34 +11,37 @@ two-step sign-in after a lost phone. Use the commands on this page when no
 administrator can help: you’re the owner, or the only administrator, and
 you can’t sign in yourself.
 
-You need to be able to run commands on the computer Bosh runs on. Bosh
-must be stopped while a command runs, and starts again afterwards.
+You’ll need access to the command line on the computer running Bosh.
+Stop the server before running either command, then start it again.
 
 ## Choose the command
 
 - **You forgot your password**: run `bosh reset-password` with your
-  sign-in name. Bosh asks for the new password twice.
+  sign-in name. Bosh asks for the new password twice. If you use
+  two-step sign-in, you’ll still need your second step or a recovery
+  code when you sign in with the new password.
 - **You lost your phone and your recovery codes**: run
   `bosh reset-two-step` with your sign-in name. It turns off two-step
-  sign-in and removes your passkeys, since a lost phone often held one.
+  sign-in and removes your passkeys and recovery codes. Your password
+  stays the same. After signing in, [set up two-step sign-in again](/docs/managing-your-household/two-step-sign-in/).
+  If everyone must use it, Bosh takes you straight to setup.
 
-Both sign the account out everywhere, including Jellyfin apps and app
-passwords. Sign in again afterwards, and turn two-step sign-in back on in
-**Account → Sign-in**. If two-step sign-in is required of everyone, Bosh
-asks you to set it up before anything else.
+Both commands sign you out everywhere, including Jellyfin apps, and
+revoke your app passwords. [Create new app passwords](/docs/reference/devices/#jellyfin-apps)
+for any apps that used them.
+
+In the examples below, replace `sam` with your sign-in name. To reset
+two-step sign-in, replace `reset-password` with `reset-two-step`.
 
 ## In Docker
 
-From the folder with your `compose.yaml`:
+Run these commands from the folder with your `compose.yaml`.
 
 ```sh
 docker compose stop bosh
 docker compose run --rm -it bosh reset-password sam
 docker compose start bosh
 ```
-
-Replace `sam` with your sign-in name, and `reset-password` with
-`reset-two-step` if that’s the one you need.
 
 ## On Linux, as a service
 
