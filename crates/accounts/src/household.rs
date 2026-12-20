@@ -839,17 +839,37 @@ impl Accounts {
         if id == viewer.account {
             return Err(AccountsError::Forbidden(Forbid::Yourself));
         }
-        check_password(password, &account.name)?;
+        self.replace_password(id, &account.name, password, true).await?;
+        tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
+        Ok(())
+    }
+
+    /// Sets `id`'s password for someone other than the person using it (an
+    /// administrator, `bosh reset-password`), `change_needed` or not: it
+    /// signs the account out everywhere, since the person may have lost
+    /// control of it.
+    pub(crate) async fn replace_password(
+        &self,
+        id: Uuid,
+        name: &str,
+        password: &str,
+        change_needed: bool,
+    ) -> Result<(), AccountsError> {
+        check_password(password, name)?;
         let hash = self.inner.passwords.hash(password, self.random()).await?;
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE accounts SET password_hash = ?2, password_change_needed = 1 WHERE id = ?1", id, hash)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE accounts SET password_hash = ?2, password_change_needed = ?3 WHERE id = ?1",
+            id,
+            hash,
+            change_needed
+        )
+        .execute(&mut *tx)
+        .await?;
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
-        tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
         Ok(())
     }
 

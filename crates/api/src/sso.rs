@@ -246,6 +246,12 @@ pub(crate) async fn start_sign_in(
     headers: HeaderMap,
     Query(query): Query<StartQuery>,
 ) -> Response {
+    // Only the browser going there itself starts one: not a picture, frame
+    // or script another site's page loads, which would use up the limit
+    // on starts for everyone at the visitor's address.
+    if !followed_as_a_page(&headers) {
+        return see_other(&with_outcome("/sign-in", "refused"));
+    }
     let provider = match state.accounts.sign_in_ways().await {
         Ok(ways) => ways.into_iter().find(|w| w.provider == query.provider),
         Err(err) => return error(err),
@@ -290,6 +296,19 @@ pub(crate) async fn start_sign_in(
         Err(accounts::AccountsError::TooManyAttempts { .. }) => see_other(&with_outcome("/sign-in", "too_many")),
         Err(err) => error(err),
     }
+}
+
+/// Whether a request is the browser's own navigation to a page, as the
+/// `Sec-Fetch-` headers say where it sends them (every browser now), or
+/// comes from this server's own pages (its service worker fetches a
+/// navigation again as `same-origin`). Another site may still send the
+/// browser here by a link (the sign-in page at another address), so only
+/// what another site loads by itself is refused.
+fn followed_as_a_page(headers: &HeaderMap) -> bool {
+    let header = |name: &str| headers.get(name).map(HeaderValue::as_bytes);
+    let is = |name: &str, value: &str| header(name).is_none_or(|v| v == value.as_bytes());
+    header("sec-fetch-site") == Some(b"same-origin".as_slice())
+        || (is("sec-fetch-dest", "document") && is("sec-fetch-mode", "navigate"))
 }
 
 /// What a flow is for.
@@ -1156,6 +1175,32 @@ mod tests {
         assert!(from_saved_address(&headers, "https://bosh.example/bosh"));
         headers.insert(header::ORIGIN, HeaderValue::from_static("http://bosh.example"));
         assert!(!from_saved_address(&headers, "https://bosh.example"));
+    }
+
+    #[test]
+    fn only_a_page_followed_starts_a_sign_in() {
+        let with = |pairs: &[(&'static str, &'static str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, HeaderValue::from_static(value));
+            }
+            followed_as_a_page(&headers)
+        };
+        assert!(with(&[]), "a browser that sends none");
+        assert!(with(&[
+            ("sec-fetch-dest", "document"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-site", "cross-site")
+        ]));
+        assert!(!with(&[("sec-fetch-dest", "image"), ("sec-fetch-mode", "no-cors")]));
+        assert!(!with(&[("sec-fetch-dest", "iframe"), ("sec-fetch-mode", "navigate")]));
+        assert!(!with(&[("sec-fetch-dest", "empty"), ("sec-fetch-mode", "cors"), ("sec-fetch-site", "cross-site")]));
+        // The service worker's fetch again of a navigation.
+        assert!(with(&[
+            ("sec-fetch-dest", "empty"),
+            ("sec-fetch-mode", "same-origin"),
+            ("sec-fetch-site", "same-origin")
+        ]));
     }
 
     #[test]

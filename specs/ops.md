@@ -112,7 +112,19 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   give Caddy, nginx, Traefik and Tailscale Serve setups, with the paths
   the relay and the event stream need (`/relay`, long-lived connections,
   no buffering). Passkeys need HTTPS at a domain name one
-  way or another ([accounts.md](accounts.md#passkeys)). Getting certificates itself
+  way or another ([accounts.md](accounts.md#passkeys)). Not built yet:
+  the server speaks plain HTTP alone, and HTTPS comes from a proxy or
+  Tailscale Serve (#480).
+- **`Strict-Transport-Security: max-age=31536000`** on every answer the
+  server sends over its own HTTPS, so a browser that reached it once that
+  way never goes back to plain HTTP at that name for a year. Never over
+  plain HTTP (a browser ignores it there, and it would say nothing true),
+  never `includeSubDomains` (the owner's other names may not have HTTPS)
+  and never `preload`: it's the name's owner's to ask for. Behind a proxy
+  or Tailscale Serve, the connection the server sees is the proxy's, so
+  the server can't vouch for what the browser was given: the proxy sends
+  its own (Caddy and Tailscale Serve answer only HTTPS at that name
+  anyway). Comes with the server's own HTTPS, which isn't built. Getting certificates itself
   (ACME) comes after version 1: for an away relay's address with the
   relay ([remote.md](remote.md#the-away-relay)), and for other addresses.
   Ways of reaching it from away, with their guides and the check, are in
@@ -797,8 +809,8 @@ compare two builds.
 | `bosh backup [--to <folder>]` | Makes a backup, the server running or not (it reads one snapshot beside the server); `--to` leaves the backups folder's own alone |
 | `bosh restore <file> [--without-keys] [--passphrase-file <file>] [--no-backup-first]` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
 | `bosh check` | Checks the database's integrity and the data folder's files, and says what's wrong |
-| `bosh reset-password <name>` | Sets a new password for an account, and ends its sessions, app grants, Jellyfin tokens and app passwords ([accounts.md](accounts.md#passwords)) |
-| `bosh reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |
+| `bosh reset-password <name> [--password-file <file>]` | Sets a new password for an account, asked twice at the terminal, and ends its sessions, app grants, Jellyfin tokens and app passwords; the server stopped ([accounts.md](accounts.md#getting-back-in)) |
+| `bosh reset-two-step <name>` | Turns off an account's two-step sign-in and removes its passkeys, for someone locked out with no app, passkey or recovery code left, and ends its sessions; the server stopped ([accounts.md](accounts.md#getting-back-in)) |
 | `bosh setup-code` | Prints a new setup code, only while no owner account exists |
 | `bosh support-bundle` | Writes a support bundle |
 | `bosh health` | Asks the server on this computer whether it's ready (`/health/ready`), for Docker's health check; exits 0 if it is |

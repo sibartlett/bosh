@@ -4,7 +4,93 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
+
+/// What an address's starts are limited by: an IPv4 address, a public
+/// IPv6 address's /64 (one home's, which it may rotate through), or a
+/// local IPv6 address whole (a tailnet's share one prefix). None when it
+/// isn't the client's own: unknown, or this computer (a proxy or tunnel
+/// the server isn't told of); everyone then shares a larger limit.
+pub(crate) fn address_key(address: Option<IpAddr>) -> Option<IpAddr> {
+    match address?.to_canonical() {
+        a if a.is_loopback() => None,
+        IpAddr::V6(v6) => {
+            Some(IpAddr::V6(if is_local(v6) { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
+        }
+        v4 => Some(v4),
+    }
+}
+
+/// A unique local (fc00::/7, a tailnet's) or link-local IPv6 address.
+fn is_local(v6: Ipv6Addr) -> bool {
+    let first = v6.segments()[0];
+    first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+}
+
+/// Which entry a full table pushes out, so that a flood pushes out its own
+/// first: the oldest (`age`, which grows with time) of the entries from
+/// the network the most came from (`from`, an [`address_key`], a public
+/// IPv6 one taken by its /48, a site's, so a flood from one site's many
+/// /64s is one network; a local one stays whole, as each tailnet device
+/// is its own); between as many, the oldest of all, as a full table
+/// dropped before. A flood of one entry from each of many networks still
+/// pushes out what was waiting, as it did.
+pub(crate) fn fairest_to_drop<'a, K: Clone + 'a, V: 'a, A: Ord + Copy>(
+    entries: impl Iterator<Item = (&'a K, &'a V)> + Clone,
+    from: impl Fn(&V) -> Option<IpAddr>,
+    age: impl Fn(&V) -> A,
+) -> Option<K> {
+    let network = |v: &V| match from(v) {
+        Some(IpAddr::V6(v6)) if !is_local(v6) => {
+            Some(IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1))))
+        }
+        other => other,
+    };
+    let mut groups: HashMap<Option<IpAddr>, (usize, std::cmp::Reverse<A>)> = HashMap::new();
+    for (_, v) in entries.clone() {
+        let group = groups.entry(network(v)).or_insert((0, std::cmp::Reverse(age(v))));
+        group.0 += 1;
+        group.1 = group.1.max(std::cmp::Reverse(age(v)));
+    }
+    let most = groups.into_iter().max_by_key(|(_, group)| *group)?.0;
+    entries.filter(|(_, v)| network(v) == most).min_by_key(|(_, v)| age(v)).map(|(k, _)| k.clone())
+}
+
+/// A limit by [`address_key`], with a larger one everyone the server can't
+/// tell apart shares.
+#[derive(Debug)]
+pub(crate) struct AddressWindow {
+    by_address: Window<IpAddr>,
+    shared: Window<()>,
+}
+
+impl AddressWindow {
+    pub fn new(window: Duration, from_an_address: usize, shared: usize) -> Self {
+        Self { by_address: Window::new(window, from_an_address), shared: Window::new(window, shared) }
+    }
+
+    pub fn wait(&mut self, from: Option<IpAddr>, now: Duration) -> Option<Duration> {
+        match from {
+            Some(key) => self.by_address.wait(&key, now),
+            None => self.shared.wait(&(), now),
+        }
+    }
+
+    pub fn count(&mut self, from: Option<IpAddr>, now: Duration) {
+        match from {
+            Some(key) => self.by_address.count(key, now),
+            None => self.shared.count((), now),
+        }
+    }
+
+    pub fn uncount(&mut self, from: Option<IpAddr>, at: Duration) {
+        match from {
+            Some(key) => self.by_address.uncount(&key, at),
+            None => self.shared.uncount(&(), at),
+        }
+    }
+}
 
 /// Keys kept at most: a bound on memory, whatever comes.
 const KEYS_AT_MOST: usize = 65_536;
@@ -142,6 +228,28 @@ impl<K: Hash + Eq + Clone> Lockout<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_table_drops_from_the_network_most_came_from_then_the_oldest() {
+        let entries: Vec<(u32, (&str, u32))> =
+            vec![(1, ("192.0.2.1", 1)), (2, ("192.0.2.2", 5)), (3, ("192.0.2.2", 6)), (4, ("192.0.2.3", 9))];
+        let drop = |entries: &[(u32, (&str, u32))]| {
+            fairest_to_drop(entries.iter().map(|(k, v)| (k, v)), |v| Some(v.0.parse().unwrap()), |v| v.1)
+        };
+        assert_eq!(drop(&entries), Some(2), "the oldest of the most");
+        // One each: the oldest goes, as a full table always dropped.
+        assert_eq!(drop(&[entries[0], entries[3]]), Some(1));
+        // A site's /64s are one network: its flood goes before someone's.
+        let flood: Vec<(u32, (String, u32))> =
+            (0..3).map(|n| (10 + n, (format!("2001:db8:1:{n}::1"), 5 + n))).collect();
+        let mut all: Vec<(u32, (&str, u32))> = flood.iter().map(|(k, (a, t))| (*k, (a.as_str(), *t))).collect();
+        all.push((1, ("192.0.2.1", 1)));
+        all.push((2, ("2001:db8:2::1", 2)));
+        assert_eq!(drop(&all), Some(10));
+        // Tailnet devices share a /48 but are each their own.
+        let tailnet = [(20, ("fd7a:115c:a1e0::1", 1)), (21, ("fd7a:115c:a1e0::2", 2)), (22, ("192.0.2.9", 3))];
+        assert_eq!(drop(&tailnet), Some(20), "a tie: the oldest");
+    }
 
     #[test]
     fn a_key_waits_once_it_has_used_its_attempts() {

@@ -639,6 +639,11 @@ impl Accounts {
         self.two_step().waiting().tickets.remove(hash).filter(|w| now - w.since < ms(SECOND_STEP_LASTS))
     }
 
+    /// Forgets the authenticator app `account` was setting up, if any.
+    pub(crate) fn forget_app_setup(&self, account: Uuid) {
+        self.two_step().setups().remove(&account);
+    }
+
     /// Forgets `account`'s sign-ins waiting for their second step: its
     /// sessions ended (a password set, signing out everywhere, disabling),
     /// and so do they.
@@ -1061,7 +1066,7 @@ impl Accounts {
         turn_off(&mut tx, viewer.account).await?;
         self.forget_waiting(viewer.account);
         tx.commit().await?;
-        self.two_step().setups().remove(&viewer.account);
+        self.forget_app_setup(viewer.account);
         tracing::info!(account = %viewer.account, "two-step sign-in was turned off");
         Ok(())
     }
@@ -1089,25 +1094,13 @@ impl Accounts {
         let remove_passkeys = remove_passkeys || two_step_required(&mut *tx).await?;
         if remove_passkeys {
             sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
-            // While password sign-in is off, it can't leave the account
-            // with only its password: that's the owner's to turn on.
-            let password_only = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
-                          AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
-                          AS "refused!: bool""#,
-                id
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if password_only {
-                return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
-            }
+            only_way_in_stays(&mut tx, id).await?;
         }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
-        self.two_step().setups().remove(&id);
+        self.forget_app_setup(id);
         tracing::info!(account = %id, by = %viewer.account, remove_passkeys, "an administrator turned an account's two-step sign-in off");
         Ok(())
     }
@@ -1361,6 +1354,21 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
     let removed = sqlx::query!("DELETE FROM two_step WHERE account_id = ?1", account).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(removed.rows_affected() > 0)
+}
+
+/// Refuses, within `tx`, a change that leaves `account` signing in only
+/// with its password while password sign-in is off: that's the owner's to
+/// turn on, never a side effect.
+pub(crate) async fn only_way_in_stays(tx: &mut Tx, account: Uuid) -> Result<(), AccountsError> {
+    let password_only = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                  AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                  AS "refused!: bool""#,
+        account
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if password_only { Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff)) } else { Ok(()) }
 }
 
 /// The accounts, other than the owner's, that sign in only with a

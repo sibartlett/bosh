@@ -246,6 +246,24 @@ A Debian VM on Proxmox, the server run by the systemd unit in
   back with their play state. No other hidden file's change queues a scan.
 - Covers: [scanning.md: reading a file](scanning.md#reading-a-file).
 
+**LIN-5 · Getting back in from the command line**
+- Set up: the server as LIN-1, an owner with two-step sign-in on (an app
+  and a passkey), signed in in a browser; and the Docker image on the same
+  VM, with its compose file.
+- Do: with the server running, `sudo -u bosh BOSH_DATA_DIR=/var/lib/bosh
+  bosh reset-password <name>`. Stop it, run that again, then
+  `bosh reset-two-step <name>`, and start it. Repeat both in Docker with
+  `docker compose stop bosh` and `docker compose run --rm -it bosh
+  reset-password <name>`, as the guide has it.
+- Pass: while it runs, each says Bosh is running and changes nothing.
+  Stopped, the password is asked twice, never shown, and a weak one is
+  refused; the browser is signed out; the new password signs in with the
+  app's code; after `reset-two-step` it signs in with the password alone,
+  the passkey no longer signs in, and the account shows two-step off. In
+  Docker the files it touches keep the container's owner.
+- Covers: [accounts.md: getting back in](accounts.md#getting-back-in),
+  [ops.md: the command line](ops.md#the-command-line).
+
 ## Windows
 
 A Windows VM, on x86-64 and on ARM64, with the release archive run from a
@@ -1108,7 +1126,7 @@ none is written up in `bench-results/` yet (2026-12-04). For the phases
 built:
 
 - **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
-  CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-4,
+  CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-5,
   WIN-1 to WIN-4 and PI-1 to PI-3.
 - **The Synology package**: SYN-6.
 - **1b2, Shows**: CLI-11.

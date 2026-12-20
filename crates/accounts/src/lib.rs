@@ -25,6 +25,7 @@ pub mod passwords;
 pub mod pins;
 mod profile_limits;
 pub mod quick_connect;
+pub mod reset;
 mod server_name;
 mod server_zone;
 mod setup_progress;
@@ -42,7 +43,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
-use limits::{Lockout, Window};
+use limits::{AddressWindow, Lockout, Window};
 pub use passwords::{HashError, PASSWORD_AT_LEAST, PASSWORD_AT_MOST, Passwords, WeakPassword, check_password};
 pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
@@ -520,6 +521,11 @@ enum Takes {
     /// The account's password, or one of its app passwords: the
     /// Jellyfin-compatible API's name-and-password sign-in alone.
     PasswordOrAppPassword,
+    /// One of the account's app passwords alone: the Jellyfin-compatible
+    /// API's sign-in while password sign-in is off. The account's own
+    /// password isn't checked, so the answer says nothing of whether it
+    /// was right.
+    AppPassword,
 }
 
 struct Setup {
@@ -542,8 +548,7 @@ pub(crate) struct Attempts {
     quick_connect_starts: Window<Option<IpAddr>>,
     /// Sign-ins through a provider started, by address; and by everyone
     /// the server can't tell apart.
-    sso_starts: Window<IpAddr>,
-    sso_starts_shared: Window<()>,
+    sso_starts: AddressWindow,
     /// Wrong two-step codes for each account (accounts.md#two-step-sign-in).
     pub(crate) two_step_codes: Window<Uuid>,
 }
@@ -663,8 +668,11 @@ impl Accounts {
                 quick_connect::LOCKED_FOR,
             ),
             quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
-            sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
-            sso_starts_shared: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_SHARED),
+            sso_starts: AddressWindow::new(
+                sso::flows::STARTS_WINDOW,
+                sso::flows::STARTS_FROM_AN_ADDRESS,
+                sso::flows::STARTS_SHARED,
+            ),
             two_step_codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
         };
         Self {
@@ -980,6 +988,16 @@ impl Accounts {
         device: &Device,
         takes: Takes,
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
+        // No account has a longer name, and no password is longer: refused
+        // before anything is kept, so a name of a megabyte isn't held in
+        // the limits for their window, nor a password of one hashed.
+        if name.trim().chars().count() > NAME_AT_MOST || password.chars().count() > PASSWORD_AT_MOST {
+            // While password sign-in is off, refused as every other is.
+            return Err(match takes {
+                Takes::AppPassword => AccountsError::Forbidden(Forbid::PasswordSignInOff),
+                _ => AccountsError::WrongNameOrPassword,
+            });
+        }
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
         // Counted before the password is checked; taken back if it was
@@ -1014,7 +1032,7 @@ impl Accounts {
         let app_password = match takes {
             // Looked up whether or not the name is an account's, so it takes
             // as long either way.
-            Takes::PasswordOrAppPassword => self.app_password_of(password).await?,
+            Takes::PasswordOrAppPassword | Takes::AppPassword => self.app_password_of(password).await?,
             Takes::Password => None,
         };
         if let Some(row) = row.as_ref().filter(|r| !r.disabled)
@@ -1033,6 +1051,11 @@ impl Accounts {
                 password_hash: row.password_hash.clone(),
             };
             return Ok((checked, profile));
+        }
+        if takes == Takes::AppPassword {
+            // No password was checked: nothing guessed, nothing counted.
+            drop(counted);
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.

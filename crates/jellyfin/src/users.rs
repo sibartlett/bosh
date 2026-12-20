@@ -429,8 +429,8 @@ async fn authenticate(
             | AccountsError::Invalid { .. }
             | AccountsError::Forbidden(Forbid::PasswordChangeNeeded),
         ) => return Err(JfError::Unauthorized),
-        // The password was right, but the account's password doesn't sign
-        // apps in: they use Quick Connect (or an app password).
+        // Password sign-in is off: no password but an app password is
+        // checked, so apps use Quick Connect (or an app password).
         Err(AccountsError::Forbidden(Forbid::PasswordSignInOff)) => {
             return Err(JfError::UnauthorizedWhy("jellyfin.passwordSignInOff"));
         }

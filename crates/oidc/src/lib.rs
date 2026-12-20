@@ -419,11 +419,10 @@ impl Oidc {
                 | "consent_required"
                 | "interaction_required"
                 | "account_selection_required" => KindError::Denied,
-                "unauthorized_client"
-                | "invalid_client"
-                | "invalid_request"
-                | "unsupported_response_type"
-                | "invalid_scope" => KindError::TurnedDown(said),
+                // Even a provider's "the client is wrong" comes back through
+                // the browser, which anyone can send: it's never taken as the
+                // provider turning Bosh down, which the owner's settings show
+                // (only the server's own calls to it say that).
                 _ => KindError::Refused(format!("the provider said {said}")),
             });
         }

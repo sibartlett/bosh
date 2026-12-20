@@ -454,7 +454,9 @@ As Pley's:
   characters and at most 256, not the sign-in name, not a common password.
 - Sign-ins limited to 5 failures in 15 minutes per account from each
   address, and 50 from all addresses, so someone guessing elsewhere doesn't
-  lock the owner out.
+  lock the owner out. A name longer than any account's (64 characters) or a
+  password longer than any (256) is wrong at once, before it's counted or
+  hashed, so the limits never hold a name of a megabyte.
 - An unknown name costs as much to check as a real one, so names can't be
   found out by timing.
 - Password checks queue, a few at a time, so a flood of sign-ins can't
@@ -486,8 +488,44 @@ As Pley's:
   recently are marked, so one someone else made can be found and ended
   there.
 - `bosh reset-password <name>` on the server's computer sets a new one,
-  reading it from the terminal or standard input, never from the command
-  line.
+  asked twice at the terminal or read from a file (`--password-file`),
+  never from the command line: see [Getting back in](#getting-back-in).
+
+## Getting back in
+
+When nothing in the web client can help (the owner's password forgotten
+away from home with password sign-in off behind a proxy, or two-step
+sign-in with no app, passkey or recovery code left), whoever can run
+commands on the server's computer can. Built (SEC3):
+
+- **`bosh reset-password <name>`** sets the account's password, by the
+  usual rules (8 to 256 characters, not the name, not a common one). The
+  person running it chose it, so no change is asked for at the next
+  sign-in. It ends the account's sessions, app grants, Jellyfin tokens,
+  app passwords and sign-ins waiting for their second step, as a password
+  an administrator sets does, and leaves two-step sign-in as it is (it
+  says so, and names `reset-two-step`). While password sign-in is off, it
+  says the owner's password signs in only at home, and another account's
+  not at all.
+- **`bosh reset-two-step <name>`** turns the account's two-step sign-in
+  off: its app, its recovery codes and its passkeys all go, as passkeys go
+  with an administrator's Turn off two-step (#683's taste call 14), since a
+  lost phone usually holds both. It ends the account's sessions, app
+  grants, Jellyfin tokens, app passwords and sign-ins waiting, since a
+  lost device may still be signed in. While two-step is required, the
+  account sets it up again at its next sign-in. An account with neither
+  is told so, and nothing changes; so is one that would be left signing
+  in only with a password while password sign-in is off, as an
+  administrator's Turn off refuses it (it's linked to the provider, or
+  password sign-in turned on, first).
+- **Names** are matched as sign-in matches them (spaces around ignored, in
+  any case). Both need the server stopped: they take the data folder's
+  lock, as `bosh restore` does, put a restore waiting for the next start
+  in place first (it would otherwise replace the change), and a database
+  from an older version is started once first. Nothing more is asked:
+  reading the data folder already means control of the server
+  ([ops.md](ops.md#security)). Each says at the terminal what it changed;
+  the server's log isn't written, as the server isn't running.
 
 ## PINs
 
@@ -567,7 +605,13 @@ How it's built:
 - **Challenges**: each waits in memory for one answer, at most 5 minutes,
   and is taken when answered, right or wrong; at most 1000 sign-in
   challenges wait, as anyone can ask for one, and at most 1000 others,
-  so a flood of the first never pushes out the second. A restart, or choosing another address,
+  so a flood of the first never pushes out the second. Past the 1000, the
+  sign-in challenge that goes is the oldest of those asked from the
+  network the most were (an IPv4 address, an IPv6 address by its /48, a
+  site's), and between as many, the oldest of all: a flood pushes out its
+  own first.
+  Asking isn't limited by address, which would let anyone sharing one
+  (behind a proxy that isn't named) keep everyone else's passkeys out. A restart, or choosing another address,
   drops them. A sign-in's challenge is named by an id given with it; the
   second step's is the waiting sign-in's; the rest are the session's.
 - **Checks**: the answer's origin must be the chosen address exactly
@@ -657,7 +701,9 @@ Every way in besides a password feeds one layer, written once:
   saves only when it answers, over HTTPS (or HTTP on a private address),
   with the same issuer exactly. The page then shows whether it's working,
   can't be reached, or turned down the client (from the last sign-in's
-  answer), each with what to check.
+  answer), each with what to check. Only the server's own calls to the
+  provider say so: an `error` in the callback comes through the browser,
+  which anyone can send, so it only refuses that sign-in.
 - **Try a sign-in** goes through the provider as the administrator and
   shows what came back (the subject, name, groups, whether a second
   factor was used, and what that would mean here), so group names can be
@@ -872,9 +918,10 @@ step covers everyone:
 - **What still signs in**: the provider, passkeys and Tailscale in the
   web client; Quick Connect and app passwords for Jellyfin's apps (an app
   password is long and random, so can't be guessed). The
-  Jellyfin-compatible API's name-and-password sign-in refuses the
-  account's password, saying password sign-in is off and to use Quick
-  Connect.
+  Jellyfin-compatible API's name-and-password sign-in takes only an app
+  password: any other is refused, saying password sign-in is off and to
+  use Quick Connect, without being checked, so the answer never says
+  whether the account's password was right.
 - **The owner's password** still signs in from the home network
   ([Sessions](#sessions)' `home_network`), so a provider that's down never
   locks the server out; `bosh reset-password` stays the way back in too.
@@ -946,10 +993,16 @@ What the rules above leave open, as SSO2 built it:
   flood from one can't push everyone's waiting flows out. Starts from
   this computer (a proxy or tunnel the server isn't told of) or from an
   address not known share 300 in 10 minutes, below the bound of 1,000
-  flows.
+  flows. At that bound, the flow that goes is the soonest expiring of
+  those started from the network the most were (an IPv4 address, an IPv6
+  address by its /48, a site's), so a flood from one site's many
+  addresses, each within its limit, pushes out its own first.
 - **Starting**: signing in starts from a link the sign-in page follows
   (`GET /api/v1/auth/sso/start`), which goes to the saved address first
-  when the page is at another; every other purpose starts with a `POST`
+  when the page is at another; only a page the browser goes to starts
+  one (`Sec-Fetch-Dest: document`, where the browser sends it), never a
+  picture, frame or script another site loads, which would use up the
+  starts of everyone at the visitor's address (`sso=refused`); every other purpose starts with a `POST`
   whose `Origin` must be the saved address's (`sso_wrong_address`, with
   the address to open). The callback sends the browser on to the page it
   started from, `sso` in its query saying how it went.
@@ -1149,8 +1202,8 @@ How it's built:
   (`two_step_required`).
 - **Offered firmly**: who is signed in carries `two_step_offer`; no away
   address can be set yet (SEC5), so it's false until one can.
-- `bosh reset-two-step` ([ops.md](ops.md)) isn't built yet: an
-  administrator turns an account's two-step off for now.
+- `bosh reset-two-step` turns an account's two-step off from the
+  server's computer, its passkeys with it ([Getting back in](#getting-back-in)).
 
 ## Sessions
 

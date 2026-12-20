@@ -249,6 +249,15 @@ async fn a_turned_down_client_says_so() {
 }
 
 #[tokio::test]
+async fn a_callback_saying_the_client_is_wrong_is_only_refused() {
+    // The browser brings it, and anyone can send one: not the provider's word.
+    let s = setup().await;
+    let said = s.callback(&[("error", "invalid_client")]);
+    assert!(matches!(s.finish(&said).await, Err(KindError::Refused(_))));
+    assert!(s.provider.lock().unwrap().token_requests.is_empty());
+}
+
+#[tokio::test]
 async fn groups_come_from_userinfo_with_the_same_subject() {
     let s = setup().await;
     s.set("groups", Value::Null);

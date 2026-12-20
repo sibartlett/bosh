@@ -85,16 +85,9 @@ const SUBTITLES_READS: u32 = 3600;
 const SUBTITLES_PART_WAITED: u32 = 4 * 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
 
-pub(crate) fn routes() -> Router<Jellyfin> {
-    // In two parts, each built in its own frame: Windows' main thread has
-    // a small stack.
-    playing_routes().merge(stream_routes())
-}
-
-fn playing_routes() -> Router<Jellyfin> {
+/// Reports and what answers at once, which take the API's time limit.
+pub(crate) fn quick_routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/items/{id}/playbackinfo", get(playback_info).post(playback_info))
-        .route("/playback/bitratetest", get(bitrate_test))
         .route("/videos/activeencodings", delete(stop_encodings))
         .route("/sessions/playing", post(playing))
         .route("/sessions/playing/progress", post(progress))
@@ -103,8 +96,12 @@ fn playing_routes() -> Router<Jellyfin> {
         .route("/mediasegments/{id}", get(media_segments))
 }
 
-fn stream_routes() -> Router<Jellyfin> {
+/// Starting a play, which waits on the transcoder, and streams, which run
+/// as long as they take.
+pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
+        .route("/items/{id}/playbackinfo", get(playback_info).post(playback_info))
+        .route("/playback/bitratetest", get(bitrate_test))
         .route("/videos/{id}/hls1/{key}/{file}", get(hls))
         .route("/videos/{id}/{file}", get(video_file).head(video_file))
         .route("/videos/{id}/{source}/subtitles/{index}/{file}", get(subtitles).head(subtitles))

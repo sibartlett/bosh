@@ -78,6 +78,22 @@ enum Command {
     },
     /// Check that the server on this computer takes requests: exits 0 if it does
     Health,
+    /// Set a new password for an account, with the server stopped: it ends
+    /// the account's sessions, and leaves two-step sign-in as it is
+    ResetPassword {
+        /// The account's sign-in name
+        name: String,
+        /// Read the new password from this file, rather than asking
+        #[arg(long)]
+        password_file: Option<std::path::PathBuf>,
+    },
+    /// Turn off an account's two-step sign-in, its passkeys with it, with
+    /// the server stopped: for someone with no app, passkey or recovery
+    /// code left. It ends the account's sessions
+    ResetTwoStep {
+        /// The account's sign-in name
+        name: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -144,6 +160,10 @@ fn main() -> ExitCode {
             commands::restore(&cli.flags, &file, without_keys, passphrase_file.as_deref(), !no_backup_first)
         }
         Command::Health => health(&cli.flags),
+        Command::ResetPassword { name, password_file } => {
+            commands::reset_password(&cli.flags, &name, password_file.as_deref())
+        }
+        Command::ResetTwoStep { name } => commands::reset_two_step(&cli.flags, &name),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

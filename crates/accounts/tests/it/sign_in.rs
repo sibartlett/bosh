@@ -120,6 +120,21 @@ async fn failures_are_limited_from_each_address_and_from_all() {
 }
 
 #[tokio::test]
+async fn names_and_passwords_longer_than_any_are_refused_before_they_count() {
+    let s = setup().await;
+    with_owner(&s).await;
+    let long_name = "n".repeat(accounts::NAME_AT_MOST + 1);
+    let long_password = "p".repeat(accounts::PASSWORD_AT_MOST + 1);
+    for _ in 0..10 {
+        let name = s.accounts.sign_in(&long_name, PASSWORD, &device("10.0.0.6")).await;
+        assert!(matches!(name, Err(AccountsError::WrongNameOrPassword)), "{name:?}");
+        let password = s.accounts.sign_in("Sam", &long_password, &device("10.0.0.6")).await;
+        assert!(matches!(password, Err(AccountsError::WrongNameOrPassword)), "{password:?}");
+    }
+    s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.6")).await.expect("none of them was counted");
+}
+
+#[tokio::test]
 async fn a_sign_in_dropped_mid_check_uses_no_attempt() {
     let s = setup().await;
     with_owner(&s).await;

@@ -7,6 +7,10 @@
 //!   folder's lock): it checks the backup, asks for its passphrase when it
 //!   holds keys, backs up the present database, and puts the backup in
 //!   place for the next start.
+//! - `bosh reset-password <name>` and `bosh reset-two-step <name>` need the
+//!   server stopped too: they're the way back in when the web client has
+//!   none (accounts.md#getting-back-in), and a running server keeps its
+//!   sign-ins in memory as well as in the database.
 
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -84,16 +88,7 @@ pub fn restore(
     back_up_first: bool,
 ) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
-    let folder = match DataFolder::lock(&config.data_dir) {
-        Ok(folder) => folder,
-        Err(DataError::Locked { pid, .. }) => {
-            return Err(RunError::Command(format!(
-                "Bosh is running{} on this data folder: stop it first, or restore from Settings → Backups",
-                pid.map(|pid| format!(" (process {pid})")).unwrap_or_default()
-            )));
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let folder = lock_stopped(&config, "or restore from Settings → Backups")?;
     let data = folder.path().to_owned();
     let file: PathBuf = file.to_owned();
     let context = Context::system();
@@ -136,12 +131,150 @@ pub fn restore(
     })
 }
 
+/// `bosh reset-password`.
+pub fn reset_password(flags: &Flags, name: &str, password_file: Option<&Path>) -> Result<(), RunError> {
+    with_accounts(flags, "reset a password", |accounts| async move {
+        let password = new_password(password_file)?;
+        let reset = accounts.reset_password(name, &password).await.map_err(|err| refused(name, err))?;
+        println!("Set a new password for {}, and signed it out everywhere.", reset.name);
+        if reset.two_step_on {
+            println!(
+                "Its two-step sign-in is still on: if its app and recovery codes are lost too, run `bosh \
+                 reset-two-step {}`.",
+                reset.name
+            );
+        }
+        say_password_sign_in(&reset, "this password");
+        Ok(())
+    })
+}
+
+/// `bosh reset-two-step`.
+pub fn reset_two_step(flags: &Flags, name: &str) -> Result<(), RunError> {
+    with_accounts(flags, "reset two-step sign-in", |accounts| async move {
+        let reset = accounts.reset_two_step(name).await.map_err(|err| refused(name, err))?;
+        let passkeys = match reset.passkeys_removed {
+            0 => String::new(),
+            1 => ", removed its passkey".to_owned(),
+            n => format!(", removed its {n} passkeys"),
+        };
+        println!("Turned off two-step sign-in for {}{passkeys}, and signed it out everywhere.", reset.name);
+        if reset.owner {
+            say_password_sign_in(&reset, "its password");
+        } else if !reset.password_sign_in {
+            println!("Password sign-in is off, so its password doesn't sign in.");
+        }
+        Ok(())
+    })
+}
+
+/// Says what `the_password` does while password sign-in is off.
+fn say_password_sign_in(reset: &accounts::reset::Reset, the_password: &str) {
+    if reset.password_sign_in {
+        return;
+    }
+    if reset.owner {
+        println!("Password sign-in is off, so {the_password} signs in only at home.");
+    } else {
+        println!("Password sign-in is off, so {the_password} doesn't sign in until it's on again.");
+    }
+}
+
+/// Runs `work` on the data folder's accounts, with the server stopped (the
+/// data folder's lock held) and the database up to date.
+fn with_accounts<F, Fut>(flags: &Flags, doing: &str, work: F) -> Result<(), RunError>
+where
+    F: FnOnce(accounts::Accounts) -> Fut,
+    Fut: std::future::Future<Output = Result<(), RunError>>,
+{
+    let config = Config::resolve(flags)?;
+    let folder = lock_stopped(&config, &format!("then {doing}"))?;
+    // A restore waiting for the next start would put its database over
+    // this change: it's put in place first, as a start would.
+    restore::finish_pending(folder.path()).map_err(RunError::Restore)?;
+    let path = folder.path().join(database::FILE_NAME);
+    if !path.exists() {
+        return Err(RunError::Command(format!("there's no database in {}", folder.path().display())));
+    }
+    runtime()?.block_on(async {
+        let db = Db::open(&path).await.map_err(database::OpenError::Db)?;
+        let schema = db.schema().await;
+        let done = match schema {
+            Ok(db::Schema::Current) => work(accounts::Accounts::new(Context::system(), db.clone())).await,
+            Ok(db::Schema::New) => Err(RunError::Command("the server isn't set up yet: there's no account".into())),
+            Ok(db::Schema::Older) => Err(RunError::Command(
+                "the database is from an older version: start Bosh once to bring it up to date, stop it, and run \
+                 this again"
+                    .into(),
+            )),
+            Err(err) => Err(database::OpenError::Db(err).into()),
+        };
+        db.close().await;
+        done
+    })
+}
+
+/// The data folder's lock, for a command that needs the server stopped;
+/// while it runs, the refusal says to stop it first, and `then`.
+fn lock_stopped(config: &Config, then: &str) -> Result<DataFolder, RunError> {
+    match DataFolder::lock(&config.data_dir) {
+        Ok(folder) => Ok(folder),
+        Err(DataError::Locked { pid, .. }) => Err(RunError::Command(format!(
+            "Bosh is running{} on this data folder: stop it first, {then}",
+            pid.map(|pid| format!(" (process {pid})")).unwrap_or_default()
+        ))),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// A secret read from the file given, its line end left off.
+fn secret_from(path: &Path, what: &str) -> Result<String, RunError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| RunError::Command(format!("can't read the {what} from {}: {err}", path.display())))?;
+    Ok(text.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// What an account change refused says at the terminal.
+fn refused(name: &str, err: accounts::AccountsError) -> RunError {
+    use accounts::AccountsError;
+    RunError::Command(match err {
+        AccountsError::NotFound => format!("no account signs in as {:?}", name.trim()),
+        AccountsError::Invalid { why, .. } => why.to_string(),
+        AccountsError::Conflict(accounts::Clash::TwoStepOff) => {
+            format!("{} has no two-step sign-in or passkeys to turn off", name.trim())
+        }
+        AccountsError::Conflict(accounts::Clash::OnlyWayInWhileOff) => format!(
+            "removing its passkeys would leave {} signing in only with a password while password sign-in is off: \
+             link it to the provider, or turn password sign-in on, first",
+            name.trim()
+        ),
+        err => err.to_string(),
+    })
+}
+
+/// The new password, from the file given or asked for twice at the
+/// terminal.
+fn new_password(from: Option<&Path>) -> Result<String, RunError> {
+    if let Some(path) = from {
+        return secret_from(path, "password");
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(RunError::Command("give the new password with --password-file, or run this at a terminal".into()));
+    }
+    let ask = |prompt: &str| {
+        rpassword::prompt_password(prompt).map_err(|err| RunError::Command(format!("can't read the password: {err}")))
+    };
+    let password = ask("New password: ")?;
+    if ask("The same again: ")? != password {
+        return Err(RunError::Command("the two passwords differ: nothing was changed".into()));
+    }
+    Ok(password)
+}
+
 /// The passphrase, from the file given or asked for at the terminal.
 fn passphrase(from: Option<&Path>) -> Result<Passphrase, RunError> {
     if let Some(path) = from {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| RunError::Command(format!("can't read the passphrase from {}: {err}", path.display())))?;
-        return Ok(Passphrase::new(text.trim_end_matches(['\r', '\n']).to_owned()));
+        return secret_from(path, "passphrase").map(Passphrase::new);
     }
     if !std::io::stdin().is_terminal() {
         return Err(RunError::Command(

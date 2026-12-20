@@ -6,13 +6,14 @@
 //! start again.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use context::ms;
 use uuid::Uuid;
 
 use super::{Ask, FLOW_LASTS, FlowSecrets, Kind, KindProvider, ProviderState, VerifiedIdentity, redirect_address};
+use crate::limits::{address_key, fairest_to_drop};
 use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_token, same};
 
 /// The most flows waiting at once: past it, the oldest go first, so a
@@ -58,6 +59,19 @@ fn keep<K: Eq + std::hash::Hash + Clone, V>(
     map.insert(key, value);
 }
 
+/// Keeps `flow` under `key`, as [`keep`] does, but at [`FLOWS_AT_MOST`]
+/// the flow that goes is the one [`fairest_to_drop`] chooses by where
+/// each started from, so a flood pushes out its own flows first.
+fn keep_flow(flows: &mut HashMap<Vec<u8>, Flow>, key: Vec<u8>, flow: Flow, now: i64) {
+    flows.retain(|_, f| f.expires > now);
+    if flows.len() >= FLOWS_AT_MOST
+        && let Some(oldest) = fairest_to_drop(flows.iter(), |f| f.from, |f| f.expires)
+    {
+        flows.remove(&oldest);
+    }
+    flows.insert(key, flow);
+}
+
 /// What a flow is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Purpose {
@@ -99,6 +113,9 @@ pub(super) struct Flow {
     /// ever the `__Host-` cookie's, which no other site can set.
     pub(super) https: bool,
     expires: i64,
+    /// Where a start nobody signed in for came from, as its limit counts it
+    /// ([`address_key`]).
+    from: Option<IpAddr>,
 }
 
 /// The browser's flow bindings, from its cookies: the `__Host-` one, set
@@ -188,23 +205,6 @@ pub struct Tried {
     pub would_make_account: bool,
 }
 
-/// What starts from `address` are limited by: an IPv4 address, a public
-/// IPv6 address's /64 (one home's, which it may rotate through), or a
-/// local IPv6 address whole (a tailnet's share one prefix). None when it
-/// isn't the client's own: unknown, or this computer (a proxy or tunnel
-/// the server isn't told of); everyone then shares a larger limit.
-fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
-    match address?.to_canonical() {
-        a if a.is_loopback() => None,
-        IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            let local = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80;
-            Some(IpAddr::V6(if local { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
-        }
-        v4 => Some(v4),
-    }
-}
-
 /// The join the browser's bindings name: by the `__Host-` cookie when it
 /// was kept for an address on HTTPS, by the plain one when not.
 fn join_of<'m>(joins: &'m HashMap<Vec<u8>, Join>, binding: Binding<'_>) -> Option<&'m Join> {
@@ -223,6 +223,7 @@ fn return_path(asked: Option<&str>, default: &str) -> String {
             if path.starts_with('/')
                 && !path.starts_with("//")
                 && !path.contains(['\\', '#'])
+                && path.is_ascii()
                 && !path.chars().any(char::is_control)
                 && path.len() <= 512 =>
         {
@@ -256,20 +257,17 @@ impl Accounts {
         // bound on flows. Only a start that asked the provider stays
         // counted.
         let at = self.elapsed();
-        let counted = match start {
-            Start::SignIn { device } | Start::Invitation { device, .. } => Some(match starts_key(device.address) {
-                Some(key) => self.count_attempt(
-                    |attempts| attempts.sso_starts.wait(&key, at),
-                    |attempts| attempts.sso_starts.count(key, at),
-                    move |attempts| attempts.sso_starts.uncount(&key, at),
-                )?,
-                None => self.count_attempt(
-                    |attempts| attempts.sso_starts_shared.wait(&(), at),
-                    |attempts| attempts.sso_starts_shared.count((), at),
-                    move |attempts| attempts.sso_starts_shared.uncount(&(), at),
-                )?,
-            }),
-            _ => None,
+        let (from, counted) = match start {
+            Start::SignIn { device } | Start::Invitation { device, .. } => {
+                let from = address_key(device.address);
+                let counted = self.count_attempt(
+                    |attempts| attempts.sso_starts.wait(from, at),
+                    |attempts| attempts.sso_starts.count(from, at),
+                    move |attempts| attempts.sso_starts.uncount(from, at),
+                )?;
+                (from, Some(counted))
+            }
+            _ => (None, None),
         };
         let purpose = match start {
             Start::SignIn { .. } => Purpose::SignIn,
@@ -339,8 +337,9 @@ impl Accounts {
             https: found.address.starts_with("https://"),
             expires: now + ms(FLOW_LASTS),
             secrets: secrets.clone(),
+            from,
         };
-        keep(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now, |f| f.expires);
+        keep_flow(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now);
         Ok(Started { address, binding })
     }
 
@@ -431,5 +430,35 @@ mod tests {
         assert_eq!(return_path(Some("/\\evil.example"), "/"), "/");
         assert_eq!(return_path(Some("/a\r\nSet-Cookie: x"), "/"), "/");
         assert_eq!(return_path(None, "/settings"), "/settings");
+        // It goes back in a `Location`, which takes ASCII alone.
+        assert_eq!(return_path(Some("/caf\u{e9}"), "/"), "/");
+    }
+
+    fn flow(from: &str, expires: i64) -> Flow {
+        Flow {
+            provider: Uuid::nil(),
+            purpose: Purpose::SignIn,
+            secrets: FlowSecrets { state: String::new(), nonce: String::new(), verifier: String::new() },
+            binding: Vec::new(),
+            return_to: "/".into(),
+            https: true,
+            expires,
+            from: Some(from.parse().unwrap()),
+        }
+    }
+
+    #[test]
+    fn a_full_table_pushes_out_the_flows_of_where_most_came_from() {
+        let mut flows = HashMap::new();
+        // Someone's, expiring soonest, and a flood's from two addresses.
+        keep_flow(&mut flows, b"someone".to_vec(), flow("192.0.2.1", 10), 0);
+        for n in 0..FLOWS_AT_MOST - 1 {
+            let from = if n % 3 == 0 { "2001:db8:1::" } else { "2001:db8:2::" };
+            keep_flow(&mut flows, n.to_be_bytes().to_vec(), flow(from, 20 + i64::try_from(n).unwrap()), 0);
+        }
+        keep_flow(&mut flows, b"more".to_vec(), flow("2001:db8:1::", 5000), 0);
+        assert_eq!(flows.len(), FLOWS_AT_MOST);
+        assert!(flows.contains_key(b"someone".as_slice()), "the flood's own went first");
+        assert!(!flows.contains_key(1usize.to_be_bytes().as_slice()), "the soonest of the most: {}", flows.len());
     }
 }
