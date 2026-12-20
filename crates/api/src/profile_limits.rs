@@ -219,7 +219,7 @@ pub(crate) struct ProfileLimitsInfo {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct LimitsDeviceView {
     id: Uuid,
-    kind: crate::downloads::DownloadDeviceKind,
+    kind: crate::downloads::AccountDeviceKind,
     /// As the account sees it: the name chosen for it, else its own
     /// ("iPhone · Bosh app", "Swiftfin · iPad").
     name: String,
@@ -283,13 +283,13 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
         .into_iter()
         .map(|d| LimitsDeviceView {
             id: d.id,
-            kind: crate::downloads::DownloadDeviceKind::of(&d),
+            kind: crate::downloads::AccountDeviceKind::of(&d),
             name: d.name,
             seen: d.seen,
         })
         .collect();
     // Browsers first, then apps; each still the last seen first.
-    devices.sort_by_key(|d| d.kind == crate::downloads::DownloadDeviceKind::App);
+    devices.sort_by_key(|d| d.kind == crate::downloads::AccountDeviceKind::App);
     Ok(ProfileLimitsInfo {
         profile: asking.target.id,
         role: asking.target.role.name().to_owned(),

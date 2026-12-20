@@ -1,7 +1,8 @@
 //! Converted downloads and the download queue
 //! (playback.md#converted-downloads): asking for downloads for a device
-//! (`/conversions`), the account's devices that keep them, a device's
-//! check-in and its reports (`/devices/{id}/…`), what it played offline,
+//! (`/conversions`), the account's devices (`/devices`, every signed-in
+//! browser's and Jellyfin app's record, playback.md#an-accounts-devices), a
+//! device's check-in and its reports (`/devices/{id}/…`), what it played offline,
 //! and the files at keyed addresses (`/downloads/{key}/…`). The queue is
 //! `playback`'s; these routes only translate it.
 //!
@@ -441,8 +442,9 @@ pub(crate) async fn cancel(
 /// What a device of the account's is.
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum DownloadDeviceKind {
-    /// A browser (later, a native app) that keeps converted downloads.
+pub(crate) enum AccountDeviceKind {
+    /// A browser (later, a native app): one that keeps converted
+    /// downloads where `keeps_downloads` says so.
     Browser,
     /// A Jellyfin app's device: one a profile's downloads may be limited
     /// to, for the app's own downloads of files as they are. It never
@@ -450,7 +452,7 @@ pub(crate) enum DownloadDeviceKind {
     App,
 }
 
-impl DownloadDeviceKind {
+impl AccountDeviceKind {
     /// A Jellyfin app's device, or a browser's.
     pub(crate) fn of(device: &Device) -> Self {
         if device.app.is_some() { Self::App } else { Self::Browser }
@@ -459,18 +461,21 @@ impl DownloadDeviceKind {
 
 /// A device of the account's.
 #[derive(Serialize, ToSchema)]
-pub(crate) struct DownloadDeviceView {
+pub(crate) struct AccountDeviceView {
     id: Uuid,
-    kind: DownloadDeviceKind,
+    kind: AccountDeviceKind,
     /// The app, as it names itself, for an app's device ("Swiftfin").
     app: Option<String>,
     /// As the person sees it: the name chosen for it, else its own.
     name: String,
     /// As it says it ("iPhone · Bosh app"), whatever it's been renamed.
     own_name: String,
-    /// Its last check-in, or when it last said what it is: milliseconds
-    /// since 1970. Tells two of one name apart.
+    /// When it was last used (a tab of it in use, its last check-in, or
+    /// when it last said what it is): milliseconds since 1970. Tells two
+    /// of one name apart.
     seen: i64,
+    /// It keeps downloads, as it says: a target for them.
+    keeps_downloads: bool,
     /// It removes a download once it's watched there.
     remove_watched: bool,
     /// This profile's limits let it download to it: from it, or, with
@@ -496,7 +501,7 @@ pub(crate) struct DownloadsOnDeviceView {
     bytes: u64,
 }
 
-impl DownloadDeviceView {
+impl AccountDeviceView {
     fn of(d: Device, on: &[OnDevice], may_download: bool) -> Self {
         let downloads = on
             .iter()
@@ -505,11 +510,12 @@ impl DownloadDeviceView {
             .collect();
         Self {
             id: d.id,
-            kind: DownloadDeviceKind::of(&d),
+            kind: AccountDeviceKind::of(&d),
             app: d.app,
             name: d.name,
             own_name: d.own_name,
             seen: d.seen,
+            keeps_downloads: d.keeps,
             remove_watched: d.remove_watched,
             may_download,
             downloads,
@@ -519,9 +525,9 @@ impl DownloadDeviceView {
 
 /// The account's devices that keep downloads.
 #[derive(Serialize, ToSchema)]
-pub(crate) struct DownloadDevicesView {
+pub(crate) struct AccountDevicesView {
     /// The last seen first.
-    devices: Vec<DownloadDeviceView>,
+    devices: Vec<AccountDeviceView>,
     /// Whether this profile may download on any device that keeps them,
     /// rather than only on chosen ones: a device not listed yet among them.
     any_device: bool,
@@ -612,10 +618,10 @@ async fn may_manage(state: &AppState, viewer: &Viewer) -> Result<(), Box<Respons
 #[utoipa::path(
     get,
     path = "/devices",
-    operation_id = "list_download_devices",
+    operation_id = "list_devices",
     tag = "playback",
     responses(
-        (status = 200, description = "The devices", body = DownloadDevicesView),
+        (status = 200, description = "The devices", body = AccountDevicesView),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
@@ -644,10 +650,10 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
         .into_iter()
         .map(|d| {
             let may_download = may_download(&effective, &d);
-            DownloadDeviceView::of(d, &on, may_download)
+            AccountDeviceView::of(d, &on, may_download)
         })
         .collect();
-    Json(DownloadDevicesView {
+    Json(AccountDevicesView {
         devices,
         any_device: allowed(&effective) && effective.downloading.devices.is_none(),
         may_send: effective.downloading.send,
@@ -664,10 +670,49 @@ fn may_download(effective: &limits::Effective, device: &Device) -> bool {
     at_all && effective.downloading.to(device.id)
 }
 
+/// One of the account's devices, whether or not it keeps downloads: the
+/// browser asking, for its name under Account. Any of the account's
+/// profiles may.
+#[utoipa::path(
+    get,
+    path = "/devices/{id}",
+    operation_id = "get_device",
+    tag = "playback",
+    params(("id" = Uuid, Path, description = "The device's own id")),
+    responses(
+        (status = 200, description = "The device", body = AccountDeviceView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "The device isn't one of the account's", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let downloads = take!(downloads_of(&state));
+    let effective = take!(downloading(&state, &viewer).await);
+    let device = match downloads.device(viewer.account, id).await {
+        Ok(Some(device)) => device,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return unreadable(err),
+    };
+    let whose = (!effective.downloading.manage).then_some(viewer.profile);
+    let may_download = may_download(&effective, &device);
+    match downloads.on_devices(viewer.account, whose, viewer.profile).await {
+        Ok(on) => Json(AccountDeviceView::of(device, &on, may_download)).into_response(),
+        Err(err) => unreadable(err),
+    }
+}
+
 /// What a device says it is.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct DownloadDeviceBody {
+pub(crate) struct AccountDeviceBody {
     /// As the person sees it: "iPhone, Safari". 1 to 80 characters.
     name: String,
     /// Whether it keeps downloads: the web client on a secure address with
@@ -682,10 +727,10 @@ pub(crate) struct DownloadDeviceBody {
 #[utoipa::path(
     put,
     path = "/devices/{id}",
-    operation_id = "set_download_device",
+    operation_id = "set_device",
     tag = "playback",
     params(("id" = Uuid, Path, description = "The device's own id")),
-    request_body = DownloadDeviceBody,
+    request_body = AccountDeviceBody,
     responses(
         (status = 204, description = "Kept"),
         (status = 400, description = "The body isn't a device", body = ApiError),
@@ -700,7 +745,7 @@ pub(crate) async fn set_device(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<DownloadDeviceBody>, JsonRejection>,
+    body: Result<Json<AccountDeviceBody>, JsonRejection>,
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
@@ -717,7 +762,7 @@ pub(crate) async fn set_device(
 /// The person's choices for a device: each left out stays as it is.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct DownloadDeviceChangeBody {
+pub(crate) struct AccountDeviceChangeBody {
     /// A name of its own, at most 40 characters, spaces run together; null,
     /// empty or the device's own name goes back to the device's own. The
     /// device's `PUT` never replaces it.
@@ -729,19 +774,21 @@ pub(crate) struct DownloadDeviceChangeBody {
 }
 
 /// Renames one of the account's devices, or says whether it removes
-/// downloads once they're watched there.
+/// downloads once they're watched there. A profile that doesn't manage
+/// the account's devices only renames the browser it's using: one with a
+/// tab of the profile's connected to the remote socket now.
 #[utoipa::path(
     patch,
     path = "/devices/{id}",
-    operation_id = "change_download_device",
+    operation_id = "change_device",
     tag = "playback",
     params(("id" = Uuid, Path, description = "The device's own id")),
-    request_body = DownloadDeviceChangeBody,
+    request_body = AccountDeviceChangeBody,
     responses(
-        (status = 200, description = "Changed: the device now", body = DownloadDeviceView),
+        (status = 200, description = "Changed: the device now", body = AccountDeviceView),
         (status = 400, description = "The body isn't a change", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`not_manager`: the profile doesn't manage the account's downloads and devices", body = ApiError),
+        (status = 403, description = "`not_manager`: the profile doesn't manage the account's downloads and devices, and this isn't only renaming the browser it's using", body = ApiError),
         (status = 404, description = "The device isn't one of the account's", body = ApiError),
         (status = 422, description = "The name is over 40 characters", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
@@ -752,7 +799,7 @@ pub(crate) async fn change_device(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<DownloadDeviceChangeBody>, JsonRejection>,
+    body: Result<Json<AccountDeviceChangeBody>, JsonRejection>,
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
@@ -761,17 +808,32 @@ pub(crate) async fn change_device(
     };
     let downloads = take!(downloads_of(&state));
     let effective = take!(downloading(&state, &viewer).await);
-    if !effective.downloading.manage {
+    let browser = crate::remote::browser_id(viewer.account, id);
+    let manage = effective.downloading.manage;
+    // Any profile names the browser it's using, and changes nothing else.
+    let own = body.remove_watched.is_none()
+        && body.name.is_some()
+        && state.targets.uses_browser(&targets::Who { account: viewer.account, profile: viewer.profile }, browser);
+    if !manage && !own {
         return forbidden("downloads.notManager", "not_manager");
     }
+    let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
+    // Its players are listed by the name stored, in the order stored.
+    let naming = crate::remote::NAMING.lock().await;
     let device = match downloads.change_device(viewer.account, id, change).await {
         Ok(device) => device,
         Err(err) => return failed(&err),
     };
+    if renaming {
+        let chosen = (device.name != device.own_name).then(|| device.name.clone());
+        state.targets.name_browser(browser, chosen);
+    }
+    drop(naming);
     let may_download = may_download(&effective, &device);
-    match downloads.on_devices(viewer.account, None, viewer.profile).await {
-        Ok(on) => Json(DownloadDeviceView::of(device, &on, may_download)).into_response(),
+    let whose = (!manage).then_some(viewer.profile);
+    match downloads.on_devices(viewer.account, whose, viewer.profile).await {
+        Ok(on) => Json(AccountDeviceView::of(device, &on, may_download)).into_response(),
         Err(err) => unreadable(err),
     }
 }
@@ -782,7 +844,7 @@ pub(crate) async fn change_device(
 #[utoipa::path(
     delete,
     path = "/devices/{id}",
-    operation_id = "remove_download_device",
+    operation_id = "remove_device",
     tag = "playback",
     params(("id" = Uuid, Path, description = "The device's own id")),
     responses(
@@ -803,10 +865,14 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
+    let naming = crate::remote::NAMING.lock().await;
     let removed = match downloads.remove_device(viewer.account, id).await {
         Ok(removed) => removed,
         Err(err) => return failed(&err),
     };
+    // Its name goes with it: should it connect again, it's new.
+    state.targets.name_browser(crate::remote::browser_id(viewer.account, id), None);
+    drop(naming);
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).

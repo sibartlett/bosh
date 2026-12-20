@@ -355,7 +355,8 @@ pub(crate) async fn watch(
     if let Err(err) = tuning.fits(caller.profile, body.device, streams) {
         return tune_error(err, &caller);
     }
-    crate::history::describe_browser(&state, &headers, body.device).await;
+    crate::history::describe_browser(&state, &headers, caller.account, body.device).await;
+    let named = crate::history::chosen_name(&state, caller.account, Some(body.device)).await;
     // A feed no bigger than its network carries, away from home.
     let mut plays = body.profile.live_plays();
     plays.max_kbps = state
@@ -368,6 +369,7 @@ pub(crate) async fn watch(
         channel: id,
         device: body.device,
         client: playback::Client {
+            device: named.unwrap_or_default(),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },

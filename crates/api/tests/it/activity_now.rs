@@ -501,3 +501,37 @@ async fn a_kinds_jobs_asked_for_with_a_class_are_only_that_classs() {
     let (status, _) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}&class=soonish"), &sam, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "a class that isn't one");
 }
+
+#[tokio::test]
+async fn a_browser_the_person_named_is_called_so_where_it_plays() {
+    let s = server().await;
+    let (sam, _, _) = household(&s).await;
+    let playback = playback::Playback::new(
+        s.context.clone(),
+        s.db.clone(),
+        s.catalog.clone(),
+        s.connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let downloads = playback::Downloads::new(playback.clone(), s._dir.path().join("conversions"));
+    let api = s.restart(false).with_playback(playback).with_downloads(downloads);
+    let s = Server { api, ..s };
+    let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
+    let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen) VALUES (?1, ?2, 'Firefox on Mac', 0, 0, 'Studio Mac')")
+        .bind(account)
+        .bind(Uuid::from_u128(1))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    s.play(&sam, 1).await;
+    s.play(&sam, 2).await;
+    let (_, list) = s.call(Method::GET, "/api/v1/activity/sessions", &sam, None).await;
+    let mut names: Vec<Value> = list["items"].as_array().unwrap().iter().map(|i| i["device"]["name"].clone()).collect();
+    names.sort_by_key(Value::to_string);
+    // The one not named is worded from its user agent by the client.
+    assert_eq!(names, vec![json!("Studio Mac"), Value::Null], "{list}");
+}

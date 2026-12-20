@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { announce, Button, Dialog, DialogCancel, Field, Problem } from "../ui";
-import { longName, type DownloadDevice } from "./data";
+import { longName, type AccountDevice } from "./data";
 
 /**
  * Renaming a device: the name chosen is kept by the server, so the
@@ -13,8 +13,8 @@ import { longName, type DownloadDevice } from "./data";
  * back to the device's own.
  */
 export function RenameDevice(props: {
-  device: DownloadDevice;
-  devices: DownloadDevice[] | undefined;
+  device: AccountDevice;
+  devices: AccountDevice[] | undefined;
   self?: boolean;
   onDone: () => void;
 }) {

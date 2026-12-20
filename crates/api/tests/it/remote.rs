@@ -91,6 +91,16 @@ async fn server() -> Server {
 /// A server whose sockets check their sign-in and ping every `every`: a
 /// client that reads nothing for three of them is taken as gone.
 async fn server_checking(every: Duration) -> Server {
+    server_made(every, false).await
+}
+
+/// A server that keeps the account's devices (playback.md#an-accounts-devices),
+/// Sam's and Alex's accounts and profiles stored, Sam's main.
+async fn server_with_devices() -> Server {
+    server_made(Duration::from_secs(1), true).await
+}
+
+async fn server_made(every: Duration, devices: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -112,8 +122,44 @@ async fn server_checking(every: Duration) -> Server {
     for (name, viewer) in [("sam", SAM), ("sam-too", SAM), ("child", SAMS_CHILD), ("alex", ALEX)] {
         auth.sign_in(name, viewer);
     }
-    let api =
-        Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(auth.clone())).with_session_check(every);
+    let mut api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts,
+        catalog.clone(),
+        connections.clone(),
+        jobs,
+        Arc::new(auth.clone()),
+    )
+    .with_session_check(every);
+    if devices {
+        for (viewer, name, main) in [(SAM, "Sam", 1), (SAMS_CHILD, "Robin", 0), (ALEX, "Alex", 1)] {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0) ON CONFLICT DO NOTHING")
+                .bind(viewer.account)
+                .bind(name)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, 3, ?4, 0)",
+            )
+            .bind(viewer.profile)
+            .bind(viewer.account)
+            .bind(name)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+        let playback = playback::Playback::new(context, db, catalog, connections, playback::Transcoders::new());
+        let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+        api = api.with_playback(playback).with_downloads(downloads);
+        // Downloads are on for Sam's account: Sam, its main profile, manages them.
+        let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
+        api.seer().limits().set(SAM.profile, limits).await.unwrap();
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
@@ -431,11 +477,11 @@ async fn a_tabs_player_keeps_its_id_and_its_last_socket_is_replaced() {
     assert_eq!(next_of(&mut other, "announced").await["id"], id);
 }
 
-/// Announces a tab `tab` of the browser `device`, used when `used_at` says,
-/// and gives the browser's id.
-async fn tab_hello(socket: &mut Socket, device: u128, tab: u128, used_at: &str) -> String {
+/// Announces a tab `tab` of the browser `device`, and gives the browser's
+/// id.
+async fn tab_hello(socket: &mut Socket, device: u128, tab: u128) -> String {
     next(socket).await;
-    say(socket, json!({ "type": "hello", "device": Uuid::from_u128(device), "tab": Uuid::from_u128(tab), "browser": "safari", "system": "mac", "can": ["play", "pause"], "used_at": used_at })).await;
+    say(socket, json!({ "type": "hello", "device": Uuid::from_u128(device), "tab": Uuid::from_u128(tab), "browser": "safari", "system": "mac", "can": ["play", "pause"] })).await;
     next_of(socket, "announced").await["id"].as_str().unwrap().to_owned()
 }
 
@@ -453,11 +499,11 @@ async fn a_browsers_tabs_are_one_player_that_its_tab_playing_or_focused_last_obe
     next(&mut phone).await;
     let mut first = connect(&server, "sam-too").await;
     let mut second = connect(&server, "sam-too").await;
-    let id = tab_hello(&mut first, 77, 1, "2026-11-01T10:00:00Z").await;
-    assert_eq!(tab_hello(&mut second, 77, 2, "2026-11-15T10:00:00Z").await, id, "one id for the browser");
+    let id = tab_hello(&mut first, 77, 1).await;
+    assert_eq!(tab_hello(&mut second, 77, 2).await, id, "one id for the browser");
     // A browser with its tab beside.
     let mut elsewhere = connect(&server, "sam-too").await;
-    let other = tab_hello(&mut elsewhere, 78, 3, "2099-01-01T00:00:00Z").await;
+    let other = tab_hello(&mut elsewhere, 78, 3).await;
     assert_ne!(other, id);
 
     drain(&mut phone).await;
@@ -465,8 +511,8 @@ async fn a_browsers_tabs_are_one_player_that_its_tab_playing_or_focused_last_obe
     let listed = next(&mut listing).await["targets"].as_array().unwrap().clone();
     assert_eq!(listed.len(), 2, "one row for each browser: {listed:?}");
     let row = |id: &str| listed.iter().find(|t| t["id"] == id).unwrap().clone();
-    assert_eq!(row(&id)["used_at"], "2026-11-15T10:00:00Z", "the latest its tabs said");
-    assert_eq!(row(&other)["used_at"], "2026-11-18T11:06:40Z", "one to come: the server's now");
+    // With no record of the browser, when it was used is known once it is.
+    assert_eq!(row(&id).get("used_at"), None, "{listed:?}");
 
     // Nothing plays, nothing focused: the tab that came last.
     say(&mut phone, json!({ "type": "command", "id": 1, "target": id, "command": { "type": "pause" } })).await;
@@ -841,4 +887,124 @@ async fn a_duplicated_tabs_copy_is_closed_to_come_back_as_its_own() {
     let listed = server.api.targets().list(&targets::Who { account: SAM.account, profile: SAM.profile });
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id.to_string(), id.as_str().unwrap());
+}
+
+/// A request to the API as `who`, as the web client sends it.
+async fn call(server: &Server, who: &str, method: &str, uri: &str, body: Option<Value>) -> (u16, Value) {
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-requested-with", "web")
+        .header("x-test-as", who);
+    let body = match body {
+        Some(body) => {
+            request = request.header("content-type", "application/json");
+            axum::body::Body::from(body.to_string())
+        }
+        None => axum::body::Body::empty(),
+    };
+    let response = server.api.router().oneshot(request.body(body).unwrap()).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn a_browser_is_recorded_as_it_connects_and_listed_by_the_name_given() {
+    let server = server_with_devices().await;
+    let device = Uuid::from_u128(77);
+    let path = format!("/api/v1/devices/{device}");
+    assert_eq!(call(&server, "sam", "GET", &path, None).await.0, 404, "not connected yet");
+
+    let mut tab = connect(&server, "sam-too").await;
+    let id = tab_hello(&mut tab, 77, 1).await;
+    let (status, recorded) = call(&server, "sam", "GET", &path, None).await;
+    assert_eq!(status, 200, "{recorded}");
+    assert_eq!(
+        (&recorded["name"], &recorded["own_name"], &recorded["keeps_downloads"], &recorded["kind"]),
+        (&json!("Safari on Mac"), &json!("Safari on Mac"), &json!(false), &json!("browser"))
+    );
+    // Recorded, but it keeps no downloads: the Downloads page doesn't list it.
+    let (_, listed) = call(&server, "sam", "GET", "/api/v1/devices", None).await;
+    assert_eq!(listed["devices"], json!([]), "{listed}");
+    // Another account knows nothing of it.
+    assert_eq!(call(&server, "alex", "GET", &path, None).await.0, 404);
+
+    // Its record says when it was last used.
+    let mut phone = connect(&server, "sam").await;
+    let first = next(&mut phone).await;
+    let row = first["targets"].as_array().unwrap().iter().find(|t| t["id"] == id.as_str()).unwrap().clone();
+    assert_eq!(row["used_at"], "2026-11-18T11:06:40Z", "{row}");
+    // Named, by a profile that manages the account's devices: listed so at once.
+    let (status, named) = call(&server, "sam", "PATCH", &path, Some(json!({ "name": " Studio  Mac " }))).await;
+    assert_eq!((status, &named["name"]), (200, &json!("Studio Mac")), "{named}");
+    let renamed = next_of(&mut phone, "target").await;
+    assert_eq!(renamed["target"]["name"], "Studio Mac");
+    // Used a while later: its record keeps it, and a tab connecting again reads it.
+    server.clock.advance(Duration::from_secs(600));
+    say(&mut tab, json!({ "type": "focus" })).await;
+    assert_eq!(next_of(&mut phone, "target").await["target"]["used_at"], "2026-11-18T11:16:40Z");
+    let mut seen = 0;
+    for _ in 0..50 {
+        seen = call(&server, "sam", "GET", &path, None).await.1["seen"].as_i64().unwrap();
+        if seen == 1_795_000_600_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(seen, 1_795_000_600_000);
+    drop(tab);
+    assert_eq!(next_of(&mut phone, "target_gone").await["id"], id.as_str());
+    let mut again = connect(&server, "sam-too").await;
+    assert_eq!(tab_hello(&mut again, 77, 2).await, id);
+    let back = next_of(&mut phone, "target").await;
+    assert_eq!(
+        (&back["target"]["name"], &back["target"]["used_at"]),
+        (&json!("Studio Mac"), &json!("2026-11-18T11:16:40Z"))
+    );
+}
+
+#[tokio::test]
+async fn any_profile_names_the_browser_it_uses_and_only_a_manager_others() {
+    let server = server_with_devices().await;
+    let (mine, theirs) = (Uuid::from_u128(77), Uuid::from_u128(78));
+    let mut robins = connect(&server, "child").await;
+    tab_hello(&mut robins, 77, 1).await;
+    let mut sams = connect(&server, "sam").await;
+    tab_hello(&mut sams, 78, 2).await;
+
+    // Robin manages nothing, but names the browser Robin's tab is in.
+    let (status, named) =
+        call(&server, "child", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Robin's iPad" })))
+            .await;
+    assert_eq!((status, &named["name"]), (200, &json!("Robin's iPad")), "{named}");
+    // Not another browser, nor anything else of its own.
+    let refused =
+        call(&server, "child", "PATCH", &format!("/api/v1/devices/{theirs}"), Some(json!({ "name": "Mine now" })))
+            .await;
+    assert_eq!((refused.0, &refused.1["details"]["reason"]), (403, &json!("not_manager")));
+    let refused = call(
+        &server,
+        "child",
+        "PATCH",
+        &format!("/api/v1/devices/{mine}"),
+        Some(json!({ "name": "x", "remove_watched": true })),
+    )
+    .await;
+    assert_eq!(refused.0, 403);
+    assert_eq!(call(&server, "child", "DELETE", &format!("/api/v1/devices/{mine}"), None).await.0, 403);
+    // Its tab gone, it isn't the browser Robin uses.
+    drop(robins);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let refused =
+        call(&server, "child", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Later" }))).await;
+    assert_eq!(refused.0, 403);
+    // Sam manages: any of the account's.
+    let (status, named) =
+        call(&server, "sam", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Hall iPad" }))).await;
+    assert_eq!((status, &named["name"]), (200, &json!("Hall iPad")));
+    // Removed, its name goes with it.
+    assert_eq!(call(&server, "sam", "DELETE", &format!("/api/v1/devices/{mine}"), None).await.0, 204);
+    assert_eq!(call(&server, "sam", "GET", &format!("/api/v1/devices/{mine}"), None).await.0, 404);
 }

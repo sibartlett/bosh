@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\" FROM download_devices WHERE account_id = ?1 AND app IS NOT NULL",
+  "query": "SELECT id AS \"id!: Uuid\" FROM account_devices WHERE account_id = ?1 AND app IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "id"
           }
         }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "07fa9f4001a3eeec15e7aec9eb09a7db2f9dc51ff1f88e8268bf05fbd5598c30"
+  "hash": "1fe8c0dd575f63581533729b0006cbf43d051c89e502cd34dbb3bff46621a793"
 }

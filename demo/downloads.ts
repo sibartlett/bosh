@@ -4,7 +4,8 @@
 // states, and who may download where (Alex manages and sends; Riley
 // downloads anywhere; Maya only on the iPad). The demo converts nothing,
 // so nothing moves on; what's asked for waits in the queue, and this
-// browser's own check-ins collect nothing.
+// browser's own check-ins collect nothing. This browser is one of the
+// devices too, recorded as it's first asked about, so any profile names it.
 import type { components } from "../web/src/schema";
 import { day, hour } from "./clock";
 import { json } from "./respond";
@@ -12,7 +13,7 @@ import films from "./media.json";
 
 type Schema = components["schemas"];
 type Download = Schema["DownloadView"];
-type Kind = Schema["DownloadDeviceKind"];
+type Kind = Schema["AccountDeviceKind"];
 
 interface Device {
   id: string;
@@ -21,6 +22,8 @@ interface Device {
   named?: string;
   seen: number;
   app?: string;
+  /** It keeps downloads: listed on the Downloads page. */
+  keeps?: boolean;
   removeWatched: boolean;
 }
 
@@ -49,9 +52,23 @@ export function createDownloads(
   ids: { owner: string; riley: string; child: string },
 ) {
   const devices: Device[] = [
-    { id: IPHONE, kind: "browser", own: "iPhone · Bosh app", seen: startedAt - 2 * hour, removeWatched: true },
-    { id: IPAD, kind: "browser", own: "iPad · Bosh app", seen: startedAt - day, removeWatched: false },
-    { id: OLD_IPHONE, kind: "browser", own: "iPhone · Bosh app", seen: startedAt - 21 * day, removeWatched: false },
+    {
+      id: IPHONE,
+      kind: "browser",
+      keeps: true,
+      own: "iPhone · Bosh app",
+      seen: startedAt - 2 * hour,
+      removeWatched: true,
+    },
+    { id: IPAD, kind: "browser", keeps: true, own: "iPad · Bosh app", seen: startedAt - day, removeWatched: false },
+    {
+      id: OLD_IPHONE,
+      kind: "browser",
+      keeps: true,
+      own: "iPhone · Bosh app",
+      seen: startedAt - 21 * day,
+      removeWatched: false,
+    },
     {
       id: SWIFTFIN,
       kind: "app",
@@ -115,7 +132,7 @@ export function createDownloads(
     return to === "any" || to.includes(device);
   };
   const deviceName = (d: Device) => d.named ?? d.own;
-  const deviceView = (d: Device, viewer: string): Schema["DownloadDeviceView"] => {
+  const deviceView = (d: Device, viewer: string): Schema["AccountDeviceView"] => {
     const counted = held.filter((h) => h.download.device === d.id && (manages(viewer) || h.profile === viewer));
     const byProfile = [...new Set(counted.map((h) => h.profile))]
       .sort((a, b) => (a === viewer ? -1 : b === viewer ? 1 : nameOf(a).localeCompare(nameOf(b))))
@@ -136,12 +153,24 @@ export function createDownloads(
       own_name: d.own,
       app: d.app ?? null,
       seen: d.seen,
+      keeps_downloads: d.keeps ?? false,
       may_download: mayOn(viewer, d.id),
       remove_watched: d.removeWatched,
       downloads: byProfile,
     };
   };
   const empty = () => new Response(null, { status: 204 });
+  /** The browser the demo runs in, by its own id: recorded as it's first asked about. */
+  let thisBrowser: string | undefined;
+  const here = (id: string): Device => {
+    thisBrowser ??= id;
+    let d = devices.find((x) => x.id === id);
+    if (!d) {
+      d = { id, kind: "browser", own: "This browser", seen: Date.now(), removeWatched: false };
+      devices.push(d);
+    }
+    return d;
+  };
   /** Those that hold something on the server: Activity's queue. */
   const queued = () =>
     held.filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state));
@@ -184,7 +213,7 @@ export function createDownloads(
     }
     if (method === "GET" && path === "/api/v1/devices") {
       return json({
-        devices: devices.map((d) => deviceView(d, viewer)),
+        devices: devices.filter((d) => d.keeps || d.kind === "app").map((d) => deviceView(d, viewer)),
         any_device: (rights[viewer]?.to ?? "any") === "any",
         may_send: rights[viewer]?.send ?? false,
         may_manage: manages(viewer),
@@ -193,13 +222,16 @@ export function createDownloads(
               .filter(([, r]) => Array.isArray(r.to))
               .map(([profile, r]) => ({ profile, name: nameOf(profile), devices: r.to as string[] }))
           : [],
-      } satisfies Schema["DownloadDevicesView"]);
+      } satisfies Schema["AccountDevicesView"]);
     }
     const device = /^\/api\/v1\/devices\/([^/]+)(\/downloads)?$/.exec(path);
     if (device) {
       const id = device[1]!;
       // This browser: said what it is, and its check-ins collect nothing, as the demo converts nothing.
-      if (method === "PUT") return empty();
+      if (method === "PUT") {
+        here(id).keeps = true;
+        return empty();
+      }
       if (method === "GET" && device[2])
         return json({
           downloads: [],
@@ -209,11 +241,15 @@ export function createDownloads(
           offline_days: null,
           remove_watched: false,
         } satisfies Schema["CheckInView"]);
-      const d = devices.find((x) => x.id === id);
+      const d =
+        devices.find((x) => x.id === id) ?? (thisBrowser === undefined || id === thisBrowser ? here(id) : undefined);
       if (!d) return refuse(404, "not_found", "There's nothing here.");
-      if (!manages(viewer)) return refuse(403, "forbidden", "Only a profile that manages downloads can.");
+      if (method === "GET" && !device[2]) return json(deviceView(d, viewer));
       if (method === "PATCH") {
-        const body = (await request.json()) as Schema["DownloadDeviceChangeBody"];
+        const body = (await request.json()) as Schema["AccountDeviceChangeBody"];
+        // Any profile names the browser it's using; only a manager anything else.
+        const own = id === thisBrowser && body.remove_watched == null;
+        if (!manages(viewer) && !own) return refuse(403, "forbidden", "Only a profile that manages downloads can.");
         if (body.name !== undefined) {
           const name = (body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
           d.named = name && name !== d.own ? name : undefined;
@@ -221,6 +257,7 @@ export function createDownloads(
         if (body.remove_watched != null) d.removeWatched = body.remove_watched;
         return json(deviceView(d, viewer));
       }
+      if (!manages(viewer)) return refuse(403, "forbidden", "Only a profile that manages downloads can.");
       if (method === "DELETE") {
         devices.splice(devices.indexOf(d), 1);
         for (let i = held.length - 1; i >= 0; i--) if (held[i]!.download.device === id) held.splice(i, 1);

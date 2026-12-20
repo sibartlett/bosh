@@ -41,6 +41,7 @@ const device = (id: string, name: string, seen: number, downloads: object[], mor
   own_name: name,
   kind: "browser",
   seen,
+  keeps_downloads: true,
   may_download: true,
   remove_watched: false,
   downloads,

@@ -4,6 +4,7 @@
 import createClient from "openapi-fetch";
 import { administering, answers, confirmAdministration, isAsking } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
+import { deviceId } from "./profile";
 import type { components, paths } from "./schema";
 
 export type Me = components["schemas"]["MeInfo"];
@@ -62,13 +63,15 @@ export function streamsEvents() {
 export const api = createClient<paths>({
   // The server that served the page.
   baseUrl: globalThis.location?.origin ?? "",
-  // Changes need it: the server refuses another site's (specs/api.md#signing-in).
+  // Changes need it: the server refuses another site's (specs/api.md#headers).
   headers: { "X-Requested-With": "web" },
   credentials: "same-origin",
   // Looked up at each call, so tests can stand in their own. The server
   // writes its words in the language shown (specs/api.md#languages).
   fetch: async (request) => {
     request.headers.set("Accept-Language", locale());
+    // This browser's own id: what it added to a queue says its name (specs/api.md#headers).
+    request.headers.set("X-Bosh-Device", deviceId());
     // A read asks for the password only where the person asked for it
     // (`ASKS`), or on an administration page; any change asks.
     const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);

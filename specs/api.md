@@ -917,13 +917,13 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   (`announced` gives it), so it's the same whichever tab connects. Its
   state is its tab's that plays, else the one focused or shown last's;
   a command for it goes to that tab. A tab says when it's focused or shown
-  (`focus`; on connecting, only while its window is focused), and its `hello` says when the browser was last used
-  (`used_at`, as it kept it: focused, shown or playing); the browser's
-  `used_at` is the latest its tabs said, moved by focus and play. A
-  browser's name is the one the account gave it under Account, kept by
-  the server per account and device (`PUT /api/v1/account/browsers/{id}`,
-  `{name}`, 1 to 64 characters, null or empty for its own; 64 named
-  browsers at most, naming another giving the one named longest ago its own again; `GET` reads it), and
+  (`focus`; on connecting, only while its window is focused). Its
+  `hello` records the browser among the account's devices if it isn't
+  yet ([playback.md](playback.md#an-accounts-devices)); the browser's
+  `used_at` is when its record says it was last used, moved by focus and
+  play (kept at most once a minute). A browser's name is the one its
+  record holds (`PATCH /api/v1/devices/{id}` with `{name}`, by any profile
+  for the browser it's using; `GET /api/v1/devices/{id}` reads it),
   listed at once wherever it's open; else its browser and system. A
   tab's own id is never listed or reached.
 - **Switching profile**: when the socket's session switches profile (seen
@@ -1073,6 +1073,13 @@ the keyed media addresses ([playback.md](playback.md#streams)), since the
 web client is served by the server itself and casting receivers fetch
 media from other origins.
 
+The web client names its browser on each request with `X-Bosh-Device`
+(its own device id, the one it plays with): a queue's entry added from it
+then says the name the person gave that browser
+([playback.md](playback.md#an-accounts-devices)), else its browser and
+system from `User-Agent`. It's the browser's own word, used for nothing
+else.
+
 ## The OpenAPI document
 
 - Generated from the server's Rust types and routes (`utoipa`), never
@@ -1179,7 +1186,7 @@ not served yet.
 | Collections, playlists | `/collections/…`, `/playlists/…`, `/rules/count` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/play/ahead`, `/playback/…`, `/devices/…`, `/streams/…`; `/time` *not built* | [playback.md](playback.md) |
-| Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them; each download's `fetched_bytes`, from its device's last check-in, and while converting `left_ms`, how long it has left at its rate so far), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, 403 `not_manager` for the rest; `GET /devices` says `may_manage`, `may_send`, `any_device` (the profile downloads on any device, not only chosen ones), and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile, and, for a manager, `chosen`: the profiles that download only on chosen devices, with those devices, what removing one leaves each with); a check-in covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`), gives each profile's `offline_days` beside its `play_until`, and, for one of the profile's own to collect, what the device keeps to show it offline (`about`: its show, length, where the profile got to, and its pictures' addresses); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits, which also say whether the profile is the `main` one and `has_pin`, and list the account's `devices` a profile may be allowed (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads`, each with its work's `picture`, and the space in use and the budget, `in_use_bytes` and `budget_bytes` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings`, with what's in use, `conversions_in_use_bytes` | [playback.md](playback.md#converted-downloads) |
+| Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them; each download's `fetched_bytes`, from its device's last check-in, and while converting `left_ms`, how long it has left at its rate so far), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; one of the account's devices, `GET /devices/{id}` (any profile; every signed-in browser's record, `keeps_downloads` saying whether it's a target, [playback.md](playback.md#an-accounts-devices)); renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, but any profile renames the browser it's using, 403 `not_manager` for the rest; `GET /devices` lists those that keep downloads and Jellyfin apps', and says `may_manage`, `may_send`, `any_device` (the profile downloads on any device, not only chosen ones), and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile, and, for a manager, `chosen`: the profiles that download only on chosen devices, with those devices, what removing one leaves each with); a check-in covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`), gives each profile's `offline_days` beside its `play_until`, and, for one of the profile's own to collect, what the device keeps to show it offline (`about`: its show, length, where the profile got to, and its pictures' addresses); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits, which also say whether the profile is the `main` one and `has_pin`, and list the account's `devices` a profile may be allowed (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads`, each with its work's `picture`, and the space in use and the budget, `in_use_bytes` and `budget_bytes` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings`, with what's in use, `conversions_in_use_bytes` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…`, *not built* | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |

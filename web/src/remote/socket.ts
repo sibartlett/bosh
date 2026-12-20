@@ -13,8 +13,8 @@
 //
 // The server lists a browser's tabs as one player, by the browser's id,
 // and sends its commands to its tab that plays, else the one focused or
-// shown last: each tab says when it's focused or shown (`focus`), and when
-// the browser was last used, kept in the browser (`bosh.used`).
+// shown last: each tab says when it's focused or shown (`focus`), which
+// is when the browser was last used, kept in its record on the server.
 import { useSyncExternalStore } from "react";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
@@ -53,51 +53,10 @@ export const reportEvery = 250;
 const CHOSEN_KEY = "bosh.playsOn";
 /** Where the tab keeps its own id, so its player keeps its id as it reconnects. */
 const TAB_KEY = "bosh.tab";
-/**
- * Where the browser keeps when it was last used (a tab focused, shown or
- * playing), for all its tabs: the account's id, a space, and RFC 3339.
- */
-const USED_KEY = "bosh.used";
-
-/** When this browser was last used by the account signed in, as kept: RFC 3339, or nothing. */
-function usedAt(): string | undefined {
-  try {
-    const [account, at] = (localStorage.getItem(USED_KEY) ?? "").split(" ");
-    return account === handlers?.account && at && !Number.isNaN(Date.parse(at)) ? at : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** When this tab last said the browser was used, by `Date.now()`. */
-let usedSaid = 0;
-
-/** This browser is used now: kept at most every 30 seconds. */
-function usedNow() {
-  const now = Date.now();
-  if (now - usedSaid < 30_000) return;
-  if (!handlers) return;
-  usedSaid = now;
-  try {
-    localStorage.setItem(USED_KEY, `${handlers.account} ${new Date(now).toISOString()}`);
-  } catch {
-    // Not kept: the server knows it from this tab's focus.
-  }
-}
-
 /** Whether this tab is in front: shown, and its window focused (`focus`), or either. */
 function inFront(focus = false): boolean {
   const doc = globalThis.document;
   return doc?.visibilityState === "visible" && (!focus || (doc.hasFocus?.() ?? true));
-}
-
-/** Forgets when this browser was used: signed out. */
-export function forgetUsed(): void {
-  try {
-    localStorage.removeItem(USED_KEY);
-  } catch {
-    // Nothing kept.
-  }
 }
 
 let tab: string | null = null;
@@ -212,7 +171,7 @@ let reconnect: ReturnType<typeof setTimeout> | undefined;
 let handlers: Handlers | null = null;
 
 interface Handlers {
-  /** The account signed in: when the browser was used is kept for it alone. */
+  /** The account signed in: the socket is its, and starts again for another. */
   account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
@@ -432,15 +391,7 @@ function open() {
     if (socket !== ws) return;
     attempts = 0;
     update({ online: true });
-    const used = usedAt();
-    send({
-      type: "hello",
-      device: deviceId(),
-      tab: tabId(),
-      ...browserCodes(),
-      can: PLAYER_CAN,
-      ...(used ? { used_at: used } : {}),
-    });
+    send({ type: "hello", device: deviceId(), tab: tabId(), ...browserCodes(), can: PLAYER_CAN });
   };
   ws.onmessage = (event: MessageEvent) => {
     if (socket !== ws || typeof event.data !== "string") return;
@@ -505,7 +456,6 @@ let focusSaid = 0;
 
 /** This tab came to the front: the browser is used now, and the server told (once for a focus and a show together). */
 function focused() {
-  usedNow();
   const now = Date.now();
   if (now - focusSaid < 500) return;
   if (send({ type: "focus" })) focusSaid = now;
@@ -540,7 +490,6 @@ export function sendCommand(target: string, command: Command): Promise<void> {
 export function reportState(given: TargetState) {
   const was = state.playing;
   state = given;
-  if (given.playing !== "idle") usedNow();
   // Started or stopped here: this browser's row is this tab's until the
   // server lists it again, so nothing is said to play elsewhere meanwhile.
   if ((was === "idle") !== (given.playing === "idle")) update({ elsewhere: null });
@@ -669,7 +618,6 @@ export function forgetRemote() {
   held = undefined;
   aheads = [];
   tab = null;
-  usedSaid = 0;
   focusSaid = 0;
   dropPending(t("remote:forgotten"));
   try {

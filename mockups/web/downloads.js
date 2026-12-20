@@ -1600,7 +1600,7 @@
     const storage = `<details class="dl-storage"${expanded ? " open" : ""}>
           <summary><strong>${esc(longOf(here()))}</strong>
           <span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></summary>
-          <div class="dl-device"><p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh</p>${offline || !manager() ? "" : renameHere()}</div>
+          <div class="dl-device"><p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh</p>${offline ? "" : renameHere()}</div>
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()

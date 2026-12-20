@@ -339,7 +339,11 @@ Two places, each for its own kind of setting:
   artwork, generated files, the cache, subtitles converted from the media,
   converted downloads, and browsers' push subscriptions (sent again by
   the web client; the server's push key is kept, so they still hold).
-  Uploaded subtitles are included.
+  Uploaded subtitles are included, and so are the account's devices,
+  with the names people gave them
+  ([playback.md](playback.md#an-accounts-devices)): a restored server
+  knows each browser and app by its name, with none of the downloads it
+  held, which are asked for again.
 - Recording rules and library entries are in the database. Recording media
   stays in its recording folders, including the default `<data>/recordings/`.
   Settings → Backups lists the actual folders holding recordings so the

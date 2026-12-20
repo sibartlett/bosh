@@ -483,7 +483,7 @@
     const row = (x) =>
       `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === "tool" ? "chip" : x.kind === "password" ? "key" : x.kind === "jellyfin" ? "tv" : "phone")}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || "Simon")} · ${esc(x.scopes)}</small><small>${x.kind === "jellyfin" ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small>${x.addr ? `<small>${PL().line(x.addr)}</small>` : ""}</span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
     // This browser's name, as the account's other devices list it when casting: empty for its own.
-    const browser = `<section class="pb-section" aria-labelledby="ad-browser-h"><div class="pb-head"><h2 id="ad-browser-h">This browser</h2></div><p class="area-sub">What your other devices call it when they cast.</p>
+    const browser = `<section class="pb-section" aria-labelledby="ad-browser-h"><div class="pb-head"><h2 id="ad-browser-h">This browser</h2></div><p class="area-sub">What Bosh calls it when you cast and in Downloads.</p>
         <div class="field"><label for="ad-browser-name">Name</label><input id="ad-browser-name" value="${esc(S.browserName || "")}" placeholder="Safari on Mac" maxlength="64" autocomplete="off"></div></section>`;
     return `${head("Apps and devices", isMain() ? "The devices signed in to your account." : "The devices signed in as you.")}
       ${S.newPassword ? newPasswordShown() : ""}

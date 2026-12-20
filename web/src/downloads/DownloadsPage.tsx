@@ -45,7 +45,7 @@ import {
   whose,
   whereElse,
   type Download,
-  type DownloadDevice,
+  type AccountDevice,
   type OtherDownload,
   type Owner,
   type Seen,
@@ -723,7 +723,7 @@ function HereRow(props: {
 /** Coming to this device: where it is, with × to cancel it. */
 function ComingRow(props: {
   seen: Seen;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
@@ -907,7 +907,8 @@ function Storage(props: {
         )}
       </summary>
       <div className="dl-device">
-        {online && server.mayManage && self && (
+        {/* Any profile names the browser it's using. */}
+        {online && self && (
           <button type="button" className="dl-small-button" onClick={() => setRenaming(true)}>
             {t("device.rename")}
           </button>
@@ -1172,8 +1173,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const { server, everyone } = props;
   const here = useHere();
   const [gone, setGone] = useGone();
-  const [renaming, setRenaming] = useState<DownloadDevice | null>(null);
-  const [removing, setRemoving] = useState<DownloadDevice | null>(null);
+  const [renaming, setRenaming] = useState<AccountDevice | null>(null);
+  const [removing, setRemoving] = useState<AccountDevice | null>(null);
   // Who chooses devices: the main profile, this one when it's the main profile itself. Removing
   // is online, once the profiles are read.
   const main = useMainName();
@@ -1198,7 +1199,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
     const key = `${d.name}\n${ago(d.seen)}`;
     if (!at.has(key)) at.set(key, i);
   });
-  const place = (d: DownloadDevice) => at.get(`${d.name}\n${ago(d.seen)}`) ?? 0;
+  const place = (d: AccountDevice) => at.get(`${d.name}\n${ago(d.seen)}`) ?? 0;
   ids.sort((a, b) => place(a) - place(b) || (a.id < b.id ? -1 : 1));
   const groups = ids.map((device) => ({
     device,
@@ -1207,7 +1208,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       .sort((a, b) => ORDER.indexOf(a.shown) - ORDER.indexOf(b.shown)),
   }));
   const apps = server.mayManage ? server.devices.filter((d) => d.kind === "app") : [];
-  const actions = (d: DownloadDevice) =>
+  const actions = (d: AccountDevice) =>
     server.mayManage && (
       <DeviceMenu
         name={longName(d.id, server.devices)}
@@ -1470,7 +1471,7 @@ function ElsewhereRow(props: {
  * which profiles download only on chosen devices lose it.
  */
 function RemoveDevice(props: {
-  device: DownloadDevice;
+  device: AccountDevice;
   server: Server;
   me: string;
   /** The account's main profile's name, who chooses devices. */

@@ -615,15 +615,14 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-self", command: { type: "pause" } });
 });
 
-test("a tab in front says so, and says when the browser was last used as it connects", async () => {
-  localStorage.setItem("bosh.used", "a 2026-12-01T10:00:00.000Z");
+test("a tab in front says so as it connects, and when it comes to the front", async () => {
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const sockets = remoteSockets();
   signedIn();
   start("/works/w1");
   const socket = await connected(sockets);
   await screen.findByRole("heading", { name: "Heat" });
-  expect(socket.sent.find((m) => m.type === "hello")).toMatchObject({ used_at: "2026-12-01T10:00:00.000Z" });
+  expect(socket.sent.find((m) => m.type === "hello")).not.toHaveProperty("used_at");
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(1);
   // A focus and a show together are said once.
   act(() => void globalThis.dispatchEvent(new Event("focus")));
@@ -631,19 +630,14 @@ test("a tab in front says so, and says when the browser was last used as it conn
   await new Promise((done) => setTimeout(done, 600));
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(2);
-  const [account, at] = localStorage.getItem("bosh.used")!.split(" ");
-  expect(account).toBe("a");
-  expect(Date.parse(at!)).toBeGreaterThan(Date.parse("2026-12-02"));
 });
 
-test("a tab only shown doesn't say it's in front as it connects, nor another account's last use", async () => {
-  localStorage.setItem("bosh.used", "b 2026-12-01T10:00:00.000Z");
+test("a tab only shown doesn't say it's in front as it connects", async () => {
   vi.spyOn(document, "hasFocus").mockReturnValue(false);
   const sockets = remoteSockets();
   signedIn();
   start("/works/w1");
   const socket = await connected(sockets);
   await screen.findByRole("heading", { name: "Heat" });
-  expect(socket.sent.find((m) => m.type === "hello")?.used_at).toBeUndefined();
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(0);
 });

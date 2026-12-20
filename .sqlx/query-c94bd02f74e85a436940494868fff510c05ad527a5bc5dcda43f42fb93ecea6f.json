@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.profile_id AS \"profile!: Uuid\", d.state, d.file_id AS \"file?: Uuid\", d.remove AS \"remove!: bool\",\n                      -- Its device may yet check in, and be told to remove it.\n                      EXISTS (SELECT 1 FROM download_devices v\n                          WHERE v.account_id = d.account_id AND v.id = d.device_id)\n                          AS \"live!: bool\"\n               FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)",
+  "query": "SELECT d.profile_id AS \"profile!: Uuid\", d.state, d.file_id AS \"file?: Uuid\", d.remove AS \"remove!: bool\",\n                      -- Its device may yet check in, and be told to remove it.\n                      EXISTS (SELECT 1 FROM account_devices v\n                          WHERE v.account_id = d.account_id AND v.id = d.device_id)\n                          AS \"live!: bool\"\n               FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)",
   "describe": {
     "columns": [
       {
@@ -65,5 +65,5 @@
       false
     ]
   },
-  "hash": "7d0a9599b578acece0857a255be3ec59cf7eff3521dc7219b7e4d9e11872bd73"
+  "hash": "c94bd02f74e85a436940494868fff510c05ad527a5bc5dcda43f42fb93ecea6f"
 }

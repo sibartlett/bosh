@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"name!: String\", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               JOIN profiles p ON p.account_id = d.account_id\n               -- A disabled account's devices are told nothing.\n               JOIN accounts a ON a.id = d.account_id AND a.disabled = 0\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1\n                          AND d.error IN ('conversion', 'copy_gone', 'gave_up', 'no_room')))\n               ORDER BY p.id, v.id",
+  "query": "SELECT p.id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"name!: String\", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN account_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               JOIN profiles p ON p.account_id = d.account_id\n               -- A disabled account's devices are told nothing.\n               JOIN accounts a ON a.id = d.account_id AND a.disabled = 0\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1\n                          AND d.error IN ('conversion', 'copy_gone', 'gave_up', 'no_room')))\n               ORDER BY p.id, v.id",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,7 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "id"
           }
         }
@@ -113,5 +113,5 @@
       true
     ]
   },
-  "hash": "5e5948bf976f1ae22ac49fa2f1f381ca62dba07fefeeb702d11a0c07f41aee18"
+  "hash": "33e8871c320e31122dcc475410aa0e49281b295133f9dfd700ff822311c892d4"
 }

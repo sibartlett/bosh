@@ -46,8 +46,9 @@ Browsers you used in the last day come first. Others are under **More**.
 If several look alike, such as two **Safari on Mac**, the line under each
 says when it was last used. To give one a name of its own, open Bosh in
 that browser, then select your profile picture, choose **Account**, open
-**Apps and devices** and type a name under **This browser**. Your other
-devices list it by that name.
+**Apps and devices** and type a name under **This browser**. Bosh uses
+that name everywhere the browser appears, including **Downloads**.
+Renaming it in **Downloads → This device** changes the same name.
 
 If Bosh plays in another tab of the browser you’re using, **Casting and
 remote control** shows **Playing in another tab** under **This browser**,

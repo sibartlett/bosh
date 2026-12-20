@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT chosen AS \"chosen!: String\" FROM account_devices\n               WHERE account_id = ?1 AND id = ?2 AND chosen IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "chosen!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "chosen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "54b21f53354957b1e6596aa142249f2d165f2317f42b13ec77b44f2465ff44d4"
+}

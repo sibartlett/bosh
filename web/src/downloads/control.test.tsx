@@ -5,7 +5,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
 import type { Here } from "./collector";
 import { controlWords, downloadsOf, menuTitle, seasonShares, seasonWords } from "./Control";
-import { seen, type Download, type DownloadDevice } from "./data";
+import { seen, type Download, type AccountDevice } from "./data";
 import { deviceId } from "../profile";
 
 // The player isn't tested here.
@@ -48,12 +48,13 @@ const download = (id: string, device: string, state: Download["state"], more: Pa
   ...more,
 });
 
-const device = (id: string, name: string, more: Partial<DownloadDevice> = {}): DownloadDevice => ({
+const device = (id: string, name: string, more: Partial<AccountDevice> = {}): AccountDevice => ({
   id,
   name,
   own_name: name,
   kind: "browser",
   seen: Date.now() - DAY,
+  keeps_downloads: true,
   may_download: true,
   remove_watched: false,
   downloads: [],

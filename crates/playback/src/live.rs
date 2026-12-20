@@ -16,8 +16,8 @@ pub const STOP_MESSAGE_AT_MOST: usize = 200;
 pub struct Client {
     pub kind: ClientKind,
     /// The device's name, as the app or cast device says it ("Living Room
-    /// Apple TV"); empty for a browser, which the client words from
-    /// `user_agent`.
+    /// Apple TV"), or for a browser the name the person gave it; empty for
+    /// a browser not named, which the client words from `user_agent`.
     pub device: String,
     /// The app and its version, as a Jellyfin app says them ("Swiftfin
     /// 1.3").

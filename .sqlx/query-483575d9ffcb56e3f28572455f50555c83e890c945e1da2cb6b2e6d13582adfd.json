@@ -1,0 +1,93 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS own_name, seen,\n                      keeps AS \"keeps!: bool\", remove_watched AS \"remove_watched!: bool\"\n               FROM account_devices WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "own_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "keeps!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "keeps"
+          }
+        }
+      },
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "remove_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "483575d9ffcb56e3f28572455f50555c83e890c945e1da2cb6b2e6d13582adfd"
+}

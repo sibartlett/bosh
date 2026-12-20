@@ -195,7 +195,7 @@ async fn changer(
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
     let owner = playback.queue_owner(session);
     if owner == Some(viewer.profile) {
-        let device = crate::history::browser_name(state, headers).await;
+        let device = crate::history::asking_device_name(state, headers, viewer.account).await;
         return Ok((viewer, Changer::Own { device }));
     }
     if viewer.admin && own {

@@ -49,18 +49,19 @@ const SIGNED_IN: [&str; 4] = [
 ];
 /// What's derived from what the server has, made again when next asked
 /// for: never in a backup (catalog.md#a-collections-cover). Its pictures
-/// aren't uploads, so they're never added. Converted downloads, their files
-/// and the devices that collect them are made again on request
-/// (playback.md#converted-downloads), their files in `conversions/` never
-/// backed up; so are browsers' push subscriptions for those devices, sent
-/// again by the web client (notifications.md#downloads-by-web-push). The
-/// server's VAPID key is kept, so the browsers' subscriptions still hold.
-const DERIVED: [(&str, &str); 5] = [
+/// aren't uploads, so they're never added. Converted downloads and their
+/// files are made again on request (playback.md#converted-downloads), their
+/// files in `conversions/` never backed up; so are browsers' push
+/// subscriptions, sent again by the web client
+/// (notifications.md#downloads-by-web-push). The server's VAPID key is
+/// kept, so the browsers' subscriptions still hold. The account's devices
+/// (`account_devices`) are kept, with the names people gave them
+/// (playback.md#an-accounts-devices).
+const DERIVED: [(&str, &str); 4] = [
     ("composed_covers", "DELETE FROM composed_covers"),
     ("downloads", "DELETE FROM downloads"),
     ("download_files", "DELETE FROM download_files"),
     ("push_subscriptions", "DELETE FROM push_subscriptions"),
-    ("download_devices", "DELETE FROM download_devices"),
 ];
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);

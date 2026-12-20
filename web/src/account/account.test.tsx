@@ -1100,25 +1100,50 @@ test("Account → Sign-in off the tailnet says where to open Bosh to link Tailsc
 });
 
 test("this browser is named under Apps and devices, and emptied has its own name again", async () => {
-  const browser = `/api/v1/account/browsers/${deviceId()}`;
-  let name: string | null = null;
+  const browser = `/api/v1/devices/${deviceId()}`;
+  const own = "Safari on Mac";
+  let name = own;
+  const view = () => ({
+    id: deviceId(),
+    kind: "browser",
+    name,
+    own_name: own,
+    seen: 1,
+    keeps_downloads: false,
+    remove_watched: false,
+    may_download: true,
+    downloads: [],
+  });
   const sent = signedIn({
     "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [] } }),
-    [`GET ${browser}`]: () => ({ status: 200, body: { name } }),
-    [`PUT ${browser}`]: (body) => {
-      name = (body as { name: string | null }).name;
-      return { status: 200, body: { name } };
+    [`GET ${browser}`]: () => ({ status: 200, body: view() }),
+    [`PATCH ${browser}`]: (body) => {
+      name = (body as { name: string | null }).name ?? own;
+      return { status: 200, body: view() };
     },
   });
   start("/account/apps");
   const section = await screen.findByRole("region", { name: "This browser" });
   const field = within(section).getByLabelText<HTMLInputElement>("Name");
   await waitFor(() => expect(field.disabled).toBe(false));
+  expect(field.value).toBe("");
   expect(field.placeholder).toMatch(/ on |A browser/);
-  await userEvent.type(field, "Studio Mac{Enter}");
-  await waitFor(() => expect(sentTo(sent, `PUT ${browser}`)[0]?.body).toEqual({ name: "Studio Mac" }));
+  await userEvent.type(field, "Studio  Mac{Enter}");
+  await waitFor(() => expect(sentTo(sent, `PATCH ${browser}`)[0]?.body).toEqual({ name: "Studio Mac" }));
   await userEvent.clear(field);
   await userEvent.tab();
-  await waitFor(() => expect(sentTo(sent, `PUT ${browser}`)[1]?.body).toEqual({ name: null }));
+  await waitFor(() => expect(sentTo(sent, `PATCH ${browser}`)[1]?.body).toEqual({ name: null }));
   expect(field.value).toBe("");
+});
+
+test("this browser waits to be named until the server has it", async () => {
+  signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [] } }),
+  });
+  start("/account/apps");
+  const section = await screen.findByRole("region", { name: "This browser" });
+  const field = within(section).getByLabelText<HTMLInputElement>("Name");
+  await new Promise((done) => setTimeout(done, 100));
+  expect(field.disabled).toBe(true);
+  expect(within(section).queryByRole("alert")).toBeNull();
 });

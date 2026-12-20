@@ -216,7 +216,7 @@
     "line": "The devices signed in to your account.",
     "lineOwn": "The devices signed in as you.",
     "browser": "This browser",
-    "browserLine": "What your other devices call it when they cast.",
+    "browserLine": "What Bosh calls it when you cast and in Downloads.",
     "browserName": "Name",
     "browserNamed": "This browser is now {{name}}.",
     "browserUnnamed": "This browser has its own name again.",

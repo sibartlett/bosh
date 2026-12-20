@@ -405,8 +405,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   chosen in a profile's limits ([accounts.md](accounts.md#downloads)).
   Removing one signs it out, as ending it in Apps and devices does, and
   takes it off every profile's list of chosen devices.
-- **Renaming a device** (built, DL4b and DL4d): Rename on This device's name and
-  on each of Other devices' headings, for a profile that manages, sends the name chosen
+- **Renaming a device** (built, DL4b and DL4d; WQ4): Rename on This device's name,
+  for any profile (the browser it's using, the same name as Account → Apps
+  and devices → This browser), and on each of Other devices' headings, for a
+  profile that manages, sends the name chosen
   (`PATCH /api/v1/devices/{id}`; the field left empty, or the device's
   own name typed, sends `null`, which goes back to the device's own),
   which the device's own `PUT` doesn't replace. Two devices with one
@@ -1818,11 +1820,12 @@ the device name and playback protocol.
   says when it comes to the front). This browser's other tabs aren't
   listed; while one of them plays and this one doesn't, "Playing in
   another tab" shows under This browser, with what plays and Pause or
-  Resume and Stop, which reach that tab. A browser is listed by the name
-  given it under Account → Apps and devices, else by its browser and
-  system ("Safari on Mac"), with when it was last used under it ("Used 2
-  days ago") to tell browsers of the same kind apart (Safari profiles, a
-  private window, a web app, another Mac).
+  Resume and Stop, which reach that tab. A browser is listed by its one
+  name, given it under Account → Apps and devices or on the Downloads page
+  ([playback.md](playback.md#an-accounts-devices)), else by its
+  browser and system ("Safari on Mac"), with when its record says it was
+  last used under it ("Used 2 days ago") to tell browsers of the same kind
+  apart (Safari profiles, a private window, a web app, another Mac).
 - **The order**: This browser; then what plays and the browsers used in
   the last day (and the one chosen), what plays first, then the latest
   used; then the household's Cast and AirPlay devices and Jellyfin apps,
@@ -1894,9 +1897,10 @@ Under the profile's picture → Account:
   passkeys in place of an app.
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
-- **Apps and devices**: This browser's name, which the account's other
-  devices list it by in the cast menu (empty for its own, its browser and
-  system; saved as it's left, by any of the account's profiles;
+- **Apps and devices**: This browser's name, which the cast menu,
+  Downloads, Activity and the queue list it by (empty for its own, its
+  browser and system; saved as it's left, by any of the account's
+  profiles; the same name as the Downloads page's Rename on This device;
   [below](#casting-and-remote-control)); app grants, Jellyfin tokens, app
   passwords (new: named, shown once, with what it's for), tool tokens for
   administrators; each ended on its own
