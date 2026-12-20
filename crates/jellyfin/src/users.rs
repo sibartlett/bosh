@@ -401,8 +401,7 @@ impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
         let client = proxies::Client::of_request(&parts.extensions);
         let user_agent =
             parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-        let address_is_own = client.address_is_own(&parts.headers);
-        Ok(Self(Device { user_agent, address: client.address, address_is_own }))
+        Ok(Self(Device { user_agent, address: client.address, address_is_own: client.address_is_own }))
     }
 }
 

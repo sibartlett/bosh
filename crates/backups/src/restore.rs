@@ -455,7 +455,7 @@ impl Gate {
         let typed: String = code.chars().filter(|c| !matches!(c, '-' | ' ')).flat_map(char::to_uppercase).collect();
         let (a, b) = (typed.as_bytes(), self.code.as_bytes());
         // The same time whatever matches.
-        let same = a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0;
+        let same: bool = subtle::ConstantTimeEq::ct_eq(a, b).into();
         if same {
             Ok(())
         } else {

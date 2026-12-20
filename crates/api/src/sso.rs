@@ -22,15 +22,18 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::AppState;
-use crate::auth::{COOKIE_MAX_AGE, MeInfo, PeerAddress, device, error, session_cookie_for, session_token, set_cookie};
+use crate::auth::{
+    COOKIE_MAX_AGE, CookieName, MeInfo, PeerAddress, device, error, session_cookie_for, session_token, set_cookie,
+    with_cookies,
+};
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
 
 /// The cookie that binds a flow to the browser that started it, over
-/// plain HTTP; over HTTPS it's [`FLOW_COOKIE_SECURE`], which no other site
-/// on the same domain can set.
-const FLOW_COOKIE: &str = "bosh_sso";
-const FLOW_COOKIE_SECURE: &str = "__Host-bosh_sso";
+/// plain HTTP; over HTTPS it's the `__Host-` one, which no other site on
+/// the same domain can set. Each is read on its own: a flow takes the one
+/// its saved address calls for.
+const FLOW_COOKIE: CookieName = CookieName { plain: "bosh_sso", secure: "__Host-bosh_sso" };
 /// The one kind of provider the settings show now.
 const OIDC: &str = "oidc";
 /// The most parameters, and bytes, a callback's query is read for.
@@ -43,7 +46,7 @@ fn flow_binding(headers: &HeaderMap) -> Binding<'_> {
     let read = |name| {
         crate::auth::cookie(headers, &[name]).filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
     };
-    Binding { secure: read(FLOW_COOKIE_SECURE), plain: read(FLOW_COOKIE) }
+    Binding { secure: read(FLOW_COOKIE.secure), plain: read(FLOW_COOKIE.plain) }
 }
 
 /// The flow cookies the browser sent, set again for another 10 minutes
@@ -63,7 +66,7 @@ fn flow_cookies_again(headers: &HeaderMap, renew: bool, cookies: &mut HeaderMap)
 /// cookies go with.
 fn flow_cookie(binding: &str, https: bool) -> HeaderValue {
     let max_age = if binding.is_empty() { 0 } else { accounts::sso::FLOW_LASTS.as_secs() };
-    set_cookie(if https { FLOW_COOKIE_SECURE } else { FLOW_COOKIE }, binding, max_age, https)
+    set_cookie(if https { FLOW_COOKIE.secure } else { FLOW_COOKIE.plain }, binding, max_age, https)
 }
 
 fn is_https(address: &str) -> bool {
@@ -490,23 +493,15 @@ pub(crate) async fn callback(
         Finished::Tried { return_to } => (with_outcome(&return_to, "tried"), None),
         Finished::Refused { why, return_to } => (with_outcome(&return_to, why.code()), None),
     };
-    let mut response = see_other(&location);
-    let cookies = response.headers_mut();
+    let mut cookies = Vec::new();
     if let Some(token) = session {
-        for cookie in session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https) {
-            cookies.append(header::SET_COOKIE, cookie);
-        }
+        cookies.extend(session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
     }
     if let Some(ticket) = ticket {
-        for cookie in crate::two_step::ticket_cookie(&ticket, https) {
-            cookies.append(header::SET_COOKIE, cookie);
-        }
+        cookies.extend(crate::two_step::ticket_cookie(&ticket, https));
     }
-    match keep_flow_cookie {
-        Some(binding) => cookies.append(header::SET_COOKIE, flow_cookie(binding, https)),
-        None => cookies.append(header::SET_COOKIE, flow_cookie("", https)),
-    };
-    response
+    cookies.push(flow_cookie(keep_flow_cookie.unwrap_or_default(), https));
+    with_cookies(see_other(&location), cookies)
 }
 
 // Invitations through a provider -------------------------------------------

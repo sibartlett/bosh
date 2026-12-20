@@ -105,17 +105,26 @@ pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// The value of the request's cookie named the first of `names` it
-/// carries.
+/// carries, in one pass over its cookies.
 pub(crate) fn cookie<'h>(headers: &'h HeaderMap, names: &[&str]) -> Option<&'h str> {
-    let pairs = || {
-        headers
-            .get_all(header::COOKIE)
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(';'))
-            .filter_map(|pair| pair.trim().split_once('='))
-    };
-    names.iter().find_map(|wanted| pairs().find_map(|(name, value)| (name == *wanted).then_some(value)))
+    let mut best: Option<(usize, &str)> = None;
+    let pairs = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='));
+    for (name, value) in pairs {
+        if let Some(rank) = names.iter().position(|wanted| *wanted == name)
+            && best.is_none_or(|(had, _)| rank < had)
+        {
+            best = Some((rank, value));
+            if rank == 0 {
+                break;
+            }
+        }
+    }
+    best.map(|(_, value)| value)
 }
 
 /// A cookie's two names. Over HTTPS it's the `__Host-` one, which a
@@ -282,7 +291,7 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
-        Ok(Self(client.address, client.address_is_own(&parts.headers)))
+        Ok(Self(client.address, client.address_is_own))
     }
 }
 

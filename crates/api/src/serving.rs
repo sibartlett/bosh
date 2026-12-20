@@ -11,8 +11,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -36,14 +35,6 @@ pub struct LocalAddress(pub SocketAddr);
 /// next on a connection kept open.
 const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Connections open at once from one network on the internet: far more
-/// than a household away from home sharing an address uses (each browser
-/// keeps six or so, and each stream, event stream and socket one), far
-/// fewer than would starve everyone else.
-pub const FROM_A_NETWORK_AT_MOST: usize = 256;
-/// Connections open at once in all, from anywhere.
-pub const IN_ALL_AT_MOST: usize = 4096;
-
 /// The connections open at once a listener takes.
 #[derive(Debug, Clone, Copy)]
 struct Caps {
@@ -51,7 +42,11 @@ struct Caps {
     in_all: usize,
 }
 
-const CAPS: Caps = Caps { from_a_network: FROM_A_NETWORK_AT_MOST, in_all: IN_ALL_AT_MOST };
+/// From one network on the internet, far more than a household away from
+/// home sharing an address uses (each browser keeps six or so, and each
+/// stream, event stream and socket one), far fewer than would starve
+/// everyone else; and in all, from anywhere.
+const CAPS: Caps = Caps { from_a_network: 256, in_all: 4096 };
 
 /// Serves `router` on `listener` until `until`; then stops taking
 /// connections, lets the requests in progress finish, and returns once
@@ -151,71 +146,59 @@ async fn serve_with(
 /// network, a tailnet), counted in all alone: a home's TVs, casting and a
 /// proxy the owner runs there come from those.
 fn network_of(peer: IpAddr) -> Option<IpAddr> {
-    let peer = peer.to_canonical();
-    if proxies::nearby(peer) {
-        return None;
-    }
-    Some(match peer {
-        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1))),
-        v4 => v4,
-    })
+    (!proxies::nearby(peer)).then(|| addresses::client_network(peer))
 }
 
-/// The connections open now, in all and from each network.
+/// The connections open now, in all and from each network, under their
+/// caps.
 #[derive(Clone)]
-struct Open(Arc<OpenInner>);
-
-struct OpenInner {
-    caps: Caps,
-    counts: Mutex<Counts>,
-    /// Whether a cap has been said in the log this run: once each.
-    said_network: AtomicBool,
-    said_in_all: AtomicBool,
-}
+struct Open(Arc<(Caps, Mutex<Counts>)>);
 
 #[derive(Default)]
 struct Counts {
     in_all: usize,
     by_network: HashMap<IpAddr, usize>,
+    /// Whether each cap has been said in the log this run: once each.
+    said_network: bool,
+    said_in_all: bool,
 }
 
 impl Open {
     fn new(caps: Caps) -> Self {
-        Self(Arc::new(OpenInner {
-            caps,
-            counts: Mutex::default(),
-            said_network: AtomicBool::new(false),
-            said_in_all: AtomicBool::new(false),
-        }))
+        Self(Arc::new((caps, Mutex::default())))
+    }
+
+    fn counts(&self) -> std::sync::MutexGuard<'_, Counts> {
+        self.0.1.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Counts a connection from `network` ([`network_of`]) until what's
     /// given is dropped; none past a cap.
     fn admit(&self, network: Option<IpAddr>) -> Option<Admitted> {
-        let inner = &self.0;
-        let mut counts = inner.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        if counts.in_all >= inner.caps.in_all {
-            if !inner.said_in_all.swap(true, Ordering::Relaxed) {
+        let caps = self.0.0;
+        let mut counts = self.counts();
+        if counts.in_all >= caps.in_all {
+            if !std::mem::replace(&mut counts.said_in_all, true) {
                 tracing::warn!(
                     "{} connections are open, the most the server takes at once: new ones are closed until some end",
-                    inner.caps.in_all
+                    caps.in_all
                 );
             }
             return None;
         }
         if let Some(network) = network {
-            let from = counts.by_network.entry(network).or_default();
-            if *from >= inner.caps.from_a_network {
-                if !inner.said_network.swap(true, Ordering::Relaxed) {
+            let from = counts.by_network.get(&network).copied().unwrap_or_default();
+            if from >= caps.from_a_network {
+                if !std::mem::replace(&mut counts.said_network, true) {
                     tracing::warn!(
                         %network,
                         "{} connections are open from one network on the internet, the most it may have: new ones are closed until some end; behind a reverse proxy, trust it in Settings → Network",
-                        inner.caps.from_a_network
+                        caps.from_a_network
                     );
                 }
                 return None;
             }
-            *from += 1;
+            counts.by_network.insert(network, from + 1);
         }
         counts.in_all += 1;
         Some(Admitted { open: self.clone(), network })
@@ -279,7 +262,7 @@ struct Admitted {
 
 impl Drop for Admitted {
     fn drop(&mut self) {
-        let mut counts = self.open.0.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut counts = self.open.counts();
         counts.in_all = counts.in_all.saturating_sub(1);
         if let Some(network) = self.network
             && let Some(from) = counts.by_network.get_mut(&network)
