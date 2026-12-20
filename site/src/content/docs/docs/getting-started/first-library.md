@@ -20,8 +20,8 @@ You’ll use this account to manage the server and invite others.
 On **Your server**, choose a name people will recognize when they sign in.
 Check your country, time zone and preferred language for titles and summaries.
 
-If you have a **TMDB API key**, enter it so Bosh can look up movie titles,
-summaries and artwork. You can play movies without a key and add one later
+For movie titles, summaries and artwork from The Movie Database (TMDB),
+enter your **TMDB API key**. You can play movies without a key and add one later
 in [**Settings → Connections**](/docs/managing-your-server/libraries/#connect-to-tmdb).
 
 Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
@@ -53,4 +53,8 @@ skip ahead to make sure playback continues.
 
 If the movie doesn’t appear on Home, check the scan progress in
 **Settings → Libraries**. If the scan finished without finding your movie,
-check that you chose the right folder and select **Scan now**.
+check that you chose the right folder and select **Scan now**. If the
+movie is [still missing](/docs/troubleshooting/missing-media/#check-a-single-file),
+check whether Bosh skipped the file.
+
+If the movie appears but won’t play, [check playback on another title or device](/docs/troubleshooting/playback/).

@@ -34,10 +34,9 @@ and episode.
 
 ## When a title says it can't play
 
-If you delete a file, Bosh hides its title at the next scan, as if it had
-been removed. Bosh keeps the file's details for a day. If you put the file
-back in its place within that day, the title returns with its watch
-progress, tracks and previews.
+If you delete the only copy of a movie, Bosh normally hides it at the
+next scan. Put the file back in the same place within a day to recover
+its watch progress, tracks and previews.
 
 When a title shows **Can't play right now**, the message says why:
 
@@ -49,12 +48,11 @@ When a title shows **Can't play right now**, the message says why:
   missing at once, in case a drive or share is only partly connected.
   Put the files back, or forget them if they're gone for good.
 
-To forget a title's files that can't play, sign in as an administrator
-and open the title. Choose **Forget files…** under the message, or
-**More → Forget files…** when some of its copies still play. On a show's
-page, this forgets the files of every episode that can't play. The dialog
-says how many files it forgets and what happens to the title. Files that
-still play are kept, and nothing on disk is touched.
+If the files are gone for good, sign in as an administrator and open the
+title. Choose **Forget files…** under the message, or **More → Forget files…**
+if some copies still play. On a show’s page, this applies to every episode
+that can’t play. Check the file count before confirming. Bosh keeps playable
+copies and leaves the files on disk untouched.
 
 When many files went missing from one folder, **Settings → Libraries**
 shows how many on that folder's row. Choose **Forget files…** there

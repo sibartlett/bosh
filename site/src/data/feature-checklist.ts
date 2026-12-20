@@ -108,7 +108,7 @@ export const topics: readonly Topic[] = [
       [
         "Movies, episodes, and seasons",
         "implemented",
-        "Watch offline in the installed Bosh web app. Downloads require HTTPS.",
+        "Download over HTTPS in a supported browser or the web app. On iPhone and iPad, install the app first.",
       ],
       [
         "Send to another device",
@@ -241,7 +241,7 @@ export const topics: readonly Topic[] = [
       [
         "Remote playback control",
         "implemented",
-        "Use your phone as a remote for another device signed in to your account.",
+        "Control playback in another browser using the same account and profile.",
       ],
     ],
   },
@@ -281,7 +281,7 @@ export const topics: readonly Topic[] = [
       [
         "Watch history, resume points, and ratings",
         "implemented",
-        "Keep what each member watched, where they stopped, and how they rated it.",
+        "Keep each Plex Home member’s watch history, progress, and ratings.",
       ],
       [
         "Collections and playlists",

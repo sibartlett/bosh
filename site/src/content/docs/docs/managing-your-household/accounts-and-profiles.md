@@ -8,7 +8,7 @@ sidebar:
 ## Choose between an account and a profile
 
 Alex wants to share a library with a friend who lives across town. An
-**account** lets the friend sign in with their own name and password.
+**account** gives the friend their own sign-in.
 
 Alex’s daughter Maya watches on the family TV. A **profile** lets her
 choose her picture on the TV and keep her own watch history, playlists
@@ -16,7 +16,9 @@ and **My List**. Alex signs in once for the household.
 
 ## Invite someone to the server
 
-You need to be a server administrator to send an invitation.
+Administrators can invite members. Only the owner can invite another
+administrator. If your friend lives elsewhere, first check that they can
+[reach Bosh away from home](/docs/managing-your-server/away-from-home/).
 
 1. Go to **Settings → Users → Invite someone**.
 2. Choose **Member** for someone who just wants to watch. Administrators
@@ -26,7 +28,10 @@ You need to be a server administrator to send an invitation.
 4. Choose **Make the invitation**, then **Copy**. Send the link privately.
    Bosh only shows it once.
 
-The link creates one account. If it expires, make a new invitation.
+Each link works once. If [password sign-in is off](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
+the person you invite must join through your sign-in provider.
+
+If the link expires, make a new invitation.
 If you lose the link, withdraw the old invitation first.
 
 ## Add a profile to your account
