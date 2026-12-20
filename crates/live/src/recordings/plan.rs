@@ -3,7 +3,8 @@
 //!
 //! Each recording wanted has one or more airings, in the order they're
 //! tried. Recordings already under way keep theirs. The rest go by
-//! priority, highest first; on a tie, the one that starts first. Each takes
+//! priority, highest first, those only on channels whose feeds didn't
+//! play after all the others; on a tie, the one that starts first. Each takes
 //! the first airing whose connections can be had at every moment of it,
 //! alongside those placed before it; one that can have none is in
 //! conflict with those that took them. Recordings of one channel at once
@@ -46,6 +47,9 @@ pub struct Wanted {
 pub struct Capacity {
     pub providers: HashMap<Uuid, Vec<Uuid>>,
     pub limits: HashMap<Uuid, u32>,
+    /// Channels whose every feed didn't play when last tuned: their
+    /// recordings are tried at their airings, but placed after the rest.
+    pub doubtful: HashSet<Uuid>,
 }
 
 /// What became of each recording wanted.
@@ -68,7 +72,8 @@ pub fn place(wanted: &[Wanted], capacity: &Capacity) -> Vec<Placed> {
     order.sort_by_key(|&i| {
         let w = &wanted[i];
         let first = w.under_way.and_then(|a| w.airings.get(a)).or(w.airings.first()).map_or(i64::MAX, |a| a.start);
-        (w.under_way.is_none(), std::cmp::Reverse(w.priority), first, w.made, i)
+        let doubtful = w.airings.iter().all(|a| capacity.doubtful.contains(&a.channel));
+        (w.under_way.is_none(), doubtful, std::cmp::Reverse(w.priority), first, w.made, i)
     });
     let mut placed: Vec<Option<Placed>> = vec![None; wanted.len()];
     // What's placed: the recording and its airing.
@@ -372,6 +377,17 @@ mod tests {
         // Another channel of provider 100 has none.
         let placed = place(&[under_way(1), under_way(7), wanted(0, vec![at(2, 1, 1)])], &capacity);
         assert_eq!(placed[2], Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![0] });
+    }
+
+    #[test]
+    fn a_channel_whose_feeds_didnt_play_comes_after_the_rest() {
+        let mut capacity = one_provider(2, 1);
+        capacity.doubtful.insert(id(1));
+        let placed = place(&[wanted(2, vec![at(1, 0, 1)]), wanted(0, vec![at(2, 0, 1)])], &capacity);
+        assert_eq!(
+            placed,
+            vec![Placed::Conflict { airing: 0, at: 0, slots: 1, blockers: vec![1] }, Placed::Records(0)]
+        );
     }
 
     #[test]

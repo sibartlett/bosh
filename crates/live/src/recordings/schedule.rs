@@ -603,15 +603,20 @@ impl Inner {
     }
 
     /// The providers each of `channels` can be recorded through, and their
-    /// connections. A feed that didn't play counts: a recording tries it
-    /// again when its airing comes.
+    /// connections. Where none of a channel's feeds plays, those that only
+    /// didn't play count, its channel doubtful: a recording tries them
+    /// again when its airing comes, as a tuner tries offline feeds last.
     async fn capacity(&self, channels: &HashSet<Uuid>) -> Result<Capacity, LiveError> {
         let mut capacity = Capacity::default();
         let mut set: HashMap<Uuid, Option<i64>> = HashMap::new();
         for &channel in channels {
             let feeds = self.live.feeds_of(channel).await?;
+            let doubtful = feeds.iter().all(|f| f.offline()) && feeds.iter().any(|f| !f.withdrawn);
+            if doubtful {
+                capacity.doubtful.insert(channel);
+            }
             let mut providers: Vec<Uuid> = Vec::new();
-            for feed in feeds.iter().filter(|f| !f.withdrawn) {
+            for feed in feeds.iter().filter(|f| if doubtful { !f.withdrawn } else { !f.offline() }) {
                 if !providers.contains(&feed.provider) {
                     providers.push(feed.provider);
                 }

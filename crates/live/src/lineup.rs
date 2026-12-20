@@ -66,6 +66,7 @@ impl Live {
         let known = sqlx::query!(
             r#"SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,
                       header_guide_tried_address,
+                      (SELECT updated FROM connections WHERE id = ?1) AS "edited: i64",
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)
                           AS "had!: i64"
                FROM live_providers WHERE connection_id = ?1"#,
@@ -331,6 +332,9 @@ impl Live {
             && (known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
                 || known.header_guide_tried.is_none_or(|tried| {
                     tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
+                        // An Xtream-style guide's account is the playlist's:
+                        // the playlist changed since (new credentials), at once.
+                        || (xtream_style(&guide) && known.edited.is_some_and(|edited| edited > tried))
                 }))
         {
             self.add_header_guide(id, guide).await;
@@ -444,13 +448,9 @@ impl Live {
 /// A playlist's guide address as it's kept to tell it from another: the
 /// SHA-256, as hex, of its scheme, host, port and path, never its user,
 /// password or query (where credentials and tokens that change each time
-/// go). An Xtream-style guide (`xmltv.php` with a `username` and
-/// `password` in its query) is told apart by its account too, so new
-/// credentials are tried at once: by four hex digits of their own SHA-256,
-/// too few to say what they are.
+/// go).
 fn address_key(address: &url::Url) -> String {
     use sha2::Digest as _;
-    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let kept = format!(
         "{}://{}:{}{}",
         address.scheme(),
@@ -458,24 +458,14 @@ fn address_key(address: &url::Url) -> String {
         address.port_or_known_default().unwrap_or_default(),
         address.path()
     );
-    let key = hex(&sha2::Sha256::digest(kept.as_bytes()));
-    match xtream_account(address) {
-        Some((user, password)) => {
-            let account = sha2::Sha256::digest(format!("{user}\0{password}").as_bytes());
-            format!("{key}:{}", hex(&account[..2]))
-        }
-        None => key,
-    }
+    sha2::Sha256::digest(kept.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// An Xtream-style guide's account: its query's `username` and `password`,
-/// where its path ends in `xmltv.php`.
-fn xtream_account(address: &url::Url) -> Option<(String, String)> {
-    if address.path_segments()?.next_back()? != "xmltv.php" {
-        return None;
-    }
-    let find = |name: &str| address.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
-    Some((find("username")?, find("password")?))
+/// Whether a guide address is Xtream-style: `xmltv.php`, with a `username`
+/// and `password` in its query.
+fn xtream_style(address: &url::Url) -> bool {
+    let has = |name: &str| address.query_pairs().any(|(k, _)| k == name);
+    address.path_segments().and_then(Iterator::last) == Some("xmltv.php") && has("username") && has("password")
 }
 
 fn state_name(state: SubscriptionState) -> &'static str {
@@ -504,20 +494,12 @@ pub(crate) fn reason(err: &live_api::LiveError) -> &'static str {
 mod tests {
     use super::*;
 
-    fn key(address: &str) -> String {
-        address_key(&url::Url::parse(address).unwrap())
-    }
-
     #[test]
-    fn only_an_xtream_style_guide_is_told_apart_by_its_query() {
-        // Another token is the same guide.
-        assert_eq!(key("http://a.example/guide.xml?token=1"), key("http://a.example/guide.xml?token=2"));
-        // Another account of an Xtream-style guide isn't; its order is.
-        let xtream = key("http://a.example:8080/xmltv.php?username=u&password=p");
-        assert_ne!(xtream, key("http://a.example:8080/xmltv.php?username=u&password=q"));
-        assert_eq!(xtream, key("http://a.example:8080/xmltv.php?password=p&username=u&x=1"));
-        assert_eq!(xtream.len(), 64 + 1 + 4, "the account only as a short fingerprint");
-        // An `xmltv.php` without an account is told apart as any other.
-        assert_eq!(key("http://a.example/xmltv.php?a=1"), key("http://a.example/xmltv.php?a=2"));
+    fn an_xtream_style_guide_is_xmltv_php_with_an_account() {
+        let style = |address: &str| xtream_style(&url::Url::parse(address).unwrap());
+        assert!(style("http://a.example:8080/xmltv.php?username=u&password=p"));
+        assert!(style("http://a.example/x/xmltv.php?password=p&username=u&type=1"));
+        assert!(!style("http://a.example/xmltv.php?token=1"));
+        assert!(!style("http://a.example/guide.xml?username=u&password=p"));
     }
 }

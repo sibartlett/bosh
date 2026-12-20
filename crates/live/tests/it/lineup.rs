@@ -19,6 +19,7 @@ use live::{EditorFilter, Filter, Live, Seeing, State as ChannelState};
 use uuid::Uuid;
 
 use crate::common::{Home, connect, serve};
+use integrations::Role;
 
 /// Playlists by name, served as `/{name}.m3u`; one not there isn't found.
 /// `/guide.xml`, a guide that never opens, counts how often it's asked for.
@@ -934,16 +935,22 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     let moved = setup.guide_asked();
     assert!(moved > third, "another guide");
 
-    // An Xtream-style guide with another account is another guide too.
+    // An Xtream-style guide waits as any other, but is tried at once
+    // when its playlist's connection changes, as new credentials do.
     setup.serve_text("a", naming("xmltv.php?username=u&password=p"));
     setup.live.refresh(a).await.unwrap();
     let xtream = setup.guide_asked();
     assert!(xtream > moved);
-    setup.live.refresh(a).await.unwrap();
-    assert_eq!(setup.guide_asked(), xtream, "the same account waits");
     setup.serve_text("a", naming("xmltv.php?username=u&password=new"));
     setup.live.refresh(a).await.unwrap();
-    assert!(setup.guide_asked() > xtream, "new credentials are tried at once");
+    assert_eq!(setup.guide_asked(), xtream, "another query alone waits");
+    setup.clock.advance(Duration::from_secs(1));
+    let connections = setup.live.connections();
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let address = serde_json::json!({ "address": format!("{base}/a.m3u") });
+    connections.store().update(a, m3u.as_ref(), "a", &[Role::LiveProvider], address).await.unwrap();
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > xtream, "tried at once after the change");
 }
 
 #[tokio::test]

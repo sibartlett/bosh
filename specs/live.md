@@ -405,10 +405,9 @@ Wave 1 settled these:
   tried at a later refresh: 6 hours on, then 12, doubling to a week. A
   playlist that names another guide (another scheme, host, port or path;
   not only another query, where tokens that change each time go) has it
-  tried at once. An Xtream-style guide (`xmltv.php` with a `username` and
-  `password`) is another guide with another account too, so new
-  credentials don't wait; only a short fingerprint of the account is
-  kept. It reaches no further than its playlist: one
+  tried at once. So is an Xtream-style guide (`xmltv.php` with a
+  `username` and `password`) once its playlist's connection is changed,
+  as new credentials are: a token that changes on its own still waits. It reaches no further than its playlist: one
   set up with a public address can't name a guide on the local network. A connection's cache folder (a guide's copy)
   goes when the connection does.
 - **Failed refreshes** of a lineup or a guide are tried again 15 minutes
@@ -909,11 +908,14 @@ the routes in `crates/api/src/live_recordings.rs`.
   whatever its kind and airing; a series, or its new episodes, by its
   series id or title, on any channel or on one (two rules). A second is
   refused (`liveTv.invalid.ruleExists`), as is a change onto another,
-  unless the profile's rule for one program or movie has nothing left to
-  record (it recorded it, or its recording was deleted or taken off): then
-  that rule takes up the airing asked for, a repeat, keeping its own
-  settings, and is the one answered. What it finished before then
-  (`live_rules.picked_up`) no longer keeps it from recording the program. A
+  unless the profile's one-program rule has nothing left to record (it
+  recorded the program, or its recording was deleted or taken off): then
+  that rule takes up the airing asked for, a repeat, with the library,
+  padding, keeping and priority asked for, and is the one answered. What
+  it finished before then (`live_rules.picked_up`) no longer keeps it
+  from recording the program. A movie rule isn't taken up: a movie the
+  library has isn't recorded again. Rules brought by moving in never take
+  one up. A
   series rule made from an airing with the guide's series id and one made
   from an airing without one are two, though both record the airings
   matched by title.
@@ -938,7 +940,9 @@ the routes in `crates/api/src/live_recordings.rs`.
   provider can still give each channel recording at once a connection
   (recordings on one channel share it); a recording under way that has
   none now (its feeds went, or its provider's limit fell) keeps its place
-  but takes none, so it never keeps another provider's recording out; one that doesn't fit moves to its
+  but takes none, so it never keeps another provider's recording out; one
+  only on channels none of whose feeds played when last tuned is placed
+  after the rest, whatever its priority; one that doesn't fit moves to its
   next airing that does (`moved_from`), else is a `conflict` with the
   recordings it lost to. A member sees another's recording in a conflict
   only as "another recording", with no title or channel.
@@ -956,8 +960,9 @@ the routes in `crates/api/src/live_recordings.rs`.
   `failed`, `canceled` and `deleted`, with a `reason` for the conflict,
   miss or failure: `conflict` (another recording took its connection),
   `no_feed` (the channel has no feed to record from: every one gone, or
-  its account lapsed or lineup came back empty; a feed that only didn't
-  play counts, as a recording tries it again when its airing comes),
+  its account lapsed or lineup came back empty; where none plays, those
+  that only didn't play count, as a recording tries them again when its
+  airing comes),
   `not_started`,
   `no_connection`, `offline`, `channel_gone`, `folder` (the recordings folder can't be
   written), `no_data`, `import`, `stopped` (deleted while it recorded). Ended recordings older than 30

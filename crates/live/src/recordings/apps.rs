@@ -248,13 +248,13 @@ impl Recordings {
         .await?)
     }
 
-    /// Whether rule `id` records one program or movie and has nothing left
-    /// to record: asked for again, from another airing, it takes that up
+    /// Whether rule `id` records one program and has nothing left to
+    /// record: asked for again, from another airing, it takes that up
     /// ([`Recordings::add_rule_replacing`], whose pick-up asks the same).
     pub async fn spent(&self, id: Uuid) -> Result<bool, LiveError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64" FROM live_rules l
-               WHERE l.id = ?1 AND l.kind IN ('program', 'movie')
+               WHERE l.id = ?1 AND l.kind = 'program'
                  AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id
                                  AND r.state IN ('scheduled', 'conflict', 'recording'))"#,
             id

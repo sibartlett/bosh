@@ -1264,9 +1264,15 @@ async fn a_spent_one_program_rule_takes_up_a_repeat() {
     assert!(s.schedule(&sam()).await.iter().all(|r| r.state != RecordingState::Scheduled), "spent");
     assert!(s.recordings.spent(rule.id).await.unwrap());
 
-    // Asked for again from the repeat, the spent rule takes it up.
-    let picked = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
-    assert_eq!(picked.id, rule.id);
+    // A rule brought from elsewhere doesn't take it up.
+    let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await;
+    assert!(matches!(brought, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{brought:?}");
+    // Asked for again from the repeat, the spent rule takes it up, as
+    // it's asked for.
+    let mut repeat = Setup::rule(RuleKind::Program, two, 300, s.shows);
+    repeat.priority = Some(Priority::High);
+    let picked = s.recordings.add_rule(&sam(), repeat).await.unwrap();
+    assert_eq!((picked.id, picked.priority), (rule.id, Priority::High));
     assert!(!s.recordings.spent(rule.id).await.unwrap());
     let to_come: Vec<_> =
         s.schedule(&sam()).await.into_iter().filter(|r| r.state == RecordingState::Scheduled).collect();
@@ -1278,5 +1284,57 @@ async fn a_spent_one_program_rule_takes_up_a_repeat() {
     assert!(s.schedule(&sam()).await.iter().all(|r| r.state != RecordingState::Scheduled));
     // Another profile's rule is its own.
     s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Program, news, 400, s.shows)).await.unwrap();
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_spent_movie_rule_is_not_taken_up() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    let film = "<category>Movie</category><date>1995</date>";
+    s.guide(&[P("one.uk", 10, 30, "Film Night", film), P("one.uk", 300, 30, "Film Night", film)]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 10, s.movies)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.record_through(id).await;
+    // The library has it: a repeat isn't recorded again, so it's refused.
+    let again = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 300, s.movies)).await;
+    assert!(matches!(again, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{again:?}");
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_profile_has_at_most_so_many_rules_but_a_spent_one_is_still_taken_up() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    let final_ = "<sub-title>Final</sub-title>";
+    s.guide(&[
+        P("news.uk", 10, 30, "Big Match", final_),
+        P("news.uk", 300, 30, "Big Match", final_),
+        P("news.uk", 400, 30, "Quiz", ""),
+    ])
+    .await;
+    let news = s.channel("News").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    s.record_through(s.schedule(&sam()).await[0].id).await;
+    // Sam has as many as there can be.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+         INSERT INTO live_rules (id, profile_id, library_id, kind, title, rule_key, created)
+         SELECT randomblob(16), ?1, ?3, 'series', 'Show ' || i, 'show ' || i, 0 FROM n",
+    )
+    .bind(sam().profile)
+    .bind(i64::try_from(live::recordings::RULES_AT_MOST - 1).unwrap())
+    .bind(s.shows)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let more = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 400, s.shows)).await;
+    assert!(matches!(more, Err(live::LiveError::Invalid { why: "liveTv.invalid.tooManyRules", .. })), "{more:?}");
+    // Taking one up adds none.
+    let picked = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 300, s.shows)).await.unwrap();
+    assert_eq!(picked.id, rule.id);
     s.recordings.pause_all().await;
 }

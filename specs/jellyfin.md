@@ -993,8 +993,9 @@ an administrator everyone's.
   program a one-program or movie rule made from the same airing still
   records, while one whose recording was taken off is replaced (removed
   and made again in one write, so a new rule that's refused leaves the
-  old one), so the program records again, and one that has nothing else
-  left to record (it recorded the program) takes up this airing, a repeat
+  old one), so the program records again, and a one-program rule that has
+  nothing else left to record (it recorded the program) takes up this
+  airing, a repeat, with the timer's settings
   ([live.md](live.md#as-built-recordings)). Two taps at once
   make one: the database keeps a profile's rules one a program or series
   ([live.md](live.md#as-built-recordings)), and the second tap, finding

@@ -386,8 +386,9 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
 /// schedules this airing or not (an episode the library has, a repeat).
 /// For one program or a movie, the one-program or movie rule for the same
 /// program, from any of its airings, unless its recording was taken off
-/// (then a new one replaces it, so the program records again) or it has
-/// nothing else left to record (then it takes up this airing, a repeat).
+/// (then a new one replaces it, so the program records again) or it's a
+/// one-program rule with nothing else left to record (then it takes up
+/// this airing, a repeat).
 async fn has_rule(
     recorder: &Recorder,
     kind: RuleKind,
