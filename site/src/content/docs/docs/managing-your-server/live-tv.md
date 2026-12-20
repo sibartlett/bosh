@@ -55,5 +55,6 @@ In **Settings → Users**, open the account and choose a profile. Under
 **Can do → Live TV**, choose which channels the person can watch by
 group. Allow **Record programs** if they should be able to record.
 
-Switch to that profile and [watch a channel and schedule a recording](/docs/using-bosh/live-tv/).
-After the program ends, play the recording to check the picture and sound.
+Ask them to [watch a channel](/docs/using-bosh/live-tv/) on their profile.
+If they can record, have them schedule a program and play it back
+after it ends to check the picture and sound.

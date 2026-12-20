@@ -11,8 +11,9 @@ Start with a separate data folder and a few test files. To explore Bosh
 without installing anything, [try the demo](/demo/).
 :::
 
-If someone already runs Bosh for you, ask for their server address and
-[install the web app](/docs/using-bosh/install-the-web-app/) instead.
+If someone already runs Bosh for you, ask for their server address.
+Open it in your browser, sign in and [find something to watch](/docs/using-bosh/find-something-to-watch/).
+You can also [install the web app](/docs/using-bosh/install-the-web-app/).
 
 ## Choose an installation
 
@@ -60,18 +61,24 @@ By default, only the server itself can connect to Bosh. If you’re using
 a browser on the server, follow the setup link in the log to
 [create your owner account](/docs/getting-started/first-library/).
 
-If you’re on another computer, run this command there to connect over SSH.
+### Open setup from another computer
+
+If you installed Bosh on a Linux server without a browser, use SSH to
+open the setup link on your own computer. This works for both the Docker
+and Linux examples on this page. Run this command on your computer.
 Replace `user@server` with your usual SSH login.
 
 ```sh wrap
 ssh -N -L 2674:127.0.0.1:2674 user@server
 ```
 
-Keep the SSH connection open. Follow the setup link in the Docker log to
-[create your owner account](/docs/getting-started/first-library/).
+Leave that terminal open. In your browser, open the setup link exactly
+as it appears in the server log, including `localhost` or `127.0.0.1`.
+[Create your owner account and play your first movie](/docs/getting-started/first-library/).
 
-Once you’ve finished setup, you can [run Tailscale alongside Bosh in Docker](/docs/managing-your-server/https/#run-tailscale-in-docker)
-to [watch away from home](/docs/managing-your-server/away-from-home/).
+Press **Ctrl+C** in the SSH terminal to close the connection when you’re
+done. For regular access from other devices, [set up HTTPS](/docs/managing-your-server/https/)
+or [choose how to connect away from home](/docs/managing-your-server/away-from-home/).
 
 ## Synology
 
@@ -119,8 +126,9 @@ read access to your media.
 ./bosh --data-dir "$HOME/bosh-test" --listen 127.0.0.1:2674
 ```
 
-Leave the terminal open while you watch. On the same computer, open the
-setup link printed in the terminal to [create your owner account](/docs/getting-started/first-library/).
+Leave the terminal open while you watch. Open the setup link it prints
+to [create your owner account](/docs/getting-started/first-library/).
+If the server has no browser, [open setup from another computer](#open-setup-from-another-computer).
 Use the same data folder next time so Bosh can find your settings and library.
 
 ## Get a development build

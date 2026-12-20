@@ -35,18 +35,18 @@ On **Home**, look under these rows:
 - **Coming soon** shows the next episode of each show you follow and when
   it airs, such as **Airs Friday**. Select an episode to open its season.
 
-If you don’t see a row, there’s nothing in it for your profile yet. For
-example, **Coming soon** appears once a show you follow has an episode
-on the way.
+Rows appear only when there’s something to show for your profile.
 
 If you can [request titles outside your libraries](/docs/using-bosh/request-a-title/),
 open **Requests** for **Trending this week**, **Popular**, **Coming to
 cinemas** and **More like what you requested**. These rows come from The
-Movie Database (TMDB) and only show titles that aren’t in your libraries
-or requested yet. Choose **Request** on any of them. Choose **See all**
-to browse up to 100 titles. **Coming to cinemas** lists movies in
-release order. Without a TMDB connection on the
-server, these rows don’t appear.
+Movie Database (TMDB). They leave out titles already in your libraries
+and those someone has already requested. Choose **See all** to browse up to 100 titles.
+**Coming to cinemas** lists movies in release order.
+
+If the rows are missing, ask your administrator to check the
+[TMDB connection](/docs/managing-your-server/libraries/#connect-to-tmdb)
+and [your request permissions](/docs/managing-your-server/connect-radarr-and-sonarr/#let-people-request).
 
 ## Search by title or person
 

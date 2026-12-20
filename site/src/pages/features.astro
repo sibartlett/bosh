@@ -47,7 +47,7 @@ const sections = [
           <p>Point Bosh at your media folders. It matches movies and shows, fills in artwork and credits, and groups episodes into seasons.</p>
           <ul class="feature-list">
             <li>Search by title, actor, or director. On Home, find suggestions based on what you’ve watched and see when new episodes air.</li>
-            <li>Browse Requests for movies and shows outside your libraries. With Radarr or Sonarr connected, you can <a href="/docs/using-bosh/request-a-title/">request a title or a missing season</a> and track its progress.</li>
+            <li>Connect Radarr for movies or Sonarr for shows. Choose who can <a href="/docs/using-bosh/request-a-title/">request a title or a missing season</a> and track it until it’s ready.</li>
             <li>Save titles to My List, group them into collections, or pick up where you left off with Continue Watching.</li>
             <li>Choose audio and subtitles. Play the original where your device supports it, or let Bosh adjust playback quality.</li>
           </ul>
@@ -64,14 +64,14 @@ const sections = [
 
       <section id="offline" class="feature-section feature-split feature-reverse" aria-labelledby="features-offline-title">
         <div class="feature-copy">
-          <h2 id="features-offline-title">Send it to your other devices.</h2>
-          <p>Queue a movie or a season on your laptop and choose the device you want it on.</p>
+          <h2 id="features-offline-title">Watch offline</h2>
+          <p>Manage downloads across your devices from one page.</p>
           <ol class="feature-list">
-            <li>Choose a download size and send it to your phone or tablet.</li>
-            <li>Open Bosh on that device while online to collect it.</li>
-            <li>Play it from Downloads when you’re away from a connection.</li>
+            <li>On your laptop, pick a movie or season, choose a size, and send it to your tablet.</li>
+            <li>Open Bosh on the tablet while you’re online and wait for the download to finish.</li>
+            <li>When you’re offline, open Downloads on the tablet and press Play.</li>
           </ol>
-          <p>Use the installable Bosh web app for offline playback. Check progress and manage downloads across devices from the Downloads page.</p>
+          <p>On iPhone and iPad, <a href="/docs/using-bosh/install-the-web-app/">install the web app</a> first. On Android and computers, you can also <a href="/docs/using-bosh/watch-offline/">watch offline</a> in a supported browser.</p>
           <a class="feature-link" href="/demo/downloads/other">See sample downloads <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
         <figure class="feature-figure">
@@ -140,7 +140,7 @@ const sections = [
           <h2 id="sign-in-title">Sign in your way</h2>
           <p>Use a <a href="/docs/managing-your-household/passkeys/">passkey</a> to sign in with your fingerprint, face, or screen lock. If you prefer a password, add <a href="/docs/managing-your-household/two-step-sign-in/">two-step sign-in</a> with an authenticator app or a passkey.</p>
           <p><strong>Single sign-on.</strong> Sign in through an OpenID Connect provider such as Authentik or Keycloak.</p>
-          <p><strong>Tailscale.</strong> Open Bosh in a browser directly over your tailnet and sign in as the Tailscale user on that device.</p>
+          <p><strong>Tailscale.</strong> Connect directly to Bosh over your private Tailscale network to <a href="/docs/managing-your-server/single-sign-on/#sign-in-with-tailscale">sign in with Tailscale</a>. This option isn’t available through Tailscale Serve.</p>
         </div>
         <figure class="feature-figure feature-sign-in">
           <img src="/assets/preview-features-sign-in.webp" width="480" height="780" alt="Sign-in screen with options to continue as Alex, use Authentik, or enter a name and password." loading="lazy" decoding="async">
@@ -186,7 +186,7 @@ const sections = [
           </div>
           <div>
             <dt>Use your phone as a remote</dt>
-            <dd>Control playback on another device signed in to your Bosh account.</dd>
+            <dd>Choose the same profile in your TV browser and on your phone. You can then <a href="/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote">control playback on the TV</a> from your phone.</dd>
           </div>
           <div>
             <dt>Compatible Jellyfin apps</dt>
@@ -200,7 +200,7 @@ const sections = [
       <div class="shell">
         <div class="feature-copy">
           <h2 id="plex-title">Move from Plex</h2>
-          <p>Everyone can pick up where they left off. Recently added keeps its familiar order because Bosh preserves earlier dates from Plex. Your Plex server stays unchanged.</p>
+          <p>Members of your <a href="/docs/getting-started/move-from-plex/">Plex Home</a> can pick up where they left off. Bosh uses the earlier date when a title is in both libraries, so old favorites don’t jump to the top of Recently added. Your Plex server stays unchanged.</p>
         </div>
         <ol class="migration-steps">
           <li>
@@ -223,13 +223,13 @@ const sections = [
       <section id="server" class="feature-section feature-split feature-details" aria-labelledby="server-title">
         <div class="feature-copy">
           <h2 id="server-title">Run Bosh on your hardware</h2>
-          <p>Bosh serves media from your own hardware, with the web app built into the server.</p>
+          <p>The server includes the web app. Once Bosh is running, open its address in your browser.</p>
           <a class="feature-link" href="/features/checklist/">View the feature checklist <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
         <dl class="feature-facts">
           <div>
             <dt>Hosting</dt>
-            <dd>Docker and Synology packaging are in the repository. The first public release is in preparation.</dd>
+            <dd>Try a <a href="/docs/getting-started/install-bosh/">development build</a> on Linux with or without Docker, or on a supported Synology NAS.</dd>
           </div>
           <div>
             <dt>Maintenance</dt>

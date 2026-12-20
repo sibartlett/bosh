@@ -5,31 +5,41 @@ sidebar:
   order: 5
 ---
 
-Most people get back in through an administrator. In **Settings → Users**,
-an administrator can set a new password for someone, or turn off their
-two-step sign-in after a lost phone. Use the commands on this page when no
-administrator can help: you’re the owner, or the only administrator, and
-you can’t sign in yourself.
+If you’ve lost your phone, try a [recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
+or a passkey on another device. If you’re still locked out, ask an
+administrator to reset your password or turn off two-step sign-in
+in **Settings → Users**.
 
-You need to be able to run commands on the computer Bosh runs on. Bosh
-must be stopped while a command runs, and starts again afterwards.
+Use the commands below if you run the server and no other administrator
+can help you sign in.
+
+You’ll need access to the command line on the computer running Bosh.
+Stop the server before running either command, then start it again.
 
 ## Choose the command
 
 - **You forgot your password**: run `bosh reset-password` with your
-  sign-in name. Bosh asks for the new password twice.
+  sign-in name. Bosh asks for the new password twice. If you use
+  two-step sign-in, you’ll still need your second step or a recovery
+  code when you sign in with the new password.
 - **You lost your phone and your recovery codes**: run
   `bosh reset-two-step` with your sign-in name. It turns off two-step
-  sign-in and removes your passkeys, since a lost phone often held one.
+  sign-in and removes your passkeys and recovery codes. Your password
+  stays the same. After signing in, [set up two-step sign-in again](/docs/managing-your-household/two-step-sign-in/).
+  If everyone must use it, Bosh takes you straight to setup.
 
-Both sign the account out everywhere, including Jellyfin apps and app
-passwords. Sign in again afterwards, and turn two-step sign-in back on in
-**Account → Sign-in**. If two-step sign-in is required of everyone, Bosh
-asks you to set it up before anything else.
+Both commands sign you out everywhere, including Jellyfin apps, and
+revoke your app passwords. [Create new app passwords](/docs/reference/devices/#jellyfin-apps)
+for any apps that used them.
+
+In the examples below, replace `sam` with your sign-in name. To reset
+two-step sign-in, replace `reset-password` with `reset-two-step`.
 
 ## In Docker
 
-From the folder with your `compose.yaml`:
+From the folder with your `compose.yaml`, repeat the three `export`
+commands from [installation](/docs/getting-started/install-bosh/#docker)
+with your original values if you’re in a new terminal.
 
 ```sh
 docker compose stop bosh
@@ -37,10 +47,21 @@ docker compose run --rm -it bosh reset-password sam
 docker compose start bosh
 ```
 
-Replace `sam` with your sign-in name, and `reset-password` with
-`reset-two-step` if that’s the one you need.
+## On Linux, from a terminal
+
+If you followed the [Linux installation guide](/docs/getting-started/install-bosh/#linux),
+press **Ctrl+C** in the terminal running Bosh. From the same folder,
+use the same account and data folder to reset your sign-in and restart Bosh.
+
+```sh wrap
+./bosh --data-dir "$HOME/bosh-test" reset-password sam
+./bosh --data-dir "$HOME/bosh-test" --listen 127.0.0.1:2674
+```
 
 ## On Linux, as a service
+
+This example assumes the service and user are both named `bosh`.
+Use your service’s actual paths for the data folder and executable.
 
 ```sh
 sudo systemctl stop bosh
@@ -64,10 +85,10 @@ through your [single sign-on provider](/docs/managing-your-server/single-sign-on
 
 While password sign-in is off, `bosh reset-two-step` refuses to reset
 someone who would then sign in only with a password, and changes
-nothing. Turn password
-sign-in back on in **Settings → Users → Sign-in** and run it again. Turn
-it off once they’ve linked their account to your provider in
-**Account → Sign-in**.
+nothing. The owner can turn password sign-in back on in
+**Settings → Users → Sign-in**. Stop Bosh again before retrying the
+command. Once the person has [linked their provider account](/docs/managing-your-server/single-sign-on/#link-an-existing-account),
+the owner can turn password sign-in off again.
 
 If you restored a backup with `bosh restore` and haven’t started Bosh
 since, the command puts that backup in place first, so run it after the

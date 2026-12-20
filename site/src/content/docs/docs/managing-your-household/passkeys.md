@@ -18,16 +18,18 @@ to sign in to Jellyfin apps.
 Passkeys work only when Bosh is open at an HTTPS address with a domain
 name, such as `https://bosh.example.com`. They don’t work over plain HTTP
 or at an IP address such as `http://192.168.1.20:2674`. To give Bosh an
-HTTPS address, see [Set up HTTPS and remote access](/docs/managing-your-server/https/).
+HTTPS address, see [Set up HTTPS](/docs/managing-your-server/https/).
 
-The server owner chooses the address everyone will use for passkeys:
+By default, passkeys work at [Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address).
+If the owner has already set it, open Bosh there and [add a passkey](#add-a-passkey).
+
+If Bosh’s address isn’t set yet, the owner can choose where to use passkeys:
 
 1. Open Bosh at its HTTPS address.
 2. Open **Settings → Users → Sign-in**.
 3. Under **Passkeys belong to**, choose this address.
 
-Until then, Bosh doesn’t offer passkeys. If you open Bosh at another
-address, it tells you which address to use for passkeys.
+If you open Bosh at a different address, Bosh tells you which one to use.
 
 ## Add a passkey
 
@@ -48,10 +50,9 @@ passkey, or turn two-step sign-in off.
 
 ## Sign in
 
-On the sign-in page, choose **Sign in with a passkey**, or select your
-sign-in name in the box your browser offers as you choose the
-**Sign-in name** field. Bosh signs you in without asking for a password
-or a code.
+Choose **Sign in with a passkey**. You can also select **Sign-in name**
+and choose a saved passkey from your browser’s suggestions. Bosh signs
+you in without asking for a password or a code.
 
 If no passkey was used, Bosh says so. Try again, or sign in another way.
 
@@ -67,8 +68,11 @@ You can also turn on two-step sign-in with your passkeys alone. See
 
 ## If the address changes
 
-If the owner chooses another address under **Passkeys belong to**, the
-passkeys made at the old one stop working. They show **Made at
-bosh.example.com, so it no longer works**, with only **Remove…**. Open
-Bosh at the new address and add your passkeys again. If a passkey was
-your only second step, sign in with a recovery code until then.
+Changing Bosh’s address also changes where you can use passkeys, unless
+the owner chose a separate address under **Passkeys belong to**.
+
+Passkeys made at the old address stop working. Bosh marks them **Made at
+bosh.example.com, so it no longer works** and offers only **Remove…**.
+Open Bosh at the new address and add a new passkey. If a passkey was
+your only second step, [use a recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
+to sign in first.

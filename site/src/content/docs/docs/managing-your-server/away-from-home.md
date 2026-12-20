@@ -116,9 +116,10 @@ Funnel makes your Tailscale address public. Tailscale relays carry
 the traffic and limit its bandwidth, so it suits a few people
 watching at once.
 
-1. [Set up Tailscale Serve](/docs/managing-your-server/https/#use-tailscale-away-from-home)
-   and [protect your accounts](#before-you-go-public). Funnel uses
-   the same HTTPS address as Serve.
+1. [Set up Tailscale Serve](/docs/managing-your-server/https/#use-tailscale-away-from-home).
+   If Tailscale runs in Docker beside Bosh, [allow only port 443](#allow-only-port-443).
+   [Protect your accounts](#before-you-go-public) before making the
+   address public. Funnel uses the same HTTPS address as Serve.
 2. On the server, turn on Funnel.
 
    ```sh wrap
@@ -354,6 +355,18 @@ every viewer. Bosh uses it only from a proxy you trust. Until you trust
 it, every viewer looks like the proxy: viewers from anywhere count as
 at home, and they all share one limit on wrong passwords.
 
+If you use the [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker),
+[allow only port 443](#allow-only-port-443) before trusting the proxy.
+For any proxy, verify that it replaces incoming `X-Forwarded-For` headers
+and that the suggested address belongs to it. Never trust a whole network.
+
+If Bosh runs in Docker and the proxy runs on the host, Bosh may suggest
+Docker’s gateway instead. Trust it only if Bosh’s port is published on
+`127.0.0.1` alone and you trust the other software on the host.
+
+A proxy in its own container or on another computer reaches Bosh from
+its own address. Give it a fixed address and trust only that address.
+
 1. Open Bosh through its new address. As the owner, go to
    **Settings → Network → Reverse proxies**.
 2. Bosh suggests the proxy’s address once a request comes through it.
@@ -363,11 +376,8 @@ at home, and they all share one limit on wrong passwords.
 3. Check that the page now says you reach Bosh from your device’s own
    address, through the proxy.
 
-If Bosh runs in Docker and the proxy runs on the host, Bosh may suggest
-Docker’s gateway instead. Before you trust it, read
-[Identify reverse proxies in Bosh](/docs/managing-your-server/https/#identify-reverse-proxies-in-bosh).
-A proxy in its own container or on another computer reaches Bosh from
-its own address. Give it a fixed address and trust only that address.
+If the list is read-only, check where Bosh says it was configured.
+Reconnect through HTTPS and check the proxy’s last request.
 
 Once you trust `127.0.0.1`, a browser on the server itself that opens
 Bosh at `localhost` counts as away from home.
@@ -395,8 +405,9 @@ Bosh asks first.
 
 ## Check that it works
 
-**Settings → Network → Address** has two checks. Run both after setting
-the address, and again after you change your router, DNS or proxy.
+In **Settings → Network → Address**, run both checks after setting the
+address and whenever you change your router, DNS or proxy. For **HTTPS
+at home only**, skip to [Check from home](#check-from-home).
 
 ### Check from away
 

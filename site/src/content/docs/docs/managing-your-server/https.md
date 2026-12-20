@@ -1,16 +1,19 @@
 ---
-title: Set up HTTPS and remote access
-description: Give people a secure Bosh address they can use for offline downloads, even on home Wi-Fi.
+title: Set up HTTPS
+description: Install Caddy or Tailscale Serve to give Bosh a secure address for downloads and passkeys.
 sidebar:
   order: 4
 ---
 
 ## Choose how to connect
 
-- **At home** — [Use Caddy](#use-caddy-at-home) with your own domain
-  or a local network name.
-- **At home and away** — [Use Tailscale](#use-tailscale-away-from-home)
-  on the server or [run it alongside Bosh in Docker](#run-tailscale-in-docker).
+To watch away from home, start with [Watch away from home](/docs/managing-your-server/away-from-home/#choose-a-way).
+It helps you choose between a private network and a public address,
+then walks you through setup and checks.
+
+For home Wi-Fi only, [use Caddy](#use-caddy-at-home) with your own
+domain or a local network name. If you’ve already chosen Tailscale
+or Funnel, [install Tailscale Serve](#use-tailscale-away-from-home).
 
 Both examples use a reverse proxy on the same computer as Bosh. It
 accepts HTTPS connections and passes them to Bosh over HTTP. First,
@@ -20,9 +23,6 @@ Keep port `2674` private. Neither option needs port forwarding on your router.
 The [Docker and Linux installation examples](/docs/getting-started/install-bosh/)
 already limit access to that computer. This also means a TV can’t fetch
 a stream directly from Bosh for [casting](/docs/using-bosh/watch-on-tv/).
-
-If some devices can’t run Tailscale, see [Watch away from home](/docs/managing-your-server/away-from-home/).
-It covers Tailscale Funnel and your own domain.
 
 ## Use Caddy at home
 
@@ -67,6 +67,8 @@ If your router blocks public DNS records that point to private addresses,
 add a local DNS entry for the same name and address. Leave DNS rebinding
 protection on. Caddy can still use public DNS for the challenge.
 
+[Finish setting up HTTPS at home](#identify-reverse-proxies-in-bosh).
+
 ### Without a domain
 
 1. In your router’s local DNS settings, point `bosh.home.arpa` to the
@@ -90,6 +92,8 @@ protection on. Caddy can still use public DNS for the challenge.
 5. Open `https://bosh.home.arpa` on another device. If the browser
    warns about the certificate, stop and check the name and the trusted
    root. Using the server’s IP address won’t match this certificate.
+
+[Finish setting up HTTPS at home](#identify-reverse-proxies-in-bosh).
 
 ## Use Tailscale away from home
 
@@ -154,8 +158,8 @@ it can reach Bosh at `127.0.0.1:2674`.
    docker compose exec tailscale tailscale serve status
    ```
 
-[Check the connection](#check-remote-access) on your phone. If you lose
-the address, run the status command again.
+Before trusting the proxy, [allow only port 443](/docs/managing-your-server/away-from-home/#allow-only-port-443)
+in Tailscale’s access controls. Then [finish setup](#check-remote-access).
 
 ### Run Tailscale on the host
 
@@ -171,36 +175,27 @@ tailscale serve status
 
 ### Check remote access
 
-Limit access to the server’s HTTPS port to the people who need it.
-Turn off Wi-Fi on your phone, leave Tailscale connected and open the
-HTTPS address Serve printed. Sign in with your Bosh account and play
-a movie. If you can’t reach Bosh, check that both devices are online
-in Tailscale and your phone can reach the server on port `443`.
+On your phone, keep Tailscale connected and open the HTTPS address
+Serve printed. If it won’t open, [check the connection](/docs/troubleshooting/connections/#tailscale-serve-or-funnel).
+
+Finish setup in **Watch away from home**.
+
+- **Private access** — [Trust the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy),
+  choose **Tailscale** when you set Bosh’s address and run both checks.
+- **Public access** — [Set up Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel)
+  to let people connect without Tailscale.
 
 [Signing in with Tailscale](/docs/managing-your-server/single-sign-on/#sign-in-with-tailscale)
 is a separate feature that needs a direct connection.
 
 ## Identify reverse proxies in Bosh
 
-Bosh sees the proxy’s address for every viewer unless you tell it which
-proxy can pass along each viewer’s address. This affects playback quality
-and sign-in limits.
+Follow [Trust the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy)
+to verify the address before you add it in **Settings → Network → Reverse proxies**.
 
-Follow these steps for Tailscale Serve, Caddy or another proxy you’ve
-configured to replace incoming `X-Forwarded-For` headers.
-
-1. Visit Bosh through the new address. As the owner, open **Settings →
-   Network → Reverse proxies**.
-2. Verify that the suggested address belongs to your proxy. For Tailscale
-   Serve or Caddy on the same computer, expect `127.0.0.1`, or `::1` if
-   the proxy connects over IPv6. With Docker’s default
-   network you may see its gateway instead. Only trust that gateway
-   if Bosh’s port is published on `127.0.0.1` alone and you trust the
-   other software on the host.
-3. Choose the **Trust** button that shows that address. Never trust the whole network.
-
-If the list is read-only, check where Bosh says it was configured.
-Reconnect through HTTPS and check the proxy’s last request.
+If you installed Caddy for home Wi-Fi, choose **HTTPS at home only** when you set Bosh’s address and run the
+[check from home](/docs/managing-your-server/away-from-home/#check-from-home).
+For Tailscale or Funnel, [finish the Tailscale setup](#check-remote-access).
 
 ## Try a download
 

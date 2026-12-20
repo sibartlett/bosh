@@ -30,7 +30,8 @@ Use the same browser or installed app that downloaded it.
 
 - **TV browser** — Open the server address on the TV. Use **TV mode**
   for remote control navigation, or [control that browser from your phone](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote).
-- **Google Cast and AirPlay** — Choose the receiver in **Casting and
+- **Google Cast and AirPlay** — Only profiles on the server owner’s
+  account can cast. Choose the receiver in **Casting and
   remote control**. The server needs direct access to the receiver.
   [Check the casting requirements](/docs/using-bosh/watch-on-tv/#cast-a-movie)
   if the TV doesn’t appear.
@@ -44,7 +45,7 @@ Features vary by app.
 If the app offers **Quick Connect**, you can sign in without typing
 your password there. Use it, or an app password, if your account has
 two-step sign-in or the server has password sign-in turned off. Your
-own password won't sign an app in then.
+regular password won’t work in the app in either case.
 
 1. Choose **Quick Connect** in the app. Keep the six-digit code on screen.
 2. In Bosh, open **Account → Quick Connect**, enter the code and choose
