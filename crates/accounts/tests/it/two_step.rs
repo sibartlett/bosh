@@ -600,3 +600,51 @@ async fn a_sign_in_waits_on_after_a_read_fails() {
     // The sign-in still waits: its next try signs in.
     s.accounts.second_step(due.ticket.expose(), &app.code(&s)).await.unwrap();
 }
+
+#[tokio::test]
+async fn the_command_line_resets_the_owners_two_step_and_signs_them_out() {
+    let s = setup().await;
+    let (_, codes) = turn_on(&s, &s.owner).await;
+    let first = due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
+    let signed_in = s.accounts.second_step(first.ticket.expose(), &codes[0]).await.unwrap();
+    let waiting = due(s.accounts.sign_in("owner", PASSWORD, &device()).await);
+    let missing = s.accounts.reset_two_step("nobody").await.unwrap_err();
+    assert!(matches!(missing, AccountsError::NotFound), "{missing:?}");
+    // The name as sign-in takes it.
+    let reset = s.accounts.reset_two_step(" Owner ").await.unwrap();
+    assert_eq!(
+        (reset.name.as_str(), reset.owner, reset.two_step_on, reset.passkeys_removed),
+        ("owner", true, false, 0)
+    );
+    assert!(s.accounts.session(signed_in.signed_in.token.expose()).await.unwrap().is_none(), "signed out everywhere");
+    let gone = s.accounts.second_step(waiting.ticket.expose(), &codes[1]).await.unwrap_err();
+    assert!(matches!(gone, AccountsError::SecondStepGone), "{gone:?}");
+    s.accounts.sign_in("owner", PASSWORD, &device()).await.unwrap();
+    let again = s.accounts.reset_two_step("owner").await.unwrap_err();
+    assert!(matches!(again, AccountsError::Conflict(Clash::TwoStepOff)), "{again:?}");
+}
+
+#[tokio::test]
+async fn the_command_line_resets_a_password_and_signs_the_account_out() {
+    let s = setup().await;
+    let (jo, token) = jo(&s).await;
+    let made = s.accounts.make_app_password(&jo, "Kodi").await.unwrap();
+    let weak = s.accounts.reset_password("jo", "jo").await.unwrap_err();
+    assert!(matches!(weak, AccountsError::Invalid { .. }), "{weak:?}");
+    let reset = s.accounts.reset_password("jo", "a brand new password").await.unwrap();
+    assert_eq!((reset.owner, reset.two_step_on, reset.password_sign_in), (false, false, true));
+    assert!(s.accounts.session(&token).await.unwrap().is_none(), "signed out everywhere");
+    let old = s.accounts.sign_in("jo", JOS, &device()).await.unwrap_err();
+    assert!(matches!(old, AccountsError::WrongNameOrPassword), "{old:?}");
+    let gone = s.accounts.jellyfin_sign_in("jo", made.password.expose(), &app_device(), &device()).await.unwrap_err();
+    assert!(matches!(gone, AccountsError::WrongNameOrPassword), "app passwords end: {gone:?}");
+    // Chosen by whoever ran the command: no change asked for.
+    let signed_in = s.accounts.sign_in("jo", "a brand new password", &device()).await.unwrap();
+    let jo = s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    assert!(!s.accounts.me(jo.account, jo.profile).await.unwrap().unwrap().password_change_needed);
+    // Two-step stays as it was.
+    turn_on(&s, &jo).await;
+    let reset = s.accounts.reset_password("jo", "another new password").await.unwrap();
+    assert!(reset.two_step_on);
+    due(s.accounts.sign_in("jo", "another new password", &device()).await);
+}

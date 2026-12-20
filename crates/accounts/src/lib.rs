@@ -25,6 +25,7 @@ pub mod passwords;
 pub mod pins;
 mod profile_limits;
 pub mod quick_connect;
+pub mod reset;
 mod server_name;
 mod server_zone;
 mod setup_progress;

@@ -639,6 +639,11 @@ impl Accounts {
         self.two_step().waiting().tickets.remove(hash).filter(|w| now - w.since < ms(SECOND_STEP_LASTS))
     }
 
+    /// Forgets the authenticator app `account` was setting up, if any.
+    pub(crate) fn forget_app_setup(&self, account: Uuid) {
+        self.two_step().setups().remove(&account);
+    }
+
     /// Forgets `account`'s sign-ins waiting for their second step: its
     /// sessions ended (a password set, signing out everywhere, disabling),
     /// and so do they.

@@ -413,3 +413,15 @@ async fn signed_in_as_with(s: &Setup, name: &str, password: &str) -> SessionView
     let signed_in = s.accounts.sign_in(name, password, &device()).await.unwrap();
     s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
 }
+
+#[tokio::test]
+async fn the_command_lines_two_step_reset_removes_passkeys_too() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let mut phone = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut phone).await;
+    let reset = s.accounts.reset_two_step("owner").await.unwrap();
+    assert_eq!(reset.passkeys_removed, 1);
+    assert!(!s.accounts.has_second_step(s.owner.account).await.unwrap());
+    assert_eq!(refused(sign_in(&s, &mut phone).await), PasskeyRefused::Unknown);
+}
