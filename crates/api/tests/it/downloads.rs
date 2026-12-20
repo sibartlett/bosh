@@ -1835,3 +1835,38 @@ async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
     // Its first chunk makes it collecting, which its device checks in for; the other two, only further on.
     assert_eq!(told, [false, true, true]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browsers_only_connected_make_room_for_one_that_keeps_downloads() {
+    let s = server().await;
+    // One named, then as many only connected as the account keeps.
+    s.downloads.browser_connected(SAM.account, Uuid::from_u128(0x100), "Chrome on Mac").await.unwrap();
+    let change = json!({ "name": "Studio" });
+    let uri = format!("/api/v1/devices/{}", Uuid::from_u128(0x100));
+    assert_eq!(s.send("sam", Method::PATCH, &uri, Some(change), None).await.status(), StatusCode::OK);
+    for n in 1..playback::downloads::DEVICES_AT_MOST {
+        s.clock.advance(Duration::from_secs(1));
+        let device = Uuid::from_u128(0x100 + n as u128);
+        assert!(s.downloads.browser_connected(SAM.account, device, "Firefox on Linux").await.unwrap().is_some());
+    }
+    // The longest unseen not named makes way for a new one.
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let gone = s.send("sam", Method::GET, &format!("/api/v1/devices/{}", Uuid::from_u128(0x101)), None, None).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+    let kept = s.send("sam", Method::GET, &format!("/api/v1/devices/{}", Uuid::from_u128(0x100)), None, None).await;
+    assert_eq!(json(kept).await["name"], "Studio");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_removed_that_connects_again_says_again_it_keeps_downloads() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let removed = s.send("sam", Method::DELETE, &format!("/api/v1/devices/{SAMS_PHONE}"), None, None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    s.downloads.browser_connected(SAM.account, SAMS_PHONE, "Safari on iPhone").await.unwrap();
+    // Its check-in finds it unknown, so it says what it is again.
+    let answer = s.send("sam", Method::GET, &format!("/api/v1/devices/{SAMS_PHONE}/downloads"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.check_in("sam", SAMS_PHONE).await;
+}

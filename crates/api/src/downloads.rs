@@ -828,6 +828,10 @@ pub(crate) async fn change_device(
     if !manage && !own {
         return forbidden("downloads.notManager", "not_manager");
     }
+    // An app's device is never a browser's, whatever a socket says it is.
+    if !manage && matches!(downloads.device(viewer.account, id).await, Ok(Some(Device { app: Some(_), .. })) | Err(_)) {
+        return forbidden("downloads.notManager", "not_manager");
+    }
     let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
     // Its players are listed by the name stored, in the order stored.

@@ -1406,12 +1406,14 @@ reads it. Decided by the owner (#482, 2026-12-19).
   name and its `DeviceId`.
 - **Its name**: the one the person gave it (1 to 40 characters, spaces
   run together; `null`, empty or its own name goes back to its own),
-  which the device's own word never replaces. It's shown wherever the
-  device is: the cast menu, the Downloads page, Activity (what it plays,
+  which the device's own word never replaces. A browser's is shown
+  wherever the browser is: the cast menu, the Downloads page, Activity (what it plays,
   and the download queue), History's plays from then on, and the queue's
   "Added on" (the web client names its browser with `X-Bosh-Device` on
   each request, [api.md](api.md#headers)). A browser not named is shown
-  by its browser and system, worded for each reader.
+  by its browser and system, worded for each reader. An app's is shown
+  on the Downloads page; its sessions and the cast menu still name it as
+  the app does.
 - **Last used**: a tab of the browser focused, shown or playing (kept at
   most once a minute), its downloads' check-in, or its saying what it is.
   The cast menu's "Used …" reads it.
@@ -1422,14 +1424,17 @@ reads it. Decided by the owner (#482, 2026-12-19).
   the Downloads page's Rename on This device edit the same name. Renaming
   another device, removing one, and "remove downloads once watched" are
   for a profile that manages the account's downloads
-  ([Converted downloads](#converted-downloads), Who changes them).
+  ([Converted downloads](#converted-downloads), Who changes them), as is
+  renaming an app's device.
   `GET /api/v1/devices/{id}` reads one of the account's devices, for any
   of its profiles.
 - **How many**: 64 browsers an account, and as many Jellyfin apps'
-  devices. A browser connecting past them isn't recorded: it plays and is
-  listed as a player all the same, by its browser and system, with no
-  "Used …" line. Past the most apps', the longest unseen not named makes
-  way.
+  devices. Past the most browsers, those longest unseen that keep and
+  hold no downloads and weren't named make way; with none, a browser
+  connecting isn't recorded (it plays and is listed as a player all the
+  same, by its browser and system, with no "Used …" line), and one asking
+  to keep downloads is refused. Past the most apps', the longest unseen
+  not named makes way.
 - **Forgetting**: a device unseen for a year with nothing waiting for it
   on the server is forgotten, with what it held (its profiles told), and
   one unseen for 30 days with no downloads at all sooner, unless the

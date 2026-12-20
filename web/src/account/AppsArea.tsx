@@ -468,7 +468,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
           hint={t("apps.newNameHint")}
           placeholder={t("apps.newNamePlaceholder")}
           autoComplete="off"
-          maxLength={CHOSEN_NAME_AT_MOST}
+          maxLength={64}
           autoFocus
           value={name}
           error={problem ?? fieldError(make.error, "name")}

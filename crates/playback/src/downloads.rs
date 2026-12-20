@@ -90,7 +90,8 @@ pub const FORGET_DEVICE_MS: i64 = 365 * DAY_MS;
 /// named, or set to remove downloads once watched, is kept the full year.
 pub const FORGET_EMPTY_DEVICE_MS: i64 = 30 * DAY_MS;
 /// Browsers an account keeps at most, and Jellyfin apps' devices as many
-/// again: past it, a browser connecting for the first time isn't recorded.
+/// again: past it, the browsers longest unseen that keep and hold nothing
+/// and weren't named make way, and with none, a new one isn't recorded.
 pub const DEVICES_AT_MOST: i64 = 64;
 /// A device's name, as it says it, in characters, at most.
 pub const NAME_AT_MOST: usize = 80;
@@ -829,8 +830,7 @@ impl Downloads {
         // Browsers come and go (site data cleared, a private window), and
         // each is a new device: those long unseen make room.
         let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
-        let known = other_browsers(&mut tx, account, device).await?;
-        if known >= DEVICES_AT_MOST {
+        if !room_for_browser(&mut tx, account, device).await? {
             return Err(DownloadError::TooManyDevices);
         }
         // An app's device is the app's to say: a browser never takes it.
@@ -979,7 +979,7 @@ impl Downloads {
     /// recorded, as `said` names it ("Chrome on Mac"), if it isn't
     /// yet, but neither its own name nor when it was last used changes for
     /// one that is. Its record, or `None` where it isn't recorded: the
-    /// account has [`DEVICES_AT_MOST`] browsers, or the id is an app's.
+    /// account has no room for it ([`DEVICES_AT_MOST`]), or the id is an app's.
     pub async fn browser_connected(
         &self,
         account: Uuid,
@@ -1006,11 +1006,11 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
-        let known = other_browsers(&mut tx, account, device).await?;
+        let room = room_for_browser(&mut tx, account, device).await?;
         let row = sqlx::query!(
             r#"INSERT INTO account_devices (account_id, id, name, keeps, seen)
                SELECT ?1, ?2, ?3, 0, ?4
-               WHERE ?5 < ?6 OR EXISTS (SELECT 1 FROM account_devices WHERE account_id = ?1 AND id = ?2)
+               WHERE ?5 OR EXISTS (SELECT 1 FROM account_devices WHERE account_id = ?1 AND id = ?2)
                ON CONFLICT (account_id, id) DO UPDATE SET name = IIF(name = '', excluded.name, name)
                WHERE account_devices.app IS NULL
                RETURNING chosen, seen"#,
@@ -1018,8 +1018,7 @@ impl Downloads {
             device,
             own,
             now,
-            known,
-            DEVICES_AT_MOST
+            room
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -1668,7 +1667,9 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let found = sqlx::query!(
-            r#"UPDATE account_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL
+            // One only connected (it was removed, and connected again
+            // before checking in) says again that it keeps downloads.
+            r#"UPDATE account_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL AND keeps = 1
                RETURNING remove_watched AS "remove_watched!: bool""#,
             account,
             device,
@@ -2413,21 +2414,40 @@ fn own_name(said: &str) -> String {
     said.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect()
 }
 
-/// How many browsers `account` has recorded apart from `device`: up to
-/// [`DEVICES_AT_MOST`] are.
-async fn other_browsers(
+/// Whether `account` has room for browser `device`: up to
+/// [`DEVICES_AT_MOST`] are recorded. Past it, those longest unseen that
+/// keep and hold nothing and weren't named make way (a private window, a
+/// browser whose site data was cleared).
+async fn room_for_browser(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Uuid,
     device: Uuid,
-) -> Result<i64, DbError> {
-    Ok(sqlx::query_scalar!(
+) -> Result<bool, DbError> {
+    let known = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices
            WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
         account,
         device
     )
     .fetch_one(&mut **tx)
-    .await?)
+    .await?;
+    let over = known - DEVICES_AT_MOST + 1;
+    if over <= 0 {
+        return Ok(true);
+    }
+    let made_way = sqlx::query!(
+        "DELETE FROM account_devices WHERE account_id = ?1 AND id IN (
+             SELECT a.id FROM account_devices a
+             WHERE a.account_id = ?1 AND a.id <> ?2 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL
+               AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)
+             ORDER BY a.seen, a.id LIMIT ?3)",
+        account,
+        device,
+        over
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(i64::try_from(made_way.rows_affected()).unwrap_or(i64::MAX) >= over)
 }
 
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing

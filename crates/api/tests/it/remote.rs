@@ -996,10 +996,17 @@ async fn any_profile_names_the_browser_it_uses_and_only_a_manager_others() {
     assert_eq!(call(&server, "child", "DELETE", &format!("/api/v1/devices/{mine}"), None).await.0, 403);
     // Its tab gone, it isn't the browser Robin uses.
     drop(robins);
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let refused =
-        call(&server, "child", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Later" }))).await;
-    assert_eq!(refused.0, 403);
+    let mut refused = 0;
+    for _ in 0..100 {
+        refused = call(&server, "child", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Later" })))
+            .await
+            .0;
+        if refused == 403 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(refused, 403);
     // Sam manages: any of the account's.
     let (status, named) =
         call(&server, "sam", "PATCH", &format!("/api/v1/devices/{mine}"), Some(json!({ "name": "Hall iPad" }))).await;
