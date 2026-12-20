@@ -39,6 +39,8 @@
     ["home-unreach", "From home: the name doesn’t work at home"],
     ["home-away", "From home: this browser is away"],
     ["funnel-long", "Funnel: a TV at home through Funnel’s relay"],
+    ["lan", "HTTPS at home only"],
+    ["admin", "Another administrator (read-only)"],
   ];
   const asked = new URLSearchParams(location.search).get("address");
   const scene = SCENES.some((s) => s[0] === asked) ? asked : "pass";
@@ -46,6 +48,10 @@
   // The ways (specs/remote.md#the-ways). The away relay is under consideration, so it isn't offered.
   const WAYS = {
     home: ["Home only", "Nothing to set up. Away from home, nothing plays."],
+    lan: [
+      "HTTPS at home only",
+      "Your own domain pointed at the server, for the app, downloads and passkeys. Away, nothing plays.",
+    ],
     tailscale: ["Tailscale", "Private to your devices that run Tailscale, at home and away."],
     funnel: ["Tailscale Funnel", "A public address from Tailscale, for people without it. Funnel limits speed."],
     proxy: ["A reverse proxy with a domain", "Caddy, nginx or Traefik, your own domain and a port forward."],
@@ -53,13 +59,25 @@
   const GUIDES = {
     tailscale: "managing-your-server/https/#use-tailscale-away-from-home",
     funnel: "managing-your-server/https/#use-tailscale-away-from-home",
-    proxy: "managing-your-server/https/#with-your-own-domain",
+    lan: "managing-your-server/https/#with-your-own-domain",
+    proxy: "managing-your-server/https/",
   };
-  const NAMES = { proxy: "bosh.example.com", tailscale: "bosh.tail4f2a9.ts.net", funnel: "bosh.tail4f2a9.ts.net" };
+  const NAMES = {
+    lan: "bosh.example.com",
+    proxy: "bosh.example.com",
+    tailscale: "bosh.tail4f2a9.ts.net",
+    funnel: "bosh.tail4f2a9.ts.net",
+  };
   const LAN = "http://192.168.1.10:2674"; // the address devices at home use without one
   const HOME_IP = "203.0.113.7"; // the home's public address, as Bosh's iroh endpoint finds it
 
-  const wayOf = scene.startsWith("funnel") ? "funnel" : scene === "choose-tailscale" ? "tailscale" : "proxy";
+  const wayOf = scene.startsWith("funnel")
+    ? "funnel"
+    : scene === "choose-tailscale"
+      ? "tailscale"
+      : scene === "lan"
+        ? "lan"
+        : "proxy";
   const set = !["home", "choose-proxy", "choose-tailscale"].includes(scene);
   const AD = {
     way: set ? wayOf : "home",
@@ -70,7 +88,16 @@
     // The check from away: none, waiting (the code shown), running, noshow, pass, or fail with a reason.
     away: scene.startsWith("away-")
       ? scene.slice(5)
-      : ["pass", "home-running", "home-long", "home-proxy", "home-unreach", "home-away", "funnel-long"].includes(scene)
+      : [
+            "pass",
+            "home-running",
+            "home-long",
+            "home-proxy",
+            "home-unreach",
+            "home-away",
+            "funnel-long",
+            "admin",
+          ].includes(scene)
         ? "pass"
         : "none",
     // The check from home: none, running, pass, long, proxy, unreach.
@@ -80,14 +107,18 @@
         : scene.slice(5)
       : scene === "funnel-long"
         ? "long"
-        : ["pass", "away-slow"].includes(scene)
+        : ["pass", "away-slow", "lan", "admin"].includes(scene)
           ? "pass"
           : "none",
     // Where this browser is, as the server sees it.
     at: scene === "home-away" ? "away" : "home",
-    // An earlier, passing check from away, kept while a new one runs.
-    earlier: ["away-waiting", "away-running", "away-noshow"].includes(scene),
+    // The result before a new check from away, put back if it's canceled; "pass" shows above it.
+    prev: ["away-waiting", "away-running", "away-noshow"].includes(scene) ? "pass" : "",
+    // Only the owner sets or changes the address; other administrators read it and run the checks.
+    owner: scene !== "admin",
   };
+  // Whether the check from away applies: not for an address that's at home only.
+  const awayApplies = () => AD.way !== "lan";
   const WHEN = "Today at 9:14 AM";
 
   /* ---------- A code to scan ---------- */
@@ -169,7 +200,7 @@
       case "other":
         return pick(2, ["bad", "Another server answered", "It didn’t sign as this Bosh"], true);
       case "slow":
-        return [...pick(3, ["warn", "3.1 Mbps", "Enough for 480p from away, not 1080p"]), ok.outside];
+        return [...pick(3, ["warn", "3.1 Mbps", "Enough for 480p from away, not 1080p"]).slice(0, 4), ok.outside];
       case "home":
         return pick(4, [
           "bad",
@@ -317,7 +348,11 @@
       ];
     if (r === "long" && AD.way === "funnel")
       return [
-        ["ok", "This browser reached Bosh directly", `Through Tailscale, from ${mono("100.101.7.20")}`],
+        [
+          "warn",
+          "This browser came over Tailscale",
+          `From ${mono("100.101.7.20")}. Bosh can’t yet tell a Tailscale device at home from one away, so it counts as away`,
+        ],
         [
           "bad",
           "The living room TV came the long way",
@@ -409,10 +444,13 @@
   function setupForm() {
     const w = AD.draft;
     if (!w || w === "home") return "";
-    const ts = w !== "proxy";
-    const found = ts
-      ? `<p class="hint" id="ad-name-hint">Bosh found this name from Tailscale on this computer.</p>`
-      : `<p class="hint" id="ad-name-hint">The name your proxy answers at, with its certificate.</p>`;
+    const hint = {
+      tailscale: "Bosh found this name from Tailscale on this computer.",
+      funnel: "Bosh found this name from Tailscale on this computer.",
+      proxy: "The name your proxy answers at, with its certificate.",
+      lan: "The name your home’s DNS points at the server, with its certificate.",
+    }[w];
+    const found = `<p class="hint" id="ad-name-hint">${hint}</p>`;
     return `<form id="ad-form" class="ad-form" novalidate>
       <p class="ad-guide-line"><a class="btn secondary small" href="https://bosh.media/docs/${GUIDES[w]}" target="_blank" rel="noopener noreferrer">Set up ${esc(WAYS[w][0].replace(/^A /, "a "))}${svg("external")}<span class="adm-sr"> (opens in a new tab)</span></a></p>
       <div class="field"><label for="ad-name">Bosh’s address</label>
@@ -426,25 +464,35 @@
     if (AD.way === "home")
       return `<section class="pb-section ad" aria-labelledby="ad-h">
         <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Only at home, at ${mono(LAN)}</h2></div>
-        ${wayChoice()}
-        ${setupForm()}
+        ${AD.owner ? wayChoice() + setupForm() : lock()}
       </section>`;
+    const where = AD.way === "lan" ? "at home" : "at home and away";
+    const actions = AD.draft
+      ? wayChoice() + setupForm()
+      : `<div class="row-actions"><button type="button" class="btn secondary small" data-ad-copy>${svg("copy")}Copy the address</button>${AD.owner ? `<button type="button" class="btn quiet small" data-ad-change>Change how it’s reached…</button>` : ""}</div>${AD.owner ? "" : lock()}`;
     return `<section class="pb-section ad" aria-labelledby="ad-h">
-      <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Use <span class="mono ad-name">${esc(AD.name)}</span> at home and away</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
+      <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Use <span class="mono ad-name">${esc(AD.name)}</span> ${where}</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <dl class="facts ad-facts">
         <div><dt>Reached through</dt><dd>${WAYS[AD.way][0]}${AD.way === "proxy" ? " (Caddy)" : ""}</dd></div>
       </dl>
-      <div class="row-actions"><button type="button" class="btn secondary small" data-ad-copy>${svg("copy")}Copy the address</button><button type="button" class="btn quiet small" data-ad-change>Change how it’s reached…</button></div>
+      ${actions}
     </section>`;
   }
+  // Another administrator reads the address and runs the checks; the owner alone changes it.
+  const lock = () => `<p class="rp-locked">${svg("lock")}<span>Only Simon, the owner, changes this.</span></p>`;
 
   function checksSections() {
     if (AD.way === "home") return "";
-    return `<section class="pb-section ad-check" aria-labelledby="ad-away-h">
+    const busy = ["waiting", "running", "noshow"].includes(AD.away);
+    return `${
+      awayApplies()
+        ? `<section class="pb-section ad-check" aria-labelledby="ad-away-h">
         <div class="pb-head"><h2 id="ad-away-h" tabindex="-1">Check from away</h2>${awayPill()}</div>
-        ${AD.earlier ? `<p class="ad-earlier">Last passed ${WHEN.replace("Today", "today")}.</p>` : ""}
+        ${busy && AD.prev === "pass" ? `<p class="ad-earlier">Last passed ${WHEN.replace("Today", "today")}.</p>` : ""}
         <div class="ad-body" id="ad-away">${awayBody()}</div>
-      </section>
+      </section>`
+        : ""
+    }
       <section class="pb-section ad-check" aria-labelledby="ad-home-h">
         <div class="pb-head"><h2 id="ad-home-h" tabindex="-1">Check from home</h2>${homePill()}</div>
         <div class="ad-body" id="ad-home">${homeBody()}</div>
@@ -457,17 +505,24 @@
       ${checksSections()}`;
   }
 
-  // Network's own page leads with a line about the address.
+  // Network's own page leads with a line about the address. Each check is passed, failed or
+  // pending, as its own pill says: slow passes; the phone at home or a name leading elsewhere is pending.
+  const awayIs = () =>
+    !awayApplies() || ["pass", "slow"].includes(AD.away)
+      ? "passed"
+      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere"].includes(AD.away)
+        ? "pending"
+        : "failed";
+  const homeIs = () => (AD.home === "pass" ? "passed" : ["none", "running"].includes(AD.home) ? "pending" : "failed");
   function summary() {
-    const bad =
-      !["pass", "none", "slow", "waiting", "running", "noshow"].includes(AD.away) ||
-      !["pass", "none", "running"].includes(AD.home);
+    const both = [awayIs(), homeIs()],
+      bad = both.includes("failed");
     const status =
       AD.way === "home"
         ? ""
         : bad
           ? '<span class="pill bad">A check failed</span>'
-          : AD.away === "pass" && AD.home === "pass"
+          : both.every((c) => c === "passed")
             ? '<span class="pill ok">Checked</span>'
             : '<span class="pill">Not checked</span>';
     return `<section class="pb-section ad-sum" aria-labelledby="ad-sum-h">
@@ -475,50 +530,59 @@
       <a class="ad-sum-link" href="#settings/network/address">${svg("globe")}<span>${
         AD.way === "home"
           ? `<strong>Only at home</strong><small>Set up an address to watch away from home too</small>`
-          : `<strong>Use <span class="mono">${esc(AD.name)}</span> at home and away</strong><small>${WAYS[AD.way][0]}${bad ? " · see what failed" : ""}</small>`
+          : `<strong>Use <span class="mono">${esc(AD.name)}</span> ${AD.way === "lan" ? "at home" : "at home and away"}</strong><small>${WAYS[AD.way][0]}${bad ? " · see what failed" : ""}</small>`
       }</span>${svg("right", "nav-go")}</a>
     </section>`;
   }
 
   /* ---------- Changing it ---------- */
 
+  const onPage = () => location.hash.startsWith("#settings/network/address");
   const redraw = (focus) => {
+    if (!onPage()) return;
     route();
     if (focus) document.querySelector(focus)?.focus();
   };
-  let timers = [];
-  const clear = () => {
-    timers.forEach(clearTimeout);
-    timers = [];
-  };
-  const after = (ms, fn) => timers.push(setTimeout(fn, ms));
+  // Each check keeps its own timers, so starting one never stops the other.
+  const timers = { away: [], home: [] };
+  const clear = (which) =>
+    (which ? [which] : ["away", "home"]).forEach((k) => {
+      timers[k].forEach(clearTimeout);
+      timers[k] = [];
+    });
+  const after = (which, ms, fn) => timers[which].push(setTimeout(fn, ms));
+  addEventListener("hashchange", () => {
+    if (!onPage()) clear();
+  });
 
   function startAway() {
-    clear();
-    AD.earlier = AD.away === "pass";
+    clear("away");
+    // What it said before, put back if this one is canceled.
+    if (!["waiting", "running", "noshow"].includes(AD.away)) AD.prev = AD.away;
     AD.away = "waiting";
     redraw("#ad-away-h");
     A.say("A code to scan is showing. Waiting for the phone.");
     // The mockup's phone scans after a moment and checks.
-    after(3500, () => {
+    after("away", 3500, () => {
       if (AD.away !== "waiting") return;
       AD.away = "running";
       redraw();
       A.say("The phone reached Bosh. Checking.");
-      after(3000, () => {
+      after("away", 3000, () => {
         if (AD.away !== "running") return;
         AD.away = "pass";
-        AD.earlier = false;
+        AD.prev = "";
         redraw();
         A.say("The check from away passed.");
       });
     });
   }
   function startHome() {
-    clear();
+    clear("home");
     AD.home = "running";
     redraw("#ad-home-h");
-    after(2200, () => {
+    after("home", 2200, () => {
+      if (AD.home !== "running") return;
       AD.home = "pass";
       redraw();
       A.say("The check from home passed. Devices at home reach Bosh directly.");
@@ -532,27 +596,49 @@
         .value.trim()
         .replace(/^https?:\/\//, "")
         .replace(/\/$/, "");
+    // The same address the same way: nothing changes, and the checks stand.
+    if (w === AD.way && name === AD.name) {
+      AD.draft = "";
+      return redraw("#ad-h");
+    }
     const done = () => {
+      clear();
       AD.way = w;
       AD.name = name;
       AD.draft = "";
       AD.saved = true;
       AD.away = "none";
+      AD.prev = "";
       AD.home = "none";
+      const S = window.boshSafety?.K;
+      if (S) {
+        S.awayName = name;
+        S.away = true;
+      }
       redraw("#ad-h");
-      // Signing in safely's firm offer follows, for an administrator without two-step.
-      if (w !== "tailscale") setTimeout(() => window.boshSafety?.offer(), 300);
-      else A.say(`Saved. Use ${name} at home and away.`);
+      // Signing in safely's firm offer follows, for an administrator without two-step, once the sign-in is on the internet.
+      if (["funnel", "proxy"].includes(w)) setTimeout(() => window.boshSafety?.offer(), 300);
+      else A.say(`Saved. Use ${name} ${w === "lan" ? "at home" : "at home and away"}.`);
     };
-    // Tailscale stays inside the tailnet; the others put the sign-in on the internet, said first.
-    if (w === "tailscale") return done();
-    A.askFirst({
-      title: `Put Bosh’s sign-in on the internet at ${esc(name)}?`,
-      body: `<ul class="ad-ask"><li>Anyone who finds the address can try a password. Bosh slows guessing and tells you about it.</li><li>Jellyfin apps can sign in from anywhere, by the same rules.</li><li>Everyone at home uses this address too, once it’s checked.</li></ul>`,
-      confirm: `Use ${esc(name)}`,
-      danger: false,
-      onConfirm: done,
-    });
+    const onInternet = ["funnel", "proxy"].includes(w) && !["funnel", "proxy"].includes(AD.way);
+    const internet = () =>
+      A.askFirst({
+        title: `Put Bosh’s sign-in on the internet at ${esc(name)}?`,
+        body: `<ul class="ad-ask"><li>Anyone who finds the address can try a password. Bosh slows guessing and tells you about it.</li><li>Jellyfin apps can sign in from anywhere, by the same rules.</li><li>Everyone at home uses this address too, once it’s checked.</li></ul>`,
+        confirm: `Use ${esc(name)}`,
+        danger: false,
+        onConfirm: done,
+      });
+    // A new name leaves what was made at the old one behind, so it asks first.
+    if (AD.name && name !== AD.name)
+      return A.askFirst({
+        title: `Move Bosh from ${esc(AD.name)} to ${esc(name)}?`,
+        body: `<p>${mono(AD.name)} stops working. Installed apps, downloads, notifications and passkeys made there stay behind: each device installs, downloads and signs up again at ${mono(name)}.</p>`,
+        confirm: `Move to ${esc(name)}`,
+        onConfirm: () => (onInternet ? setTimeout(internet, 50) : done()),
+      });
+    if (onInternet) return internet();
+    done();
   }
 
   function mount(parts) {
@@ -572,6 +658,9 @@
           body: `<p>${mono(AD.name)} stops working for everyone, at home too. Installed apps, downloads and passkeys made there stay behind.</p>`,
           confirm: "Use Bosh at home only",
           onConfirm: () => {
+            clear();
+            const S = window.boshSafety?.K;
+            if (S) S.away = false;
             AD.way = "home";
             AD.draft = "";
             AD.name = "";
@@ -581,8 +670,8 @@
         });
       }
       AD.draft = w;
-      AD.typed = w === "proxy" ? "" : NAMES[w];
-      redraw(w === "proxy" ? "#ad-name" : "#ad-name");
+      AD.typed = w === AD.way ? AD.name : ["proxy", "lan"].includes(w) ? AD.name : NAMES[w];
+      redraw("#ad-name");
     });
     body.addEventListener("submit", (e) => {
       if (e.target.id !== "ad-form") return;
@@ -594,15 +683,16 @@
       if (t.closest("[data-ad-away]")) return startAway();
       if (t.closest("[data-ad-home]")) return startHome();
       if (t.closest("[data-ad-cancel]")) {
-        clear();
-        AD.away = AD.earlier ? "pass" : "none";
-        AD.earlier = false;
+        clear("away");
+        AD.away = AD.prev || "none";
+        AD.prev = "";
         return redraw("#ad-away-h");
       }
       const saw = t.closest("[data-ad-saw]");
       if (saw) {
+        clear("away");
         AD.away = saw.dataset.adSaw;
-        AD.earlier = false;
+        AD.prev = "";
         return redraw("#ad-away-h");
       }
       if (t.closest("[data-ad-trust]")) {
@@ -616,10 +706,7 @@
       if (t.closest("[data-ad-change]")) {
         AD.draft = AD.way;
         AD.typed = AD.name;
-        const sec = document.querySelector("section.ad");
-        sec.insertAdjacentHTML("beforeend", wayChoice() + setupForm());
-        t.closest(".row-actions").remove();
-        return document.querySelector('input[name="ad-way"]:checked')?.focus();
+        return redraw('input[name="ad-way"]:checked');
       }
       if (t.closest("[data-ad-cancel-way]")) {
         AD.draft = "";

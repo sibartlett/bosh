@@ -679,9 +679,10 @@ every client steps alike and a new client gets Automatic by reporting.
   tailnet isn't home (in 100.64.0.0/10, or fd7a:115c:a1e0::/48 though
   that's unique-local): it may be anywhere, and counting it home would start
   a phone on mobile data at the Original and lift away-from-home limits.
-  One through a proxy the owner hasn't named, or a container's address
-  translation, looks at home too
-  ([remote.md](remote.md#named-proxies)). In a container's bridge network
+  One through a container's address translation looks at home too; one
+  through a proxy the owner hasn't named looks at home today, and will
+  count as away once its forwarded headers mark it a proxy (decided
+  2026-12-20, N3; [remote.md](remote.md#named-proxies)). In a container's bridge network
   the server sees only the container's interfaces, so neither its global
   IPv6 prefix nor its Tailscale address is known: every private address
   is home there, and a player reaching it over global IPv6 or Tailscale

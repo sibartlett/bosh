@@ -52,6 +52,16 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   address (`http://192.168.1.10:2674`), as now. A TV's browser at home
   that can't use the address (it can't run Tailscale, say) may keep using
   that one: it installs no app and keeps no downloads.
+- **HTTPS at home only**: a household that gives the server an HTTPS
+  name only at home (its own domain pointed at the server in the home's
+  DNS, the HTTPS guide's first way) sets that as Bosh's address too, and
+  gets the installed app, downloads and passkeys at home. Away, nothing
+  plays; only the check from home applies, and the sign-in isn't on the
+  internet.
+- **Who sets it**: the owner alone, with administration confirmed, as
+  for [named proxies](#named-proxies): it decides whether the sign-in is
+  on the internet and where passkeys, downloads and push belong. Other
+  administrators see it and run the checks.
 
 ## The ways
 
@@ -90,8 +100,11 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 - **Saving it**, for a way that puts the sign-in on the internet (Funnel,
   a reverse proxy), says so first ([Being on the internet](#being-on-the-internet));
   then an administrator without two-step sign-in is offered it
-  ([accounts.md](accounts.md#two-step-sign-in)). Going back to Home only
-  asks first: the address stops working for everyone.
+  ([accounts.md](accounts.md#two-step-sign-in)). Moving to another name,
+  or back to Home only, asks first: the old address stops working for
+  everyone, and what was made at it (installed apps, downloads, push
+  subscriptions, passkeys) stays behind. Saving the same name the same
+  way changes nothing and keeps the checks.
 - **A proxy on the server's own computer** (Tailscale Serve and Funnel,
   or Caddy or nginx beside the server) hands it every connection from the
   computer itself, which would look local: Jellyfin's public profile list
@@ -256,9 +269,18 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   downloads 10 MB, reads `/Users/Public`, shows what it found on the
   phone, and sends it back through the same address, needing no one else.
   The id works once, for 10 minutes, and the 10 MB download only while
-  its check is open. A phone whose request comes from home (the home
-  network, or the home's public address) is told to turn Wi-Fi off and
-  scan again. On a phone, Settings also offers to open the check there.
+  its check is open. A phone whose request comes from home is told to
+  turn Wi-Fi off and scan again, and that attempt doesn't use the id up.
+  From home here means narrowly the server's own LAN networks or the
+  home's public address, not every address that counts as home: a phone
+  arriving from a container bridge's gateway (Docker Desktop's
+  192.168.65.1, say) is the failure "outside taken for home". On a phone,
+  Settings also offers to open the check there.
+- **The typed code** carries no key, so the phone can't check the
+  signature itself. Only this server knows the code, though: a report
+  that reaches Settings proves the right server answered, and a server
+  that doesn't know the code says so, which the page shows as "another
+  server may have answered, or the code was mistyped".
 - **When no phone gets through**, the server can't hear why, so after two
   minutes Settings asks what the phone showed (it couldn't open the
   page, couldn't find the name, warned about the certificate, or
@@ -307,9 +329,11 @@ the home's, came the long way.
 
 - **This browser**: from a browser at home, Settings fetches the signed
   answer at Bosh's address itself and the server says how it arrived:
-  directly (from the home network, over Tailscale, or through a named
-  proxy passing on a home address), the long way, or through a proxy
-  Bosh doesn't trust. A browser away from home is told to run it from
+  directly (from the home network, or through a named proxy passing on a
+  home address), the long way, or through a proxy Bosh doesn't trust.
+  Over Tailscale (100.64.0.0/10) it's a caution: a tailnet device counts
+  as away ([playback.md](playback.md)), and Bosh can't yet tell one at
+  home from one away (see [Open questions](#open-questions)). A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as
   the long way.
 - **Every device, all the time**: the server notes requests at Bosh's
@@ -369,6 +393,13 @@ internet. That is what accounts.md is built for, and the setup says so:
   through Tailscale Funnel, as part of phase 1d's done-when.
 
 ## Open questions
+
+- **Tailscale devices at home.** With the Tailscale way, a device at home
+  reaches Bosh's address over the tailnet, from 100.64.0.0/10, so it
+  counts as away and may be converted. Recommended: ask Tailscale's local
+  API which endpoint the peer uses (its whois), and count a peer whose
+  current endpoint is on the home network as home; until then the check
+  from home says it as a caution.
 
 - **Funnel with PROXY protocol.** Tailscale's docs show PROXY protocol on
   Serve's TCP forwarding and link it from Funnel's page; the Tailscale

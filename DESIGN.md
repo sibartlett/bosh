@@ -5593,7 +5593,7 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `away-running`, `away-noshow`, `away-dns`, `away-elsewhere`,
 `away-unreach`, `away-cert`, `away-other`, `away-slow`, `away-home`,
 `away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
-`home-away`, `funnel-long`).
+`home-away`, `funnel-long`, `lan`, `admin`).
 
 **Network's page** leads with a section headed **Address**: one bordered
 row with the globe, linking to the page. "Only at home" over "Set up an
@@ -5610,8 +5610,8 @@ website's HTTPS guide. Three sections:
   - **Home only** (the default): "Only at home, at
     http://192.168.1.10:2674", then **How it's reached**, one bordered choice per way,
     each its name over a `muted` line, the chosen one on `tint-soft`:
-    Home only, Tailscale, Tailscale Funnel, A reverse proxy with a domain.
-    The away relay isn't offered until it's built.
+    Home only, HTTPS at home only, Tailscale, Tailscale Funnel, A reverse
+    proxy with a domain. The away relay isn't offered until it's built.
   - **Choosing a way** opens under the choices: its guide, as a small
     secondary button with the external icon ("Set up a reverse proxy
     with a domain", the website's guide), then **Bosh's address**, a
@@ -5633,7 +5633,18 @@ website's HTTPS guide. Three sections:
     a quiet **Change how it's reached…**, which opens the choices and the
     field in place. Choosing Home only from there asks first, `danger`:
     "Stop watching away from home?", the address stopping for everyone,
-    at home too, and what was made at it staying behind.
+    at home too, and what was made at it staying behind. Saving another
+    name asks the same way ("Move Bosh from bosh.example.com to
+    media.example.org?", each device installing, downloading and signing
+    up again), then the internet question if the old way wasn't on it.
+    Saving the same name the same way just closes the choices; the checks
+    stand.
+  - **HTTPS at home only**: "Use bosh.example.com at home"; only the check
+    from home is shown, and no internet question or firm offer.
+  - **Another administrator**: the address and Copy, without Change, and
+    a `muted` line with a lock, "Only Simon, the owner, changes this."
+    (at home only: the line in place of the choices). The checks are
+    theirs to run.
 - **Check from away** and **Check from home**, each a section with its pill:
   Checking (spinner), **Passed** (`ok`), **Slow** or **Check from a
   phone** (`late`), **Failed** (`bad`). A report is a list of steps, each
@@ -5696,7 +5707,9 @@ website's HTTPS guide. Three sections:
     at the server in the home's DNS (router or Pi-hole), with a link to
     how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
-    it, or the home address for a TV that can't run it.
+    it, or the home address for a TV that can't run it. A browser that
+    came over Tailscale is a caution: Bosh can't yet tell a tailnet device
+    at home from one away, so it counts as away.
   - **Through a proxy Bosh doesn't trust**: that browser's request came
     through 127.0.0.1, and Reverse proxies' suggestion in its place,
     "Is 127.0.0.1 your proxy?", that until it's trusted everyone through
@@ -5714,7 +5727,9 @@ website's HTTPS guide. Three sections:
   "Sent to Bosh. You can close this page." Another server's page says
   "This isn't your Bosh" and to answer Something else opened on the
   other screen. Typing the code: one field in mono, uppercase, and
-  **Check**. A code past its 10 minutes says to show a new one.
+  **Check**; a code the server doesn't know says it was mistyped or
+  another server answered. A code used or past its 10 minutes says to
+  show a new one.
 - **"Watch away from home too?"** at the moments remote.md lists, while
   Bosh is at home only: a small dialog with the globe chip, one sentence
   for the moment (the first invitation to someone who doesn't live here,

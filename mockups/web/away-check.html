@@ -16,7 +16,7 @@
       key are in the address's fragment, which never reaches a proxy's logs. The page fetches
       /.well-known/away-check, checks the signature against that key, downloads 10 MB, reads
       /Users/Public, shows what it found here, and sends it back through the same address.
-      ?scene=running|pass|slow|home|wifi|other|code|expired picks what it shows.
+      ?scene=running|pass|slow|home|wifi|other|code|unknown|expired picks what it shows.
     -->
     <style>
       * {
@@ -270,9 +270,12 @@
               "Enter the code Settings shows beside the QR code.",
             ) +
             `<form><label for="code">Code</label><input id="code" value="KQ7-4F2" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"><button>Check</button></form>`,
+          unknown: () =>
+            head("This server doesn’t know that code") +
+            `<div class="result bad"><p>Either it was typed wrong, or ${name} leads to another server. Check the code; if it’s right, tell Bosh on the other screen: <strong>Something else opened</strong>.</p></div>`,
           expired: () =>
             head("This code has run out") +
-            `<div class="result warn"><p>A code works for 10 minutes. Show a new one in Settings → Network → Address, and scan it again.</p></div>`,
+            `<div class="result warn"><p>A code works once, for 10 minutes. Show a new one in Settings → Network → Address, and scan it again.</p></div>`,
         };
         document.getElementById("main").innerHTML = (pages[scene] || pages.running)();
       })();

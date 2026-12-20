@@ -200,7 +200,7 @@
     const [client, via] = trusted ? [forwarded, peer] : [peer, ""];
     const where = (a) => `<span class="mono">${esc(a)}</span> (${kind(a).toLowerCase()})`;
     // Through a nearby proxy that isn't on the list (it sent forwarded headers), the request counts as away.
-    if (!trusted && RP.seen === peer)
+    if (!trusted && forwarded)
       return `<p class="rp-you">You reach Bosh through ${where(peer)}, a proxy Bosh doesn’t trust, so you count as away.</p>`;
     return `<p class="rp-you">You reach Bosh from ${where(client)}${via ? `, through ${where(via)}` : ""}.</p>`;
   }
