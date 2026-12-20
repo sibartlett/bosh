@@ -194,7 +194,8 @@ export const topics: readonly Topic[] = [
         "Authorize a compatible app from Bosh or give an app its own password.",
       ],
       ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
-      ["Two-step sign-in", "planned", "Add a second step when signing in with a password.", "next"],
+      ["Two-step sign-in", "implemented", "After your password, use an authenticator code or a passkey."],
+      ["Passkeys", "implemented", "Sign in with your fingerprint, face, or screen lock without typing a password."],
     ],
   },
   {
@@ -257,7 +258,7 @@ export const topics: readonly Topic[] = [
       [
         "Google Cast and AirPlay",
         "implemented",
-        "Cast movies, episodes, or live channels from your browser to a compatible TV or receiver.",
+        "Profiles on the server owner’s account can cast movies, episodes, or live channels to a compatible TV or receiver.",
       ],
       ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV.", "horizon"],
       [
