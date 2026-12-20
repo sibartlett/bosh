@@ -32,6 +32,7 @@ use webauthn_rs::prelude::{
     RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder, WebauthnError,
 };
 
+use crate::limits::{address_key, fairest_to_drop};
 use crate::two_step::{Tx, main_profile, needed};
 use crate::{Accounts, AccountsError, Clash, Device, SessionViewer, check_name, hash_token};
 
@@ -252,20 +253,12 @@ impl Accounts {
         let anyones = |k: &Key| matches!(k, Key::SignIn(_));
         let kind = anyones(&key);
         let same = pending.keys().filter(|k| anyones(k) == kind).count();
-        if same >= CEREMONIES_AT_MOST && !pending.contains_key(&key) {
-            let mut asked: HashMap<Option<IpAddr>, usize> = HashMap::new();
-            for p in pending.iter().filter(|(k, _)| anyones(k) == kind).map(|(_, p)| p) {
-                *asked.entry(p.from).or_default() += 1;
-            }
-            let most = asked.into_iter().max_by_key(|(_, n)| *n).map(|(from, _)| from);
-            let oldest = pending
-                .iter()
-                .filter(|(k, p)| anyones(k) == kind && Some(p.from) == most)
-                .min_by_key(|(_, p)| p.since)
-                .map(|(k, _)| k.clone());
-            if let Some(oldest) = oldest {
-                pending.remove(&oldest);
-            }
+        if same >= CEREMONIES_AT_MOST
+            && !pending.contains_key(&key)
+            && let Some(oldest) =
+                fairest_to_drop(pending.iter().filter(|(k, _)| anyones(k) == kind), |p| p.from, |p| p.since)
+        {
+            pending.remove(&oldest);
         }
         pending.insert(key, Pending { ceremony, address: place.address.clone(), since: now, from });
     }
@@ -379,17 +372,12 @@ impl Accounts {
     /// Limited by the address `device` asks from.
     pub async fn begin_passkey_sign_in(&self, device: &Device) -> Result<SignInChallenge, AccountsError> {
         let place = self.place_needed().await?;
-        let from = crate::sso::flows::starts_key(device.address);
+        let from = address_key(device.address);
         let at = self.elapsed();
+        // Counted whatever comes of it: asking is what's limited.
         self.count_attempt(
-            |attempts| match from {
-                Some(key) => attempts.passkey_challenges.wait(&key, at),
-                None => attempts.passkey_challenges_shared.wait(&(), at),
-            },
-            |attempts| match from {
-                Some(key) => attempts.passkey_challenges.count(key, at),
-                None => attempts.passkey_challenges_shared.count((), at),
-            },
+            |attempts| attempts.passkey_challenges.wait(from, at),
+            |attempts| attempts.passkey_challenges.count(from, at),
             |_| {},
         )?
         .keep();

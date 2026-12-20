@@ -8,7 +8,7 @@
 use uuid::Uuid;
 
 use crate::household::end_everything;
-use crate::{Accounts, AccountsError, check_password, two_step};
+use crate::{Accounts, AccountsError, two_step};
 
 /// What a reset found, for the command to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,16 +34,7 @@ impl Accounts {
     /// and it leaves two-step sign-in as it is.
     pub async fn reset_password(&self, name: &str, password: &str) -> Result<Reset, AccountsError> {
         let (id, stored) = self.account_named(name).await?;
-        check_password(password, &stored)?;
-        let hash = self.inner.passwords.hash(password, self.random()).await?;
-        let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE accounts SET password_hash = ?2, password_change_needed = 0 WHERE id = ?1", id, hash)
-            .execute(&mut *tx)
-            .await?;
-        end_everything(&mut tx, id, None, None).await?;
-        self.forget_waiting(id);
-        tx.commit().await?;
-        self.sign_ins_may_have_ended();
+        self.replace_password(id, &stored, password, false).await?;
         tracing::info!(account = %id, "the account's password was reset from the command line");
         self.reset_said(id, stored, 0).await
     }

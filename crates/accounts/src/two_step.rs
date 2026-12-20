@@ -1066,7 +1066,7 @@ impl Accounts {
         turn_off(&mut tx, viewer.account).await?;
         self.forget_waiting(viewer.account);
         tx.commit().await?;
-        self.two_step().setups().remove(&viewer.account);
+        self.forget_app_setup(viewer.account);
         tracing::info!(account = %viewer.account, "two-step sign-in was turned off");
         Ok(())
     }
@@ -1112,7 +1112,7 @@ impl Accounts {
         self.forget_waiting(id);
         tx.commit().await?;
         self.sign_ins_may_have_ended();
-        self.two_step().setups().remove(&id);
+        self.forget_app_setup(id);
         tracing::info!(account = %id, by = %viewer.account, remove_passkeys, "an administrator turned an account's two-step sign-in off");
         Ok(())
     }

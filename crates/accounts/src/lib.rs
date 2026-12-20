@@ -43,7 +43,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
-use limits::{Lockout, Window};
+use limits::{AddressWindow, Lockout, Window};
 pub use passwords::{HashError, PASSWORD_AT_LEAST, PASSWORD_AT_MOST, Passwords, WeakPassword, check_password};
 pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
@@ -548,14 +548,12 @@ pub(crate) struct Attempts {
     quick_connect_starts: Window<Option<IpAddr>>,
     /// Sign-ins through a provider started, by address; and by everyone
     /// the server can't tell apart.
-    sso_starts: Window<IpAddr>,
-    sso_starts_shared: Window<()>,
+    sso_starts: AddressWindow,
     /// Wrong two-step codes for each account (accounts.md#two-step-sign-in).
     pub(crate) two_step_codes: Window<Uuid>,
     /// Passkey sign-in challenges asked for, by address; and by everyone
     /// the server can't tell apart (accounts.md#passkeys).
-    pub(crate) passkey_challenges: Window<IpAddr>,
-    pub(crate) passkey_challenges_shared: Window<()>,
+    pub(crate) passkey_challenges: AddressWindow,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -673,15 +671,15 @@ impl Accounts {
                 quick_connect::LOCKED_FOR,
             ),
             quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
-            sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
-            sso_starts_shared: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_SHARED),
+            sso_starts: AddressWindow::new(
+                sso::flows::STARTS_WINDOW,
+                sso::flows::STARTS_FROM_AN_ADDRESS,
+                sso::flows::STARTS_SHARED,
+            ),
             two_step_codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
-            passkey_challenges: Window::new(
+            passkey_challenges: AddressWindow::new(
                 passkeys::SIGN_IN_CHALLENGES_WINDOW,
                 passkeys::SIGN_IN_CHALLENGES_FROM_AN_ADDRESS,
-            ),
-            passkey_challenges_shared: Window::new(
-                passkeys::SIGN_IN_CHALLENGES_WINDOW,
                 passkeys::SIGN_IN_CHALLENGES_SHARED,
             ),
         };

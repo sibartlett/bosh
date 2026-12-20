@@ -6,13 +6,14 @@
 //! start again.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use context::ms;
 use uuid::Uuid;
 
 use super::{Ask, FLOW_LASTS, FlowSecrets, Kind, KindProvider, ProviderState, VerifiedIdentity, redirect_address};
+use crate::limits::{address_key, fairest_to_drop};
 use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_token, same};
 
 /// The most flows waiting at once: past it, the oldest go first, so a
@@ -64,17 +65,10 @@ fn keep<K: Eq + std::hash::Hash + Clone, V>(
 /// pushes out its own flows before anyone else's.
 fn keep_flow(flows: &mut HashMap<Vec<u8>, Flow>, key: Vec<u8>, flow: Flow, now: i64) {
     flows.retain(|_, f| f.expires > now);
-    if flows.len() >= FLOWS_AT_MOST {
-        let mut from: HashMap<Option<IpAddr>, usize> = HashMap::new();
-        for f in flows.values() {
-            *from.entry(f.from).or_default() += 1;
-        }
-        let most = from.into_iter().max_by_key(|(_, n)| *n).map(|(from, _)| from);
-        if let Some(oldest) =
-            flows.iter().filter(|(_, f)| Some(f.from) == most).min_by_key(|(_, f)| f.expires).map(|(k, _)| k.clone())
-        {
-            flows.remove(&oldest);
-        }
+    if flows.len() >= FLOWS_AT_MOST
+        && let Some(oldest) = fairest_to_drop(flows.iter(), |f| f.from, |f| f.expires)
+    {
+        flows.remove(&oldest);
     }
     flows.insert(key, flow);
 }
@@ -211,23 +205,6 @@ pub struct Tried {
     pub would_make_account: bool,
 }
 
-/// What starts from `address` are limited by: an IPv4 address, a public
-/// IPv6 address's /64 (one home's, which it may rotate through), or a
-/// local IPv6 address whole (a tailnet's share one prefix). None when it
-/// isn't the client's own: unknown, or this computer (a proxy or tunnel
-/// the server isn't told of); everyone then shares a larger limit.
-pub(crate) fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
-    match address?.to_canonical() {
-        a if a.is_loopback() => None,
-        IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            let local = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80;
-            Some(IpAddr::V6(if local { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
-        }
-        v4 => Some(v4),
-    }
-}
-
 /// The join the browser's bindings name: by the `__Host-` cookie when it
 /// was kept for an address on HTTPS, by the plain one when not.
 fn join_of<'m>(joins: &'m HashMap<Vec<u8>, Join>, binding: Binding<'_>) -> Option<&'m Join> {
@@ -280,24 +257,17 @@ impl Accounts {
         // bound on flows. Only a start that asked the provider stays
         // counted.
         let at = self.elapsed();
-        let from = match start {
-            Start::SignIn { device } | Start::Invitation { device, .. } => starts_key(device.address),
-            _ => None,
-        };
-        let counted = match start {
-            Start::SignIn { .. } | Start::Invitation { .. } => Some(match from {
-                Some(key) => self.count_attempt(
-                    |attempts| attempts.sso_starts.wait(&key, at),
-                    |attempts| attempts.sso_starts.count(key, at),
-                    move |attempts| attempts.sso_starts.uncount(&key, at),
-                )?,
-                None => self.count_attempt(
-                    |attempts| attempts.sso_starts_shared.wait(&(), at),
-                    |attempts| attempts.sso_starts_shared.count((), at),
-                    move |attempts| attempts.sso_starts_shared.uncount(&(), at),
-                )?,
-            }),
-            _ => None,
+        let (from, counted) = match start {
+            Start::SignIn { device } | Start::Invitation { device, .. } => {
+                let from = address_key(device.address);
+                let counted = self.count_attempt(
+                    |attempts| attempts.sso_starts.wait(from, at),
+                    |attempts| attempts.sso_starts.count(from, at),
+                    move |attempts| attempts.sso_starts.uncount(from, at),
+                )?;
+                (from, Some(counted))
+            }
+            _ => (None, None),
         };
         let purpose = match start {
             Start::SignIn { .. } => Purpose::SignIn,

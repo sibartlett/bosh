@@ -330,6 +330,7 @@ impl Jellyfin {
             .merge(watched::routes())
             .merge(favorites::routes())
             .merge(sessions::routes())
+            .merge(play::quick_routes())
             .route_layer(middleware::from_fn(time_limit));
         let routes = Router::new()
             .merge(quick)
@@ -442,7 +443,7 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
 }
 
 /// How long an answer that isn't a stream may take, its request's body
-/// read included: the server's own API's limit.
+/// read included: the server's own API's limit (`api::REQUEST_TIME_LIMIT`).
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// Answers `503` for a request still running after [`TIME_LIMIT`].

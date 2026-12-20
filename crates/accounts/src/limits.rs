@@ -4,7 +4,77 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
+
+/// What an address's starts are limited by: an IPv4 address, a public
+/// IPv6 address's /64 (one home's, which it may rotate through), or a
+/// local IPv6 address whole (a tailnet's share one prefix). None when it
+/// isn't the client's own: unknown, or this computer (a proxy or tunnel
+/// the server isn't told of); everyone then shares a larger limit.
+pub(crate) fn address_key(address: Option<IpAddr>) -> Option<IpAddr> {
+    match address?.to_canonical() {
+        a if a.is_loopback() => None,
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            let local = first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80;
+            Some(IpAddr::V6(if local { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
+        }
+        v4 => Some(v4),
+    }
+}
+
+/// Which entry a full table pushes out, so that a flood from many
+/// addresses, each within its limit, pushes out its own first: the oldest
+/// (`age`) of the entries from where the most came (`from`, an
+/// [`address_key`]).
+pub(crate) fn fairest_to_drop<'a, K: Clone + 'a, V: 'a, A: Ord>(
+    entries: impl Iterator<Item = (&'a K, &'a V)> + Clone,
+    from: impl Fn(&V) -> Option<IpAddr>,
+    age: impl Fn(&V) -> A,
+) -> Option<K> {
+    let mut counts: HashMap<Option<IpAddr>, usize> = HashMap::new();
+    for (_, v) in entries.clone() {
+        *counts.entry(from(v)).or_default() += 1;
+    }
+    let most = counts.into_iter().max_by_key(|(_, n)| *n)?.0;
+    entries.filter(|(_, v)| from(v) == most).min_by_key(|(_, v)| age(v)).map(|(k, _)| k.clone())
+}
+
+/// A limit by [`address_key`], with a larger one everyone the server can't
+/// tell apart shares.
+#[derive(Debug)]
+pub(crate) struct AddressWindow {
+    by_address: Window<IpAddr>,
+    shared: Window<()>,
+}
+
+impl AddressWindow {
+    pub fn new(window: Duration, from_an_address: usize, shared: usize) -> Self {
+        Self { by_address: Window::new(window, from_an_address), shared: Window::new(window, shared) }
+    }
+
+    pub fn wait(&mut self, from: Option<IpAddr>, now: Duration) -> Option<Duration> {
+        match from {
+            Some(key) => self.by_address.wait(&key, now),
+            None => self.shared.wait(&(), now),
+        }
+    }
+
+    pub fn count(&mut self, from: Option<IpAddr>, now: Duration) {
+        match from {
+            Some(key) => self.by_address.count(key, now),
+            None => self.shared.count((), now),
+        }
+    }
+
+    pub fn uncount(&mut self, from: Option<IpAddr>, at: Duration) {
+        match from {
+            Some(key) => self.by_address.uncount(&key, at),
+            None => self.shared.uncount(&(), at),
+        }
+    }
+}
 
 /// Keys kept at most: a bound on memory, whatever comes.
 const KEYS_AT_MOST: usize = 65_536;

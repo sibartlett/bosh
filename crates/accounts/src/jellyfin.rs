@@ -157,10 +157,7 @@ impl Accounts {
         }
         let second_step = self.two_step_on(account.id).await?;
         if profile.app_password.is_none() {
-            // Turned off since it was read above.
-            if takes == crate::Takes::AppPassword || !self.password_sign_in().await? {
-                return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
-            }
+            // Only an app password signs in while password sign-in is off.
             if second_step {
                 return Err(AccountsError::Forbidden(Forbid::UseQuickConnect));
             }

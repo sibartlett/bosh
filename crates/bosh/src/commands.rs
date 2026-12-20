@@ -88,16 +88,7 @@ pub fn restore(
     back_up_first: bool,
 ) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
-    let folder = match DataFolder::lock(&config.data_dir) {
-        Ok(folder) => folder,
-        Err(DataError::Locked { pid, .. }) => {
-            return Err(RunError::Command(format!(
-                "Bosh is running{} on this data folder: stop it first, or restore from Settings → Backups",
-                pid.map(|pid| format!(" (process {pid})")).unwrap_or_default()
-            )));
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let folder = lock_stopped(&config, "or restore from Settings → Backups")?;
     let data = folder.path().to_owned();
     let file: PathBuf = file.to_owned();
     let context = Context::system();
@@ -174,10 +165,6 @@ pub fn reset_two_step(flags: &Flags, name: &str) -> Result<(), RunError> {
             n => format!(", removed its {n} passkeys"),
         };
         println!("Turned off two-step sign-in for {}{passkeys}, and signed it out everywhere.", reset.name);
-        if reset.two_step_on {
-            // Can't happen: the reset turned it off in the same write.
-            println!("Its two-step sign-in still reads as on: run the command again.");
-        }
         Ok(())
     })
 }
@@ -190,16 +177,7 @@ where
     Fut: std::future::Future<Output = Result<(), RunError>>,
 {
     let config = Config::resolve(flags)?;
-    let folder = match DataFolder::lock(&config.data_dir) {
-        Ok(folder) => folder,
-        Err(DataError::Locked { pid, .. }) => {
-            return Err(RunError::Command(format!(
-                "Bosh is running{} on this data folder: stop it first, then {doing}",
-                pid.map(|pid| format!(" (process {pid})")).unwrap_or_default()
-            )));
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let folder = lock_stopped(&config, &format!("then {doing}"))?;
     let path = folder.path().join(database::FILE_NAME);
     if !path.exists() {
         return Err(RunError::Command(format!("there's no database in {}", folder.path().display())));
@@ -222,6 +200,26 @@ where
     })
 }
 
+/// The data folder's lock, for a command that needs the server stopped;
+/// while it runs, the refusal says to stop it first, and `then`.
+fn lock_stopped(config: &Config, then: &str) -> Result<DataFolder, RunError> {
+    match DataFolder::lock(&config.data_dir) {
+        Ok(folder) => Ok(folder),
+        Err(DataError::Locked { pid, .. }) => Err(RunError::Command(format!(
+            "Bosh is running{} on this data folder: stop it first, {then}",
+            pid.map(|pid| format!(" (process {pid})")).unwrap_or_default()
+        ))),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// A secret read from the file given, its line end left off.
+fn secret_from(path: &Path, what: &str) -> Result<String, RunError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| RunError::Command(format!("can't read the {what} from {}: {err}", path.display())))?;
+    Ok(text.trim_end_matches(['\r', '\n']).to_owned())
+}
+
 /// What an account change refused says at the terminal.
 fn refused(name: &str, err: accounts::AccountsError) -> RunError {
     use accounts::AccountsError;
@@ -239,9 +237,7 @@ fn refused(name: &str, err: accounts::AccountsError) -> RunError {
 /// terminal.
 fn new_password(from: Option<&Path>) -> Result<String, RunError> {
     if let Some(path) = from {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| RunError::Command(format!("can't read the password from {}: {err}", path.display())))?;
-        return Ok(text.trim_end_matches(['\r', '\n']).to_owned());
+        return secret_from(path, "password");
     }
     if !std::io::stdin().is_terminal() {
         return Err(RunError::Command("give the new password with --password-file, or run this at a terminal".into()));
@@ -259,9 +255,7 @@ fn new_password(from: Option<&Path>) -> Result<String, RunError> {
 /// The passphrase, from the file given or asked for at the terminal.
 fn passphrase(from: Option<&Path>) -> Result<Passphrase, RunError> {
     if let Some(path) = from {
-        let text = std::fs::read_to_string(path)
-            .map_err(|err| RunError::Command(format!("can't read the passphrase from {}: {err}", path.display())))?;
-        return Ok(Passphrase::new(text.trim_end_matches(['\r', '\n']).to_owned()));
+        return secret_from(path, "passphrase").map(Passphrase::new);
     }
     if !std::io::stdin().is_terminal() {
         return Err(RunError::Command(
