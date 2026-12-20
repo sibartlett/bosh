@@ -72,7 +72,8 @@ it. Sign in with a recovery code, change your password in
 
 If you’ve lost your phone and your recovery codes, ask an administrator
 to turn off your two-step sign-in. You can then sign in with your password
-and turn it on again.
+and turn it on again. If you’re the owner and no other administrator can
+do it, [reset it from the server’s computer](/docs/troubleshooting/sign-in/).
 
 ## Require it of everyone
 

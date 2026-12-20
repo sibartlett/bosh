@@ -70,6 +70,7 @@ or an app password. Browsers and apps already signed in stay signed in.
 
 If your provider is down, your owner password still works on the home
 network: choose **Sign in with the owner’s password** on the sign-in page.
+If you’ve forgotten it, [reset it from the server’s computer](/docs/troubleshooting/sign-in/).
 Turning the provider off, or removing it, turns password sign-in back on.
 
 ## Sign in with Tailscale

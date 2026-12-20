@@ -125,8 +125,14 @@ Four ways, each giving the app a token of its own:
   sign-in, and every account's password while password sign-in is off
   ([accounts.md](accounts.md#password-sign-in)). An account that signs in
   only through single sign-on ([accounts.md](accounts.md#single-sign-on))
-  has no password to give. The refusal comes only once the password is
-  found right; a wrong one is a plain `401`, and counts toward the limits.
+  has no password to give. The refusal for two-step comes only once the
+  password is found right; a wrong one is a plain `401`, and counts toward
+  the limits. While password sign-in is off, no password but an app
+  password is checked: every other is refused the same, right or wrong,
+  and isn't counted, so the answer tells an outsider nothing. Answers
+  that aren't streams, plays or the socket take at most 30 seconds, the
+  request's body included, as the server's own API's do, so a sign-in
+  sent a byte at a time doesn't hold its connection.
   Changing the password from an app (`POST /Users/{id}/Password`) is
   refused for an account with two-step sign-in: it's changed in the web
   client, which asks for the second step. An app password is taken in place of the password, with the

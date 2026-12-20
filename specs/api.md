@@ -1068,7 +1068,9 @@ Every answer carries `X-Content-Type-Options: nosniff`,
 nofollow` (no search engine lists the server or anything it sends,
 [web.md](web.md#shape)), and on the web client's pages
 and its service worker a `Content-Security-Policy` that loads only the
-server's own scripts, styles and workers. CORS is answered only where a route says so: in version 1, only
+server's own scripts, styles and workers. Answers over the server's own
+HTTPS ([ops.md](ops.md#ports)) carry `Strict-Transport-Security` too, as
+ops.md says. CORS is answered only where a route says so: in version 1, only
 the keyed media addresses ([playback.md](playback.md#streams)), since the
 web client is served by the server itself and casting receivers fetch
 media from other origins.

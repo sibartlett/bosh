@@ -3635,6 +3635,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many challenges from this address: `Retry-After` says when",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "public"
