@@ -1564,10 +1564,9 @@ impl Plan {
         // ---- audio ----
         let audio = match (&req.audio, media_audio(media, req)) {
             (Some(areq), Some(src)) => {
-                let copy_ok = matches!(src.codec.as_str(), "aac" | "mp3" | "ac3" | "eac3");
-                let copy = areq.mode == AudioMode::Copy && copy_ok;
+                let copy = areq.copies(&src.codec);
                 let codec = areq.codec;
-                if areq.mode == AudioMode::Copy && !copy_ok {
+                if areq.mode == AudioMode::Copy && !copy {
                     warnings.push(format!("{} audio transcoded to {}", src.codec, codec.display_name()));
                 }
                 let (channels, bitrate) = areq.made(src.channels.unwrap_or(2).max(1) as u32);

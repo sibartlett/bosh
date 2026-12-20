@@ -106,8 +106,8 @@ or `~/.cache/bosh-transcoder` on Linux.
   Reading an entry counts as using it.
 - Temporaries left by a crash go after 3 hours untouched (a long subtitle pass
   touches its outputs every 10 minutes, and seek previews their folder, even
-  while paused). A seek-preview set made in part stays as long as a set
-  does (a day), for its next run to go on with.
+  while paused). A seek-preview set made in part is kept and counted as a set
+  is (a day), for its next run to go on with.
 - What the transcoder keeps here is private to its user, live channels'
   segments included, and so is the work folder when the transcoder creates
   it or it is the default. A folder that already exists (such as `/tmp`)
@@ -346,8 +346,10 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   playback starting, the end of quiet hours, a title opened) is gone on
   with by the next request for it: its whole sheets are kept but the last,
   which may have been cut short, and FFmpeg reads from where that one
-  starts (`-ss` before the input), numbering sheets on from it. With fewer
-  than two sheets, or after the GPU failed it, the set starts again.
+  starts (`-ss` before the input), numbering sheets on from it; its
+  thumbnails are timed from there (`fps`'s `start_time=0`), not from the
+  first keyframe after. With fewer than two sheets, after the GPU failed
+  it, or when going on adds nothing or fails, the set starts again.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
   otherwise FFmpeg chooses.

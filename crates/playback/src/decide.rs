@@ -744,17 +744,18 @@ fn carries_audio(codec: &str, format: SegmentFormat) -> bool {
 
 /// What `request` of track `a` takes of a stream's bitrate, kbit/s: a
 /// copied track its own (where it isn't known, as much as AC-3 of its
-/// channels), a converted one what the transcoder makes it at.
+/// channels), a converted one what the transcoder makes it at. A track
+/// asked to be copied that the transcoder converts anyway (FLAC, Opus) is
+/// converted.
 fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2).max(1);
-    match request.mode {
-        AudioMode::Copy => a
-            .bitrate
-            .and_then(|b| u32::try_from(b / 1000).ok())
-            .filter(|kbps| *kbps > 0)
-            .unwrap_or_else(|| AudioCodec::Ac3.default_kbps(source)),
-        AudioMode::Transcode => request.made(source).1,
+    if !request.copies(&a.codec) {
+        return request.made(source).1;
     }
+    a.bitrate
+        .and_then(|b| u32::try_from(b / 1000).ok())
+        .filter(|kbps| *kbps > 0)
+        .unwrap_or_else(|| AudioCodec::Ac3.default_kbps(source))
 }
 
 fn copy_video(v: &MediaStream, profile: &DeviceProfile) -> VideoRequest {
@@ -1640,6 +1641,17 @@ mod tests {
         assert_eq!(stream.audio.as_ref().unwrap().mode, AudioMode::Copy);
         assert_eq!(stream.sound_kbps, 448);
         assert_eq!(stream.video.unwrap().max_bitrate_kbps, Some(2_000 - 448));
+    }
+
+    #[test]
+    fn a_track_asked_copied_that_the_transcoder_converts_takes_what_it_is_made_at() {
+        let copy = AudioRequest { mode: AudioMode::Copy, ..AudioRequest::default() };
+        let mut flac = audio(1, "flac", 6, "eng");
+        flac.bitrate = Some(2_500_000);
+        assert_eq!(sound_kbps(&copy, &flac), 192);
+        let mut ac3 = audio(1, "ac3", 6, "eng");
+        ac3.bitrate = Some(448_000);
+        assert_eq!(sound_kbps(&copy, &ac3), 448);
     }
 
     #[test]

@@ -209,10 +209,15 @@ fn init_logging(log: &str, format: LogFormat) {
 
 /// Logs panics through tracing, as the server does, so `transcoder.log`
 /// gets the message, where it happened and a backtrace. Rust's own message
-/// isn't printed as well: it would go to the same standard error, without
-/// the backtrace.
+/// isn't printed as well, as it would go to the same standard error without
+/// the backtrace, unless the log's filter leaves errors out (`--log off`):
+/// then it alone is.
 fn install_panic_hook() {
-    std::panic::set_hook(Box::new(|info| {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !tracing::enabled!(tracing::Level::ERROR) {
+            return previous(info);
+        }
         let payload = info.payload();
         let message = payload
             .downcast_ref::<&str>()

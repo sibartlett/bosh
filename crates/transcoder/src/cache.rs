@@ -111,13 +111,16 @@ pub fn prune(dir: &Path, policy: &Policy, now: SystemTime) -> Pruned {
         let size = if meta.is_dir() { dir_size(&path) } else { meta.len() };
         let used = last_used(&path, &meta);
         let age = now.duration_since(used).unwrap_or_default();
-        let temporary = path.extension().is_some_and(|e| e == "tmp" || e == "part");
-        // A folder of them is a part-made set of seek previews, which a run
-        // goes on with from where it stopped: kept as an entry is.
-        let limit = match temporary {
-            true if meta.is_dir() => policy.max_age.max(STALE_TEMPORARY),
-            true => STALE_TEMPORARY,
-            false => policy.max_age,
+        // A `.part` folder is a part-made set of seek previews, which a run
+        // goes on with from where it stopped: kept, and counted, as an
+        // entry is. Other `.part` and `.tmp` files and folders are being
+        // written, or were left by a crash.
+        let resumable = meta.is_dir() && path.extension().is_some_and(|e| e == "part");
+        let temporary = !resumable && path.extension().is_some_and(|e| e == "tmp" || e == "part");
+        let limit = match (temporary, resumable) {
+            (true, _) => STALE_TEMPORARY,
+            (false, true) => policy.max_age.max(STALE_TEMPORARY),
+            (false, false) => policy.max_age,
         };
         if age > limit {
             remove(&path, meta.is_dir(), size, &mut pruned);
@@ -205,18 +208,33 @@ mod tests {
         let set = dir.path().join("id-2000-320.part");
         std::fs::create_dir(&set).unwrap();
         file(&set, "0.jpg", 10, Duration::ZERO);
+        let fonts = dir.path().join(".k.fonts.tmp");
+        std::fs::create_dir(&fonts).unwrap();
+        file(&fonts, "a.ttf", 10, Duration::ZERO);
         let entry = file(dir.path(), "k.txt", 10, Duration::ZERO);
         let hour = Duration::from_secs(3600);
         // An hour on, they may still be being written.
         assert_eq!(prune(dir.path(), &policy, SystemTime::now() + hour), Pruned::default());
         // Four hours on, they are abandoned; finished entries stay, and so
         // does a part-made set, which a run goes on with.
-        assert_eq!(prune(dir.path(), &policy, SystemTime::now() + 4 * hour).entries, 2);
-        assert!(!part.exists() && !tmp.exists() && set.exists() && entry.exists());
+        assert_eq!(prune(dir.path(), &policy, SystemTime::now() + 4 * hour).entries, 3);
+        assert!(!part.exists() && !tmp.exists() && !fonts.exists() && set.exists() && entry.exists());
         // Kept as long as an entry is.
         let day = Policy { max_age: DAY, ..policy };
         assert_eq!(prune(dir.path(), &day, SystemTime::now() + 20 * hour), Pruned::default());
         assert_eq!(prune(dir.path(), &day, SystemTime::now() + 25 * hour).entries, 2);
+        assert!(!set.exists());
+    }
+
+    #[test]
+    fn a_part_made_set_counts_toward_the_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let set = dir.path().join("id-2000-320.part");
+        std::fs::create_dir(&set).unwrap();
+        file(&set, "0.jpg", 100, Duration::ZERO);
+        file(dir.path(), "k.txt", 10, Duration::ZERO);
+        let policy = Policy { max_age: DAY, max_bytes: 50 };
+        assert!(prune(dir.path(), &policy, SystemTime::now()).entries >= 1);
         assert!(!set.exists());
     }
 

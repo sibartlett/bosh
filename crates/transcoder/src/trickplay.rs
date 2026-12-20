@@ -426,9 +426,9 @@ impl Trickplay {
             Decoder::Vaapi if self.vaapi_failed.lock().contains(&key) => Decoder::Software,
             decoder => decoder,
         };
-        let filter = |decoder| {
+        let filter = |decoder, resumed| {
             let (picture, placebo) = picture(caps, video, width, height, decoder);
-            (format!("fps=1000/{interval},{picture},tile={COLUMNS}x{ROWS}"), placebo)
+            (format!("{},{picture},tile={COLUMNS}x{ROWS}", thumbnails_every(interval, resumed)), placebo)
         };
 
         // The set's folder is made once the run may start: made before
@@ -452,7 +452,7 @@ impl Trickplay {
         let mut fell_back = false;
         let mut from = kept;
         let sheets = loop {
-            let (filter, placebo) = filter(decoder);
+            let (filter, placebo) = filter(decoder, from > 0);
             let from_ms = i64::from(from * per_sheet) * interval;
             let at = Resume { sheet: from, ms: from_ms };
             let cmd = self.command(path, video.index, &filter, placebo, decoder, threads.as_deref(), &part, at);
@@ -485,6 +485,19 @@ impl Trickplay {
                 let _ = tokio::fs::remove_dir_all(&part).await;
                 tokio::fs::create_dir_all(&part).await?;
                 (decoder, fell_back, from) = (Decoder::Software, true, 0);
+                continue;
+            }
+            // Gone on with but nothing added, or failed (FFmpeg fails when no
+            // keyframe follows where it went on from): made again from the
+            // start.
+            let stalled = match &result {
+                Ok(sheets) => *sheets <= from,
+                Err(err) => matches!(err, ApiError::Failed(_)),
+            };
+            if from > 0 && stalled {
+                let _ = tokio::fs::remove_dir_all(&part).await;
+                tokio::fs::create_dir_all(&part).await?;
+                from = 0;
                 continue;
             }
             match result {
@@ -592,6 +605,15 @@ fn valid_id(id: &str) -> bool {
 
 fn read_index(dir: &Path) -> Option<TrickplayInfo> {
     serde_json::from_slice(&std::fs::read(dir.join("index.json")).ok()?).ok()
+}
+
+/// The filter taking a thumbnail every `interval` ms. A run gone on with
+/// starts at a time of the file that needn't be a keyframe, and only
+/// keyframes are decoded: its first thumbnails are the first keyframe after
+/// it, so that each lands where its time says (FFmpeg starts at the first
+/// frame's time otherwise, putting every thumbnail after a slot late).
+fn thumbnails_every(interval: i64, resumed: bool) -> String {
+    if resumed { format!("fps=1000/{interval}:start_time=0") } else { format!("fps=1000/{interval}") }
 }
 
 fn count_sheets(dir: &Path) -> u32 {
@@ -747,6 +769,29 @@ mod tests {
         std::fs::write(part.join("0.jpg"), b"cut sh").unwrap();
         trickplay.generate(&req).await.unwrap();
         assert_ne!(std::fs::read(set.join("0.jpg")).unwrap(), b"cut sh");
+
+        // A file with no keyframe after where it would go on from (its
+        // keyframes are at 0 and 190 s): made from the start.
+        let sparse = dir.path().join("sparse.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc2=duration=240:size=320x180:rate=12"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "2280", "-sc_threshold", "0"])
+            .arg(&sparse)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let req = TrickplayRequest { path: sparse.to_string_lossy().into_owned(), ..req };
+        let whole = trickplay.generate(&req).await.unwrap();
+        let set = sets.join(&whole.id);
+        let part = sets.join(format!("{}.part", whole.id));
+        std::fs::remove_dir_all(&set).unwrap();
+        std::fs::create_dir(&part).unwrap();
+        for sheet in 0..3 {
+            std::fs::write(part.join(format!("{sheet}.jpg")), b"kept").unwrap();
+        }
+        assert_eq!(trickplay.generate(&req).await.unwrap(), whole);
+        assert_ne!(std::fs::read(set.join("0.jpg")).unwrap(), b"kept", "made again");
     }
 
     #[tokio::test]

@@ -550,7 +550,7 @@ Then:
   again from an empty data folder ([practices.md](practices.md#the-database)).
 - **The transcoder and the server** are the same release: neither keeps
   fields or fallbacks for another's. The server checks the transcoder's
-  version at connect; where it differs at all, the server shows Playback as
+  version and protocol version at connect; where either differs, the server shows Playback as
   unhealthy with the version each side has, and plays only what needs no
   transcoder. A managed transcoder is always the same release. A separate
   one, or one given by hand (`transcoder` in `bosh.toml`), is updated with
