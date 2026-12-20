@@ -285,7 +285,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   Settings also offers to open the check there.
 - **The typed code** carries no key, so the phone can't check the
   signature itself. Only this server knows the code, though: a report
-  that reaches Settings proves the right server answered, and a server
+  that reaches Settings shows the right server answered (short of a
+  server that holds a certificate for the name and relays to this one,
+  which no check here claims to catch), and a server
   that doesn't know the code says so, which the page shows as "another
   server may have answered, or the code was mistyped".
 - **When no phone gets through**, the server can't hear why, so after two
