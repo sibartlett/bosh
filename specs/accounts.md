@@ -459,17 +459,19 @@ As Pley's:
   lock the owner out; and 20 failures in 15 minutes from one address
   whatever the name (a public IPv6 one by its /64), so one address can't
   try a password on every name or keep the hashing busy. Then every
-  sign-in from it waits, the right password too. That last limit holds
-  only where the address is surely the client's own: a connection
-  straight from the client, or the client a named proxy forwarded
-  ([remote.md](remote.md#named-proxies)). Behind a proxy that isn't named
-  (one on this computer, or one nearby that sends forwarded headers), or
-  a named one's client it gives no address for, everyone would share it,
-  so one person's failures would hold everyone: there it doesn't count. A
-  peer on the internet is taken at its word whatever headers it sends,
-  so sending them frees no one of it; a proxy on the internet that isn't
-  named holds everyone behind it to the limit together, until it's named.
-  A name longer than any account's (64 characters) or a
+  sign-in from it waits, the right password too; a wait answered says
+  the longest of the limits holding it. That last limit counts only a
+  client on the internet at its own address: a connection straight from
+  one, or the client a named proxy forwarded
+  ([remote.md](remote.md#named-proxies)). Never a nearby address (this
+  computer, a local network, a tailnet) nor one of the home's own networks
+  (its global IPv6 prefix among them), where a proxy that isn't named, a
+  container's port forwarding or a router's hairpin can put many behind
+  one address, so one person's failures would hold everyone; nor a named
+  proxy's client it gives no address for. A peer on the internet is taken
+  at its word whatever headers it sends, so sending them frees no one of
+  it; a proxy on the internet that isn't named holds everyone behind it to
+  the limit together, until it's named. A name longer than any account's (64 characters) or a
   password longer than any (256) is wrong at once, before it's counted or
   hashed, so the limits never hold a name of a megabyte.
 - An unknown name costs as much to check as a real one, so names can't be
@@ -1590,7 +1592,9 @@ in from Pley: the two servers stay separate.
 ## Security
 
 - Everything above that limits attempts counts behind a proxy by each
-  client's address (a public IPv6 one by its /64), from proxies the owner named (by their forwarded
+  client's address (by its /64 for a public IPv6 one, for invitation codes,
+  single sign-on starts, Quick Connect starts and the sign-in failures
+  across every name), from proxies the owner named (by their forwarded
   header, [remote.md](remote.md#named-proxies)), never by a forwarded
   header from anywhere else. Built (RP1). Behind a proxy that isn't named, every request
   shares its address, so the limits per address act as limits for

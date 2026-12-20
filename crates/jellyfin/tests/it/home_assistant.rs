@@ -95,7 +95,7 @@ async fn server() -> Server {
     );
     let connection = sources_local::this_computer(&connections).await.unwrap();
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_is_own: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
     let signed_in = accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
     let sam = format!("{SESSION_COOKIE}={}", signed_in.token.expose());

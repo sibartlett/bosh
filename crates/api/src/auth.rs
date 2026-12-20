@@ -282,22 +282,25 @@ impl Unchecked {
 /// The address a request came from, when it's known: the peer's, or
 /// behind a proxy the owner named, the client's own it forwarded
 /// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
-/// Beside it, whether it's surely the client's own
-/// ([`proxies::Client::address_is_own`]).
+/// Beside it, whether it's a client's own on the internet
+/// ([`proxies::Client::address_outside`]), and not one of the home's own
+/// networks (its global IPv6 prefix among them).
 pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>, pub(crate) bool);
 
-impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
+impl FromRequestParts<AppState> for PeerAddress {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
-        Ok(Self(client.address, client.address_is_own))
+        let outside = client.address_outside
+            && client.address.is_some_and(|ip| !places::network::at_home(ip, &crate::places::home(state)));
+        Ok(Self(client.address, outside))
     }
 }
 
 pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    Device { user_agent, address: address.0, address_is_own: address.1 }
+    Device { user_agent, address: address.0, address_outside: address.1 }
 }
 
 /// The cookies that hold `token`: `__Host-` and `Secure` when the page is

@@ -45,23 +45,44 @@ struct Caps {
 /// From one network on the internet, far more than a household away from
 /// home sharing an address uses (each browser keeps six or so, and each
 /// stream, event stream and socket one), far fewer than would starve
-/// everyone else; and in all, from anywhere.
+/// everyone else; and from the internet in all.
 const CAPS: Caps = Caps { from_a_network: 256, in_all: 4096 };
+
+/// Where a connection's peer is, for the caps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Peer {
+    /// Nearby (this computer, a local network, a tailnet) or one of the
+    /// home's own networks: never capped, so a home's TVs, casting and
+    /// players are never held, whatever comes from the internet.
+    Home,
+    /// A proxy the owner named, whose connections are its clients': in all
+    /// alone.
+    NamedProxy,
+    /// On the internet: by its network, and in all.
+    Outside,
+}
+
+impl Peer {
+    /// By the address alone: nearby is home, the rest outside.
+    pub fn by_address(ip: IpAddr) -> Self {
+        if proxies::nearby(ip) { Self::Home } else { Self::Outside }
+    }
+}
 
 /// Serves `router` on `listener` until `until`; then stops taking
 /// connections, lets the requests in progress finish, and returns once
 /// every connection is closed. Each request carries the address it came
 /// from as `ConnectInfo<SocketAddr>`, and the one it arrived at as
-/// [`LocalAddress`]. A connection past the caps is closed as it comes:
-/// from a network on the internet, unless `named` says its peer is a
-/// proxy the owner named, whose connections are its clients'; and in all.
+/// [`LocalAddress`]. A connection past the caps is closed as it comes, as
+/// `peer_is` says where it's from ([`Peer`]): from a network on the
+/// internet, and from the internet in all.
 pub async fn serve(
     listener: TcpListener,
     router: Router,
     until: impl Future<Output = ()> + Send + 'static,
-    named: impl Fn(IpAddr) -> bool + Send + 'static,
+    peer_is: impl Fn(IpAddr) -> Peer + Send + 'static,
 ) -> io::Result<()> {
-    serve_with(listener, router, until, HEADER_TIMEOUT, named, CAPS).await
+    serve_with(listener, router, until, HEADER_TIMEOUT, peer_is, CAPS).await
 }
 
 async fn serve_with(
@@ -69,7 +90,7 @@ async fn serve_with(
     router: Router,
     until: impl Future<Output = ()> + Send + 'static,
     header_timeout: Duration,
-    named: impl Fn(IpAddr) -> bool + Send + 'static,
+    peer_is: impl Fn(IpAddr) -> Peer + Send + 'static,
     caps: Caps,
 ) -> io::Result<()> {
     // Canceled on the stop: each connection then finishes what it has.
@@ -96,8 +117,7 @@ async fn serve_with(
             },
             () = &mut until => break,
         };
-        let network = network_of(peer.ip()).filter(|_| !named(peer.ip()));
-        let Some(admitted) = open.admit(network) else {
+        let Some(admitted) = open.admit(peer_is(peer.ip()), peer.ip()) else {
             // Closed as it came: dropped.
             continue;
         };
@@ -140,15 +160,6 @@ async fn serve_with(
     Ok(())
 }
 
-/// The network on the internet a peer's connections count against: an
-/// IPv4 address, or an IPv6 address's /64 (one home's, which it may
-/// rotate through). None for a peer nearby (this computer, the home
-/// network, a tailnet), counted in all alone: a home's TVs, casting and a
-/// proxy the owner runs there come from those.
-fn network_of(peer: IpAddr) -> Option<IpAddr> {
-    (!proxies::nearby(peer)).then(|| addresses::client_network(peer))
-}
-
 /// The connections open now, in all and from each network, under their
 /// caps.
 #[derive(Clone)]
@@ -172,15 +183,22 @@ impl Open {
         self.0.1.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Counts a connection from `network` ([`network_of`]) until what's
-    /// given is dropped; none past a cap.
-    fn admit(&self, network: Option<IpAddr>) -> Option<Admitted> {
+    /// Counts a connection from `ip`, which is where `peer` says, until
+    /// what's given is dropped; none past a cap. An outside peer counts by
+    /// its network: an IPv4 address, or an IPv6 address's /64 (one home's,
+    /// which it may rotate through).
+    fn admit(&self, peer: Peer, ip: IpAddr) -> Option<Admitted> {
+        let network = match peer {
+            Peer::Home => return Some(Admitted { open: self.clone(), counted: None }),
+            Peer::NamedProxy => None,
+            Peer::Outside => Some(addresses::client_network(ip)),
+        };
         let caps = self.0.0;
         let mut counts = self.counts();
         if counts.in_all >= caps.in_all {
             if !std::mem::replace(&mut counts.said_in_all, true) {
                 tracing::warn!(
-                    "{} connections are open, the most the server takes at once: new ones are closed until some end",
+                    "{} connections from the internet are open, the most the server takes at once: new ones are closed until some end",
                     caps.in_all
                 );
             }
@@ -192,7 +210,7 @@ impl Open {
                 if !std::mem::replace(&mut counts.said_network, true) {
                     tracing::warn!(
                         %network,
-                        "{} connections are open from one network on the internet, the most it may have: new ones are closed until some end; behind a reverse proxy, trust it in Settings → Network",
+                        "{} connections are open from one network on the internet, the most it may have: new ones are closed until some end; behind a reverse proxy, trust it (Settings → Network, or trusted_proxies)",
                         caps.from_a_network
                     );
                 }
@@ -201,7 +219,7 @@ impl Open {
             counts.by_network.insert(network, from + 1);
         }
         counts.in_all += 1;
-        Some(Admitted { open: self.clone(), network })
+        Some(Admitted { open: self.clone(), counted: Some(network) })
     }
 }
 
@@ -254,17 +272,19 @@ impl tokio::io::AsyncWrite for CountedStream {
     }
 }
 
-/// A connection counted, until it's dropped.
+/// A connection taken, counted until it's dropped: in all when `counted`,
+/// and by the network in it.
 struct Admitted {
     open: Open,
-    network: Option<IpAddr>,
+    counted: Option<Option<IpAddr>>,
 }
 
 impl Drop for Admitted {
     fn drop(&mut self) {
+        let Some(network) = self.counted else { return };
         let mut counts = self.open.counts();
         counts.in_all = counts.in_all.saturating_sub(1);
-        if let Some(network) = self.network
+        if let Some(network) = network
             && let Some(from) = counts.by_network.get_mut(&network)
         {
             *from = from.saturating_sub(1);
@@ -318,7 +338,7 @@ mod tests {
                 let _ = stopped.await;
             },
             header_timeout,
-            |_| false,
+            |_| Peer::Outside,
             caps,
         ));
         (addr, stop, serving)
@@ -379,24 +399,24 @@ mod tests {
     #[test]
     fn connections_are_capped_from_each_network_on_the_internet_and_in_all() {
         let open = Open::new(Caps { from_a_network: 2, in_all: 4 });
-        let a = network_of("203.0.113.7".parse().unwrap());
-        let b = network_of("2001:db8:1:2::9".parse().unwrap());
-        assert_eq!(b, network_of("2001:db8:1:2:ffff::1".parse().unwrap()), "a /64 is one network");
-        assert_ne!(b, network_of("2001:db8:1:3::9".parse().unwrap()));
-        assert_eq!(a, network_of("::ffff:203.0.113.7".parse().unwrap()), "an IPv4-mapped address is its IPv4 one");
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let outside = |text: &str| open.admit(Peer::Outside, ip(text));
         for nearby in ["127.0.0.1", "192.168.1.20", "10.1.2.3", "100.101.102.103", "fd7a:115c:a1e0::1", "::1"] {
-            assert_eq!(network_of(nearby.parse().unwrap()), None, "{nearby} counts in all alone");
+            assert_eq!(Peer::by_address(ip(nearby)), Peer::Home, "{nearby}");
         }
-        let first = open.admit(a).unwrap();
-        let _second = open.admit(a).unwrap();
-        assert!(open.admit(a).is_none(), "a third from the network is closed");
-        let other = open.admit(b).unwrap();
+        assert_eq!(Peer::by_address(ip("203.0.113.7")), Peer::Outside);
+        let first = outside("203.0.113.7").unwrap();
+        let _second = outside("::ffff:203.0.113.7").unwrap();
+        assert!(outside("203.0.113.7").is_none(), "a third from the network is closed");
+        let other = outside("2001:db8:1:2::9").unwrap();
+        let _same = outside("2001:db8:1:2:ffff::1").unwrap();
         drop(first);
-        let _again = open.admit(a).unwrap();
-        let _nearby = open.admit(None).unwrap();
-        assert!(open.admit(None).is_none(), "four in all: even one nearby is closed");
+        assert!(outside("2001:db8:1:2::1").is_none(), "a /64 is one network, and it has two");
+        let _proxied = open.admit(Peer::NamedProxy, ip("203.0.113.7")).unwrap();
+        assert!(outside("2001:db8:1:3::9").is_none(), "four from the internet in all");
+        let _home: Vec<_> = (0..10).map(|_| open.admit(Peer::Home, ip("192.168.1.20")).unwrap()).collect();
         drop(other);
-        assert!(open.admit(None).is_some());
+        assert!(outside("2001:db8:1:3::9").is_some(), "home's connections never count");
     }
 
     #[tokio::test]

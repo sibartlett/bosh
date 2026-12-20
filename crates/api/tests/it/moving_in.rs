@@ -77,7 +77,7 @@ async fn server(fake: &FakePlex) -> Server {
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let code = accounts.setup_code().await.unwrap().unwrap();
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_is_own: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
     let me = accounts.setup(&code, "Alex", "a strong password for alex", None, &device).await.unwrap().me;
     let library = catalog
         .add_library(NewLibrary {

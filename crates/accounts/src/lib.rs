@@ -68,7 +68,7 @@ const FAILURES_FROM_AN_ADDRESS: usize = 5;
 const FAILURES_FROM_ALL: usize = 50;
 /// Sign-in failures counted from each address whatever the name, so one
 /// address can't try a password on every name (or keep the hashing busy):
-/// where the address is surely the client's ([`Device::address_is_own`]).
+/// for a client on the internet ([`Device::address_outside`]).
 const FAILURES_ACROSS_NAMES: usize = 20;
 /// Wrong setup codes allowed from each address in the window, and in all
 /// until a restart.
@@ -123,11 +123,12 @@ pub struct Device {
     pub user_agent: String,
     /// Its address, for the attempt limits; none when it isn't known.
     pub address: Option<IpAddr>,
-    /// Whether `address` is surely the client's own
-    /// (`proxies::Client::address_is_own`): only then are its sign-in
-    /// failures across every name limited, which behind a proxy the owner
-    /// hasn't named would hold everyone behind it.
-    pub address_is_own: bool,
+    /// Whether `address` is a client's own on the internet, and not the
+    /// home's (`proxies::Client::address_outside`): only then are its
+    /// sign-in failures across every name limited, which at an address many
+    /// share (a proxy the owner hasn't named, a container's bridge, the
+    /// home's own network) would hold everyone there.
+    pub address_outside: bool,
 }
 
 /// A session's token: 256 random bits, as hex. Given to the client once,
@@ -1015,14 +1016,19 @@ impl Accounts {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
         // Whatever the name: only where the address is surely the client's.
-        let across = limits::address_key(device.address).filter(|_| device.address_is_own);
+        let across = limits::address_key(device.address).filter(|_| device.address_outside);
         // Counted before the password is checked; taken back if it was
         // right, couldn't be checked, or the request was dropped meanwhile.
         let at = self.elapsed();
         let counted = self.count_attempt(
+            // The longest wait of those that hold it, so a retry then isn't
+            // refused again.
             |attempts| {
                 let across = across.and_then(|address| attempts.across_names.wait(&address, at));
-                attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at)).or(across)
+                [attempts.from_an_address.wait(&by_address, at), attempts.from_all.wait(&key, at), across]
+                    .into_iter()
+                    .flatten()
+                    .max()
             },
             |attempts| {
                 attempts.from_an_address.count(by_address.clone(), at);

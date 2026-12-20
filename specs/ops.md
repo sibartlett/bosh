@@ -151,19 +151,23 @@ allows 65,536) and starve everyone else:
   through). That is far more than a household away from home sharing one
   address uses: a browser keeps six or so, and each stream, event stream,
   remote socket and download one.
-- **In all, 4,096**, from anywhere.
-- **Not counted by network**: peers nearby (this computer, the home
-  network, a tailnet, 100.64.0.0/10, link-local), so a home's TVs,
-  casting devices and players are never held to it however many there
-  are; and a proxy the owner named ([remote.md](remote.md#named-proxies)),
-  whose connections are its clients'. A connection is counted before a
-  request is read, so it's by the connection's peer: behind a proxy every
-  connection comes from the proxy's address, and the forwarded client
-  can't be known yet. A named proxy's clients are held to the limits on
-  each request instead (the sign-in limits, [accounts.md](accounts.md#security)),
-  and to the cap in all. A proxy on the internet that isn't named holds
-  everyone behind it to 256 together, until it's named; one nearby that
-  isn't named isn't held by network.
+- **From the internet in all, 4,096.**
+- **Never counted**: peers nearby (this computer, the home network, a
+  tailnet, 100.64.0.0/10, link-local) and the home's own networks (its
+  global IPv6 prefix among them, as places reads them), so a home's TVs,
+  casting devices and players are never held, however many there are and
+  whatever comes from the internet.
+- **A proxy the owner named** ([remote.md](remote.md#named-proxies))
+  counts in all, not by network: its connections are its clients'. A
+  connection is counted before a request is read, so it's by the
+  connection's peer: behind a proxy every connection comes from the
+  proxy's address, and the forwarded client can't be known yet. A named
+  proxy's clients are held to the limits on each request instead (the
+  sign-in limits, [accounts.md](accounts.md#security)). A proxy on the
+  internet that isn't named holds everyone behind it to 256 together,
+  until it's named; one nearby isn't counted. A router's hairpin that
+  shows the home's devices at its public address holds them to 256
+  together.
 - **Past a cap**, a new connection is closed as it comes, unanswered;
   the ones open go on. The log says so once a run for each cap (`warn`),
   naming the network for the first, and suggesting naming the proxy.
@@ -920,7 +924,7 @@ check when it's on (GEN-2).
 | Debug level from Settings | 1 hour, then back to the configured level |
 | Stopping | 30 seconds |
 | Support bundle | 50 MB |
-| Connections at once | 256 from one network on the internet, 4,096 in all ([Connections](#connections)) |
+| Connections at once | 256 from one network on the internet, 4,096 from the internet in all ([Connections](#connections)) |
 
 ## Security
 

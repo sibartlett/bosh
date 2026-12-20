@@ -895,10 +895,19 @@ impl Api {
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
         // limits (behind a named proxy, the client's: `proxies`).
-        // A named proxy's connections are its clients', so they aren't
-        // capped as one network's (ops.md#connections).
+        // The home's are never capped, and a named proxy's connections are
+        // its clients', so they aren't capped as one network's
+        // (ops.md#connections).
         let state = self.state.clone();
-        let named = move |peer| state.proxies.get().is_some_and(|proxies| proxies.trusted().contains(peer));
+        let peer_is = move |ip| {
+            if state.proxies.get().is_some_and(|proxies| proxies.trusted().contains(ip)) {
+                serving::Peer::NamedProxy
+            } else if ::places::network::at_home(ip, &places::home(&state)) {
+                serving::Peer::Home
+            } else {
+                serving::Peer::by_address(ip)
+            }
+        };
         serving::serve(
             listener,
             self.router(),
@@ -906,7 +915,7 @@ impl Api {
                 // Ends on the stop, or if the API is gone.
                 let _ = stopping.wait_for(|&stop| stop).await;
             },
-            named,
+            peer_is,
         )
     }
 

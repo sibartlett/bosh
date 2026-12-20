@@ -100,7 +100,7 @@ pub(crate) fn device() -> Device {
     Device {
         user_agent: "Firefox".into(),
         address: Some("192.168.1.2".parse::<IpAddr>().unwrap()),
-        address_is_own: true,
+        address_outside: true,
     }
 }
 
@@ -485,12 +485,12 @@ async fn sign_ins_started_from_one_address_are_limited() {
     // would share).
     for address in ["192.168.1.3", "127.0.0.1"] {
         let elsewhere =
-            Device { user_agent: "Firefox".into(), address: Some(address.parse().unwrap()), address_is_own: true };
+            Device { user_agent: "Firefox".into(), address: Some(address.parse().unwrap()), address_outside: true };
         s.accounts.sso_start(s.provider, Start::SignIn { device: &elsewhere }, None, false).await.unwrap();
     }
     // A start that doesn't ask the provider isn't counted.
     let unlucky =
-        Device { user_agent: "Firefox".into(), address: Some("192.168.1.4".parse().unwrap()), address_is_own: true };
+        Device { user_agent: "Firefox".into(), address: Some("192.168.1.4".parse().unwrap()), address_outside: true };
     let off = ProviderChange { enabled: Some(false), ..ProviderChange::default() };
     s.accounts.change_sign_in_provider(&s.owner, s.provider, off).await.unwrap();
     for _ in 0..31 {

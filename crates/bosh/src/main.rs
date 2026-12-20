@@ -947,15 +947,15 @@ async fn wait_for_keys(
     let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, done)));
     let mut ending = unlocked.clone();
     let was_unlocked = unlocked.clone();
-    // No proxy is named while the keys are locked: the list is in the
-    // database.
+    // No proxy is named while the keys are locked (the list is in the
+    // database), and the home is told by its address alone.
     let serving = api::serving::serve(
         listener,
         router,
         async move {
             let _ = ending.wait_for(|&done| done).await;
         },
-        |_| false,
+        api::serving::Peer::by_address,
     );
     tracing::warn!(
         "Bosh started from a backup copied into place, and its keys are missing. Unlock them with the backup's \

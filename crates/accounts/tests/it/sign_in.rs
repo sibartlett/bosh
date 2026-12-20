@@ -27,7 +27,7 @@ async fn setup() -> Setup {
 }
 
 fn device(address: &str) -> Device {
-    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()), address_is_own: true }
+    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()), address_outside: true }
 }
 
 const PASSWORD: &str = "correct horse battery";
@@ -142,7 +142,7 @@ async fn failures_across_every_name_are_limited_from_an_address_thats_surely_the
 
     // Behind a proxy that isn't named, everyone shares its address: not
     // limited across names there, as it would hold everyone behind it.
-    let behind = Device { address_is_own: false, ..device("192.168.1.50") };
+    let behind = Device { address_outside: false, ..device("192.168.1.50") };
     for n in 0..25 {
         assert!(s.accounts.sign_in(&format!("guess{n}"), "spring2026!", &behind).await.is_err());
     }

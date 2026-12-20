@@ -501,31 +501,30 @@ pub struct Client {
     pub https: bool,
     /// The host (and port) it asked for, as a named proxy said.
     pub host: Option<String>,
-    /// Whether `address` is surely the client's own, so a limit may hold
-    /// it alone: the address a named proxy forwarded, or a connection's
-    /// peer that isn't a nearby one sending forwarded headers (a proxy on
-    /// this computer or the home network the owner hasn't named, which
-    /// every client behind it would share). Not a named proxy's client it
-    /// gave no address for ([`UNKNOWN_CLIENT`]). A peer on the internet is
-    /// taken at its word: its forwarded headers are never read, so sending
-    /// them mustn't free it of a limit.
-    pub address_is_own: bool,
+    /// Whether `address` is a client's own on the internet, so a limit
+    /// may hold it alone: a peer on the internet (taken at its word, its
+    /// forwarded headers never read, so sending them frees it of nothing),
+    /// or one a named proxy forwarded. Never a nearby address (this
+    /// computer, a local network, a tailnet), where a proxy the owner
+    /// hasn't named, a container's port forwarding or a router's hairpin
+    /// can put many clients behind one; nor a named proxy's client it gave
+    /// no address for ([`UNKNOWN_CLIENT`]). The home's own public networks
+    /// are the caller's to leave out, as only places knows them.
+    pub address_outside: bool,
 }
 
 impl Client {
-    /// A client that reached the server itself, at `peer`, the forwarded
-    /// headers it sent saying whether it's a proxy that isn't named.
-    fn direct(peer: Option<IpAddr>, forwarded: bool) -> Self {
+    /// A client that reached the server itself, at `peer`.
+    fn direct(peer: Option<IpAddr>) -> Self {
         let address = peer.map(|ip| ip.to_canonical());
-        let address_is_own = address.is_some_and(|ip| !(forwarded && nearby(ip)));
-        Self { address, address_is_own, ..Self::default() }
+        Self { address, address_outside: address.is_some_and(|ip| !nearby(ip)), ..Self::default() }
     }
 
     /// The client of a connection from `peer` with `headers`: the
     /// forwarded headers are read only when `peer` is a named proxy.
     pub fn of(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &Trusted) -> Self {
         if !peer.is_some_and(|ip| trusted.contains(ip)) {
-            return Self::direct(peer, forwards(headers));
+            return Self::direct(peer);
         }
         // `Forwarded` only when it's there and `X-Forwarded-For` isn't.
         let x_forwarded = headers.contains_key(X_FORWARDED_FOR) || !headers.contains_key(header::FORWARDED);
@@ -551,7 +550,7 @@ impl Client {
             via: peer.map(|ip| ip.to_canonical()),
             https,
             host,
-            address_is_own: address != UNKNOWN_CLIENT,
+            address_outside: address != UNKNOWN_CLIENT && !nearby(address),
         }
     }
 
@@ -561,11 +560,11 @@ impl Client {
     }
 
     /// The client a request's extensions say: the one [`layer`] found,
-    /// else the connection's peer (its headers unread).
+    /// else the connection's peer.
     pub fn of_request(extensions: &Extensions) -> Self {
         match extensions.get::<Self>() {
             Some(client) => client.clone(),
-            None => Self::direct(extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()), false),
+            None => Self::direct(extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())),
         }
     }
 }
@@ -810,7 +809,7 @@ mod tests {
             ("x-forwarded-host", "example.org"),
         ];
         let seen = client("203.0.113.9", "127.0.0.1", &spoofed);
-        assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), address_is_own: true, ..Client::default() });
+        assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), address_outside: true, ..Client::default() });
         assert!(!seen.https);
         let none = client("203.0.113.9", "", &spoofed);
         assert_eq!(none.address, Some(ip("203.0.113.9")));
@@ -818,17 +817,22 @@ mod tests {
     }
 
     #[test]
-    fn an_address_is_the_clients_own_unless_an_unnamed_proxy_nearby_or_unknown() {
-        let own = |peer: &str, list: &str, pairs: &[(&str, &str)]| client(peer, list, pairs).address_is_own;
+    fn an_address_is_outside_only_from_the_internet_straight_or_through_a_named_proxy() {
+        let outside = |peer: &str, list: &str, pairs: &[(&str, &str)]| client(peer, list, pairs).address_outside;
         let forwarded = [("x-forwarded-for", "198.51.100.7")];
-        assert!(own("203.0.113.9", "", &[]), "a connection straight from the internet");
-        assert!(own("192.168.1.20", "", &[]), "one straight from the home network");
-        assert!(own("203.0.113.9", "", &forwarded), "sending the headers frees no one of a limit");
-        assert!(!own("192.168.1.20", "", &forwarded), "a proxy at home that isn't named");
-        assert!(!own("127.0.0.1", "", &forwarded), "one on this computer");
-        assert!(own("127.0.0.1", "127.0.0.1", &forwarded), "a named one's client");
-        assert!(!own("127.0.0.1", "127.0.0.1", &[]), "a named one's client it gave no address for");
-        assert!(!Client::of(None, &HeaderMap::new(), &trusted("")).address_is_own, "none known");
+        assert!(outside("203.0.113.9", "", &[]), "a connection straight from the internet");
+        assert!(outside("203.0.113.9", "", &forwarded), "sending the headers frees no one of a limit");
+        assert!(!outside("192.168.1.20", "", &[]), "one from the home network, which may be a bridge's");
+        assert!(!outside("192.168.1.20", "", &forwarded), "a proxy at home that isn't named");
+        assert!(!outside("100.101.102.103", "", &forwarded), "a tailnet's, headers or none");
+        assert!(!outside("127.0.0.1", "", &forwarded), "one on this computer");
+        assert!(outside("127.0.0.1", "127.0.0.1", &forwarded), "a named one's client on the internet");
+        assert!(
+            !outside("127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "192.168.1.20")]),
+            "a named one's client at home"
+        );
+        assert!(!outside("127.0.0.1", "127.0.0.1", &[]), "a named one's client it gave no address for");
+        assert!(!Client::of(None, &HeaderMap::new(), &trusted("")).address_outside, "none known");
     }
 
     #[test]
@@ -939,7 +943,7 @@ mod tests {
                 via: Some(ip("127.0.0.1")),
                 https: false,
                 host: None,
-                address_is_own: true
+                address_outside: true
             }
         );
         // An odd node past the client is an unknown hop.
@@ -973,7 +977,7 @@ mod tests {
                 via: Some(ip("10.0.0.2")),
                 https: false,
                 host: Some("media.example.org".into()),
-                address_is_own: true,
+                address_outside: true,
             }
         );
     }

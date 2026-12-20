@@ -214,7 +214,7 @@ async fn server() -> Server {
         .unwrap();
     connections.open(info.id).await.unwrap();
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_is_own: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
     accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
