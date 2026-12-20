@@ -169,7 +169,7 @@ fn same(given: &[u8; KEY_LENGTH], kept: &[u8]) -> bool {
     if kept.len() != KEY_LENGTH {
         return false;
     }
-    given.iter().zip(kept).fold(0u8, |differ, (a, b)| differ | (a ^ b)) == 0
+    subtle::ConstantTimeEq::ct_eq(&given[..], kept).into()
 }
 
 #[cfg(test)]

@@ -79,13 +79,34 @@ async fn setup() -> Setup {
 }
 
 fn device() -> Device {
-    Device { user_agent: "Firefox".into(), address: Some("192.168.1.2".parse::<IpAddr>().unwrap()) }
+    Device {
+        user_agent: "Firefox".into(),
+        address: Some("192.168.1.2".parse::<IpAddr>().unwrap()),
+        address_outside: true,
+    }
 }
 
 async fn owner(s: &Setup) -> SessionViewer {
     let code = s.accounts.setup_code().await.unwrap().unwrap();
     let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device()).await.unwrap();
     s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn wrong_invitation_codes_are_limited_by_network() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let (_, code) = s.accounts.make_invitation(&sam, member_like()).await.unwrap();
+    let from = |address: &str| Device { address: Some(address.parse().unwrap()), ..device() };
+    // A public IPv6 address's /64 is one network, however it rotates.
+    for n in 0..5 {
+        let wrong =
+            s.accounts.invitation_preview("AAAA-AAAA-AAAA-AAAA", &from(&format!("2001:db8:7:8::{}", n + 1))).await;
+        assert!(matches!(wrong, Err(AccountsError::NotFound)), "{wrong:?}");
+    }
+    let held = s.accounts.invitation_preview(code.expose(), &from("2001:db8:7:8::99")).await;
+    assert!(matches!(held, Err(AccountsError::TooManyAttempts { .. })), "{held:?}");
+    s.accounts.invitation_preview(code.expose(), &from("2001:db8:7:9::1")).await.expect("another network doesn't wait");
 }
 
 #[tokio::test]

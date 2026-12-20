@@ -24,8 +24,11 @@ use crate::error::{ApiError, ErrorCode};
 use crate::play::LastPosition;
 use crate::{AppState, Auth, Viewer};
 
-/// The web client's session cookie.
+/// The web client's session cookie, over plain HTTP; over HTTPS it's
+/// [`SESSION`]'s `__Host-` one.
 pub const SESSION_COOKIE: &str = "bosh_session";
+/// The web client's session cookie by either name.
+pub(crate) const SESSION: CookieName = CookieName { plain: SESSION_COOKIE, secure: "__Host-bosh_session" };
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
 pub(crate) const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
@@ -98,18 +101,61 @@ pub(crate) fn session_token(headers: &HeaderMap) -> Option<&str> {
     if headers.contains_key(header::AUTHORIZATION) {
         return None;
     }
-    cookie(headers, &[SESSION_COOKIE])
+    SESSION.read(headers)
 }
 
-/// The value of the first cookie the request carries named one of `names`.
+/// The value of the request's cookie named the first of `names` it
+/// carries, in one pass over its cookies.
 pub(crate) fn cookie<'h>(headers: &'h HeaderMap, names: &[&str]) -> Option<&'h str> {
-    headers
+    let mut best: Option<(usize, &str)> = None;
+    let pairs = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| names.contains(&name).then_some(value))
+        .filter_map(|pair| pair.trim().split_once('='));
+    for (name, value) in pairs {
+        if let Some(rank) = names.iter().position(|wanted| *wanted == name)
+            && best.is_none_or(|(had, _)| rank < had)
+        {
+            best = Some((rank, value));
+            if rank == 0 {
+                break;
+            }
+        }
+    }
+    best.map(|(_, value)| value)
+}
+
+/// A cookie's two names. Over HTTPS it's the `__Host-` one, which a
+/// browser takes only from a secure page, for the whole site and no
+/// other name under its domain: nothing else there can set or shadow it.
+/// Over plain HTTP, which a server on the local network often is, it's
+/// the plain one, as a browser refuses a `__Host-` cookie that isn't
+/// `Secure`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CookieName {
+    pub(crate) plain: &'static str,
+    pub(crate) secure: &'static str,
+}
+
+impl CookieName {
+    /// Its value: the `__Host-` one first, else the plain one (as a page on
+    /// HTTPS was given before the prefix, so its sessions stay).
+    pub(crate) fn read<'h>(&self, headers: &'h HeaderMap) -> Option<&'h str> {
+        cookie(headers, &[self.secure, self.plain])
+    }
+
+    /// The cookies that set it to `value` for `max_age` (empty and 0 to
+    /// clear it), for a page on HTTPS when `https`: then the `__Host-` one,
+    /// with the plain one cleared, so an old one doesn't linger beside it.
+    pub(crate) fn set(&self, value: &str, max_age: u64, https: bool) -> Vec<HeaderValue> {
+        if https {
+            vec![set_cookie(self.secure, value, max_age, true), set_cookie(self.plain, "", 0, true)]
+        } else {
+            vec![set_cookie(self.plain, value, max_age, false)]
+        }
+    }
 }
 
 impl Auth for SessionAuth {
@@ -236,25 +282,27 @@ impl Unchecked {
 /// The address a request came from, when it's known: the peer's, or
 /// behind a proxy the owner named, the client's own it forwarded
 /// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
-pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>);
+/// Beside it, whether it's a client's own on the internet
+/// ([`proxies::Client::address_outside`]).
+pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>, pub(crate) bool);
 
 impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(proxies::Client::of_request(&parts.extensions).address))
+        let client = proxies::Client::of_request(&parts.extensions);
+        Ok(Self(client.address, client.address_outside))
     }
 }
 
 pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    Device { user_agent, address: address.0 }
+    Device { user_agent, address: address.0, address_outside: address.1 }
 }
 
-/// The cookie that holds `token`. `Secure` when the page is on HTTPS: a
-/// browser drops a `Secure` cookie sent over plain HTTP, which a server on
-/// the local network often is.
-pub(crate) fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue {
+/// The cookies that hold `token`: `__Host-` and `Secure` when the page is
+/// on HTTPS ([`CookieName`]).
+pub(crate) fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> Vec<HeaderValue> {
     session_cookie_for(token, max_age, page_is_https(headers))
 }
 
@@ -268,10 +316,19 @@ pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.starts_with("https://"))
 }
 
-/// The session's cookie, `Secure` when `https`: for an answer whose request
-/// says nothing of the page (a provider sending the browser back).
-pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> HeaderValue {
-    set_cookie(SESSION_COOKIE, token, max_age, https)
+/// The session's cookies, for a page on HTTPS when `https`: for an answer
+/// whose request says nothing of the page (a provider sending the browser
+/// back).
+pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> Vec<HeaderValue> {
+    SESSION.set(token, max_age, https)
+}
+
+/// Appends each of `cookies` to `response`.
+pub(crate) fn with_cookies(mut response: Response, cookies: Vec<HeaderValue>) -> Response {
+    for cookie in cookies {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    response
 }
 
 /// A cookie the page's scripts can't read, for the whole site, that goes
@@ -789,10 +846,8 @@ pub(crate) async fn signed_in(
     address: Option<IpAddr>,
     signed_in: SignedIn,
 ) -> Response {
-    let cookie = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
-    let mut response = Json(me_info(state, signed_in.me, address).await).into_response();
-    response.headers_mut().insert(header::SET_COOKIE, cookie);
-    response
+    let cookies = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
+    with_cookies(Json(me_info(state, signed_in.me, address).await).into_response(), cookies)
 }
 
 /// Whether the server still needs its first account.
@@ -964,12 +1019,11 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
             return error(err);
         }
     }
-    let mut response = match at_provider {
+    let response = match at_provider {
         Some(address) => Json(SignedOut { sign_out_at: address }).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     };
-    response.headers_mut().insert(header::SET_COOKIE, session_cookie(&headers, "", 0));
-    response
+    with_cookies(response, session_cookie(&headers, "", 0))
 }
 
 /// Signed out here, and where to go to sign out at the single sign-on
@@ -1133,6 +1187,12 @@ mod tests {
         assert_eq!(session_token(&headers), Some("abc"));
         headers.insert(header::COOKIE, HeaderValue::from_static("bosh_session_old=abc"));
         assert_eq!(session_token(&headers), None);
+        // The `__Host-` one wins, wherever it is: another name under the
+        // domain can set the plain one, never it.
+        headers.insert(header::COOKIE, HeaderValue::from_static("bosh_session=planted; __Host-bosh_session=abc"));
+        assert_eq!(session_token(&headers), Some("abc"));
+        headers.insert(header::COOKIE, HeaderValue::from_static("__Host-bosh_session=abc"));
+        assert_eq!(session_token(&headers), Some("abc"));
     }
 
     #[test]
@@ -1186,11 +1246,19 @@ mod tests {
     }
 
     #[test]
-    fn the_cookie_is_secure_only_from_https() {
+    fn the_cookie_is_secure_and_prefixed_only_from_https() {
         let mut headers = HeaderMap::new();
         let plain = session_cookie(&headers, "abc", 60);
-        assert_eq!(plain, "bosh_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=60");
+        assert_eq!(plain, ["bosh_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=60"]);
         headers.insert(header::ORIGIN, HeaderValue::from_static("https://bosh.example"));
-        assert!(session_cookie(&headers, "abc", 60).to_str().unwrap().ends_with("; Secure"));
+        let secure = session_cookie(&headers, "abc", 60);
+        assert_eq!(
+            secure,
+            [
+                "__Host-bosh_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=60; Secure",
+                // The one a page on HTTPS was given before is cleared.
+                "bosh_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure",
+            ]
+        );
     }
 }

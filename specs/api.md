@@ -187,7 +187,7 @@ questions](#open-questions)
 
 | Client | How | Token goes |
 |---|---|---|
-| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale/sign-in` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read, `Secure` when the page is on HTTPS ([accounts.md](accounts.md#sessions)) |
+| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale/sign-in` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read: `__Host-bosh_session`, `Secure`, when the page is on HTTPS; `bosh_session` over plain HTTP ([accounts.md](accounts.md#sessions)) |
 | Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
 | Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
 
@@ -273,8 +273,9 @@ questions](#open-questions)
   or Tailscale's) for an account whose two-step is on answers `two_step`
   (401, `details.ways`: `totp`, `passkey` and `recovery`, as the account
   has them; `details.stopped` when the app's codes stopped) and sets the
-  `bosh_two_step` cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes) rather
-  than the session's; a provider's callback goes to `/sign-in?sso=two_step`
+  `bosh_two_step` cookie (`HttpOnly`, `SameSite=Lax`, 10 minutes;
+  `__Host-bosh_two_step`, `Secure`, when the page is on HTTPS, as the
+  session's is) rather than the session's; a provider's callback goes to `/sign-in?sso=two_step`
   with it. `GET /api/v1/auth/two-step` says what can follow;
   `POST /api/v1/auth/two-step` (`code`) takes the second step, answering as
   a sign-in does, with `recovery_codes_left` when a recovery code was used,
@@ -300,7 +301,7 @@ questions](#open-questions)
   options, with `mediation` `conditional` for the name field's autofill)
   then `POST /api/v1/auth/passkey` (`id`, `credential`), answering as a
   sign-in does. The second step, `POST /api/v1/auth/two-step/passkey`
-  (with the `bosh_two_step` cookie) then `POST /api/v1/auth/two-step` with
+  (with the two-step cookie) then `POST /api/v1/auth/two-step` with
   `passkey`. The session's own, for confirming, the second step of the
   account's changes and turning two-step on with passkeys:
   `POST /api/v1/account/passkeys/challenge`, then `passkey` in the change
@@ -1051,7 +1052,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 
 ## Limits
 
-- Request bodies: 1 MiB, unless a route says more (uploads: pictures 25
+- Request bodies: 1 MiB, unless a route says more (uploads: pictures 20
   MiB, subtitles 10 MiB, a backup to restore from 64 GiB, one at a time).
 - Lists in requests (ids to act on): 1,000 at most.
 - Rate limits per token and address, generous for clients, tight for

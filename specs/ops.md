@@ -140,6 +140,47 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   request's head not sent within 30 seconds (the first, or the next on a
   connection kept open) lets the connection go.
 
+### Connections
+
+The server takes at most so many connections at once on its TCP port, so
+one client, or many, can't use up its file handles (the systemd unit
+allows 65,536) and starve everyone else:
+
+- **From one network on the internet, 256.** A network is an IPv4
+  address, or an IPv6 address's /64 (one home's, which it may rotate
+  through). That is far more than a household away from home sharing one
+  address uses: a browser keeps six or so, and each stream, event stream,
+  remote socket and download one.
+- **From the internet in all, 4,096**, leaving the home room.
+- **In all, 16,384**, from anywhere: a hard bound, so a flood through a
+  proxy nearby that isn't named can't use up the file handles either.
+- **Nearby peers** (this computer, its own addresses, the home network, a
+  tailnet, 100.64.0.0/10, link-local) count in all alone, so a home's TVs, casting
+  devices and players are held by nothing from the internet. It's by the
+  address alone: the home's own global IPv6 prefix isn't nearby (on a
+  hosted server, strangers share the server's /64), so devices at home
+  reaching the server at its global IPv6 address count as one network on
+  the internet, 256 together.
+- **A proxy the owner named** ([remote.md](remote.md#named-proxies))
+  counts in all, not by network: its connections are its clients'. A
+  connection is counted before a request is read, so it's by the
+  connection's peer: behind a proxy every connection comes from the
+  proxy's address, and the forwarded client can't be known yet. A named
+  proxy's clients are held to the limits on each request instead (the
+  sign-in limits, [accounts.md](accounts.md#security)). A proxy on the
+  internet that isn't named holds everyone behind it to 256 together,
+  until it's named; one nearby counts in all alone. A router's hairpin
+  that shows the home's devices at its public address holds them to 256
+  together.
+- **Past a cap**, a new connection is closed as it comes, unanswered;
+  the ones open go on. The log says so once a run for each cap (`warn`),
+  naming the network for the first, and suggesting naming the proxy.
+  Connections end when their streams do, or 30 seconds after a request
+  if the client sends no next one, so a cap reached frees itself.
+- Fixed: no setting changes them. Connections through the away relay
+  ([remote.md](remote.md#the-away-relay)) come over its own stream, not
+  this port, and aren't counted here.
+
 ## Configuration
 
 Two places, each for its own kind of setting:
@@ -887,6 +928,7 @@ check when it's on (GEN-2).
 | Debug level from Settings | 1 hour, then back to the configured level |
 | Stopping | 30 seconds |
 | Support bundle | 50 MB |
+| Connections at once | 256 from one network on the internet, 4,096 from the internet in all, 16,384 in all ([Connections](#connections)) |
 
 ## Security
 

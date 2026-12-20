@@ -13,19 +13,13 @@ use std::time::Duration;
 /// isn't the client's own: unknown, or this computer (a proxy or tunnel
 /// the server isn't told of); everyone then shares a larger limit.
 pub(crate) fn address_key(address: Option<IpAddr>) -> Option<IpAddr> {
-    match address?.to_canonical() {
-        a if a.is_loopback() => None,
-        IpAddr::V6(v6) => {
-            Some(IpAddr::V6(if is_local(v6) { v6 } else { Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)) }))
-        }
-        v4 => Some(v4),
-    }
+    let address = address?.to_canonical();
+    (!address.is_loopback()).then(|| addresses::client_network(address))
 }
 
 /// A unique local (fc00::/7, a tailnet's) or link-local IPv6 address.
 fn is_local(v6: Ipv6Addr) -> bool {
-    let first = v6.segments()[0];
-    first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+    addresses::unique_local(v6) || addresses::link_local_v6(v6)
 }
 
 /// Which entry a full table pushes out, so that a flood pushes out its own

@@ -353,7 +353,9 @@ your home can reach the server.
 Tailscale Serve, Funnel and each proxy above pass Bosh the address of
 every viewer. Bosh uses it only from a proxy you trust. Until you trust
 it, every viewer looks like the proxy: viewers from anywhere count as
-at home, and they all share one limit on wrong passwords.
+at home, and they all share one limit on wrong passwords. A proxy on a
+computer elsewhere on the internet also makes them share one limit on
+open connections.
 
 If you use the [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker),
 [allow only port 443](#allow-only-port-443) before trusting the proxy.

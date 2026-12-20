@@ -98,9 +98,9 @@ async fn a_password_sign_in_waits_for_its_second_step_in_a_cookie_of_its_own() {
     assert_eq!(due.status(), StatusCode::UNAUTHORIZED);
     let set: Vec<String> =
         due.headers().get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().into()).collect();
-    assert!(set.iter().all(|c| !c.starts_with("bosh_session=")), "no session yet: {set:?}");
-    assert!(set.iter().any(|c| c.starts_with("bosh_two_step=") && c.contains("HttpOnly")), "{set:?}");
-    let ticket = named(&due, "bosh_two_step").unwrap();
+    assert!(set.iter().all(|c| !c.starts_with("__Host-bosh_session=")), "no session yet: {set:?}");
+    assert!(set.iter().any(|c| c.starts_with("__Host-bosh_two_step=") && c.contains("HttpOnly")), "{set:?}");
+    let ticket = named(&due, "__Host-bosh_two_step").unwrap();
     let due = json(due).await;
     assert_eq!(due["code"], "two_step");
     assert_eq!(due["details"]["ways"], json!(["totp", "recovery"]));
@@ -116,8 +116,12 @@ async fn a_password_sign_in_waits_for_its_second_step_in_a_cookie_of_its_own() {
     let body = json!({ "code": codes[0] });
     let taken = send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(body)).await;
     assert_eq!(taken.status(), StatusCode::OK);
-    let session = named(&taken, "bosh_session").unwrap();
-    assert_eq!(named(&taken, "bosh_two_step").as_deref(), Some("bosh_two_step="), "the ticket's cookie is cleared");
+    let session = named(&taken, "__Host-bosh_session").unwrap();
+    assert_eq!(
+        named(&taken, "__Host-bosh_two_step").as_deref(),
+        Some("__Host-bosh_two_step="),
+        "the ticket's cookie is cleared"
+    );
     let taken = json(taken).await;
     assert_eq!(taken["account"]["name"], "Sam");
     assert_eq!(taken["recovery_codes_left"], 9);
@@ -151,8 +155,8 @@ async fn a_provider_sign_in_without_its_own_second_step_waits_for_bosh_s() {
 
     let back = s.through_provider(&provider, "sign_in", None).await;
     assert_eq!(location(&back), "/sign-in?sso=two_step");
-    assert!(named(&back, "bosh_session").is_none(), "no session on the provider alone");
-    let ticket = named(&back, "bosh_two_step").unwrap();
+    assert!(named(&back, "__Host-bosh_session").is_none(), "no session on the provider alone");
+    let ticket = named(&back, "__Host-bosh_two_step").unwrap();
     let body = json!({ "code": codes[0] });
     let taken = send(&s.api, Method::POST, "/api/v1/auth/two-step", &[&ticket], Some(body)).await;
     assert_eq!(taken.status(), StatusCode::OK);
@@ -162,7 +166,7 @@ async fn a_provider_sign_in_without_its_own_second_step_waits_for_bosh_s() {
 async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_else() {
     let s = setup().await;
     let (owner, _) = s.owner_with_provider().await;
-    let token = owner.trim_start_matches("bosh_session=");
+    let token = owner.trim_start_matches("__Host-bosh_session=");
     let viewer = s.accounts.session(token).await.unwrap().unwrap();
     let new = NewInvitation {
         note: String::new(),
@@ -175,7 +179,7 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
     let body = json!({ "code": code.expose(), "name": "jo", "password": "jo's own long password" });
     let joined = send(&s.api, Method::POST, "/api/v1/auth/invitations/accept", &[], Some(body)).await;
     assert_eq!(joined.status(), StatusCode::OK);
-    let jo = named(&joined, "bosh_session").unwrap();
+    let jo = named(&joined, "__Host-bosh_session").unwrap();
 
     let require = json!({ "two_step_required": true });
     let refused = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(require.clone())).await;
@@ -197,7 +201,7 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
 
     let signed_in = sign_in(&s, "jo", "jo's own long password").await;
     assert_eq!(signed_in.status(), StatusCode::OK);
-    let jo = named(&signed_in, "bosh_session").unwrap();
+    let jo = named(&signed_in, "__Host-bosh_session").unwrap();
     assert_eq!(json(signed_in).await["account"]["two_step_setup_needed"], true);
     let held = send(&s.api, Method::GET, "/api/v1/account/sessions", &[&jo], None).await;
     assert_eq!(held.status(), StatusCode::FORBIDDEN);

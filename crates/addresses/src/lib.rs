@@ -56,8 +56,21 @@ pub fn link_local_v6(ip: Ipv6Addr) -> bool {
     (ip.segments()[0] & 0xffc0) == 0xfe80
 }
 
-fn unique_local(ip: Ipv6Addr) -> bool {
+pub fn unique_local(ip: Ipv6Addr) -> bool {
     (ip.segments()[0] & 0xfe00) == 0xfc00
+}
+
+/// The network a client at `ip` is counted by, for limits that hold each
+/// client's together: an IPv4 address alone; a public IPv6 address's /64
+/// (one home's, which it may rotate through); a unique-local or
+/// link-local IPv6 address alone (each tailnet device is its own).
+pub fn client_network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) if !unique_local(v6) && !link_local_v6(v6) => {
+            IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1)))
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]

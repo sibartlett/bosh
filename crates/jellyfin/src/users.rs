@@ -390,6 +390,21 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
     }
 }
 
+/// The device a password is checked from, for the sign-in limits: its
+/// user agent, and its address as [`Peer`] says.
+pub(crate) struct SignInFrom(Device);
+
+impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let client = proxies::Client::of_request(&parts.extensions);
+        let user_agent =
+            parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        Ok(Self(Device { user_agent, address: client.address, address_outside: client.address_outside }))
+    }
+}
+
 /// `POST /Users/AuthenticateByName {"Username", "Pw"}`: a Jellyfin token
 /// for the account's main profile, through the server's own sign-in
 /// checks; or, with one of the account's app passwords as `Pw`, for the
@@ -403,7 +418,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
 /// count against the account's limits.
 async fn authenticate(
     State(jellyfin): State<Jellyfin>,
-    Peer(peer): Peer,
+    SignInFrom(device): SignInFrom,
     headers: HeaderMap,
     body: Body,
 ) -> JfResult<Response> {
@@ -420,8 +435,6 @@ async fn authenticate(
         device_id: client.device_id.clone().unwrap_or_default(),
         version: client.version.clone().unwrap_or_default(),
     };
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    let device = Device { user_agent, address: peer };
     let signed_in = match jellyfin.inner.accounts.jellyfin_sign_in(name, password, &app, &device).await {
         Ok(signed_in) => signed_in,
         Err(
@@ -560,7 +573,7 @@ async fn logout(State(jellyfin): State<Jellyfin>, Presented(token): Presented) -
 async fn change_password(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
-    Peer(peer): Peer,
+    SignInFrom(device): SignInFrom,
     q: Q,
     headers: HeaderMap,
     body: Body,
@@ -570,14 +583,14 @@ async fn change_password(
     {
         return Err(JfError::NotFound);
     }
-    password_changed(&jellyfin, &caller, peer, &headers, &body).await
+    password_changed(&jellyfin, &caller, &device, &headers, &body).await
 }
 
 /// `POST /Users/{id}/Password`, as older apps send it.
 async fn change_password_of(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
-    Peer(peer): Peer,
+    SignInFrom(device): SignInFrom,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Body,
@@ -585,13 +598,13 @@ async fn change_password_of(
     if parse(&id) != Some(caller.token.profile) {
         return Err(JfError::NotFound);
     }
-    password_changed(&jellyfin, &caller, peer, &headers, &body).await
+    password_changed(&jellyfin, &caller, &device, &headers, &body).await
 }
 
 async fn password_changed(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    peer: Option<IpAddr>,
+    device: &Device,
     headers: &HeaderMap,
     body: &Body,
 ) -> JfResult<StatusCode> {
@@ -604,9 +617,7 @@ async fn password_changed(
     }
     let current = body.str("CurrentPw").or(body.str("CurrentPassword")).unwrap_or_default();
     let new = body.str("NewPw").unwrap_or_default();
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    let device = Device { user_agent, address: peer };
-    match jellyfin.inner.accounts.jellyfin_change_password(&caller.token, current, new, &device).await {
+    match jellyfin.inner.accounts.jellyfin_change_password(&caller.token, current, new, device).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(AccountsError::Forbidden(Forbid::MainProfileOnly)) => {
             Err(JfError::ForbiddenWhy("jellyfin.mainProfileOnly"))

@@ -66,6 +66,10 @@ const TOUCH_EVERY: Duration = Duration::from_secs(60);
 const ATTEMPTS_WINDOW: Duration = Duration::from_secs(15 * 60);
 const FAILURES_FROM_AN_ADDRESS: usize = 5;
 const FAILURES_FROM_ALL: usize = 50;
+/// Sign-in failures counted from each address whatever the name, so one
+/// address can't try a password on every name (or keep the hashing busy):
+/// for a client on the internet ([`Device::address_outside`]).
+const FAILURES_ACROSS_NAMES: usize = 20;
 /// Wrong setup codes allowed from each address in the window, and in all
 /// until a restart.
 const SETUP_FROM_AN_ADDRESS: usize = 5;
@@ -119,6 +123,12 @@ pub struct Device {
     pub user_agent: String,
     /// Its address, for the attempt limits; none when it isn't known.
     pub address: Option<IpAddr>,
+    /// Whether `address` is a client's own on the internet
+    /// (`proxies::Client::address_outside`): only then are its sign-in
+    /// failures across every name limited, which at an address many share
+    /// (a proxy the owner hasn't named, a container's bridge, a router's
+    /// hairpin, a subnet router) would hold everyone there.
+    pub address_outside: bool,
 }
 
 /// A session's token: 256 random bits, as hex. Given to the client once,
@@ -537,9 +547,13 @@ struct Setup {
 pub(crate) struct Attempts {
     from_an_address: Window<(String, Option<IpAddr>)>,
     from_all: Window<String>,
+    /// Sign-in failures from each address, by [`limits::address_key`],
+    /// across every name.
+    across_names: Window<IpAddr>,
     /// Wrong PINs for each profile (accounts.md#pins).
     pins: Window<Uuid>,
-    /// Wrong invitation codes from each address.
+    /// Wrong invitation codes from each address, by
+    /// [`limits::address_key`].
     invitations: Window<Option<IpAddr>>,
     /// Wrong Quick Connect codes typed by each account
     /// (jellyfin.md#quick-connect).
@@ -641,7 +655,7 @@ fn normalize_code(code: &str) -> String {
 /// Compares in the same time whatever matches, so a code can't be found
 /// a character at a time.
 fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+    subtle::ConstantTimeEq::ct_eq(a, b).into()
 }
 
 /// The hash a session's `token` is kept by; none for what can't be one.
@@ -660,6 +674,7 @@ impl Accounts {
         let attempts = Attempts {
             from_an_address: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_AN_ADDRESS),
             from_all: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_ALL),
+            across_names: Window::new(ATTEMPTS_WINDOW, FAILURES_ACROSS_NAMES),
             pins: Window::new(ATTEMPTS_WINDOW, pins::WRONG_PINS),
             invitations: Window::new(ATTEMPTS_WINDOW, invitations::WRONG_CODES),
             quick_connect_codes: Lockout::new(
@@ -1000,20 +1015,37 @@ impl Accounts {
         }
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
+        // Whatever the name: only for a client on the internet at its own
+        // address.
+        let across = limits::address_key(device.address).filter(|_| device.address_outside);
         // Counted before the password is checked; taken back if it was
         // right, couldn't be checked, or the request was dropped meanwhile.
         let at = self.elapsed();
         let counted = self.count_attempt(
-            |attempts| attempts.from_an_address.wait(&by_address, at).or(attempts.from_all.wait(&key, at)),
+            // The longest wait of those that hold it, so a retry then isn't
+            // refused again.
+            |attempts| {
+                let across = across.and_then(|address| attempts.across_names.wait(&address, at));
+                [attempts.from_an_address.wait(&by_address, at), attempts.from_all.wait(&key, at), across]
+                    .into_iter()
+                    .flatten()
+                    .max()
+            },
             |attempts| {
                 attempts.from_an_address.count(by_address.clone(), at);
                 attempts.from_all.count(key.clone(), at);
+                if let Some(address) = across {
+                    attempts.across_names.count(address, at);
+                }
             },
             {
                 let (by_address, key) = (by_address.clone(), key.clone());
                 move |attempts| {
                     attempts.from_an_address.uncount(&by_address, at);
                     attempts.from_all.uncount(&key, at);
+                    if let Some(address) = across {
+                        attempts.across_names.uncount(&address, at);
+                    }
                 }
             },
         )?;
