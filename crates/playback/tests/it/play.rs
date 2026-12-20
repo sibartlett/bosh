@@ -411,7 +411,7 @@ async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
     fake.learns.lock().unwrap().push(learned);
     let s = setup(Some(fake.clone())).await;
     let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
-    s.playback.play(sam_on(PHONE), s.request(browser())).await.unwrap();
+    let first = s.playback.play(sam_on(PHONE), s.request(browser())).await.unwrap();
     let video = |probe: &str| {
         let media: transcoder_api::MediaInfo = serde_json::from_str(probe).unwrap();
         media.video().cloned().unwrap()
@@ -427,8 +427,10 @@ async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
     }
     let kept = kept.expect("kept with the probe");
     assert_eq!(kept.sample_aspect_ratio.as_deref(), Some("32:27"));
-    // The next job is given it, and has nothing new to say.
+    // The next job is given it, and has nothing new to say. The first
+    // stops: with few cores the default allows one video conversion.
     fake.learns.lock().unwrap().clear();
+    s.report(sam_on(PHONE), &first, 0, PlayState::Stopped).await.unwrap();
     s.playback.play(sam_on(LAPTOP), s.request(browser())).await.unwrap();
     let jobs = fake.jobs.lock().unwrap().clone();
     let media = jobs.last().unwrap().1.media.clone().unwrap();
