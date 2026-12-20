@@ -90,7 +90,7 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   replaces, or a tool that can't be told another port), publish the server
   itself there: `-p 8096:2674` in Docker, or `listen = "8096"`
   (`BOSH_LISTEN`) otherwise.
-- **From away**, at the server's away address, whichever way it's reached
+- **From away**, at Bosh's address, whichever way it's reached
   ([remote.md](remote.md)): apps need nothing but the address.
 - Answers are never pages: they carry `Content-Security-Policy:
   default-src 'none'; frame-ancestors 'none'; sandbox`,

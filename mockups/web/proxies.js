@@ -199,6 +199,9 @@
     const trusted = RP.list.some((e) => inside(parse(peer), parse(e[0])));
     const [client, via] = trusted ? [forwarded, peer] : [peer, ""];
     const where = (a) => `<span class="mono">${esc(a)}</span> (${kind(a).toLowerCase()})`;
+    // Through a nearby proxy that isn't on the list (it sent forwarded headers), the request counts as away.
+    if (!trusted && forwarded)
+      return `<p class="rp-you">You reach Bosh through ${where(peer)}, a proxy Bosh doesn’t trust, so you count as away.</p>`;
     return `<p class="rp-you">You reach Bosh from ${where(client)}${via ? `, through ${where(via)}` : ""}.</p>`;
   }
 
@@ -367,7 +370,7 @@
   };
 
   // The administrator's indicator, for the owner alone: what's wrong is
-  // everyone seeming to be on the proxy's computer, and only the owner can fix it.
+  // everyone through the proxy counting as away (decided 2026-12-20, N3), and only the owner can fix it.
   window.boshProxies = {
     section,
     attention: () =>
@@ -377,7 +380,7 @@
               kind: "trouble",
               icon: "proxy",
               text: "Requests come through a proxy Bosh doesn’t trust",
-              sub: `From ${RP.seen}, so everyone seems to be on that computer`,
+              sub: `From ${RP.seen}, so everyone through it counts as away`,
               href: "#settings/network",
             },
           ]

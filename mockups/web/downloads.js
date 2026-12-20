@@ -194,7 +194,14 @@
   // makes the browser less likely to clear what's kept, so it's a tip.
   const installHow = params.get("install") || "";
   const here = () => (isTV() ? "tv" : noKeep ? "nokeep" : isPhone() ? (safari ? "iphone-safari" : "iphone") : "mac");
-  const canKeep = () => !["tv", "iphone-safari", "nokeep"].includes(here());
+  // At a plain http:// address (the one on this network) nothing is kept
+  // here: browsers keep nothing for a page that isn't secure.
+  const couldKeep = () => !["tv", "iphone-safari", "nokeep"].includes(here());
+  const canKeep = () => !insecure && couldKeep();
+  // Where this device could keep this profile's downloads at Bosh's address,
+  // but is at the one on this network: it says so, with a link there. Not on
+  // a TV, nor a browser that can't keep them anywhere.
+  const needsAddress = () => insecure && !["tv", "nokeep"].includes(here()) && allowed(hereId());
   // This device keeps this profile's downloads: it can, and the profile may
   // download to it. Where it may not, the page is as where it can't.
   const keeps = () => canKeep() && allowed(here());
@@ -537,11 +544,12 @@
   }
 
   /* ---------- The Download control on a work's page ---------- */
-  // Shown where the profile may download, the copy is offered, and the address
-  // is secure; never at a plain http:// address.
+  // Shown where the profile may download and the copy is offered. At the
+  // address on this network (plain http://) too: its menu says downloads
+  // need Bosh's address, with a link to this page there.
   // The sample's children's profiles have downloads off in their limits.
   const limitsAllow = () => rights().to !== "off";
-  const shown = () => !insecure && !offline && limitsAllow();
+  const shown = () => !offline && limitsAllow();
   function control(key, label) {
     if (!shown()) return "";
     const w = summary(entries(key));
@@ -557,11 +565,11 @@
   // Account's PIN note shows where downloads can be made.
   window.boshDownloadsAllowed = () => !insecure && limitsAllow();
   // Downloads, in the sidebar under My List and in the bottom bar after it:
-  // like Live TV's entry, only where it can be used, at a secure address and
-  // for a profile whose limits allow downloads. Where this device can't keep
+  // like Live TV's entry, for a profile whose limits allow downloads (at the
+  // address on this network, the page says they need Bosh's address). Where this device can't keep
   // them (a TV, Safari on an iPhone outside the Home Screen app), the page
   // follows the other devices' downloads, and says how to keep them here.
-  const hasPage = () => !insecure && limitsAllow();
+  const hasPage = () => limitsAllow();
   window.boshDownloadsNav = () =>
     hasPage()
       ? `<a href="#downloads" data-destination="downloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.download}"/></svg><span class="rail-name">Downloads</span></a>`
@@ -709,6 +717,8 @@
   function whyNotHere(none) {
     const where = elsewhere();
     const go = none && where ? ` Choose Download on ${esc(where)} instead.` : "";
+    // Sending to another device still works from here; keeping one here doesn't.
+    if (needsAddress()) return window.boshAddress.needs("Downloads to this device need") + go;
     if (here() === "tv")
       return `This TV’s browser can’t keep downloads.${none && !where ? " Choose Download on your phone, tablet or computer." : go}`;
     if (here() === "nokeep") return `This browser can’t keep downloads.${go}`;
@@ -734,7 +744,7 @@
       ${refusal ? `<p class="dl-refused">${ic("alert")}<span>${refusal}</span></p>` : ""}`;
     // Nowhere this profile may download from here: why, and where it can.
     if (!list.length)
-      return `${head}<div class="dl-nowhere">${ic(here() === "tv" ? "tv" : here() === "nokeep" ? "browser" : "phone", "dl-icon")}<p>${whyNotHere(true)}</p></div>${seeAll()}`;
+      return `${head}<div class="dl-nowhere">${ic(here() === "tv" ? "tv" : here() === "nokeep" || needsAddress() ? "browser" : "phone", "dl-icon")}<p>${whyNotHere(true)}</p></div>${seeAll()}`;
     if (!choice || !list.some(([id]) => id === choice.device))
       choice = { ...(choice || { audio: "English", subs: "Off" }), device: list[0][0], picked: false };
     if (!choice.picked) choice.quality = suggested(choice.device);
@@ -1207,9 +1217,11 @@
   // Where this device can't keep downloads: what this browser can do about it
   // in the panel the storage takes elsewhere, then each device's downloads.
   function herePanel() {
+    if (needsAddress())
+      return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic("browser", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">Downloads to this device need Bosh’s address</h2><p>Installing Bosh as an app does too. ${window.boshAddress.openAt()}</p></div></section>`;
     // It could keep them, but this profile may not download here: where it
     // may, and whether Download here sends there.
-    if (canKeep() || (here() === "iphone-safari" && !allowed(hereId()))) {
+    if (couldKeep() || (here() === "iphone-safari" && !allowed(hereId()))) {
       const where = elsewhere();
       return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic("phone", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">Downloads to this device aren’t on for you</h2><p>${
         !where
@@ -1502,10 +1514,6 @@
 
   function renderPage() {
     const view = document.getElementById("view");
-    if (insecure) {
-      view.innerHTML = `<div class="adm dl-page"><h1 tabindex="-1">Downloads</h1><div class="dl-empty">${ic("offline", "dl-empty-icon")}<p><strong>Downloads need a secure address.</strong> Open Bosh at its https:// address to keep films and episodes on this device.</p></div></div>`;
-      return;
-    }
     // No Downloads for a profile whose limits have them off: the address says why.
     if (!hasPage()) {
       view.innerHTML = `<div class="adm dl-page"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div><div class="dl-empty">${ic("download", "dl-empty-icon")}<p>Downloads are off for ${esc(mock.profile.name)}. <a href="#home">Go to Home</a></p></div></div>`;

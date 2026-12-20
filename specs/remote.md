@@ -2,7 +2,9 @@
 
 Status: **draft**. Expect changes. Built so far: named proxies'
 forwarded headers ([below](#named-proxies), RP1), and the list in
-Settings → Network (RP3); the rest isn't yet.
+Settings → Network (RP3); the rest isn't yet. Settings → Network →
+Address and both checks are designed (SEC5, `address.js` in the mockup,
+[DESIGN.md](../DESIGN.md#boshs-address)).
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -17,7 +19,7 @@ a guide for each, a check from outside, and one optional hosted piece: an
 away relay that carries encrypted connections and can be replaced by one
 the owner runs.
 
-Contents: [Terms](#terms) · [The ways](#the-ways) ·
+Contents: [Terms](#terms) · [One address](#one-address) · [The ways](#the-ways) ·
 [Setting it up](#setting-it-up) · [The check](#the-check) ·
 [The away relay](#the-away-relay) · [Being on the internet](#being-on-the-internet) ·
 [Testing](#testing) · [Open questions](#open-questions)
@@ -26,25 +28,84 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
 
 | Term | Meaning |
 |---|---|
-| Away address | The HTTPS address players use from outside the server's network |
+| Bosh's address | The one HTTPS address the household uses, at home and away (`bosh.example.com`) |
 | Away relay | A service that forwards encrypted connections to a server with no public address, without being able to read them |
-| Relay address | The away address an away relay gives a server: `<label>.<relay domain>` |
+| Relay address | Bosh's address when an away relay gives it: `<label>.<relay domain>` |
+
+## One address
+
+Decided 2026-12-20 (decision 69 in #492). Once the server can be reached
+from away, everyone uses that one HTTPS address, at home as well as away.
+
+- **Why**: the installed web app, offline downloads, passkeys and web push
+  subscriptions all belong to one address (the browser keeps each per
+  origin), and passkeys, downloads and push need HTTPS. A home address
+  beside an away one splits them: downloads made at home aren't there
+  away, a passkey made at one doesn't work at the other, and the app is
+  installed twice.
+- **So the address must work at home too**, and well: from home it should
+  reach the server directly, not out to the internet and back through the
+  home's own connection, where it would count as away and be converted.
+  [The check from home](#from-home) makes sure, and each way's guide gives
+  its at-home path.
+- **On this network**: the server's own address on the home network
+  (`http://192.168.1.10:2674`) keeps working, before Bosh's address is
+  set and after (decided 2026-12-20, taste call 10 in #691). Bosh
+  encourages Bosh's address without hiding or hindering this one, which
+  suits a TV or a Jellyfin app at home that can't use Bosh's address (it
+  can't run Tailscale, say). Its label is "On this network", with its
+  address and a short purpose ("For a TV or app at home"); never
+  "primary", "secondary" or "main".
+  - **Shown ranked**: Network's summary and its Address page show both,
+    Bosh's address first and larger, then On this network, smaller, each
+    with Copy. Wherever an address is handed out (an invitation, Quick
+    Connect's page, the hint for adding Bosh to a Jellyfin app), both go
+    together in that order. Before Bosh's address is set, only this one.
+  - **What HTTPS gives** (the installed app, downloads, passkeys and
+    notifications, at home as well as away) is said once, on the Address
+    page while it's home only, as the reason to set Bosh's address up.
+    Once it's set, nothing lists what this address lacks.
+  - **Said in place, only when it matters**: at this address (plain
+    HTTP), the Download menu and the Downloads page (where an install tip
+    would be), on a device that could keep downloads, and passkeys, in Account → Sign-in and on the sign-in page,
+    say they need Bosh's address ("Downloads to this device need Bosh's
+    address", "Passkeys need Bosh's address"), with a
+    link opening the same page at Bosh's address; before it's set, that
+    an administrator sets it up in Settings → Network → Address. No
+    banner, no redirect. Browsers allow none of these over plain HTTP (a
+    service worker, a passkey, web push and installing all need a secure
+    origin), so nothing was made at this address for the link to strand.
+  - **Copying it**, as an administrator, confirms with "Downloads and
+    passkeys need Bosh's address" once Bosh's address is set.
+- **HTTPS at home only**: a household that gives the server an HTTPS
+  name only at home (its own domain pointed at the server in the home's
+  DNS, the HTTPS guide's first way) sets that as Bosh's address too, and
+  gets the installed app, downloads and passkeys at home. Away, nothing
+  plays; only the check from home applies, and the sign-in isn't on the
+  internet.
+- **Who sets it**: the owner alone, with administration confirmed, as
+  for [named proxies](#named-proxies): it decides whether the sign-in is
+  on the internet and where passkeys, downloads and push belong. Other
+  administrators see it and run the checks.
 
 ## The ways
 
 | Way | What the owner does | Suits | Costs |
 |---|---|---|---|
 | **Home only** (the default) | Nothing | A household that watches at home | Nothing; away from home, nothing plays |
+| **HTTPS at home only** | Its own domain pointed at the server in the home's DNS, with a certificate ([the HTTPS guide](https://bosh.media/docs/managing-your-server/https/#with-your-own-domain)) | A household that watches at home and wants the installed app, downloads and passkeys | A domain; away from home, nothing plays |
 | **Tailscale** | Tailscale on the server's computer and each device; Tailscale Serve gives the server an HTTPS address inside the tailnet | A household whose devices all run Tailscale | Tailscale's account; every friend's device joins or is shared in |
 | **Tailscale Funnel** | Funnel on top of Serve, for a public HTTPS address | A few people outside the tailnet | Funnel's own bandwidth limits |
 | **A reverse proxy with a domain** | Caddy, nginx or Traefik in front of the server, with a domain pointed at the home's address and a port forward | Owners who already run one | A domain, a port forward, a home address that can be reached (not behind carrier-grade NAT) |
 | **Cloudflare Tunnel** (never the recommended way; no guide) | `cloudflared` beside the server, with a domain on Cloudflare, and `cloudflared`'s address named as a proxy | Owners already on Cloudflare who accept the two costs | Cloudflare's terms for the network Tunnel's traffic crosses forbid serving video, or a large share of other big files, through it outside its paid media products, so it may slow or close an account that streams; and Cloudflare ends TLS, so it sees everything in plain text: passwords, sessions, what's watched and the video itself |
 | **The away relay** | Turns it on | Everyone else: no router, domain or VPN | The relay sees who connects and how much; the project's relay limits speed ([below](#the-away-relay)) |
 
-- One away address at a time, which is what invitations, the links in
-  emails, web push and notifier messages (ntfy, Discord), Quick Connect's
-  page and the hint for adding the server to a Jellyfin app show. The others stay as they are: a household on Tailscale can also
-  have the relay for friends.
+- One address at a time, Bosh's address, which is what the links in
+  emails, web push and notifier messages (ntfy, Discord) use, and what
+  invitations, Quick Connect's page and the hint for adding the server to
+  a Jellyfin app show first, with the address [on this
+  network](#one-address) beneath it. The others stay as they are: a
+  household on Tailscale can also have the relay for friends.
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP
   port for pairings when the owner turns on
@@ -53,16 +114,30 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
 
 ## Setting it up
 
-- **Where**: Settings → Network → Away from home, and asked at the moments
+- **Where**: Settings → Network → Address, and asked at the moments
   it matters: the first invitation to someone outside the household, the
   first Jellyfin app added with Quick Connect, and the first sign-in from
-  a phone at home ("Watch away from home too?"). The first-run setup
-  doesn't ask ([web.md](web.md#first-run-setup)).
-- **Each way has a guide** in the web client: what to install, the
-  settings to use (the paths the event stream and the remote socket need
-  through a proxy, as [ops.md](ops.md#ports) says), and the check at the
-  end. The guides find what they can: Tailscale's address when the server
-  sees its interface, Docker's network mode, the address the browser used.
+  a phone at home ("Watch away from home too?"), of the owner alone and
+  while nothing plays away (Home only, or HTTPS at home only). The
+  first-run setup doesn't ask ([web.md](web.md#first-run-setup)).
+- **Each way has a guide** on the website
+  ([Watch away from home](https://bosh.media/docs/managing-your-server/away-from-home/),
+  one section a way), linked from the way where it's chosen: what to install, the settings to use (the paths the event
+  stream and the remote socket need through a proxy, as
+  [ops.md](ops.md#ports) says), the at-home path, and the checks at the
+  end. The page finds what it can: Tailscale's name when the server sees
+  its interface, the address the browser used.
+- **Saving it**, for a way that puts the sign-in on the internet (Funnel,
+  a reverse proxy), says so first ([Being on the internet](#being-on-the-internet));
+  then an administrator without two-step sign-in is offered it
+  ([accounts.md](accounts.md#two-step-sign-in)). Moving to another name,
+  or back to Home only, asks first: the old address stops working for
+  everyone, and what was made at it (installed apps, downloads, push
+  subscriptions, passkeys) stays behind. Keeping the name but reaching
+  fewer people (a reverse proxy to HTTPS at home only, Funnel to
+  Tailscale) asks first too. HTTPS at home only and Tailscale ask no
+  internet question. Saving the same name the same way changes nothing
+  and keeps the checks.
 - **A proxy on the server's own computer** (Tailscale Serve and Funnel,
   or Caddy or nginx beside the server) hands it every connection from the
   computer itself, which would look local: Jellyfin's public profile list
@@ -70,26 +145,29 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   ([jellyfin.md](jellyfin.md#profiles-on-the-sign-in-screen)), and every
   outside client would share one address for sign-in limits
   ([accounts.md](accounts.md#security)). So the server has to learn each
-  client's own address from the proxy, in one of two ways:
-  - **A forwarded header**, from Caddy, nginx or Traefik: the guide names
-    that proxy as trusted, and the server reads the header it adds
-    ([Named proxies](#named-proxies)).
-  - **PROXY protocol**, from Tailscale: Serve's HTTP proxy adds no
-    forwarded header (its docs list only Tailscale's identity headers), so
-    the guide sets Serve, and Funnel on top of it, to forward TLS-ended TCP
-    with PROXY protocol v2 (`--tls-terminated-tcp` with
-    `--proxy-protocol=2`) to the server's PROXY port, which listens only
-    on the computer itself ([ops.md](ops.md#ports)).
+  client's own address from the proxy, by a forwarded header: the guide
+  names that proxy as trusted, and the server reads the header it adds
+  ([Named proxies](#named-proxies)). Caddy, nginx and Traefik add one,
+  and so do Tailscale Serve and Funnel: their HTTP proxy sets
+  `X-Forwarded-For` to the client's address, replacing any the client
+  sent (Tailscale's source; checked in SEC4), so their guide names
+  `127.0.0.1` and `::1` too (a Serve target of `localhost` may connect
+  over either). A tailnet client arrives as its 100.64.0.0/10
+  address, a Funnel client as its own public one.
+  - **PROXY protocol** (RP2, the PROXY port in [ops.md](ops.md#ports))
+    was planned for Tailscale on the belief that Serve adds no forwarded
+    header. It isn't needed for Serve's HTTP proxy; whether to drop it is
+    the owner's ([Open questions](#open-questions)).
 
-  While an away address is set, a connection from the server's own
+  While Bosh's address is set, a connection from the server's own
   computer counts as local only when it comes from no named proxy, or
   from a named one whose forwarded address is local. A named proxy that
   gives no address makes its clients outside ones, sharing one address
-  for limits, and the guide's check says so. (Until away addresses are
+  for limits, and the guide's check says so. (Until Bosh's address is
   built, this holds whenever a proxy is named.)
 - **Before going on the internet**, the guide shows what changes
-  ([Being on the internet](#being-on-the-internet)) and offers two-step
-  sign-in for administrators.
+  ([Being on the internet](#being-on-the-internet)), as saving the
+  address does.
 
 ### Named proxies
 
@@ -102,8 +180,9 @@ Settings then shows it read-only, naming which
 ([ops.md](ops.md#configuration)). A named network must hold proxies
 alone: a client inside one is taken for a proxy, so its own connections
 count as outside ones (it adds no forwarded header) and what it puts in a
-chain is believed. The guides will set it; until they're written, the
-owner does.
+chain is believed. The owner sets it, as
+[the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy)
+says.
 
 - **Who changes it**: the owner alone, with administration confirmed
   ([accounts.md](accounts.md#confirming-for-administration), the usual
@@ -182,6 +261,14 @@ One helper reads who each request is from, for every route of both APIs:
   that peer is on this computer, a local network or 100.64.0.0/10, the
   log says so once a run (for the first such peer), naming
   `trusted_proxies`.
+- **A peer that isn't named but sends forwarded headers** is taken for a
+  proxy: its clients count as away, at the peer's address for limits,
+  however near the peer is (decided 2026-12-20, N3; not built yet). A
+  proxy is how outside players reach a server that looks local, so
+  counting them as home would give the internet the original quality and
+  Jellyfin's public profile list. Settings' suggestion and the
+  administrator's indicator ask the owner to trust it, and Settings →
+  Network says the owner's own request counts as away until it is.
 - **On the server's own computer**, with loopback named for a proxy
   there, a browser opening Bosh at `localhost` reaches it from a named
   proxy's address with no forwarded header, so it's an outside client
@@ -192,33 +279,72 @@ One helper reads who each request is from, for every route of both APIs:
   their app and device names alone
   ([accounts.md](accounts.md#apps-and-tools)): two installs with no
   `DeviceId` behind it would end each other's.
-- Not yet: PROXY protocol on a local port, for Tailscale; the guides.
 
 ## The check
 
-A server can't see itself from outside, so it asks something outside to
-fetch `https://<away address>/.well-known/away-check?nonce=…`, which the
-server answers with the nonce signed by its identity key
-([pairing.md](pairing.md#server-identity)):
+Two checks, both on Settings → Network → Address: from away, that
+Bosh's address reaches this server from the internet, and from home, that
+it reaches it directly.
 
-- **Who checks**: a phone, from phase 1d: the guide shows a QR code of
-  the away address, and opening it on a phone on mobile data loads the
-  check page from there, which checks the signature and reports back
-  through the same address, needing no one else. Or a paired server ("Ask
+### From away
+
+A server can't see itself from outside, so it asks something outside to
+fetch `https://<Bosh's address>/.well-known/away-check?nonce=…`, which the
+server answers with the nonce signed by its identity key
+([pairing.md](pairing.md#server-identity)). What's signed is a fixed
+label, the address asked for and the nonce, so the answer can't stand in
+for any other signed message; the endpoint takes no sign-in, answers
+nonces of 32 bytes or fewer, and is rate limited per address.
+
+- **Who checks**: a phone, from phase 1d. Settings shows a QR code of
+  `https://<Bosh's address>/away-check#<check>`, where the fragment holds
+  a one-time id for the check and the server's public key (a fragment
+  never reaches a proxy or its logs), and a short code for typing in at
+  `/away-check` instead. Opened on a phone on mobile data, the check page
+  (no sign-in) fetches the signed answer and checks it against that key,
+  downloads 10 MB, reads `/Users/Public`, shows what it found on the
+  phone, and sends it back through the same address, needing no one else.
+  The id works once, for 10 minutes, and the 10 MB download only while
+  its check is open. A phone whose request comes from home is told to
+  turn Wi-Fi off and scan again, and that attempt doesn't use the id up.
+  From home here means narrowly the server's own LAN networks or the
+  home's public address, not every address that counts as home: a phone
+  arriving from a container bridge's gateway (Docker Desktop's
+  192.168.65.1, say) is the failure "outside taken for home". On a phone,
+  Settings also offers to open the check there.
+- **The typed code** carries no key, so the phone can't check the
+  signature itself. Only this server knows the code, though: a report
+  that reaches Settings shows the right server answered (short of a
+  server that holds a certificate for the name and relays to this one,
+  which no check here claims to catch), and a server
+  that doesn't know the code says so, which the page shows as "another
+  server may have answered, or the code was mistyped".
+- **When no phone gets through**, the server can't hear why, so after two
+  minutes Settings asks what the phone showed (it couldn't open the
+  page, couldn't find the name, warned about the certificate, or
+  something else opened) and gives that failure's fixes. It also looks
+  the name up itself: a name that isn't found, or for a reverse proxy
+  one that leads to an address other than the home's public one, is said
+  before any phone (the second only as a caution, since a service in
+  front of the server may stand at another address).
+- **Others, later**: a paired server ("Ask
   *Bob* to check", as [pairing.md](pairing.md#players-and-sources) has
   it), from phase 2. Or, if it's taken on, the away relay's check, which any server may ask for once a minute whether or
   not it uses the relay. Asking sends the relay the address and the nonce,
   nothing else, and the setup says so.
-- **What it says**: reached or not; the certificate valid for the address;
+- **What it says**, as steps, each passed or failed: reached or not; the certificate valid for the address;
   the right server (the signature); the path (direct, or through which
   relay); the round trip; the speed of a 10 MB download; and that the
-  away address doesn't take outside requests for local ones:
+  address doesn't take outside requests for local ones:
   `/Users/Public` lists no one from there. A failure
   names the step: the name doesn't resolve, nothing answers, the
-  certificate is wrong, another server answered, too slow for 1080p.
-- **Again daily** while an away address is set, by a paired server or the
+  certificate is wrong, another server answered, too slow for 1080p (a
+  caution, not a failure), outside taken for home. Each failure says what
+  to do, for the way in use (DESIGN.md's [Bosh's address](../DESIGN.md#boshs-address)).
+- **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
-  network changes. Health shows the last result
+  network changes. With only a phone, the server looks the name up daily
+  and says when it stops leading home. Health shows the last result
   ([ops.md](ops.md#health)); `away_unreachable` tells administrators after
   two failures in a row ([notifications.md](notifications.md#for-administrators)).
 - **The relay's check can't be turned on anyone else.** Anyone can make an
@@ -229,6 +355,33 @@ server answers with the nonce signed by its identity key
   that server's own check address. It also limits checks per address
   checked (a few an hour), whoever asks, fetches only public addresses,
   and follows no redirects.
+
+### From home
+
+That devices at home reach Bosh's address directly, not out to the
+internet and back. The server learns its home's public addresses from its
+iroh endpoint's reports ([pairing.md](pairing.md)) and from the check from
+away; a request at Bosh's address that arrives from one of them, or from
+a relay (Funnel's, or the away relay's) for a device whose own address is
+the home's, came the long way.
+
+- **This browser**: from a browser at home, Settings fetches the signed
+  answer at Bosh's address itself and the server says how it arrived:
+  directly (from the home network, or through a named proxy passing on a
+  home address), the long way, or through a proxy Bosh doesn't trust.
+  Over Tailscale (100.64.0.0/10) it's a caution: a tailnet device counts
+  as away ([playback.md](playback.md)), and Bosh can't yet tell one at
+  home from one away (see [Open questions](#open-questions)). A browser away from home is told to run it from
+  home; one that can't open the name at home fails with the same fixes as
+  the long way.
+- **Every device, all the time**: the server notes requests at Bosh's
+  address that came the long way, by device, and Settings names them
+  ("The living room TV and Priya's iPad did too", this week).
+- **The fixes**, for the way in use: the home's DNS pointing the name at
+  the server or its proxy (a router's or Pi-hole's local DNS), the
+  router's NAT loopback (requests then come from the router, at home),
+  Tailscale on the device; for a proxy Bosh doesn't trust, trusting it
+  ([Named proxies](#named-proxies)).
 
 ## The away relay
 
@@ -242,14 +395,19 @@ watches Certificate Transparency logs for any it didn't ask for. Until
 it's taken on, the other ways and their guides cover reaching the server
 from away.
 
+When it's built, it must keep an at-home path, for [one address](#one-address):
+the server holds its relay address's certificate itself, so the home's
+DNS can point the name at the server, and streams at home don't go
+through the relay.
+
 ## Being on the internet
 
 Any way but home only and Tailscale puts the server's sign-in on the
 internet. That is what accounts.md is built for, and the setup says so:
 
 - Passwords are rate limited and attacks reported
-  ([accounts.md](accounts.md#passwords)); two-step sign-in is offered for
-  administrators before the address goes live.
+  ([accounts.md](accounts.md#passwords)); two-step sign-in is offered to
+  administrators as the address is saved.
 - The Jellyfin-compatible API is reachable too, as it must be for apps;
   its sign-in follows the same rules ([jellyfin.md](jellyfin.md#signing-in)).
 - Administration can be refused on connections that come through the
@@ -262,8 +420,10 @@ internet. That is what accounts.md is built for, and the setup says so:
 ## Testing
 
 - **In CI**: a check against an answer not signed by the server fails;
-  the phone check reports the right server; behind a named proxy (Caddy,
-  and Tailscale's PROXY port), the server sees each client's own address,
+  the phone check reports the right server; a check id works once and
+  expires; a request from the home's public address counts as the long
+  way, and one from a home address through a named proxy as direct; behind a named proxy (Caddy,
+  and Tailscale Serve), the server sees each client's own address,
   `/Users/Public` lists no one, and wrong passwords from one client don't
   lock out another. The relay's own tests are in
   [considered/away-relay.md](considered/away-relay.md#testing).
@@ -272,8 +432,19 @@ internet. That is what accounts.md is built for, and the setup says so:
 
 ## Open questions
 
-- **Funnel with PROXY protocol.** Tailscale's docs show PROXY protocol on
-  Serve's TCP forwarding and link it from Funnel's page; the Tailscale
-  guide confirms it works through Funnel when it's written in phase 1d,
-  and until then a Funnel's clients count as outside ones sharing one
-  address.
+- **Tailscale devices at home.** With Tailscale as Bosh's address, a
+  device on the sofa reaches it over the tailnet, from 100.64.0.0/10, so
+  it counts as away, and once away limits apply it's limited at home.
+  Options: ask Tailscale's local API about the peer (its whois and
+  current endpoint) and count one whose direct endpoint is on the home
+  network as home; or count every device of the owner's own tailnet as
+  home, which is simpler but lets a phone on mobile data play as if at
+  home. Recommended: the first, with the endpoint read again as it
+  changes; until it's built the check from home says it as a caution
+  ("Over Tailscale").
+
+- **PROXY protocol (RP2).** Serve and Funnel's HTTP proxy sets
+  `X-Forwarded-For`, so naming `127.0.0.1` gives each Funnel client its
+  own address without it. Recommended: drop RP2 and ops.md's PROXY port,
+  keeping PROXY protocol only if a way that forwards raw TCP is added
+  later.

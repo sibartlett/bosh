@@ -1,0 +1,522 @@
+/* Bosh's address (DESIGN.md#boshs-address): Settings → Network → Address, its
+   checks from away and from home, and the line that leads Network's own page. */
+
+/* The address itself: the page's one large line. */
+.adm .ad-big {
+  margin: 12px 0 0;
+  font: 500 var(--text-subheading) / 1.3 var(--font-sans);
+  color: var(--color-ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.adm .ad-big .mono {
+  font-size: 0.92em;
+}
+.adm .ad-name {
+  color: var(--color-primary-strong);
+}
+.adm .ad-facts {
+  max-width: 44rem;
+}
+
+/* How it's reached: one choice per way, the chosen one tinted. */
+.adm .ad-ways {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  max-width: 44rem;
+  border: 0;
+}
+.adm .ad-ways legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font: 500 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+}
+.adm .ad-way {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.adm .ad-way:hover {
+  background: var(--color-well);
+}
+.adm .ad-way.is-on,
+.adm .ad-way:has(input:checked) {
+  border-color: var(--color-line-strong);
+  background: var(--color-tint-soft);
+}
+.adm .ad-way input {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  flex: none;
+  accent-color: var(--color-primary);
+}
+.adm .ad-way strong {
+  display: block;
+  font-weight: 500;
+}
+.adm .ad-way small {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.adm .ad-form {
+  margin-top: 20px;
+  max-width: 36rem;
+}
+.adm .ad-guide-line {
+  margin: 0 0 16px;
+}
+.adm .ad-guide-line .adm-icon {
+  width: 14px;
+  height: 14px;
+}
+/* The scheme sits before the name, so only the name is typed. */
+.adm .ad-name-row {
+  display: flex;
+  align-items: stretch;
+}
+.adm .ad-scheme {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--color-line-control);
+  border-right: 0;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  background: var(--color-well);
+  color: var(--color-muted);
+}
+.adm .ad-name-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* A check's report: one line per step, its mark first. */
+.adm .ad-status,
+.adm .ad-earlier,
+.adm .ad-when {
+  margin: 8px 0 0;
+  max-width: 44rem;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-wrap: pretty;
+}
+.adm .ad-status {
+  font-size: var(--text-base);
+  color: var(--color-ink-soft);
+}
+.adm .ad-steps {
+  margin: 12px 0 0;
+  padding: 0;
+  max-width: 44rem;
+  list-style: none;
+}
+.adm .ad-step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-line);
+}
+.adm .ad-step:first-child {
+  border-top: 0;
+}
+.adm .ad-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background: var(--color-well);
+  color: var(--color-ink-soft);
+}
+.adm .ad-mark .adm-icon {
+  width: 16px;
+  height: 16px;
+}
+.adm .ad-step.is-ok .ad-mark {
+  background: var(--color-tint-soft);
+  color: var(--color-primary-strong);
+}
+.adm .ad-step.is-bad .ad-mark {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.adm .ad-step.is-warn .ad-mark {
+  background: var(--color-caution-soft);
+  color: var(--color-caution);
+}
+.adm .ad-step.is-wait {
+  color: var(--color-muted);
+}
+.adm .ad-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 1px;
+}
+.adm .ad-step-text strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm .ad-step-text small {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+/* What to do about a failure. */
+.adm .ad-fix {
+  margin-top: 12px;
+  padding: 12px 16px;
+  max-width: 44rem;
+  border-radius: var(--radius-md);
+  background: var(--color-sunken);
+}
+.adm .ad-fix h4 {
+  margin: 0;
+  font: 600 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+}
+.adm .ad-fix ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.adm .ad-fix li {
+  margin-top: 6px;
+  text-wrap: pretty;
+}
+.adm .ad-fix li strong {
+  font-weight: 600;
+}
+.adm .ad-guide {
+  white-space: nowrap;
+}
+.adm .ad-trust {
+  margin-top: 12px;
+}
+
+/* The code to scan, beside what it does. */
+.adm .ad-scan {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  margin-top: 12px;
+  max-width: 44rem;
+}
+.adm .ad-qr {
+  flex: none;
+  width: 176px;
+  height: 176px;
+  border-radius: var(--radius-md);
+  shape-rendering: crispEdges;
+}
+.adm .ad-scan-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adm .ad-scan-lead {
+  margin: 0;
+  font: 500 var(--text-lg) / 1.35 var(--font-sans);
+  text-wrap: balance;
+}
+.adm .ad-scan-addr {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.adm .ad-code {
+  color: var(--color-ink);
+  letter-spacing: 0.05em;
+}
+.adm .ad-wait {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.adm .ad-scan .ad-steps {
+  margin-top: 12px;
+}
+.adm .ad-saw {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.adm .ad-saw legend {
+  padding: 0;
+  font-weight: 500;
+}
+.adm .ad-saw-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.adm .ad-saw-opts .btn {
+  margin: 0;
+}
+
+/* Saving a public address: what changes. */
+.ad-ask {
+  margin: 0;
+  padding-left: 20px;
+}
+.ad-ask li + li {
+  margin-top: 6px;
+}
+
+/* Network's own page: the address, linking to its page. */
+.adm .ad-sum-link {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px 16px;
+  max-width: 44rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.adm .ad-sum-link:hover {
+  background: var(--color-well);
+}
+.adm .ad-sum-link > .adm-icon:first-child {
+  flex: none;
+  color: var(--color-primary-soft);
+}
+.adm .ad-sum-link > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adm .ad-sum-link strong {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm .ad-sum-link small {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.adm .ad-sum-link .nav-go {
+  flex: none;
+  color: var(--color-muted);
+}
+
+/* Both addresses, handed out together: Bosh's address first and larger, the
+   address on this network beneath it, smaller (Network, the Address page, an
+   invitation, Quick Connect). */
+.ad-hand {
+  max-width: 44rem;
+}
+.ad-hand ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ad-hand-row {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.ad-hand-row + .ad-hand-row {
+  border-top: 1px solid var(--color-line);
+}
+.ad-hand-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+.ad-hand-name {
+  font: 500 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+}
+.ad-hand .ad-url {
+  overflow-wrap: break-word;
+}
+.ad-hand-row.is-main .ad-url {
+  font-size: var(--text-lg);
+  color: var(--color-ink);
+}
+.ad-hand-row.is-local .ad-url {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.ad-hand-text small {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.ad-hand-row .btn {
+  flex: none;
+}
+.ad-hand .ad-copied:empty {
+  display: none;
+}
+.ad-hand .ad-copied {
+  margin: 4px 0 0;
+}
+/* Under Bosh's own line on its page and Network's: the address on this network alone. */
+.adm .ad-hand.is-page {
+  margin-top: 16px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-line);
+}
+.adm .ad .ad-hand.is-page {
+  margin-top: 20px;
+}
+.adm .ad-why {
+  margin: 12px 0 0;
+  max-width: 40rem;
+  color: var(--color-ink-soft);
+}
+.adm .ad-sum-main {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: 44rem;
+}
+.adm .ad-sum-main .ad-sum-link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adm .ad-sum-main > .btn {
+  flex: none;
+  margin-top: 12px;
+}
+.adm .ad-sum-link strong.mono {
+  font-size: var(--text-lg);
+}
+.adm .ad-sum .ad-hand.is-page {
+  margin-top: 8px;
+  border-top: 0;
+  padding-top: 0;
+}
+/* "Open this page at bosh.example.com", where something needs Bosh's address. */
+a.ad-open,
+.flyout a.ad-open {
+  display: inline;
+  width: auto;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+a.ad-open .mono {
+  white-space: nowrap;
+}
+.flyout a.ad-open:hover {
+  background: transparent;
+}
+.dl-nowhere strong,
+.sx-elsewhere strong {
+  display: block;
+  color: var(--color-ink);
+}
+/* Quick Connect: where to add Bosh in the app. */
+.adm .qc-where {
+  margin-top: 32px;
+  max-width: 36rem;
+}
+.adm .qc-where h2 {
+  margin: 0;
+  font: 500 var(--text-base) var(--font-sans);
+}
+.adm .qc-where > .hint {
+  margin: 4px 0 4px;
+}
+
+/* Phones: the code over its words, the address's line a size smaller. */
+@media (max-width: 680px) {
+  .adm .ad-big {
+    font-size: var(--text-lg);
+  }
+  .ad-hand-row.is-main .ad-url,
+  .adm .ad-sum-link strong.mono {
+    font-size: var(--text-base);
+  }
+  .adm .ad-scan {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .adm .ad-qr {
+    align-self: center;
+    width: 200px;
+    height: 200px;
+  }
+}
+
+/* TV: a code big enough to scan from the sofa. */
+.tv .adm .ad-qr {
+  width: 280px;
+  height: 280px;
+}
+
+/* A passed check: one line, and what was checked on demand. */
+.adm .ad-more {
+  margin-top: 4px;
+  max-width: 44rem;
+}
+.adm .ad-more summary {
+  width: fit-content;
+  padding: 4px 0;
+  font: 500 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+.adm .ad-guide {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.adm .ad-scheme,
+.adm .ad-code {
+  white-space: nowrap;
+}
+/* On the phone itself: open the check here, Wi-Fi off. Only phones show it. */
+.adm .ad-here {
+  display: none;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 12px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.adm .ad-here .adm-icon {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 680px) {
+  .adm .ad-here {
+    display: flex;
+  }
+}
+/* The address is the first section's heading: the page's one large line. */
+.adm h2.ad-big {
+  margin: 0;
+  letter-spacing: normal;
+}
