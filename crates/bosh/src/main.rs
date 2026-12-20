@@ -600,6 +600,18 @@ fn run_once(
                 proxies::Proxies::default()
             }),
         };
+        // Bosh's address and its checks (remote.md#one-address), the checks'
+        // answers signed with the server's own key. Without it, Settings →
+        // Network → Address answers `unavailable`.
+        let away = match away::Signer::from_seed(keys.identity.bytes()) {
+            Some(signer) => away::Away::open(db.clone(), context.clone(), signer).await.map_err(|err| {
+                tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
+            }),
+            None => {
+                tracing::error!("identity.key isn't a key, so Bosh's address is left out for now");
+                Err(())
+            }
+        };
         // Requests and wants, sent through Radarr and Sonarr and read back
         // (automation.md#wants); webhooks only hurry the reads.
         let hooks = automation::Hooks::new(context.clone(), db.clone());
@@ -636,6 +648,7 @@ fn run_once(
         .with_recordings(recordings.clone())
         .with_previews(previews.clone())
         .with_proxies(trusted_proxies)
+        .with_away(away.ok())
         // Signing in on the tailnet asks the local tailscaled who a browser
         // is, once the owner turns it on (accounts.md#tailscale).
         .with_tailscale(tailscale::LocalApi::new(config.tailscale_socket.clone()))

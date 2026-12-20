@@ -584,10 +584,10 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   refused for those accounts (`password_only`). With
   the count of passkeys made at the chosen name beside it, the owner sees
   what moving costs.
-- **Until Bosh's address is built** (SEC5), the server knows no HTTPS name of its
-  own, so the owner chooses the address Settings is open at, where
-  passkeys can work there. Once Bosh's address is set it's the
-  default, and the choice is between the HTTPS names the server has.
+- **Bosh's address is the default** (built in SEC5): setting it moves
+  passkeys there when they belonged to no address yet, or to the address
+  before. Before it's set, the owner chooses the address Settings is open
+  at, where passkeys can work there.
 - **Opened elsewhere** (plain HTTP, an IP address, another name), the
   sign-in page's public options say where passkeys work and whether this
   page is it, and the web client says where to open Bosh instead of
@@ -834,8 +834,8 @@ tailnet can sign in as that device's Tailscale user, by asking the local
 - **Straight over the tailnet only**: the TCP connection's own peer
   address is a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48)
   arriving on the server's Tailscale interface, and nothing in front of
-  it: never through Funnel, Serve, a reverse proxy or the PROXY port, and
-  never from a forwarded header or a PROXY header. The request's `Host`
+  it: never through Funnel, Serve or a reverse proxy, and never from a
+  forwarded header. The request's `Host`
   must be one of the server's own tailnet names or addresses (its full
   MagicDNS name, its Tailscale addresses; never the name's first label,
   which a device's search domains resolve, so any DNS server it uses
@@ -1568,9 +1568,8 @@ in from Pley: the two servers stay separate.
 
 - Everything above that limits attempts counts behind a proxy by each
   client's address, from proxies the owner named (by their forwarded
-  header, [remote.md](remote.md#named-proxies); or PROXY protocol on the
-  local PROXY port, if it's kept, [remote.md](remote.md#open-questions)), never by a forwarded header from anywhere
-  else. Built (RP1). Behind a proxy that isn't named, every request
+  header, [remote.md](remote.md#named-proxies)), never by a forwarded
+  header from anywhere else. Built (RP1). Behind a proxy that isn't named, every request
   shares its address, so the limits per address act as limits for
   everyone; a named proxy's clients it gives no address for share one
   outside address.

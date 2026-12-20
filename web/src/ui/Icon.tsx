@@ -5,6 +5,9 @@ import { cx } from "./cx";
 
 const paths = {
   home: "M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z",
+  // Bosh's address: a globe.
+  globe:
+    "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3.5 9h17 M3.5 15h17 M12 3c2.6 2.6 3.6 5.6 3.6 9s-1 6.4-3.6 9 M12 3C9.4 5.6 8.4 8.6 8.4 12s1 6.4 3.6 9",
   // My List: a bookmark.
   myList: "M7 4h10v16l-5-4-5 4z",
   // Away from home: a map pin.

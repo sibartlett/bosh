@@ -21,6 +21,7 @@ export { BrandIcon, Logo } from "./Logo";
 export { Menu, MenuButton, menuItemClass } from "./Menu";
 export { asError, Notice, Problem, Stale, type NoticeTone } from "./Notice";
 export { NumberStepper } from "./NumberStepper";
+export { QrCode } from "./QrCode";
 export { Segmented } from "./Segmented";
 export { ServerBar, type ServerState } from "./ServerBar";
 export { Skeleton } from "./Skeleton";

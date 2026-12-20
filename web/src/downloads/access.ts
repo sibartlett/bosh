@@ -1,7 +1,8 @@
 // Where downloads show (DESIGN.md#downloads): the Download control and the
-// Downloads page where the profile may download and the address is secure,
-// the page there too where this device can't keep downloads (it follows
-// the other devices'); collecting wherever this device keeps them.
+// Downloads page where the profile may download, the page there too where
+// this device can't keep downloads (it follows the other devices'; at a
+// plain `http://` address, it links to Bosh's); collecting wherever this
+// device keeps them.
 import { useQuery } from "@tanstack/react-query";
 import type { Me } from "../api";
 import { deviceId } from "../profile";
@@ -13,7 +14,7 @@ import { keptOf } from "./kept";
 
 export interface Access {
   me: Me | undefined;
-  /** Download shows, and the Downloads page: a secure address, and a profile whose limits allow downloads. */
+  /** Download shows, and the Downloads page: a profile whose limits allow downloads. */
   shows: boolean;
   /** This device keeps downloads; null while it's found out. */
   keeps: boolean | null;
@@ -31,7 +32,8 @@ export function useAccess(): Access {
   // Only read: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const { keeps, why } = useKeeps();
-  const shows = !!globalThis.isSecureContext && me?.profile.downloads === true;
+  // At a plain `http://` address too: downloads to other devices are sent from there, and the menu links to Bosh's address.
+  const shows = me?.profile.downloads === true;
   // Only read too: the control and the page ask for the devices.
   const devices = useQuery({ ...devicesQuery, enabled: false }).data;
   const self = devices?.devices.find((d) => d.id === deviceId());

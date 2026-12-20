@@ -1,0 +1,365 @@
+//! Bosh's address (remote.md#one-address): the owner sets it with
+//! administration confirmed, another administrator reads it; the signed
+//! answer is the server's, for the address asked for; a phone's check
+//! opens once, is placed at home or away, and reports; the check from home
+//! says how the browser came, and learns the home's address from the long
+//! way.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+const ADMIN: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u128(5), admin: true };
+const MEMBER: Viewer = Viewer { account: Uuid::from_u128(6), profile: Uuid::from_u128(7), admin: false };
+
+/// Who's signed in, by `x-who`.
+struct Who;
+
+impl Auth for Who {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let who = match headers.get("x-who").and_then(|v| v.to_str().ok()) {
+            Some("owner") => Some(OWNER),
+            Some("admin") => Some(ADMIN),
+            Some("member") => Some(MEMBER),
+            _ => None,
+        };
+        Box::pin(std::future::ready(who))
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    api: Api,
+    key: String,
+}
+
+/// A server on 192.168.1.0/24, at 192.168.1.10.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for (viewer, name, role) in [(OWNER, "Sam", 1), (ADMIN, "Alex", 2), (MEMBER, "Kim", 3)] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(viewer.account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, 1, 0)")
+            .bind(viewer.profile)
+            .bind(viewer.account)
+            .bind(name)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        integrations::Registry::new(),
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let http = integrations::OutsideClient::new(
+        context.clone(),
+        integrations::Reach::Public,
+        integrations::Budget::new(context.clone(), integrations::Limits::default()),
+        integrations::Redactor::default(),
+    )
+    .unwrap();
+    let home = places::Home {
+        subnets: vec![places::Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
+        own: vec!["192.168.1.10".parse().unwrap()],
+        ..places::Home::default()
+    };
+    let options = places::Options { home: Some(home), ..places::Options::new(dir.path().join("places")) };
+    let places = places::Places::new(context.clone(), db.clone(), http, options);
+    places.load().await.unwrap();
+    let signer = away::Signer::from_seed(&[9; 32]).unwrap();
+    let key = signer.public_key();
+    let away = away::Away::open(db.clone(), context.clone(), signer).await.unwrap();
+    let proxies = proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap();
+    let api = Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(Who))
+        .with_places(places)
+        .with_proxies(proxies)
+        .with_away(Some(away))
+        .with_listening("0.0.0.0:2674".parse().unwrap());
+    Server { _dir: dir, api, key }
+}
+
+impl Server {
+    async fn send(&self, who: &str, peer: &str, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let (status, _, body) = self.send_with(who, peer, method, uri, body, &[]).await;
+        (status, body)
+    }
+
+    async fn send_with(
+        &self,
+        who: &str,
+        peer: &str,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, HeaderMap, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("x-requested-with", "web")
+            .header("x-who", who);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let mut request = request.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+        let peer: std::net::SocketAddr = (peer.parse::<std::net::IpAddr>().unwrap(), 50000).into();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+        let response = self.api.router().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn set(&self, way: &str, name: &str) -> Value {
+        let body = json!({ "way": way, "name": name });
+        let (status, view) =
+            self.send("owner", "192.168.1.20", Method::PUT, "/api/v1/network/address", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        view
+    }
+
+    async fn view(&self, who: &str, peer: &str) -> Value {
+        let (status, view) = self.send(who, peer, Method::GET, "/api/v1/network/address", None).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        view
+    }
+}
+
+#[tokio::test]
+async fn the_owner_sets_the_address_and_another_administrator_reads_it() {
+    let server = server().await;
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((view["way"].as_str(), view["name"].as_str()), (Some("home"), None));
+    assert_eq!(view["local"], "http://192.168.1.10:2674");
+    assert_eq!(view["changes"], true);
+    assert_eq!(view["browser"]["at"], "home");
+
+    let view = server.set("proxy", "HTTPS://Bosh.Example.com/").await;
+    assert_eq!(view["name"], "bosh.example.com");
+    assert_eq!(view["url"], "https://bosh.example.com");
+
+    let read = server.view("admin", "192.168.1.21").await;
+    assert_eq!((read["name"].as_str(), read["changes"].as_bool()), (Some("bosh.example.com"), Some(false)));
+    assert_eq!(read["owner"], "Sam");
+    let body = json!({ "way": "home" });
+    let (status, _) = server.send("admin", "192.168.1.21", Method::PUT, "/api/v1/network/address", Some(body)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the owner alone changes it");
+    let (status, _) = server.send("member", "192.168.1.22", Method::GET, "/api/v1/network/address", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let body = json!({ "way": "proxy", "name": "192.168.1.10" });
+    let (status, error) =
+        server.send("owner", "192.168.1.20", Method::PUT, "/api/v1/network/address", Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(error["details"]["fields"]["name"].is_string(), "{error}");
+}
+
+#[tokio::test]
+async fn the_answer_is_signed_for_the_address_asked_for() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let uri = "/.well-known/away-check?nonce=abc-DEF_1";
+    let (status, headers, answer) =
+        server.send_with("", "198.51.100.9", Method::GET, uri, None, &[("host", "bosh.example.com")]).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert_eq!(answer["address"], "bosh.example.com");
+    let signature = answer["signature"].as_str().unwrap();
+    assert!(away::sign::verify(&server.key, "bosh.example.com", "abc-DEF_1", signature));
+
+    let (status, _) = server.send("", "198.51.100.9", Method::GET, "/.well-known/away-check?nonce=a%0Ab", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a nonce of its own lines");
+    for _ in 0..30 {
+        server.send("", "198.51.100.10", Method::GET, uri, None).await;
+    }
+    let (status, _) = server.send("", "198.51.100.10", Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "30 a minute from one address");
+}
+
+#[tokio::test]
+async fn a_phone_away_checks_and_settings_shows_it() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let (status, view) = server
+        .send(
+            "owner",
+            "192.168.1.20",
+            Method::POST,
+            "/api/v1/network/address/away-check",
+            Some(json!({ "force": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let open = &view["open"];
+    assert_eq!(open["phase"], "waiting");
+    let id = open["id"].as_str().unwrap().to_owned();
+    assert_eq!(open["link"], format!("https://bosh.example.com/away-check#{id}.{}", server.key));
+
+    // A phone at home is told to turn Wi-Fi off; the check stays open.
+    let start = |check: &str| json!({ "check": check });
+    let (status, at_home) =
+        server.send("", "192.168.1.30", Method::POST, "/api/v1/away-check/start", Some(start(&id))).await;
+    assert_eq!((status, at_home["result"].as_str()), (StatusCode::OK, Some("at_home")), "{at_home}");
+    assert_eq!(server.view("owner", "192.168.1.20").await["open"]["phase"], "at_home");
+
+    // Away, by its typed code.
+    let code = open["code"].as_str().unwrap().to_lowercase();
+    let (status, started) =
+        server.send("", "198.51.100.9", Method::POST, "/api/v1/away-check/start", Some(start(&code))).await;
+    assert_eq!((status, started["result"].as_str()), (StatusCode::OK, Some("check")), "{started}");
+    assert_eq!(started["id"], id.as_str());
+
+    let request = Request::builder().uri(format!("/api/v1/away-check/{id}/download")).body(Body::empty()).unwrap();
+    let response = server.api.router().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.into_body().collect().await.unwrap().to_bytes().len(), 10_000_000);
+
+    let report = json!({ "round_trip_ms": 84, "mbps": 41.0, "signed": true, "listed": 0 });
+    let uri = format!("/api/v1/away-check/{id}/report");
+    let (status, result) = server.send("", "198.51.100.9", Method::POST, &uri, Some(report.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!((result["outcome"].as_str(), result["enough_for"].as_str()), (Some("passed"), Some("4k")));
+    let (status, _) = server.send("", "198.51.100.9", Method::POST, &uri, Some(report)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a check reports once");
+
+    let view = server.view("admin", "192.168.1.21").await;
+    assert_eq!(view["open"], Value::Null);
+    assert_eq!((view["away"]["outcome"].as_str(), view["away"]["round_trip_ms"].as_u64()), (Some("passed"), Some(84)));
+    let (status, _) = server.send("", "198.51.100.9", Method::POST, "/api/v1/away-check/start", Some(start(&id))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "used up");
+}
+
+#[tokio::test]
+async fn a_phone_through_a_proxy_bosh_doesnt_trust_is_taken_for_home() {
+    let server = server().await;
+    server.set("funnel", "bosh.tail4f2a9.ts.net").await;
+    let (_, view) = server
+        .send(
+            "owner",
+            "192.168.1.20",
+            Method::POST,
+            "/api/v1/network/address/away-check",
+            Some(json!({ "force": true })),
+        )
+        .await;
+    let id = view["open"]["id"].as_str().unwrap();
+    let (status, started) =
+        server.send("", "127.0.0.1", Method::POST, "/api/v1/away-check/start", Some(json!({ "check": id }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((started["result"].as_str(), started["seen"].as_str()), (Some("taken_for_home"), Some("127.0.0.1")));
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!(view["away"]["outcome"], "taken_for_home");
+
+    // What the phone showed, when none got through.
+    let told = json!({ "shown": "certificate" });
+    let uri = "/api/v1/network/address/away-check/told";
+    let (status, view) = server.send("owner", "192.168.1.20", Method::POST, uri, Some(told)).await;
+    assert_eq!((status, view["away"]["outcome"].as_str()), (StatusCode::OK, Some("certificate")));
+}
+
+/// A check from home: started from `settings`, its answer asked for from
+/// `arrives` (with `headers`), then finished.
+async fn check_from_home(server: &Server, settings: &str, arrives: &str, headers: &[(&str, &str)]) -> Value {
+    let (status, started) =
+        server.send("owner", settings, Method::POST, "/api/v1/network/address/home-check", None).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let nonce = started["nonce"].as_str().unwrap().to_owned();
+    assert_eq!(started["url"], format!("https://bosh.example.com/.well-known/away-check?nonce={nonce}"));
+    let uri = format!("/.well-known/away-check?nonce={nonce}");
+    let (status, _, _) = server.send_with("", arrives, Method::GET, &uri, None, headers).await;
+    assert_eq!(status, StatusCode::OK);
+    let done = format!("/api/v1/network/address/home-check/{nonce}");
+    let (status, view) = server.send("owner", settings, Method::POST, &done, Some(json!({ "reached": true }))).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    view
+}
+
+#[tokio::test]
+async fn the_check_from_home_tells_the_long_way_and_learns_the_homes_address() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+
+    let view = check_from_home(&server, "192.168.1.20", "192.168.1.20", &[]).await;
+    assert_eq!(
+        (view["home"]["outcome"].as_str(), view["home"]["from"].as_str()),
+        (Some("passed"), Some("192.168.1.20"))
+    );
+
+    let view = check_from_home(&server, "192.168.1.20", "203.0.113.7", &[]).await;
+    assert_eq!(view["home"]["outcome"], "long_way");
+    assert_eq!(view["home_address"], "203.0.113.7");
+
+    // A TV's app at Bosh's address from the home's own address came the long way too.
+    let tv = [
+        ("host", "bosh.example.com"),
+        ("x-emby-authorization", r#"MediaBrowser Client="Infuse", Device="Living room TV""#),
+    ];
+    server.send_with("", "203.0.113.7", Method::GET, "/System/Info/Public", None, &tv).await;
+    let view = check_from_home(&server, "192.168.1.20", "203.0.113.7", &[]).await;
+    assert_eq!(view["home"]["long_way"][0]["device"], "Living room TV", "{view}");
+
+    let view = check_from_home(&server, "192.168.1.20", "127.0.0.1", &[("x-forwarded-for", "192.168.1.20")]).await;
+    assert_eq!((view["home"]["outcome"].as_str(), view["home"]["proxy"].as_str()), (Some("proxy"), Some("127.0.0.1")));
+
+    let view = check_from_home(&server, "100.101.7.20", "100.101.7.20", &[]).await;
+    assert_eq!(view["home"]["outcome"], "tailscale");
+
+    // Away from home, it doesn't run.
+    let view = server.view("owner", "81.2.69.142").await;
+    assert_eq!(view["browser"]["at"], "away");
+    let (status, _) =
+        server.send("owner", "81.2.69.142", Method::POST, "/api/v1/network/address/home-check", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // And a check that never reached the name failed.
+    let (_, started) =
+        server.send("owner", "192.168.1.20", Method::POST, "/api/v1/network/address/home-check", None).await;
+    let done = format!("/api/v1/network/address/home-check/{}", started["nonce"].as_str().unwrap());
+    let (_, view) = server.send("owner", "192.168.1.20", Method::POST, &done, Some(json!({ "reached": false }))).await;
+    assert_eq!(view["home"]["outcome"], "unreachable");
+}
+
+#[tokio::test]
+async fn at_home_only_there_is_no_check_from_away() {
+    let server = server().await;
+    server.set("home_https", "bosh.example.com").await;
+    let (status, _) = server
+        .send(
+            "owner",
+            "192.168.1.20",
+            Method::POST,
+            "/api/v1/network/address/away-check",
+            Some(json!({ "force": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}

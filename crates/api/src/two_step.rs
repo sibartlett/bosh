@@ -76,11 +76,11 @@ pub(crate) fn given<'a>(
     }
 }
 
-/// Whether the server has an away address (remote.md#being-on-the-internet),
-/// which asks administrators without two-step sign-in to turn it on. None
-/// can be set yet (SEC5).
-pub(crate) fn away_address_set(_: &AppState) -> bool {
-    false
+/// Whether Bosh's address puts the sign-in on the internet (Funnel or a
+/// reverse proxy, remote.md#being-on-the-internet), which asks
+/// administrators without two-step sign-in to turn it on.
+pub(crate) fn away_address_set(state: &AppState) -> bool {
+    state.away.get().is_some_and(|away| away.address().way.on_internet())
 }
 
 /// What can follow the password.

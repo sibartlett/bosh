@@ -33,6 +33,7 @@ import {
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
+import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
   forHere,
@@ -81,9 +82,7 @@ export function DownloadsPage() {
     };
   }, [client]);
   if (!access.shows) {
-    const why = !globalThis.isSecureContext
-      ? t("none.insecure")
-      : t("none.off", { name: access.me?.profile.name ?? "" });
+    const why = t("none.off", { name: access.me?.profile.name ?? "" });
     return (
       <div className="dl-page">
         <EmptyState icon="download" title={t("title")} level={1} action={<Link to="/">{t("goHome")}</Link>}>
@@ -1093,6 +1092,18 @@ function HerePanel({ access, server }: { access: Access; server: Server }) {
       </section>
     );
   }
+  if (access.why === "insecure")
+    return (
+      <section className="dl-here is-cant" aria-labelledby="dl-here-h">
+        {icon("browser")}
+        <div className="dl-here-body">
+          <h2 id="dl-here-h">{t("here.insecure")}</h2>
+          <p>
+            {t("here.insecureMore")} <OpenAt />
+          </p>
+        </div>
+      </section>
+    );
   const tv = access.why === "tv";
   const there = where ?? t("why.anyDevice");
   return (

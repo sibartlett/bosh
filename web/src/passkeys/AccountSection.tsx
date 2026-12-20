@@ -40,9 +40,10 @@ import {
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { makePasskey } from "./webauthn";
+import { OpenAt } from "../address/Addresses";
 
 export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
-  const { t } = useTranslation("account");
+  const { t } = useTranslation(["account", "signin"]);
   const own = useQuery(ownPasskeysQuery);
   const twoStep = useQuery(ownTwoStepQuery);
   const where = usePasskeysWhere();
@@ -60,7 +61,13 @@ export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string)
       {where?.why && (
         <p className="flex max-w-[36rem] items-start gap-2.5 rounded-md bg-well px-4 py-3 text-base [text-wrap:pretty]">
           <Icon name="passkey" className="mt-0.5 size-5 text-ink-soft" />
-          <span>{where.why}</span>
+          {where.plain ? (
+            <span>
+              {t("signin:passkeys.needAddress")} <OpenAt url={where.where?.address} />
+            </span>
+          ) : (
+            <span>{where.why}</span>
+          )}
         </p>
       )}
       {own.error && !own.data ? (

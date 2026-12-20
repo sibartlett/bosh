@@ -572,3 +572,39 @@ describe("a season's Download menu", () => {
     expect(within(ipad).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });
+
+describe("at a plain http:// address", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", false));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  test("Download still sends to another device, and links to Bosh's address for this one", async () => {
+    const sent = signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/me": () => ({
+        status: 200,
+        body: {
+          ...me,
+          profile: { ...me.profile, downloads: true },
+          server: { address: "https://bosh.example.com", local: "http://192.168.1.10:2674" },
+        },
+      }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    expect(within(choose).getByText(/Downloads to this device need Bosh’s address\./)).toBeTruthy();
+    const link = within(choose).getByRole("link", { name: "Open this page at bosh.example.com" }) as HTMLAnchorElement;
+    expect(link.href.startsWith("https://bosh.example.com/")).toBe(true);
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    await user.click(within(choose).getByRole("button", { name: "Download" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ device: IPHONE }),
+    );
+  });
+});

@@ -141,6 +141,14 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       ],
     },
     "/api/v1/network/settings": casting,
+    // Bosh's address: at home only, as a new server starts; the checks need a real one.
+    "/api/v1/network/address": {
+      way: "home",
+      changes: true,
+      owner: "Alex",
+      local: "http://192.0.2.10:2674",
+      browser: { at: "home", address: "192.0.2.30" },
+    },
     "/api/v1/network/places": { on: false, source: "dbip", file_from_config: false, state: "off" },
     "/api/v1/network/devices": devices.map((device, index) => ({
       id: `demo-device-${index}`,

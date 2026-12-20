@@ -42,6 +42,7 @@ notifications.workspace = true
 oidc.workspace = true
 playback.workspace = true
 proxies.workspace = true
+away.workspace = true
 radarr = { workspace = true, optional = true }
 scan.workspace = true
 schedulesdirect = { workspace = true, optional = true }

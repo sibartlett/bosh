@@ -407,6 +407,14 @@ pub(crate) struct MeServer {
     /// where it chose none. Left out while it can't be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    /// Bosh's address, once it's set: `https://bosh.example.com`
+    /// (remote.md#one-address).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
+    /// The address on this network, when it can be told:
+    /// `http://192.168.1.10:2674`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local: Option<String>,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -523,6 +531,8 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             // At home as playback tells it (`places::network::at_home`).
             home: address.is_none_or(|ip| places::network::at_home(ip, &crate::places::home(state))),
             language,
+            address: crate::address::address_url(state),
+            local: crate::address::local_address(state),
         },
     }
 }

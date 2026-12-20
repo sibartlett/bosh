@@ -1,0 +1,220 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use context::{ManualClock, SeededRandom};
+
+use super::*;
+
+const OWNER: Uuid = Uuid::from_u128(1);
+
+fn ip(s: &str) -> IpAddr {
+    s.parse().unwrap()
+}
+
+async fn away() -> (Away, Arc<ManualClock>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let away = Away::open(db, context, Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    (away, clock, dir)
+}
+
+fn proxy(name: &str) -> Address {
+    Address { way: Way::Proxy, name: Some(name.to_owned()) }
+}
+
+#[tokio::test]
+async fn the_address_starts_home_only_and_is_kept() {
+    let (away, _, dir) = away().await;
+    assert_eq!(away.address(), Address::default());
+    assert!(away.set(proxy("bosh.example.com"), OWNER).await.unwrap());
+    assert!(!away.set(proxy("bosh.example.com"), OWNER).await.unwrap(), "the same changes nothing");
+    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let again = Away::open(db, Context::system(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    assert_eq!(again.address(), proxy("bosh.example.com"));
+    assert_eq!(again.view().set_by, Some(OWNER));
+    // Home only forgets the name.
+    away.set(Address { way: Way::Home, name: Some("x.example.com".into()) }, OWNER).await.unwrap();
+    assert_eq!(away.address(), Address::default());
+}
+
+#[tokio::test]
+async fn a_phone_away_checks_once_and_its_report_is_kept() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    assert_eq!(open.phase, Phase::Waiting);
+    assert_eq!(open.code.len(), 7);
+    let phone = ip("198.51.100.9");
+    let started = away.phone_start(&open.id, phone, PhoneAt::Away).await.unwrap();
+    assert_eq!(started, PhoneStarted::Check { id: open.id.clone(), name: "bosh.example.com".into() });
+    assert_eq!(away.view().open.unwrap().phase, Phase::Running);
+    assert_eq!(away.phone_start(&open.id, phone, PhoneAt::Away).await, Err(PhoneRefused::Expired), "used");
+    assert!(away.may_download(&open.id));
+    assert!(!away.may_download("another"));
+    let found = PhoneReport { round_trip_ms: 84, mbps: 41.04, signed: Some(true), listed: 0 };
+    let report = away.phone_report(&open.id, found).await.unwrap();
+    assert_eq!(report.outcome, AwayOutcome::Passed);
+    assert_eq!(report.mbps, Some(41.0));
+    assert!(away.view().open.is_none());
+    assert_eq!(away.view().away.unwrap().outcome, AwayOutcome::Passed);
+    assert!(!away.may_download(&open.id), "not once it's done");
+    assert_eq!(away.phone_report(&open.id, found).await, Err(PhoneRefused::Unknown));
+}
+
+#[tokio::test]
+async fn a_report_says_what_failed() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    for (found, outcome) in [
+        (PhoneReport { round_trip_ms: 9, mbps: 3.1, signed: Some(true), listed: 0 }, AwayOutcome::Slow),
+        (PhoneReport { round_trip_ms: 9, mbps: 50.0, signed: Some(false), listed: 0 }, AwayOutcome::OtherServer),
+        (PhoneReport { round_trip_ms: 9, mbps: 50.0, signed: None, listed: 2 }, AwayOutcome::TakenForHome),
+        (PhoneReport { round_trip_ms: 9, mbps: f64::NAN, signed: None, listed: 0 }, AwayOutcome::Slow),
+    ] {
+        let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+        away.phone_start(&open.code.to_lowercase(), ip("198.51.100.9"), PhoneAt::Away).await.unwrap();
+        assert_eq!(away.phone_report(&open.id, found).await.unwrap().outcome, outcome, "{found:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_phone_at_home_tries_again_and_one_taken_for_home_ends_the_check() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    let started = away.phone_start(&open.code, ip("192.168.1.20"), PhoneAt::Lan).await.unwrap();
+    assert!(matches!(started, PhoneStarted::AtHome { .. }));
+    assert_eq!(away.view().open.unwrap().phase, Phase::AtHome);
+    away.show_again();
+    assert_eq!(away.view().open.unwrap().phase, Phase::Waiting);
+    let started = away.phone_start(&open.code, ip("192.168.65.1"), PhoneAt::CountsHome).await.unwrap();
+    assert_eq!(started, PhoneStarted::TakenForHome { name: "bosh.example.com".into(), seen: ip("192.168.65.1") });
+    assert!(away.view().open.is_none());
+    let report = away.view().away.unwrap();
+    assert_eq!((report.outcome, report.seen.as_deref()), (AwayOutcome::TakenForHome, Some("192.168.65.1")));
+}
+
+#[tokio::test]
+async fn a_check_runs_out_and_guessed_codes_close_it() {
+    let (away, clock, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    clock.advance(Duration::from_secs(601));
+    assert!(away.view().open.is_none());
+    assert_eq!(away.phone_start(&open.id, ip("198.51.100.9"), PhoneAt::Away).await, Err(PhoneRefused::Unknown));
+
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    for _ in 0..WRONG_CODES_AT_MOST {
+        let wrong = if open.code == "AAA-AAA" { "CCC-CCC" } else { "AAA-AAA" };
+        assert_eq!(away.phone_start(wrong, ip("198.51.100.9"), PhoneAt::Away).await, Err(PhoneRefused::Unknown));
+    }
+    assert!(away.view().open.is_none(), "too many wrong codes close it");
+    assert_eq!(away.phone_start(&open.code, ip("198.51.100.9"), PhoneAt::Away).await, Err(PhoneRefused::Unknown));
+}
+
+#[tokio::test]
+async fn the_name_is_looked_up_first() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let view = away.start_away(Lookup::NotFound, false).await.unwrap();
+    assert!(view.open.is_none());
+    assert_eq!(view.away.unwrap().outcome, AwayOutcome::NotFound);
+    // Without the home's address known, where it leads says nothing.
+    let view = away.start_away(Lookup::Found(vec![ip("198.51.100.24")]), false).await.unwrap();
+    assert!(view.open.is_some());
+    // Forced, a phone checks anyway.
+    assert!(away.start_away(Lookup::NotFound, true).await.unwrap().open.is_some());
+}
+
+#[tokio::test]
+async fn the_long_way_is_learned_from_the_check_from_home() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let nonce = away.start_home().unwrap();
+    let home = ip("203.0.113.7");
+    let arrival = Arrival { client: Some(home), via: None, untrusted: None, network: ArrivalNetwork::Public };
+    away.arrived(&nonce, arrival);
+    away.note_long_way("Living room TV".into());
+    let report = away.finish_home(&nonce, true).await.unwrap();
+    assert_eq!(report.outcome, HomeOutcome::LongWay);
+    assert_eq!(report.long_way.len(), 1);
+    assert!(away.is_home_public(home));
+    assert!(matches!(away.finish_home(&nonce, true).await, Err(AwayError::Gone)), "once");
+
+    // Now the home's address is known, a name leading elsewhere is a caution.
+    let view = away.start_away(Lookup::Found(vec![ip("198.51.100.24")]), false).await.unwrap();
+    assert_eq!(view.away.unwrap().outcome, AwayOutcome::Elsewhere);
+    // And a phone from the home's address is at home.
+    let open = away.start_away(Lookup::Found(vec![home]), false).await.unwrap().open.unwrap();
+    assert!(matches!(away.phone_start(&open.id, home, PhoneAt::Away).await, Ok(PhoneStarted::AtHome { .. })));
+}
+
+#[tokio::test]
+async fn the_check_from_home_says_how_the_browser_came() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    for (arrival, reached, outcome) in [
+        (Some((Some("192.168.1.20"), None, ArrivalNetwork::Home)), true, HomeOutcome::Passed),
+        (Some((Some("100.101.7.20"), None, ArrivalNetwork::Tailscale)), true, HomeOutcome::Tailscale),
+        (Some((Some("127.0.0.1"), Some("127.0.0.1"), ArrivalNetwork::Home)), true, HomeOutcome::Proxy),
+        (Some((Some("10.8.0.5"), None, ArrivalNetwork::Private)), true, HomeOutcome::OtherNetwork),
+        (Some((Some("192.168.1.20"), None, ArrivalNetwork::Home)), false, HomeOutcome::Unreachable),
+        (None, true, HomeOutcome::Unreachable),
+    ] {
+        let nonce = away.start_home().unwrap();
+        if let Some((client, untrusted, network)) = arrival {
+            let arrival = Arrival { client: client.map(ip), via: None, untrusted: untrusted.map(ip), network };
+            away.arrived(&nonce, arrival);
+        }
+        assert_eq!(away.finish_home(&nonce, reached).await.unwrap().outcome, outcome);
+    }
+}
+
+#[tokio::test]
+async fn a_new_address_clears_the_checks() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    away.told(Told::Certificate).await.unwrap();
+    assert!(away.view().away.is_some());
+    away.start_away(Lookup::Skipped, false).await.unwrap();
+    away.set(proxy("media.example.org"), OWNER).await.unwrap();
+    let view = away.view();
+    assert!(view.away.is_none() && view.open.is_none());
+}
+
+#[tokio::test]
+async fn home_https_has_no_check_from_away() {
+    let (away, _, _dir) = away().await;
+    away.set(Address { way: Way::HomeHttps, name: Some("bosh.example.com".into()) }, OWNER).await.unwrap();
+    assert!(matches!(away.start_away(Lookup::Skipped, false).await, Err(AwayError::NotAway)));
+    assert!(away.start_home().is_ok());
+}
+
+#[tokio::test]
+async fn each_address_is_limited() {
+    let (away, clock, _dir) = away().await;
+    let (one, two) = (ip("198.51.100.1"), ip("198.51.100.2"));
+    for _ in 0..10 {
+        assert!(away.allow(one, Limited::Phone));
+    }
+    assert!(!away.allow(one, Limited::Phone));
+    assert!(away.allow(two, Limited::Phone), "another address has its own");
+    assert!(away.allow(one, Limited::Answer), "and another route");
+    clock.advance(Duration::from_secs(60));
+    assert!(away.allow(one, Limited::Phone), "a new minute");
+}
+
+#[test]
+fn an_address_is_matched_as_asked_for() {
+    let address = proxy("bosh.example.com");
+    assert!(address.is("bosh.example.com"));
+    assert!(address.is("Bosh.Example.com."));
+    assert!(address.is("bosh.example.com:443"));
+    assert!(!address.is("bosh.example.com:8443"));
+    assert!(!address.is("192.168.1.10:2674"));
+    assert!(proxy("bosh.example.com:8443").is("bosh.example.com:8443"));
+    assert!(!Address::default().is("bosh.example.com"));
+}

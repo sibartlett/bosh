@@ -11,6 +11,7 @@ import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
+import { AwayCheckPage } from "./address/AwayCheckPage";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
@@ -95,7 +96,7 @@ function useAnswersFollowLanguage() {
 }
 
 /** The pages before a profile is chosen, or with no one signed in: no event stream there. */
-const noStream = /^\/(sign-in|setup|invite|profiles)(\/|$)/;
+const noStream = /^\/(sign-in|setup|invite|profiles|away-check)(\/|$)/;
 
 /**
  * One event stream for the shell's pages and the player alike (specs/web.md#shape),
@@ -147,6 +148,8 @@ function Pages() {
           </LoadBoundary>
         }
       />
+      {/* The check from away, on a phone: nobody signs in (address/AwayCheckPage). */}
+      <Route path="/away-check" element={<AwayCheckPage />} />
       {/* Quick Connect's address with the code filled in: kept through signing in. */}
       <Route path="/quick-connect/:code?" element={<QuickConnectLink />} />
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}

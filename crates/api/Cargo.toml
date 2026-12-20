@@ -12,6 +12,7 @@ accounts.workspace = true
 addresses.workspace = true
 automation.workspace = true
 automation-api.workspace = true
+away.workspace = true
 axum = { workspace = true, features = ["ws"] }
 backups.workspace = true
 cast.workspace = true

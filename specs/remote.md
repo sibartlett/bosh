@@ -2,9 +2,11 @@
 
 Status: **draft**. Expect changes. Built so far: named proxies'
 forwarded headers ([below](#named-proxies), RP1), and the list in
-Settings → Network (RP3); the rest isn't yet. Settings → Network →
-Address and both checks are designed (SEC5, `address.js` in the mockup,
-[DESIGN.md](../DESIGN.md#boshs-address)).
+Settings → Network (RP3); Settings → Network → Address with its ways and
+both checks, the phone's check page, and both addresses where Bosh hands
+its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). Not yet:
+"Watch away from home too?", the daily check and its Health line and
+notification, the away relay, and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -154,10 +156,10 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   `127.0.0.1` and `::1` too (a Serve target of `localhost` may connect
   over either). A tailnet client arrives as its 100.64.0.0/10
   address, a Funnel client as its own public one.
-  - **PROXY protocol** (RP2, the PROXY port in [ops.md](ops.md#ports))
-    was planned for Tailscale on the belief that Serve adds no forwarded
-    header. It isn't needed for Serve's HTTP proxy; whether to drop it is
-    the owner's ([Open questions](#open-questions)).
+  - **PROXY protocol** isn't used. It was planned for Tailscale (RP2) on
+    the belief that Serve adds no forwarded header; Serve's HTTP proxy
+    does, so it was dropped (decided in SEC5). It comes back only if a
+    way that forwards raw TCP is added.
 
   While Bosh's address is set, a connection from the server's own
   computer counts as local only when it comes from no named proxy, or
@@ -360,8 +362,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 
 That devices at home reach Bosh's address directly, not out to the
 internet and back. The server learns its home's public addresses from its
-iroh endpoint's reports ([pairing.md](pairing.md)) and from the check from
-away; a request at Bosh's address that arrives from one of them, or from
+iroh endpoint's reports ([pairing.md](pairing.md); not built yet) and from
+the check from home, when a browser at home came the long way (it keeps
+the last four); a request at Bosh's address that arrives from one of them, or from
 a relay (Funnel's, or the away relay's) for a device whose own address is
 the home's, came the long way.
 
@@ -443,8 +446,3 @@ internet. That is what accounts.md is built for, and the setup says so:
   changes; until it's built the check from home says it as a caution
   ("Over Tailscale").
 
-- **PROXY protocol (RP2).** Serve and Funnel's HTTP proxy sets
-  `X-Forwarded-For`, so naming `127.0.0.1` gives each Funnel client its
-  own address without it. Recommended: drop RP2 and ops.md's PROXY port,
-  keeping PROXY protocol only if a way that forwards raw TCP is added
-  later.

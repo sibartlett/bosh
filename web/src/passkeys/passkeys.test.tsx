@@ -145,9 +145,10 @@ test("opened away from where passkeys belong, there's no button, and the page sa
   authenticator();
   signInServer({}, ELSEWHERE);
   start("/sign-in");
-  expect(
-    await screen.findByText("Open Bosh at its HTTPS address, https://bosh.example.com, to use passkeys."),
-  ).toBeTruthy();
+  // At a plain address, a link opens the same page at passkeys' address.
+  expect(await screen.findByText(/Passkeys need Bosh’s address\./)).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Open this page at bosh.example.com" }) as HTMLAnchorElement;
+  expect(link.href.startsWith("https://bosh.example.com/")).toBe(true);
   expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).toBeNull();
   expect((screen.getByLabelText("Sign-in name") as HTMLInputElement).autocomplete).toBe("username");
 });

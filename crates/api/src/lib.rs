@@ -40,10 +40,12 @@ macro_rules! with_session {
 }
 
 mod activity;
+mod address;
 mod apps;
 mod artwork;
 mod auth;
 mod automation;
+mod away_check;
 mod background;
 pub mod backups;
 mod box_sets;
@@ -380,6 +382,8 @@ pub(crate) struct Inner {
     /// The local `tailscaled`'s LocalAPI, for signing in on the tailnet:
     /// set by [`Api::with_tailscale`], off otherwise.
     pub(crate) tailscale: OnceLock<::tailscale::LocalApi>,
+    /// Bosh's address and its checks: set by [`Api::with_away`].
+    pub(crate) away: OnceLock<::away::Away>,
     /// Whether discovery answers Jellyfin apps: set by
     /// [`Api::with_discovery`].
     pub(crate) discovery: OnceLock<DiscoveryStateOf>,
@@ -493,6 +497,7 @@ impl Api {
             front: OnceLock::new(),
             proxies: OnceLock::new(),
             tailscale: OnceLock::new(),
+            away: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),
             moving_in: OnceLock::new(),
@@ -738,6 +743,15 @@ impl Api {
         self
     }
 
+    /// Bosh's address and its checks (remote.md#one-address): without it,
+    /// Settings → Network → Address and the checks answer `unavailable`.
+    pub fn with_away(self, away: Option<::away::Away>) -> Self {
+        if let Some(away) = away {
+            let _ = self.state.away.set(away);
+        }
+        self
+    }
+
     /// Signs browsers on the tailnet in as their Tailscale user, asking
     /// `local_api` who they are, once the owner turns it on
     /// (accounts.md#tailscale).
@@ -864,6 +878,8 @@ impl Api {
         // Around everything, the Jellyfin-compatible API's too: what each
         // answer sends, and to whom, for Activity.
         let router = layers::counted(router, self.state.clone());
+        // And who reaches Bosh's address the long way (remote.md#from-home).
+        let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_long_way));
         // Outside that: who each request is from, as every route reads it.
         let proxies = self.state.proxies.get().cloned().unwrap_or_default();
         proxies::layer(router, proxies)
@@ -1184,6 +1200,15 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::list_pairings))
         .routes(routes!(network::forget_pairing))
         .routes(routes!(trusted_proxies::get_proxies, trusted_proxies::add_proxies, trusted_proxies::remove_proxy))
+        .routes(routes!(address::get_address, address::set_address))
+        .routes(routes!(address::start_away_check, address::cancel_away_check))
+        .routes(routes!(address::show_again))
+        .routes(routes!(address::tell_away_check))
+        .routes(routes!(address::start_home_check))
+        .routes(routes!(address::finish_home_check))
+        .routes(routes!(away_check::start))
+        .routes(routes!(away_check::download))
+        .routes(routes!(away_check::report))
         .routes(routes!(places::get_places, places::change_places))
         .routes(routes!(places::update_places))
 }
@@ -1387,6 +1412,7 @@ fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))
         .routes(routes!(ready))
+        .routes(routes!(away_check::signed))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         .nest("/api/v1", api)
 }

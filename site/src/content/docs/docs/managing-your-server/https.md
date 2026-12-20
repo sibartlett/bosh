@@ -192,7 +192,8 @@ configured to replace incoming `X-Forwarded-For` headers.
 1. Visit Bosh through the new address. As the owner, open **Settings →
    Network → Reverse proxies**.
 2. Verify that the suggested address belongs to your proxy. For Tailscale
-   Serve or Caddy on the same computer, expect `127.0.0.1`. With Docker’s default
+   Serve or Caddy on the same computer, expect `127.0.0.1`, or `::1` if
+   the proxy connects over IPv6. With Docker’s default
    network you may see its gateway instead. Only trust that gateway
    if Bosh’s port is published on `127.0.0.1` alone and you trust the
    other software on the host.

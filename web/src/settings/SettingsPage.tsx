@@ -18,6 +18,7 @@ import { BackupsArea } from "./BackupsArea";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
 import { NetworkArea } from "./NetworkArea";
+import { AddressPage } from "./address/AddressPage";
 import { OtherAppsArea } from "./OtherAppsArea";
 import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
@@ -102,6 +103,14 @@ export default function SettingsPage({ me }: { me: Me }) {
           element={
             <Beside area="logs">
               <LogsArea />
+            </Beside>
+          }
+        />
+        <Route
+          path="network/address"
+          element={
+            <Beside area="network">
+              <AddressPage />
             </Beside>
           }
         />

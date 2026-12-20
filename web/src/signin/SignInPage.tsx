@@ -36,6 +36,7 @@ import { Door, Panel, Title, Ways } from "./Door";
 import { meQuery, nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 import { ContinueAs, nextAfter, tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 import { usePasskeysWhere } from "../passkeys/data";
+import { OpenAt } from "../address/Addresses";
 import { PasskeyButton, usePasskeySignIn } from "../passkeys/SignIn";
 
 /** Why a session in use ended, by the reason the server gives. */
@@ -481,7 +482,17 @@ export function SignInPage() {
               </button>
             </p>
           )}
-          {passkeys?.why && passkeys.where && <p className="mt-4">{passkeys.why}</p>}
+          {passkeys?.why && passkeys.where && (
+            <p className="mt-4">
+              {passkeys.plain ? (
+                <>
+                  {t("passkeys.needAddress")} <OpenAt url={passkeys.where.address} />
+                </>
+              ) : (
+                passkeys.why
+              )}
+            </p>
+          )}
           <p className="mt-4">
             <Trans
               t={t}
