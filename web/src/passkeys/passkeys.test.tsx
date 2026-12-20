@@ -43,12 +43,13 @@ const options = (passkeys: unknown) => ({
  * The browser's passkeys, stood in for: making one answers `made`'s
  * credential, using one `used`'s, or what `refuse` throws.
  */
-function authenticator(refuse?: () => Error) {
+function authenticator(refuse?: () => Error | null) {
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
   const credentials = {
     create: vi.fn(async () => {
-      if (refuse) throw refuse();
+      const refused = refuse?.();
+      if (refused) throw refused;
       return {
         id: "k1",
         rawId: bytes("k1"),
@@ -62,7 +63,8 @@ function authenticator(refuse?: () => Error) {
       };
     }),
     get: vi.fn(async () => {
-      if (refuse) throw refuse();
+      const refused = refuse?.();
+      if (refused) throw refused;
       return {
         id: "k1",
         rawId: bytes("k1"),
@@ -261,9 +263,10 @@ test("Account → Sign-in: adding a passkey takes the password, then the browser
   expect(await screen.findByText("Added MacBook. It signs you in with no password.")).toBeTruthy();
 });
 
-test("Account → Sign-in: no passkey made says so, with Try again", async () => {
-  authenticator(() => new DOMException("closed", "NotAllowedError"));
-  accountServer({}, [], {
+test("Account → Sign-in: no passkey made says so, and Try again asks the browser again without the password", async () => {
+  let refused = true;
+  const browser = authenticator(() => (refused ? new DOMException("closed", "NotAllowedError") : null));
+  const sent = accountServer({}, [], {
     "POST /api/v1/account/passkeys/options": () => ({
       status: 200,
       body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
@@ -276,7 +279,11 @@ test("Account → Sign-in: no passkey made says so, with Try again", async () =>
   await user.type(within(asking).getByLabelText("Your password"), "a long password");
   await user.click(within(asking).getByRole("button", { name: "Continue" }));
   const none = await screen.findByRole("dialog", { name: "No passkey was made" });
-  expect(within(none).getByRole("button", { name: "Try again" })).toBeTruthy();
+  refused = false;
+  await user.click(within(none).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("dialog", { name: "Name your passkey" })).toBeTruthy();
+  expect(browser.create).toHaveBeenCalledTimes(2);
+  expect(sentTo(sent, "POST /api/v1/account/passkeys/options")).toHaveLength(1);
 });
 
 test("Account → Sign-in: the only second step stays while two-step is required; one made elsewhere only goes", async () => {

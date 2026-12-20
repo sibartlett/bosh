@@ -181,8 +181,11 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
   const { t } = useTranslation(["account", "signin"]);
   const [stage, setStage] = useState<Stage>({ kind: "prove" });
   const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
+  // The options stay good for a while, so Try again needn't ask for the password again.
+  const [options, setOptions] = useState<unknown>(null);
   const held = useHeldOpen(stage.kind === "waiting", props.onClose);
   const make = async (options: unknown) => {
+    setOptions(options);
     setStage({ kind: "waiting" });
     try {
       setStage({ kind: "name", credential: await makePasskey(options) });
@@ -232,7 +235,11 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
           <p className="text-base text-ink-soft">{t("passkeys.noneLine")}</p>
           <div className="flex flex-wrap justify-end gap-3">
             <DialogCancel kind="quiet">{t("passkeys.close")}</DialogCancel>
-            <Button kind="primary" autoFocus onClick={() => setStage({ kind: "prove" })}>
+            <Button
+              kind="primary"
+              autoFocus
+              onClick={() => (options === null ? setStage({ kind: "prove" }) : void make(options))}
+            >
               {t("passkeys.tryAgain")}
             </Button>
           </div>
@@ -242,7 +249,11 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
           credential={stage.credential}
           twoStepOn={props.me.account.two_step}
           onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
-          onGone={() => setStage({ kind: "none" })}
+          onGone={() => {
+            // The server forgot the options: Try again starts over.
+            setOptions(null);
+            setStage({ kind: "none" });
+          }}
         />
       )}
     </Dialog>

@@ -125,7 +125,10 @@ export function SetUpApp(props: {
       {app.error ? (
         <Problem className="mt-8" error={asError(app.error)} retry={app.again} />
       ) : !app.app ? (
-        <Skeleton className="mt-8 h-44 w-full" />
+        // Busy, so a TV's remote waits for the code field rather than starting below it.
+        <div aria-busy="true">
+          <Skeleton className="mt-8 h-44 w-full" />
+        </div>
       ) : (
         <AppForm
           className="mt-8"

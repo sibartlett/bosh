@@ -22,7 +22,7 @@ import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuer
 import { OrRule } from "../sso/parts";
 import { Button, Dialog, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
-import { codeProblem, sendable, useCodeNowNeeded } from "../twoStep/data";
+import { codeProblem, ownTwoStepQuery, sendable, useCodeNowNeeded } from "../twoStep/data";
 import { provePasskey, usePasskeysWhere } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
 import {
@@ -50,6 +50,9 @@ export function ConfirmAdmin() {
   const [password, setPassword] = useState("");
   /** With two-step on, the second step too: the app's code, or a recovery code. */
   const second = account?.two_step ?? false;
+  // With passkeys, the account may have no authenticator app: then the field takes a recovery code.
+  const ownTwoStep = useQuery({ ...ownTwoStepQuery, enabled: open && second && (account?.passkeys ?? false) });
+  const recoveryOnly = ownTwoStep.data !== undefined && (ownTwoStep.data.app_added == null || ownTwoStep.data.stopped);
   const passkeys = usePasskeysWhere();
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
   const [code, setCode] = useState("");
@@ -236,7 +239,7 @@ export function ConfirmAdmin() {
         // The code alone was wrong: the password stays, and focus goes to the code.
         setCode("");
         setFieldError(null);
-        setCodeError(codeProblem(failure));
+        setCodeError(codeProblem(failure, recoveryOnly));
         setErrors((n) => n + 1);
         codeField.current?.focus();
       } else if (failure?.status === 422) {
@@ -335,8 +338,8 @@ export function ConfirmAdmin() {
               {second && (
                 <CodeField
                   ref={codeField}
-                  label={t("signin:twoStep.appLabel")}
-                  hint={t("recoveryWorks")}
+                  label={recoveryOnly ? t("signin:twoStep.recoveryLabel") : t("signin:twoStep.appLabel")}
+                  hint={recoveryOnly ? undefined : t("recoveryWorks")}
                   value={code}
                   error={codeError}
                   locked={lockedUntil !== null}
