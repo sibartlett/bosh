@@ -12,6 +12,10 @@ sidebar:
 - **At home and away** — [Use Tailscale](#use-tailscale-away-from-home)
   on the server or [run it alongside Bosh in Docker](#run-tailscale-in-docker).
 
+To let people without Tailscale watch too, with Tailscale Funnel or your
+own domain, see [Watch away from home](/docs/managing-your-server/away-from-home/).
+It also explains how to use one address at home and away.
+
 Both examples use a reverse proxy on the same computer as Bosh. It
 accepts HTTPS connections and passes them to Bosh over HTTP. First,
 check that `http://127.0.0.1:2674` opens Bosh on that computer.
@@ -96,8 +100,9 @@ sign in to your private network (tailnet). Enable MagicDNS and
 in Tailscale. Certificate records list the full machine name, including
 the tailnet domain, so choose a name you’re comfortable making public.
 
-Choose **one** of the following setups. Use **Serve** for private access.
-**Funnel** would make Bosh public.
+Choose **one** of the following setups. Both use **Serve**, which keeps
+Bosh private to your tailnet. To make it public, add
+[Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel) afterwards.
 
 ### Run Tailscale in Docker
 
@@ -181,14 +186,13 @@ Bosh sees the proxy’s address for every viewer unless you tell it which
 proxy can pass along each viewer’s address. This affects playback quality
 and sign-in limits.
 
-Follow these steps for Caddy or another proxy you’ve configured to
-replace incoming `X-Forwarded-For` headers. If you use Tailscale Serve,
-skip this step. People connecting through Serve may share a sign-in limit.
+Follow these steps for Tailscale Serve, Caddy or another proxy you’ve
+configured to replace incoming `X-Forwarded-For` headers.
 
 1. Visit Bosh through the new address. As the owner, open **Settings →
    Network → Reverse proxies**.
-2. Verify that the suggested address belongs to your proxy. For Caddy
-   on the same computer, expect `127.0.0.1`. With Docker’s default
+2. Verify that the suggested address belongs to your proxy. For Tailscale
+   Serve or Caddy on the same computer, expect `127.0.0.1`. With Docker’s default
    network you may see its gateway instead. Only trust that gateway
    if Bosh’s port is published on `127.0.0.1` alone and you trust the
    other software on the host.

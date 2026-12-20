@@ -2,7 +2,7 @@
 title: Set up live TV
 description: Connect a tuner or TV subscription so your household can watch and record programs.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 ## Add a provider

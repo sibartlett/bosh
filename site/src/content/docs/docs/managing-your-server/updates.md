@@ -2,7 +2,7 @@
 title: Update Bosh
 description: Install a newer server build while keeping your libraries and settings.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 ## Before you update

@@ -71,7 +71,7 @@ Keep the SSH connection open. Follow the setup link in the Docker log to
 [create your owner account](/docs/getting-started/first-library/).
 
 Once you’ve finished setup, you can [run Tailscale alongside Bosh in Docker](/docs/managing-your-server/https/#run-tailscale-in-docker)
-to watch away from home.
+to [watch away from home](/docs/managing-your-server/away-from-home/).
 
 ## Synology
 
