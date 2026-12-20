@@ -470,6 +470,91 @@ mod tests {
         db.close().await;
     }
 
+    /// A server (or a backup) from before WQ4: its download devices become
+    /// the account's devices, and the names given its browsers under
+    /// Account move into them (playback.md#an-accounts-devices).
+    #[tokio::test]
+    async fn a_server_from_before_keeps_one_name_per_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_613_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        let id = |n: u8| {
+            let mut id = vec![0u8; 16];
+            id[15] = n;
+            id
+        };
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'sam', 0)")
+            .bind(id(1))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // (device, own name, chosen, an app's)
+        let devices: [(u8, &str, Option<&str>, Option<&str>); 3] = [
+            (10, "Mac · Chrome", Some("Kitchen"), None),
+            (11, "iPhone · Bosh app", None, None),
+            (12, "iPad", None, Some("Swiftfin")),
+        ];
+        for (device, name, chosen, app) in devices {
+            sqlx::query(
+                "INSERT INTO download_devices (account_id, id, name, keeps, seen, chosen, app) VALUES (?1, ?2, ?3, 1, 5, ?4, ?5)",
+            )
+            .bind(id(1))
+            .bind(id(device))
+            .bind(name)
+            .bind(chosen)
+            .bind(app)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        let long = "A name longer than forty characters, well past it";
+        for (device, name) in [(10u8, "Studio"), (11, "Sam's phone"), (12, "Not an app's"), (13, long)] {
+            sqlx::query("INSERT INTO browser_names (account_id, id, name, named) VALUES (?1, ?2, ?3, 7)")
+                .bind(id(1))
+                .bind(id(device))
+                .bind(name)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        type Row = (Vec<u8>, String, Option<String>, i64, bool);
+        let rows: Vec<Row> = sqlx::query_as("SELECT id, name, chosen, seen, keeps FROM account_devices ORDER BY id")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+        let rows: Vec<_> =
+            rows.into_iter().map(|(id, name, chosen, seen, keeps)| (id[15], name, chosen, seen, keeps)).collect();
+        let row = |n, name: &str, chosen: Option<&str>, seen, keeps| {
+            (n, name.to_owned(), chosen.map(str::to_owned), seen, keeps)
+        };
+        assert_eq!(
+            rows,
+            [
+                // Named in both: the name it had kept.
+                row(10, "Mac · Chrome", Some("Kitchen"), 5, true),
+                row(11, "iPhone · Bosh app", Some("Sam's phone"), 5, true),
+                // An app's is never a browser's.
+                row(12, "iPad", None, 5, true),
+                // Known only by its name: none of its own until it connects.
+                row(13, "", Some("A name longer than forty characters, wel"), 7, false),
+            ]
+        );
+        let gone: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'browser_names'")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+        assert_eq!(gone, 0);
+        db.close().await;
+    }
+
     /// Search needs FTS5, with its trigram tokenizer for Chinese and
     /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
     #[tokio::test]

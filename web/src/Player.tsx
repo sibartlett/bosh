@@ -78,6 +78,7 @@ import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { keptNow } from "./downloads/collector";
+import { givenName, thisDeviceQuery } from "./downloads/data";
 import { downloadedPath, keptFor } from "./downloads/playHere";
 import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
@@ -873,8 +874,10 @@ export function PlayerPage(props: {
     });
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
-  // This browser, as the server names a device that added to a queue: its own additions aren't labeled.
-  const ownDevice = wordedName(browserCodes());
+  // This browser, as the server names a device that added to a queue (the name given it, else
+  // its browser and system): its own additions aren't labeled.
+  const thisDevice = useQuery({ ...thisDeviceQuery(), refetchInterval: false, staleTime: 60_000 });
+  const ownDevice = givenName(thisDevice.data) ?? wordedName(browserCodes());
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
   // Counted once the video says where it is: from the 0 before, the count would be over at once.
   const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));

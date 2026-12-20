@@ -3,7 +3,7 @@
 // (and, for one that manages the account's, every profile's), the
 // account's devices that keep them, each download's state as this device
 // sees it, the devices' names, and the ladder's sizes.
-import { api, call, usesServerTransport } from "../api";
+import { api, call, Failure, usesServerTransport } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { languageCode } from "../names";
@@ -16,8 +16,8 @@ import type { Kept, Rung, Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
 export type OtherDownload = components["schemas"]["OtherDownloadView"];
-export type DownloadDevice = components["schemas"]["DownloadDeviceView"];
-export type Devices = components["schemas"]["DownloadDevicesView"];
+export type AccountDevice = components["schemas"]["AccountDeviceView"];
+export type Devices = components["schemas"]["AccountDevicesView"];
 
 /** Where Downloads opens from navigation: in the demo, show the sample devices first. */
 export const downloadsHome = () => (usesServerTransport() ? "/downloads" : "/downloads/other");
@@ -47,8 +47,39 @@ export const devicesQuery = {
   staleTime: 60_000,
 } as const;
 
+/**
+ * This browser's record among the account's devices, with the name given it:
+ * null until the server has it (it's recorded as the browser connects), and
+ * asked again meanwhile.
+ */
+export const thisDeviceQuery = () => ({
+  queryKey: ["downloads", "devices", deviceId()],
+  queryFn: (): Promise<AccountDevice | null> =>
+    call(api.GET("/api/v1/devices/{id}", { params: { path: { id: deviceId() } } })).catch((error: unknown) => {
+      if (error instanceof Failure && error.status === 404) return null;
+      throw error;
+    }),
+  // For a minute: one the server can't record (the account has as many browsers as it keeps) never comes.
+  refetchInterval: (query: { state: { data?: AccountDevice | null; dataUpdateCount: number } }) =>
+    query.state.data === null && query.state.dataUpdateCount < 30 ? 2000 : false,
+});
+
+/** The longest name a person gives a device. */
+export const CHOSEN_NAME_AT_MOST = 40;
+
+/** Gives device `id` the name `to`, spaces run together as the server keeps them; empty, it goes back to its own. */
+export const renameDevice = (id: string, to: string) =>
+  call(api.PATCH("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: tidyName(to) || null } }));
+
+/** A name as the server keeps it: spaces run together. */
+export const tidyName = (name: string): string => name.trim().replace(/\s+/g, " ");
+
+/** The name given this browser, or null for its own. */
+export const givenName = (d: AccountDevice | null | undefined): string | null =>
+  d && d.name !== d.own_name ? d.name : null;
+
 /** The devices that keep Bosh's downloads: never an app's, which keeps its own. */
-export const keepers = (devices: DownloadDevice[] | undefined): DownloadDevice[] =>
+export const keepers = (devices: AccountDevice[] | undefined): AccountDevice[] =>
   (devices ?? []).filter((d) => d.kind === "browser");
 
 /** Says to the server what this device is, and that it keeps downloads: as it opens, and again where the server forgot it. */
@@ -243,7 +274,7 @@ export const fetchedPct = (d: { bytes?: number | null; fetched_bytes?: number | 
 // ---- Devices' names ----
 
 /** A device's short name, for a sentence: "iPhone" of "iPhone · Bosh app"; an app's "Swiftfin on iPad"; one chosen as it is. */
-export function shortOf(d: { name: string; own_name?: string; kind: DownloadDevice["kind"] }): string {
+export function shortOf(d: { name: string; own_name?: string; kind: AccountDevice["kind"] }): string {
   if (d.own_name !== undefined && d.name !== d.own_name) return d.name;
   const [first, second] = d.name.split(" · ");
   // A name with no " · " in it was given by someone: as it is.
@@ -266,9 +297,9 @@ export function hasTwin<D extends { id: string; name: string }>(
  * look to the next (there's no record of when a device was added).
  */
 function twinNote(
-  d: DownloadDevice,
-  devices: DownloadDevice[],
-  of: (d: DownloadDevice) => string,
+  d: AccountDevice,
+  devices: AccountDevice[],
+  of: (d: AccountDevice) => string,
   line = false,
 ): string | null {
   if (!hasTwin(d, devices, of)) return null;
@@ -280,7 +311,7 @@ function twinNote(
 }
 
 /** A device's name as the person knows it, by its id: "iPhone · Bosh app (opened 3 weeks ago)" beside another of its name. */
-export function longName(device: string, devices: DownloadDevice[] | undefined): string {
+export function longName(device: string, devices: AccountDevice[] | undefined): string {
   const d = devices?.find((x) => x.id === device);
   if (!d) return t("downloads:anotherDevice");
   const note = twinNote(d, devices ?? [], (x) => x.name);
@@ -292,7 +323,7 @@ export function longName(device: string, devices: DownloadDevice[] | undefined):
  * "Opened 23 minutes ago", "2nd, opened this minute"; null where no other
  * has its name.
  */
-export function twinLine(device: string, devices: DownloadDevice[] | undefined): string | null {
+export function twinLine(device: string, devices: AccountDevice[] | undefined): string | null {
   const d = devices?.find((x) => x.id === device);
   return d ? twinNote(d, devices ?? [], (x) => x.name, true) : null;
 }
@@ -302,13 +333,13 @@ export function twinLine(device: string, devices: DownloadDevice[] | undefined):
  * its name: for the control's few words ("On Mac"), where the menu under
  * it says which.
  */
-export function plainName(device: string, devices: DownloadDevice[] | undefined): string {
+export function plainName(device: string, devices: AccountDevice[] | undefined): string {
   const d = devices?.find((x) => x.id === device);
   return d ? shortOf(d) : t("downloads:anotherDevice");
 }
 
 /** A device's short name by its id, for a sentence: "iPad", "iPhone (opened 3 weeks ago)". */
-export function shortName(device: string, devices: DownloadDevice[] | undefined): string {
+export function shortName(device: string, devices: AccountDevice[] | undefined): string {
   const d = devices?.find((x) => x.id === device);
   if (!d) return t("downloads:anotherDevice");
   const note = twinNote(d, devices ?? [], shortOf);
@@ -320,7 +351,7 @@ export function shortName(device: string, devices: DownloadDevice[] | undefined)
  * keeps them, and the short names of the others it may, this one left out.
  */
 export function whereElse(
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
   anyDevice: boolean | undefined,
 ): { anyDevice: boolean; names: string[] } {
   const me = deviceId();

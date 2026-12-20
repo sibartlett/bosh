@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT chosen, seen, name, app IS NOT NULL AS \"app!: bool\" FROM account_devices\n               WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "chosen",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "app!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e1e54c692b6504f3589480ba55b04f0f438f0d0a38162ebcc75a5e6a8e97daba"
+}

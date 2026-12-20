@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
+import { deviceWords } from "./data";
 import { at, events, me, serve, start, type Handler } from "../testing";
 
 const hour = 3_600_000;
@@ -550,4 +551,10 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
   await waitFor(() => expect(screen.queryByText("Arrival")).toBeNull());
   await waitFor(() => expect(screen.getByText("1", { selector: ".count" })).toBeTruthy());
   expect(screen.getByText("iPhone · Bosh app")).toBeTruthy();
+});
+
+test("a browser is called by the name given it, else by its user agent", () => {
+  const browser = { kind: "browser" as const, user_agent: "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0" };
+  expect(deviceWords({ ...browser, name: "Studio PC" })).toBe("Studio PC");
+  expect(deviceWords({ ...browser, name: null })).toBe("Firefox on Windows");
 });

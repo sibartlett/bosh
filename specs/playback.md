@@ -1388,6 +1388,70 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   group's commands and its "play at" messages go over the remote socket,
   which is already both ways, among the account's own players.
 
+## An account's devices
+
+Each account keeps one record of each device it uses (`account_devices`):
+every signed-in browser, recorded as it first connects to the remote
+socket ([web.md](web.md#casting-and-remote-control)), and each Jellyfin
+app, as it's heard from ([jellyfin.md](jellyfin.md#downloads)). A device
+has one name, kept in its record, and every list of the account's devices
+reads it. Decided by the owner (#482, 2026-12-19).
+
+- **What it holds**: the device's own name, as it says it ("iPhone · Bosh
+  app", from a browser that keeps downloads, `PUT /api/v1/devices/{id}`),
+  else its browser and system as the server words them ("Chrome on Mac");
+  the name the person gave it, if any; when it was last used; whether it
+  keeps downloads (`keeps`), and whether it removes them once watched
+  ([Converted downloads](#converted-downloads)); for an app's, the app's
+  name and its `DeviceId`.
+- **Its name**: the one the person gave it (1 to 40 characters, spaces
+  run together; `null`, empty or its own name goes back to its own),
+  which the device's own word never replaces. A browser's is shown
+  wherever the browser is: the cast menu, the Downloads page, Activity (what it plays,
+  and the download queue), History's plays from then on, and the queue's
+  "Added on" (the web client names its browser with `X-Bosh-Device` on
+  each request, [api.md](api.md#headers)). A browser not named is shown
+  by its browser and system, worded for each reader. An app's is shown
+  on the Downloads page; its sessions and the cast menu still name it as
+  the app does.
+- **Last used**: a tab of the browser focused, shown or playing (kept at
+  most once a minute), its downloads' check-in, or its saying what it is.
+  The cast menu's "Used …" reads it.
+- **Who names them**: any profile names the browser it's using, one with
+  a tab connected to the remote socket as that profile now
+  (`PATCH /api/v1/devices/{id}` with `{ "name" }`, refused otherwise
+  with 403 `not_manager`): Account → Apps and devices → This browser and
+  the Downloads page's Rename on This device edit the same name. Renaming
+  another device, removing one, and "remove downloads once watched" are
+  for a profile that manages the account's downloads
+  ([Converted downloads](#converted-downloads), Who changes them), as is
+  renaming an app's device.
+  `GET /api/v1/devices/{id}` reads one of the account's devices, for any
+  of its profiles.
+- **How many**: 64 browsers an account, and as many Jellyfin apps'
+  devices. Past the most browsers, those longest unseen that only
+  connected (never keeping downloads, so in no profile's chosen devices),
+  hold none, weren't named and don't remove downloads once watched make
+  way (one with a tab still open is recorded again as it next connects);
+  with too few, a browser
+  connecting isn't recorded (it plays and is listed as a player all the
+  same, by its browser and system, with no "Used …" line), and one asking
+  to keep downloads is refused. Past the most apps', the longest unseen
+  not named makes way.
+- **Forgetting**: a device unseen for a year with nothing waiting for it
+  on the server is forgotten, with what it held (its profiles told), and
+  one unseen for 30 days with no downloads at all sooner, unless the
+  person named it or chose for it to remove downloads once watched; an
+  app's only after a year. Clearing up does this daily, and a browser
+  recorded makes room first.
+- **Backups** keep the records, names and all; the downloads they held,
+  their files and push subscriptions are made again
+  ([ops.md](ops.md#backups)).
+- **Before**: names given under Account were kept apart from the
+  devices (`browser_names`), so one browser could carry two. They moved
+  into the records: a device named both ways keeps the name the Downloads
+  page gave it.
+
 ## Downloads
 
 Downloads are for apps that keep files offline: Jellyfin's apps from
@@ -1495,13 +1559,10 @@ the native apps. Jellyfin's apps only download files as they are
   for a chunk and how far it has got, which tell a collection that
   stalled. There's no `expired`: those a version before had are `failed`
   (`device`), kept 30 days from when they ended, then removed.
-- **Devices** are the browsers (later, native apps) an account uses,
-  each with a name the person sees ("iPhone, Safari") and whether it
-  can keep downloads, as it says; up to 64 an account, one unseen for a
-  year with nothing waiting for it on the server forgotten, with what it
-  held (its profiles told), and one unseen for 30 days with no downloads
-  at all sooner, unless the person named it or chose for it to remove
-  downloads once watched. Only those that can are targets. Each check-in records when it was last seen.
+- **Devices** are the account's ([An account's devices](#an-accounts-devices)):
+  those that say they keep downloads are the targets, and the only
+  browsers the Downloads page lists. Each check-in records when it was
+  last seen.
   A Jellyfin app's device is one of them too, marked as an app's
   (`kind: "app"`, with the app's name in `app`): it keeps its own files
   as they are, so it's never a target, never checks in or collects a
@@ -1524,16 +1585,15 @@ the native apps. Jellyfin's apps only download files as they are
     removes a download played to there, and
     reports it removed; one it played offline past there, as it sends
     what it played, is also asked to be removed at its next check-in.
-  - **A name the person chose**: the person can rename
-    any of their devices (`PATCH /api/v1/devices/{id}` with `{ "name" }`,
-    1 to 40 characters, spaces run together; `null` goes back to the
-    device's own). The server keeps it apart from the name the device
-    sends (`PUT /api/v1/devices/{id}`), which goes on updating the
-    device's own but never replaces the chosen one. Lists of devices
-    give both and when each was last seen, so two with the same name are
-    told apart by when each last opened Bosh until one is renamed
-    ([DESIGN.md](../DESIGN.md#downloads)).
-  - **Who changes them**: renaming, removing and "remove downloads once
+  - **A name the person chose**: the device's one name
+    ([An account's devices](#an-accounts-devices)). The server keeps it
+    apart from the name the device sends (`PUT /api/v1/devices/{id}`),
+    which goes on updating the device's own but never replaces the
+    chosen one. Lists of devices give both and when each was last seen,
+    so two with the same name are told apart by when each last opened
+    Bosh until one is renamed ([DESIGN.md](../DESIGN.md#downloads)).
+  - **Who changes them**: renaming (but for the browser a profile is
+    using, which any profile names), removing and "remove downloads once
     watched" are for a profile that may manage everyone's downloads, one
     of its three download permissions
     ([accounts.md](accounts.md#limits)): the account's main profile

@@ -1,14 +1,13 @@
 // Signing out, from the user menu or Who's watching: this account's
 // downloads leave the browser once it's done, what was played offline
 // sent first (downloads/collector.ts), and what the browser kept for the
-// account goes with them: the cache, the screens kept (screens.ts), when
-// the browser was last used (remote/socket.ts) and the look; then the sign-in page, or the provider that signed the browser in
+// account goes with them: the cache, the screens kept (screens.ts) and the
+// look; then the sign-in page, or the provider that signed the browser in
 // when the owner chose to sign out there too (its end-session address).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
 import { leaveHere } from "../downloads/collector";
-import { forgetUsed } from "../remote/socket";
 import { forgetScreens } from "../screens";
 import { dropLook } from "../shell/look";
 import { browser } from "../sso/data";
@@ -25,8 +24,13 @@ export function useSignOut() {
     onSuccess: (answer) => {
       client.clear();
       forgetScreens();
-      forgetUsed();
       dropLook();
+      // When the browser was last used, as older versions kept it here: the server keeps it now.
+      try {
+        localStorage.removeItem("bosh.used");
+      } catch {
+        // Storage that can't be reached has nothing to clear.
+      }
       const there = (answer as { sign_out_at?: string } | undefined)?.sign_out_at;
       if (there && /^https?:\/\//i.test(there)) browser.go(there);
       else void navigate("/sign-in", { replace: true });

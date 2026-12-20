@@ -129,7 +129,7 @@ impl Downloads {
         // has been away as long as an unseen device is kept.
         let canceled = sqlx::query!(
             r#"DELETE FROM downloads WHERE remove = 1 AND IFNULL(ended, asked) < ?1 AND NOT EXISTS (
-                   SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
+                   SELECT 1 FROM account_devices v WHERE v.account_id = downloads.account_id
                        AND v.id = downloads.device_id)
                RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
             now.saturating_sub(FORGET_DEVICE_MS)

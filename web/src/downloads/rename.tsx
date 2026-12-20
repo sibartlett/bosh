@@ -3,9 +3,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, call } from "../api";
 import { announce, Button, Dialog, DialogCancel, Field, Problem } from "../ui";
-import { longName, type DownloadDevice } from "./data";
+import { CHOSEN_NAME_AT_MOST, longName, renameDevice, tidyName, type AccountDevice } from "./data";
 
 /**
  * Renaming a device: the name chosen is kept by the server, so the
@@ -13,8 +12,8 @@ import { longName, type DownloadDevice } from "./data";
  * back to the device's own.
  */
 export function RenameDevice(props: {
-  device: DownloadDevice;
-  devices: DownloadDevice[] | undefined;
+  device: AccountDevice;
+  devices: AccountDevice[] | undefined;
   self?: boolean;
   onDone: () => void;
 }) {
@@ -26,14 +25,12 @@ export function RenameDevice(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Error | null>(null);
   const save = async (to: string) => {
-    const next = to.trim().replace(/\s+/g, " ");
+    const next = tidyName(to);
     if (next === d.name || (!next && d.name === d.own_name)) return props.onDone();
     setBusy(true);
     setProblem(null);
     try {
-      const saved = await call(
-        api.PATCH("/api/v1/devices/{id}", { params: { path: { id: d.id } }, body: { name: next || null } }),
-      );
+      const saved = await renameDevice(d.id, next);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       props.onDone();
       announce(
@@ -65,7 +62,7 @@ export function RenameDevice(props: {
         <Field
           label={t("device.name")}
           value={name}
-          maxLength={40}
+          maxLength={CHOSEN_NAME_AT_MOST}
           autoComplete="off"
           placeholder={d.own_name}
           required={false}

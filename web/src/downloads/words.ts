@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 import { size } from "../format";
 import type { IconName } from "../ui";
-import { longName, plainName, sizeWords, whyFailed, type DownloadDevice, type Seen } from "./data";
+import { longName, plainName, sizeWords, whyFailed, type AccountDevice, type Seen } from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
@@ -22,7 +22,7 @@ export interface Words {
 
 export function wordsOf(
   s: Seen,
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
   freeHere: number | null,
   offline = false,
 ): Words {

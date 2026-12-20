@@ -1835,3 +1835,48 @@ async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
     // Its first chunk makes it collecting, which its device checks in for; the other two, only further on.
     assert_eq!(told, [false, true, true]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browsers_only_connected_make_room_for_one_that_keeps_downloads() {
+    let s = server().await;
+    let id = |n: u128| Uuid::from_u128(0x100 + n);
+    // The longest unseen: one named, one removing downloads once watched,
+    // one that keeps downloads; then as many only connected as the
+    // account keeps.
+    for n in 0..2 {
+        s.downloads.browser_connected(SAM.account, id(n), "Chrome on Mac").await.unwrap();
+    }
+    let uri = |n| format!("/api/v1/devices/{}", id(n));
+    let name = json!({ "name": "Studio" });
+    assert_eq!(s.send("sam", Method::PATCH, &uri(0), Some(name), None).await.status(), StatusCode::OK);
+    let set = json!({ "remove_watched": true });
+    assert_eq!(s.send("sam", Method::PATCH, &uri(1), Some(set), None).await.status(), StatusCode::OK);
+    s.device("sam", id(2), "Mac, Safari").await;
+    for n in 3..playback::downloads::DEVICES_AT_MOST as u128 {
+        s.clock.advance(Duration::from_secs(1));
+        assert!(s.downloads.browser_connected(SAM.account, id(n), "Firefox on Linux").await.unwrap().is_some());
+    }
+    // One recorded keeps its place.
+    s.device("sam", id(2), "Mac, Safari").await;
+    // The longest unseen only connected makes way for a new one.
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let gone = s.send("sam", Method::GET, &uri(3), None, None).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+    for n in 0..3 {
+        assert_eq!(s.send("sam", Method::GET, &uri(n), None, None).await.status(), StatusCode::OK, "{n}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_removed_that_connects_again_says_again_it_keeps_downloads() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let removed = s.send("sam", Method::DELETE, &format!("/api/v1/devices/{SAMS_PHONE}"), None, None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    s.downloads.browser_connected(SAM.account, SAMS_PHONE, "Safari on iPhone").await.unwrap();
+    // Its check-in finds it unknown, so it says what it is again.
+    let answer = s.send("sam", Method::GET, &format!("/api/v1/devices/{SAMS_PHONE}/downloads"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.check_in("sam", SAMS_PHONE).await;
+}

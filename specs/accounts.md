@@ -1464,14 +1464,16 @@ however its sign-in ends, is refused whatever it asks next, and one
 holding Jellyfin's `/socket` open stops being a remote-control target at
 once: the socket checks its token again as the sign-in ends.
 
-The page also names this browser: the name the account gives it (1 to
-64 characters; empty for its own), kept by the server per account and
-browser (`/api/v1/account/browsers/{id}`, by the browser's own device id),
-is what the account's devices list it by when casting
+The page also names this browser: its one name, kept in its record among
+the account's devices ([playback.md](playback.md#an-accounts-devices); 1
+to 40 characters, empty for its own), which the cast menu, the Downloads
+page, Activity and the queue all show
 ([web.md](web.md#casting-and-remote-control)). Any of the account's
-profiles may name it; an account keeps 64 names at most, naming another
-giving the browser named longest ago back its own (a browser whose storage
-was cleared has a new id, and its old name is left behind).
+profiles names the browser it's using (`PATCH /api/v1/devices/{id}`, by
+the browser's own device id); the Downloads page's Rename on This device
+edits the same name. A named browser is kept a year unseen, as the
+account's other devices are (a browser whose storage was cleared has a
+new id, and its old name is left with the old record).
 
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's

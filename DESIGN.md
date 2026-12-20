@@ -2681,7 +2681,7 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
 
 - **Storage** opens from a single row with the device name and free
   space. It starts open below 2 GB free. Inside are the amount used by
-  Bosh, **Rename** for managers while connected, the meter and device
+  Bosh, **Rename** for any profile while connected, the meter and device
   settings. The 8px meter shows usage against available space. Free space
   turns `caution` under 2 GB. The device keeps every profile's downloads
   for it (each sees only its own), so Bosh's part counts them all, split
@@ -2883,8 +2883,9 @@ or iPad), so each device's line says so.
 - **TV**: the same, at the TV's sizes, the × holding focus ringed. A TV
   icon (a screen on two feet) in the panel.
 
-**Renaming a device**, for a profile that manages: **Rename**, on This
-device's name or a device's heading, opens a small dialog, "Rename this device" (or "Rename iPad ·
+**Renaming a device**: **Rename**, on This device's name for any
+profile (the same name as Account → Apps and devices → This browser) or
+on a device's heading for a profile that manages, opens a small dialog, "Rename this device" (or "Rename iPad ·
 Bosh app"), with one field, **Name**, holding the current name, its
 own as the placeholder; 40 characters at most, spaces run together.
 Save keeps it; empty, or the device's own name, goes back to the
@@ -2892,8 +2893,8 @@ device's own. Renamed, the dialog adds **Use its own name, iPhone · Bosh
 app** (quiet). The status says "iPhone · Bosh app (opened 3 weeks ago) is
 now Old iPhone." The name is the person's: the server keeps it, and the
 device's own name, sent at each check-in, doesn't replace it. It shows
-wherever the device is named: the Download menu, these headings,
-Activity's queue.
+wherever the device is named: the Download menu, these headings, the
+cast menu, Activity and the queue's "Added on".
 
 **Removing a device**, for a profile that manages: **Remove** on a
 device's heading asks first, in a dialog: "Remove iPad · Bosh app?",
@@ -3453,9 +3454,11 @@ else signed in as you."). Sessions' rows, grouped, at the list's measure
 (52rem).
 
 - **This browser**: a section as Settings' are (its heading with the
-  "Saved" mark), a line ("What your other devices call it when they
-  cast.") and a Name field, its placeholder the browser's own name
+  "Saved" mark), a line ("What Bosh calls it when you cast and in
+  Downloads.") and a Name field, its placeholder the browser's own name
   ("Safari on Mac"), saved as it's left; emptied, it has its own again.
+  It's the same name as the Downloads page's Rename on This device; the
+  field waits, disabled, until the server has the browser on record.
 
 - **Groups**: **Jellyfin apps**, then **App passwords**; each a
   `text-subheading` heading with its count beside it, `muted` and

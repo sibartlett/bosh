@@ -56,7 +56,10 @@ impl Device {
 impl From<&PlayClient> for Device {
     fn from(client: &PlayClient) -> Self {
         let client = client.clone().bounded();
-        Self { kind: client.kind, name: client.device, app: client.app, user_agent: client.user_agent }
+        // A browser's traffic is one client however it's named: its API
+        // calls carry no name (auth.rs), its plays the one given it.
+        let name = if client.kind == ClientKind::Browser { String::new() } else { client.device };
+        Self { kind: client.kind, name, app: client.app, user_agent: client.user_agent }
     }
 }
 

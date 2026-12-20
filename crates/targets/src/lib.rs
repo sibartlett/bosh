@@ -906,6 +906,13 @@ impl Targets {
         all.iter().filter(|t| t.describe().kind == TargetKind::Player && t.reach(who) != Reach::Never).count()
     }
 
+    /// Whether `who` is using `browser` now: a tab of it is registered as
+    /// one of `who`'s own players.
+    pub fn uses_browser(&self, who: &Who, browser: Uuid) -> bool {
+        let resolved = self.registered().resolve(browser);
+        matches!(resolved, Some(Resolved::Browser(tabs)) if tabs.iter().any(|t| t.reach(who) == Reach::Yes))
+    }
+
     /// Changes from now on.
     pub fn changes(&self) -> broadcast::Receiver<Change> {
         self.changes.subscribe()

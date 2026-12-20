@@ -119,8 +119,9 @@ pub(crate) struct ActivityProfile {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivityDevice {
     kind: DeviceKind,
-    /// Its name, as the app or cast device says it; null for a browser,
-    /// named from `user_agent`.
+    /// Its name, as the app or cast device says it, or the name the person
+    /// gave a browser; null for a browser not named, named from
+    /// `user_agent`.
     name: Option<String>,
     /// A Jellyfin app's name and version ("Swiftfin 1.3").
     app: Option<String>,

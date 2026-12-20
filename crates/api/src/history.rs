@@ -397,28 +397,73 @@ pub(crate) async fn kept_out(
     }
 }
 
-/// Says what the browser `headers` come from is, as History names it
-/// ("Firefox on Windows", in the server's language), for plays on
-/// `device`. A failure only leaves the play's device unnamed.
-pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, device: Uuid) {
+/// Says what the browser `headers` come from is, as History names it:
+/// `named`, the name the person gave it, else its browser and system
+/// ("Firefox on Windows", in the server's language), for plays on the
+/// account's `device`. A failure only leaves the play's device unnamed.
+pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, device: Uuid, named: Option<String>) {
     let Some(playback) = state.playback.get() else { return };
-    let about = playback::DeviceAbout {
-        kind: playback::DeviceKind::Browser,
-        name: browser_name(state, headers).await,
-        app: "Bosh".into(),
-        version: String::new(),
-    };
+    let name = named_or_worded(state, headers, named).await;
+    let about =
+        playback::DeviceAbout { kind: playback::DeviceKind::Browser, name, app: "Bosh".into(), version: String::new() };
     if let Err(err) = playback.describe_device(device, &about).await {
         tracing::warn!("a browser playing can't be named for History: {err}");
     }
 }
 
+/// The name the person gave the account's `device`, if they gave one
+/// (playback.md#an-accounts-devices): what Activity, History and the
+/// queue call it. One that can't be read now is none.
+pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Uuid) -> Option<String> {
+    state
+        .downloads
+        .get()?
+        .chosen_name(account, device)
+        .await
+        .inspect_err(|err| tracing::warn!("a device's name can't be read: {err}"))
+        .ok()
+        .flatten()
+}
+
+/// The name of the device a queue's entry is added from: the one the
+/// person gave the browser that asks (`X-Bosh-Device`), else its browser
+/// and system as History names them.
+pub(crate) async fn asking_device_name(state: &AppState, headers: &HeaderMap, account: Uuid) -> String {
+    let device = headers.get(DEVICE_HEADER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<Uuid>().ok());
+    let named = match device {
+        Some(device) => chosen_name(state, account, device).await,
+        None => None,
+    };
+    named_or_worded(state, headers, named).await
+}
+
+/// `named`, else the browser `headers` come from as History names it.
+async fn named_or_worded(state: &AppState, headers: &HeaderMap, named: Option<String>) -> String {
+    match named {
+        Some(name) => name,
+        None => browser_name(state, headers).await,
+    }
+}
+
+/// The header the web client names its browser's own id with, the device
+/// id it plays with.
+pub(crate) const DEVICE_HEADER: &str = "x-bosh-device";
+
 /// What the browser `headers` come from is, as History names it ("Firefox
-/// on Windows", in the server's language): the device a queue's entry was
-/// added from, too.
+/// on Windows", in the server's language).
 pub(crate) async fn browser_name(state: &AppState, headers: &HeaderMap) -> String {
     let agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let (browser, system) = browser_and_system(agent);
+    worded_browser(state, browser, system).await
+}
+
+/// A browser and system as the server words them ("Firefox on Windows",
+/// in the server's language).
+pub(crate) async fn worded_browser(
+    state: &AppState,
+    browser: Option<targets::Browser>,
+    system: Option<targets::System>,
+) -> String {
     let described = targets::Description {
         name: String::new(),
         kind: targets::TargetKind::Player,

@@ -89,7 +89,11 @@ pub const FORGET_DEVICE_MS: i64 = 365 * DAY_MS;
 /// these mustn't fill the account's [`DEVICES_AT_MOST`]. One the person
 /// named, or set to remove downloads once watched, is kept the full year.
 pub const FORGET_EMPTY_DEVICE_MS: i64 = 30 * DAY_MS;
-/// Devices an account may name at most.
+/// Browsers an account keeps at most, and Jellyfin apps' devices as many
+/// again: past it, the browsers longest unseen only connected (never
+/// keeping downloads) that hold none, weren't named and don't remove
+/// downloads once watched make way, and with too few, a new one isn't
+/// recorded.
 pub const DEVICES_AT_MOST: i64 = 64;
 /// A device's name, as it says it, in characters, at most.
 pub const NAME_AT_MOST: usize = 80;
@@ -390,7 +394,8 @@ pub struct Queued {
     pub ready: Option<i64>,
 }
 
-/// A device of the account's that keeps downloads, or a Jellyfin app's.
+/// A device of the account's (playback.md#an-accounts-devices): a
+/// browser, which may keep downloads, or a Jellyfin app's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub id: Uuid,
@@ -400,12 +405,24 @@ pub struct Device {
     pub app: Option<String>,
     /// As the person sees it: the name chosen for it, else its own.
     pub name: String,
-    /// As it says it: "iPhone, Safari".
+    /// As it says it: "iPhone, Safari"; empty for a browser named before
+    /// it was recorded, until it next connects.
     pub own_name: String,
-    /// Its last check-in, or when it last said what it is.
+    /// When it was last used: a tab of it in use, its last check-in, or
+    /// when it last said what it is.
     pub seen: i64,
+    /// It says it keeps downloads: a target for them.
+    pub keeps: bool,
     /// It removes a download once it's watched there.
     pub remove_watched: bool,
+}
+
+/// A browser of the account's as it connects: the name the person gave
+/// it, and when it was last used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connected {
+    pub chosen: Option<String>,
+    pub seen: i64,
 }
 
 /// How many of one profile's downloads are on a device or coming to it:
@@ -806,7 +823,7 @@ impl Downloads {
     /// downloads (playback.md#converted-downloads): a target only while it
     /// does.
     pub async fn set_device(&self, account: Uuid, device: Uuid, name: &str, keeps: bool) -> Result<(), DownloadError> {
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect();
+        let name = own_name(name);
         if name.is_empty() {
             return Err(DownloadError::DeviceName);
         }
@@ -815,23 +832,15 @@ impl Downloads {
         // Browsers come and go (site data cleared, a private window), and
         // each is a new device: those long unseen make room.
         let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
-        let known = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM download_devices
-               WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
-            account,
-            device
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if known >= DEVICES_AT_MOST {
+        if !room_for_browser(&mut tx, account, device).await? {
             return Err(DownloadError::TooManyDevices);
         }
         // An app's device is the app's to say: a browser never takes it.
         let set = sqlx::query!(
-            "INSERT INTO download_devices (account_id, id, name, keeps, seen) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, keeps = excluded.keeps,
                  seen = excluded.seen
-             WHERE download_devices.app IS NULL",
+             WHERE account_devices.app IS NULL",
             account,
             device,
             name,
@@ -864,15 +873,14 @@ impl Downloads {
         name: &str,
         device_id: &str,
     ) -> Result<(), DownloadError> {
-        let clean = |s: &str| -> String { s.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect() };
-        let (app, name) = (clean(app), clean(name));
+        let (app, name) = (own_name(app), own_name(name));
         let app = if app.is_empty() { "App".to_owned() } else { app };
         let shown: String = if name.is_empty() { app.clone() } else { format!("{app} · {name}") };
         let shown: String = shown.chars().take(NAME_AT_MOST).collect();
         let now = self.now();
         let mut tx = self.db().write().await?;
         let known = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM download_devices
+            r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices
                WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL"#,
             account,
             device
@@ -881,8 +889,8 @@ impl Downloads {
         .await?;
         if known >= DEVICES_AT_MOST {
             let made_way = sqlx::query!(
-                "DELETE FROM download_devices WHERE account_id = ?1 AND id = (
-                     SELECT id FROM download_devices
+                "DELETE FROM account_devices WHERE account_id = ?1 AND id = (
+                     SELECT id FROM account_devices
                      WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL AND chosen IS NULL
                      ORDER BY seen, id LIMIT 1)",
                 account,
@@ -895,11 +903,11 @@ impl Downloads {
             }
         }
         sqlx::query!(
-            "INSERT INTO download_devices (account_id, id, name, keeps, seen, app, app_device_id)
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id)
              VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, seen = excluded.seen,
                  app = excluded.app, app_device_id = excluded.app_device_id
-             WHERE download_devices.app IS NOT NULL",
+             WHERE account_devices.app IS NOT NULL",
             account,
             device,
             shown,
@@ -918,7 +926,7 @@ impl Downloads {
     /// (accounts.md#downloads).
     pub async fn app_ids(&self, account: Uuid) -> Result<HashSet<Uuid>, DbError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM download_devices WHERE account_id = ?1 AND app IS NOT NULL"#,
+            r#"SELECT id AS "id!: Uuid" FROM account_devices WHERE account_id = ?1 AND app IS NOT NULL"#,
             account
         )
         .fetch_all(self.db().read())
@@ -930,25 +938,111 @@ impl Downloads {
     /// The account's devices that keep downloads, and its Jellyfin apps'
     /// devices, the last seen first.
     pub async fn devices(&self, account: Uuid) -> Result<Vec<Device>, DbError> {
-        Ok(sqlx::query!(
+        Ok(sqlx::query_as!(
+            Device,
             r#"SELECT id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS own_name, seen,
-                      remove_watched AS "remove_watched!: bool"
-               FROM download_devices
+                      keeps AS "keeps!: bool", remove_watched AS "remove_watched!: bool"
+               FROM account_devices
                WHERE account_id = ?1 AND (keeps = 1 OR app IS NOT NULL) ORDER BY seen DESC, id"#,
             account
         )
         .fetch_all(self.db().read())
-        .await?
-        .into_iter()
-        .map(|r| Device {
-            id: r.id,
-            app: r.app,
-            name: r.name,
-            own_name: r.own_name,
-            seen: r.seen,
-            remove_watched: r.remove_watched,
-        })
-        .collect())
+        .await?)
+    }
+
+    /// One of `account`'s devices, whether or not it keeps downloads.
+    pub async fn device(&self, account: Uuid, device: Uuid) -> Result<Option<Device>, DbError> {
+        Ok(sqlx::query_as!(
+            Device,
+            r#"SELECT id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS own_name, seen,
+                      keeps AS "keeps!: bool", remove_watched AS "remove_watched!: bool"
+               FROM account_devices WHERE account_id = ?1 AND id = ?2"#,
+            account,
+            device
+        )
+        .fetch_optional(self.db().read())
+        .await?)
+    }
+
+    /// The name the person gave `account`'s device `device`, if they gave
+    /// one: what Activity, History and the queue call it.
+    pub async fn chosen_name(&self, account: Uuid, device: Uuid) -> Result<Option<String>, DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT chosen AS "chosen!: String" FROM account_devices
+               WHERE account_id = ?1 AND id = ?2 AND chosen IS NOT NULL"#,
+            account,
+            device
+        )
+        .fetch_optional(self.db().read())
+        .await?)
+    }
+
+    /// A browser of `account` connected (its remote socket's `hello`):
+    /// recorded, as `said` names it ("Chrome on Mac"), if it isn't
+    /// yet, but neither its own name nor when it was last used changes for
+    /// one that is. Its record, or `None` where it isn't recorded: the
+    /// account has no room for it ([`DEVICES_AT_MOST`]), or the id is an app's.
+    pub async fn browser_connected(
+        &self,
+        account: Uuid,
+        device: Uuid,
+        said: &str,
+    ) -> Result<Option<Connected>, DbError> {
+        let own = own_name(said);
+        let found = sqlx::query!(
+            r#"SELECT chosen, seen, name, app IS NOT NULL AS "app!: bool" FROM account_devices
+               WHERE account_id = ?1 AND id = ?2"#,
+            account,
+            device
+        )
+        .fetch_optional(self.db().read())
+        .await?;
+        match found {
+            Some(row) if row.app => return Ok(None),
+            // One named before it was recorded takes its own name now.
+            Some(row) if !row.name.is_empty() || own.is_empty() => {
+                return Ok(Some(Connected { chosen: row.chosen, seen: row.seen }));
+            }
+            _ => {}
+        }
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
+        let room = room_for_browser(&mut tx, account, device).await?;
+        let row = sqlx::query!(
+            r#"INSERT INTO account_devices (account_id, id, name, keeps, seen)
+               SELECT ?1, ?2, ?3, 0, ?4
+               WHERE ?5 OR EXISTS (SELECT 1 FROM account_devices WHERE account_id = ?1 AND id = ?2)
+               ON CONFLICT (account_id, id) DO UPDATE SET name = IIF(name = '', excluded.name, name)
+               WHERE account_devices.app IS NULL
+               RETURNING chosen, seen"#,
+            account,
+            device,
+            own,
+            now,
+            room
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.tell(forgotten);
+        Ok(row.map(|r| Connected { chosen: r.chosen, seen: r.seen }))
+    }
+
+    /// A browser of `account` was used at `at` (a tab of it focused, shown
+    /// or playing): when it was last seen moves on.
+    pub async fn browser_used(&self, account: Uuid, device: Uuid, at: i64) -> Result<(), DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE account_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL AND seen < ?3",
+            account,
+            device,
+            at
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// How many downloads each of `account`'s profiles (only `profile`'s,
@@ -1018,14 +1112,15 @@ impl Downloads {
             None => None,
         };
         let mut tx = self.db().write().await?;
-        let row = sqlx::query!(
-            r#"UPDATE download_devices SET
+        let device = sqlx::query_as!(
+            Device,
+            r#"UPDATE account_devices SET
                    -- The device's own name, chosen, is no name of its own.
                    chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,
                    remove_watched = IFNULL(?5, remove_watched)
                WHERE account_id = ?1 AND id = ?2
                RETURNING id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS "own_name!: String",
-                         seen AS "seen!: i64", remove_watched AS "remove_watched!: bool""#,
+                         seen AS "seen!: i64", keeps AS "keeps!: bool", remove_watched AS "remove_watched!: bool""#,
             account,
             device,
             chosen.is_some(),
@@ -1036,14 +1131,7 @@ impl Downloads {
         .await?
         .ok_or(DownloadError::NotFound)?;
         tx.commit().await?;
-        Ok(Device {
-            id: row.id,
-            app: row.app,
-            name: row.name,
-            own_name: row.own_name,
-            seen: row.seen,
-            remove_watched: row.remove_watched,
-        })
+        Ok(device)
     }
 
     /// Forgets one of `account`'s devices, as the person asks: its
@@ -1054,7 +1142,7 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let gone = sqlx::query!(
-            "DELETE FROM download_devices WHERE account_id = ?1 AND id = ?2 RETURNING app_device_id",
+            "DELETE FROM account_devices WHERE account_id = ?1 AND id = ?2 RETURNING app_device_id",
             account,
             device
         )
@@ -1101,7 +1189,7 @@ impl Downloads {
 
     async fn device_keeps(&self, account: Uuid, device: Uuid) -> Result<Option<bool>, DbError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT keeps AS "keeps!: bool" FROM download_devices WHERE account_id = ?1 AND id = ?2"#,
+            r#"SELECT keeps AS "keeps!: bool" FROM account_devices WHERE account_id = ?1 AND id = ?2"#,
             account,
             device
         )
@@ -1326,7 +1414,7 @@ impl Downloads {
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN download_files f ON f.id = d.file_id
-               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
+               LEFT JOIN account_devices v ON v.account_id = d.account_id AND v.id = d.device_id
                WHERE d.holds
                  AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
                ORDER BY d.asked, d.id
@@ -1391,7 +1479,7 @@ impl Downloads {
         let row = sqlx::query!(
             r#"SELECT d.profile_id AS "profile!: Uuid", d.state, d.file_id AS "file?: Uuid", d.remove AS "remove!: bool",
                       -- Its device may yet check in, and be told to remove it.
-                      EXISTS (SELECT 1 FROM download_devices v
+                      EXISTS (SELECT 1 FROM account_devices v
                           WHERE v.account_id = d.account_id AND v.id = d.device_id)
                           AS "live!: bool"
                FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)"#,
@@ -1581,7 +1669,9 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let found = sqlx::query!(
-            r#"UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL
+            // One only connected (it was removed, and connected again
+            // before checking in) says again that it keeps downloads.
+            r#"UPDATE account_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL AND keeps = 1
                RETURNING remove_watched AS "remove_watched!: bool""#,
             account,
             device,
@@ -2059,7 +2149,7 @@ impl Downloads {
             r#"SELECT p.id AS "profile!: Uuid", v.id AS "device!: Uuid",
                       IFNULL(v.chosen, v.name) AS "name!: String", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
                FROM downloads d
-               JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
+               JOIN account_devices v ON v.account_id = d.account_id AND v.id = d.device_id
                JOIN profiles p ON p.account_id = d.account_id
                -- A disabled account's devices are told nothing.
                JOIN accounts a ON a.id = d.account_id AND a.disabled = 0
@@ -2187,7 +2277,7 @@ impl Downloads {
             r#"UPDATE downloads SET remove = 1
                WHERE profile_id = ?1 AND device_id = ?2 AND state = 'on_device' AND remove = 0
                  AND copy_id IN (SELECT unhex(value) FROM json_each(?3))
-                 AND EXISTS (SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
+                 AND EXISTS (SELECT 1 FROM account_devices v WHERE v.account_id = downloads.account_id
                      AND v.id = ?2 AND v.remove_watched = 1)
                RETURNING id AS "id!: Uuid""#,
             profile,
@@ -2320,6 +2410,58 @@ fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Op
         .map(|(copy, _)| copy)
 }
 
+/// A device's name as it says it: trimmed, without control characters,
+/// at most [`NAME_AT_MOST`] characters.
+fn own_name(said: &str) -> String {
+    said.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect()
+}
+
+/// Whether `account` has room for browser `device`: up to
+/// [`DEVICES_AT_MOST`] are recorded, and one recorded already has its
+/// place. Past it, those longest unseen only connected (never saying they
+/// keep downloads, so in no profile's chosen devices) that hold no
+/// downloads, weren't named and don't remove downloads once watched make
+/// way: a private window, a browser on an address that can't keep
+/// downloads. As many as it takes, or none.
+async fn room_for_browser(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    account: Uuid,
+    device: Uuid,
+) -> Result<bool, DbError> {
+    let counted = sqlx::query!(
+        r#"SELECT COUNT(*) AS "known!: i64", IFNULL(SUM(id = ?2), 0) AS "recorded!: i64",
+                  IFNULL(SUM(id <> ?2 AND keeps = 0 AND chosen IS NULL AND remove_watched = 0 AND NOT EXISTS (
+                      SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)), 0)
+                      AS "spare!: i64"
+           FROM account_devices a WHERE account_id = ?1 AND app IS NULL"#,
+        account,
+        device
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let over = counted.known - counted.recorded - DEVICES_AT_MOST + 1;
+    if counted.recorded > 0 || over <= 0 {
+        return Ok(true);
+    }
+    if counted.spare < over {
+        return Ok(false);
+    }
+    sqlx::query!(
+        "DELETE FROM account_devices WHERE account_id = ?1 AND id IN (
+             SELECT a.id FROM account_devices a
+             WHERE a.account_id = ?1 AND a.id <> ?2 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL
+               AND a.remove_watched = 0
+               AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)
+             ORDER BY a.seen, a.id LIMIT ?3)",
+        account,
+        device,
+        over
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(true)
+}
+
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
 /// waiting for them on the server, and those unseen for
 /// [`FORGET_EMPTY_DEVICE_MS`] with no download at all, of `account` or of
@@ -2337,7 +2479,7 @@ async fn forget_devices(
     // What they held first, while they're there to say whose it was. A
     // device with downloads goes only after the longer wait.
     let held = sqlx::query!(
-        r#"DELETE FROM downloads WHERE EXISTS (SELECT 1 FROM download_devices v
+        r#"DELETE FROM downloads WHERE EXISTS (SELECT 1 FROM account_devices v
                WHERE v.account_id = downloads.account_id AND v.id = downloads.device_id
                  AND (?1 IS NULL OR v.account_id = ?1) AND v.id IS NOT ?2 AND v.seen < ?3
                  AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = v.account_id
@@ -2351,11 +2493,11 @@ async fn forget_devices(
     .fetch_all(&mut **tx)
     .await?;
     let gone = sqlx::query!(
-        "DELETE FROM download_devices WHERE (?1 IS NULL OR account_id = ?1) AND id IS NOT ?2
+        "DELETE FROM account_devices WHERE (?1 IS NULL OR account_id = ?1) AND id IS NOT ?2
              AND seen < ?4 AND (seen < ?3 OR (chosen IS NULL AND remove_watched = 0 AND app IS NULL))
              AND NOT EXISTS (SELECT 1 FROM downloads d
-                 WHERE d.account_id = download_devices.account_id AND d.device_id = download_devices.id
-                   AND (d.holds OR download_devices.seen >= ?3))",
+                 WHERE d.account_id = account_devices.account_id AND d.device_id = account_devices.id
+                   AND (d.holds OR account_devices.seen >= ?3))",
         account,
         keep,
         unseen,

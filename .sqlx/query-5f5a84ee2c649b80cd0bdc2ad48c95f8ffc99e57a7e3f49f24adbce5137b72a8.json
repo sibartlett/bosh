@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS own_name, seen,\n                      remove_watched AS \"remove_watched!: bool\"\n               FROM download_devices\n               WHERE account_id = ?1 AND (keeps = 1 OR app IS NOT NULL) ORDER BY seen DESC, id",
+  "query": "SELECT id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS own_name, seen,\n                      keeps AS \"keeps!: bool\", remove_watched AS \"remove_watched!: bool\"\n               FROM account_devices\n               WHERE account_id = ?1 AND (keeps = 1 OR app IS NOT NULL) ORDER BY seen DESC, id",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "app"
           }
         }
@@ -37,7 +37,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "name"
           }
         }
@@ -48,18 +48,29 @@
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "seen"
           }
         }
       },
       {
-        "name": "remove_watched!: bool",
+        "name": "keeps!: bool",
         "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
+            "name": "keeps"
+          }
+        }
+      },
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
             "name": "remove_watched"
           }
         }
@@ -74,8 +85,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "3d972c3e5dfffc801f55722d3b60e2913f4f7c7e453a6ccda10c540b9bfd7682"
+  "hash": "5f5a84ee2c649b80cd0bdc2ad48c95f8ffc99e57a7e3f49f24adbce5137b72a8"
 }

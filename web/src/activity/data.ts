@@ -127,9 +127,9 @@ export function deviceName(session: Session): string {
   return deviceWords(session.device);
 }
 
-/** A device as Activity names it: the browser, else its own name or its kind. */
+/** A device as Activity names it: a browser by the name given it or its user agent, else its own name or its kind. */
 export function deviceWords(device: Session["device"]): string {
-  if (device.kind === "browser") return browserName(device.user_agent);
+  if (device.kind === "browser") return device.name?.trim() || browserName(device.user_agent);
   return device.name?.trim() || t(`activity:card.kinds.${device.kind}`);
 }
 

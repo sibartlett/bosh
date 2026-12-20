@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM download_devices\n               WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM account_devices\n               WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "3c6109f7e45f2e437877403ae2ef617076b047668de9bf18c83e9c41a7c19aab"
+  "hash": "c706516d53b1dd3e67a80115968bc4dfd4d64650e58ee656e6e79806dbd428c3"
 }

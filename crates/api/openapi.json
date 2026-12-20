@@ -213,142 +213,6 @@
         "x-access": "session"
       }
     },
-    "/api/v1/account/browsers/{id}": {
-      "get": {
-        "tags": [
-          "account"
-        ],
-        "summary": "The name the account gave one of its browsers, by the browser's own id\n(the device id it plays with).",
-        "operationId": "get_browser_name",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The browser's own id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Its name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserNameView"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not a browser's id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "put": {
-        "tags": [
-          "account"
-        ],
-        "summary": "Names one of the account's browsers, by its own id: its players are\nlisted by that name to the account's devices from now on, in place of\nits browser and system. Any of the account's profiles may. An account\nkeeps 64 names: past that, the browser named longest ago has its own\nagain.",
-        "operationId": "name_browser",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The browser's own id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserNameBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Named: its name now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserNameView"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not a browser's id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The name is over 64 characters, or has unprintable ones",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/account/jellyfin-apps/{id}": {
       "delete": {
         "tags": [
@@ -8009,14 +7873,14 @@
           "playback"
         ],
         "summary": "The account's devices: those that keep downloads (`kind: browser`),\nthe targets a download can be asked for, and Jellyfin apps' (`kind:\napp`), which keep their own and are never targets.",
-        "operationId": "list_download_devices",
+        "operationId": "list_devices",
         "responses": {
           "200": {
             "description": "The devices",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadDevicesView"
+                  "$ref": "#/components/schemas/AccountDevicesView"
                 }
               }
             }
@@ -8046,12 +7910,74 @@
       }
     },
     "/api/v1/devices/{id}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "One of the account's devices, whether or not it keeps downloads: the\nbrowser asking, for its name under Account. Any of the account's\nprofiles may.",
+        "operationId": "get_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeviceView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The device isn't one of the account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "put": {
         "tags": [
           "playback"
         ],
         "summary": "Says what this device is called and whether it keeps downloads: it's a\ntarget for downloads while it does. The id is the device's own, the one\nit plays with.",
-        "operationId": "set_download_device",
+        "operationId": "set_device",
         "parameters": [
           {
             "name": "id",
@@ -8068,7 +7994,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DownloadDeviceBody"
+                "$ref": "#/components/schemas/AccountDeviceBody"
               }
             }
           },
@@ -8136,7 +8062,7 @@
           "playback"
         ],
         "summary": "Removes one of the account's devices: its downloads end, those under\nway canceled and those on it removed when it next checks in, where it's\nadded again as a new device.",
-        "operationId": "remove_download_device",
+        "operationId": "remove_device",
         "parameters": [
           {
             "name": "id",
@@ -8200,8 +8126,8 @@
         "tags": [
           "playback"
         ],
-        "summary": "Renames one of the account's devices, or says whether it removes\ndownloads once they're watched there.",
-        "operationId": "change_download_device",
+        "summary": "Renames one of the account's devices, or says whether it removes\ndownloads once they're watched there. A profile that doesn't manage\nthe account's devices only renames the browser it's using: one with a\ntab of the profile's connected to the remote socket now.",
+        "operationId": "change_device",
         "parameters": [
           {
             "name": "id",
@@ -8218,7 +8144,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DownloadDeviceChangeBody"
+                "$ref": "#/components/schemas/AccountDeviceChangeBody"
               }
             }
           },
@@ -8230,7 +8156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadDeviceView"
+                  "$ref": "#/components/schemas/AccountDeviceView"
                 }
               }
             }
@@ -8256,7 +8182,7 @@
             }
           },
           "403": {
-            "description": "`not_manager`: the profile doesn't manage the account's downloads and devices",
+            "description": "`not_manager`: the profile doesn't manage the account's downloads and devices, and this isn't only renaming the browser it's using",
             "content": {
               "application/json": {
                 "schema": {
@@ -27376,6 +27302,156 @@
         },
         "additionalProperties": false
       },
+      "AccountDeviceBody": {
+        "type": "object",
+        "description": "What a device says it is.",
+        "required": [
+          "name",
+          "keeps_downloads"
+        ],
+        "properties": {
+          "keeps_downloads": {
+            "type": "boolean",
+            "description": "Whether it keeps downloads: the web client on a secure address with\nits service worker running (on iPhone and iPad, opened from the Home\nScreen)."
+          },
+          "name": {
+            "type": "string",
+            "description": "As the person sees it: \"iPhone, Safari\". 1 to 80 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountDeviceChangeBody": {
+        "type": "object",
+        "description": "The person's choices for a device: each left out stays as it is.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A name of its own, at most 40 characters, spaces run together; null,\nempty or the device's own name goes back to the device's own. The\ndevice's `PUT` never replaces it."
+          },
+          "remove_watched": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "It removes a download once it's watched there; off unless set."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountDeviceKind": {
+        "type": "string",
+        "description": "What a device of the account's is.",
+        "enum": [
+          "browser",
+          "app"
+        ]
+      },
+      "AccountDeviceView": {
+        "type": "object",
+        "description": "A device of the account's.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "own_name",
+          "seen",
+          "keeps_downloads",
+          "remove_watched",
+          "may_download",
+          "downloads"
+        ],
+        "properties": {
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app, as it names itself, for an app's device (\"Swiftfin\")."
+          },
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadsOnDeviceView"
+            },
+            "description": "How many downloads are on it or coming to it, and their bytes, by\nprofile: every profile's for a manager, the asker's own first, then\nby name; the asker's alone for anyone else. What ends if it's\nremoved, and the space each takes there."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keeps_downloads": {
+            "type": "boolean",
+            "description": "It keeps downloads, as it says: a target for them."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountDeviceKind"
+          },
+          "may_download": {
+            "type": "boolean",
+            "description": "This profile's limits let it download to it: from it, or, with\n`may_send`, from another device; on an app's device, the app's\ndownloads of files as they are."
+          },
+          "name": {
+            "type": "string",
+            "description": "As the person sees it: the name chosen for it, else its own."
+          },
+          "own_name": {
+            "type": "string",
+            "description": "As it says it (\"iPhone · Bosh app\"), whatever it's been renamed."
+          },
+          "remove_watched": {
+            "type": "boolean",
+            "description": "It removes a download once it's watched there."
+          },
+          "seen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was last used (a tab of it in use, its last check-in, or\nwhen it last said what it is): milliseconds since 1970. Tells two\nof one name apart."
+          }
+        }
+      },
+      "AccountDevicesView": {
+        "type": "object",
+        "description": "The account's devices that keep downloads.",
+        "required": [
+          "devices",
+          "any_device",
+          "may_send",
+          "may_manage",
+          "chosen"
+        ],
+        "properties": {
+          "any_device": {
+            "type": "boolean",
+            "description": "Whether this profile may download on any device that keeps them,\nrather than only on chosen ones: a device not listed yet among them."
+          },
+          "chosen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChosenDevicesView"
+            },
+            "description": "For a manager, the account's profiles that download only on\nchosen devices, with those devices: what removing one leaves each\nwith. Empty for anyone else."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeviceView"
+            },
+            "description": "The last seen first."
+          },
+          "may_manage": {
+            "type": "boolean",
+            "description": "Whether this profile manages the account's downloads and devices:\nsees and removes every profile's downloads, renames and removes\ndevices, and says whether they remove downloads once watched."
+          },
+          "may_send": {
+            "type": "boolean",
+            "description": "Whether this profile sends downloads to devices other than the one\nit's on (those `may_download` allows)."
+          }
+        }
+      },
       "AccountInfo": {
         "type": "object",
         "required": [
@@ -27627,7 +27703,7 @@
               "string",
               "null"
             ],
-            "description": "Its name, as the app or cast device says it; null for a browser,\nnamed from `user_agent`."
+            "description": "Its name, as the app or cast device says it, or the name the person\ngave a browser; null for a browser not named, named from\n`user_agent`."
           },
           "user_agent": {
             "type": [
@@ -30472,33 +30548,6 @@
           "opera",
           "safari"
         ]
-      },
-      "BrowserNameBody": {
-        "type": "object",
-        "description": "A browser's new name.",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "1 to 64 characters, trimmed; null or empty gives it back its own."
-          }
-        },
-        "additionalProperties": false
-      },
-      "BrowserNameView": {
-        "type": "object",
-        "description": "A browser's name, as the account gave it.",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The name given; null while it has its own, its browser and system\n(\"Safari on Mac\")."
-          }
-        }
       },
       "BucketView": {
         "type": "object",
@@ -33379,151 +33428,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "DownloadDeviceBody": {
-        "type": "object",
-        "description": "What a device says it is.",
-        "required": [
-          "name",
-          "keeps_downloads"
-        ],
-        "properties": {
-          "keeps_downloads": {
-            "type": "boolean",
-            "description": "Whether it keeps downloads: the web client on a secure address with\nits service worker running (on iPhone and iPad, opened from the Home\nScreen)."
-          },
-          "name": {
-            "type": "string",
-            "description": "As the person sees it: \"iPhone, Safari\". 1 to 80 characters."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DownloadDeviceChangeBody": {
-        "type": "object",
-        "description": "The person's choices for a device: each left out stays as it is.",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A name of its own, at most 40 characters, spaces run together; null,\nempty or the device's own name goes back to the device's own. The\ndevice's `PUT` never replaces it."
-          },
-          "remove_watched": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "It removes a download once it's watched there; off unless set."
-          }
-        },
-        "additionalProperties": false
-      },
-      "DownloadDeviceKind": {
-        "type": "string",
-        "description": "What a device of the account's is.",
-        "enum": [
-          "browser",
-          "app"
-        ]
-      },
-      "DownloadDeviceView": {
-        "type": "object",
-        "description": "A device of the account's.",
-        "required": [
-          "id",
-          "kind",
-          "name",
-          "own_name",
-          "seen",
-          "remove_watched",
-          "may_download",
-          "downloads"
-        ],
-        "properties": {
-          "app": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The app, as it names itself, for an app's device (\"Swiftfin\")."
-          },
-          "downloads": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DownloadsOnDeviceView"
-            },
-            "description": "How many downloads are on it or coming to it, and their bytes, by\nprofile: every profile's for a manager, the asker's own first, then\nby name; the asker's alone for anyone else. What ends if it's\nremoved, and the space each takes there."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DownloadDeviceKind"
-          },
-          "may_download": {
-            "type": "boolean",
-            "description": "This profile's limits let it download to it: from it, or, with\n`may_send`, from another device; on an app's device, the app's\ndownloads of files as they are."
-          },
-          "name": {
-            "type": "string",
-            "description": "As the person sees it: the name chosen for it, else its own."
-          },
-          "own_name": {
-            "type": "string",
-            "description": "As it says it (\"iPhone · Bosh app\"), whatever it's been renamed."
-          },
-          "remove_watched": {
-            "type": "boolean",
-            "description": "It removes a download once it's watched there."
-          },
-          "seen": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Its last check-in, or when it last said what it is: milliseconds\nsince 1970. Tells two of one name apart."
-          }
-        }
-      },
-      "DownloadDevicesView": {
-        "type": "object",
-        "description": "The account's devices that keep downloads.",
-        "required": [
-          "devices",
-          "any_device",
-          "may_send",
-          "may_manage",
-          "chosen"
-        ],
-        "properties": {
-          "any_device": {
-            "type": "boolean",
-            "description": "Whether this profile may download on any device that keeps them,\nrather than only on chosen ones: a device not listed yet among them."
-          },
-          "chosen": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ChosenDevicesView"
-            },
-            "description": "For a manager, the account's profiles that download only on\nchosen devices, with those devices: what removing one leaves each\nwith. Empty for anyone else."
-          },
-          "devices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DownloadDeviceView"
-            },
-            "description": "The last seen first."
-          },
-          "may_manage": {
-            "type": "boolean",
-            "description": "Whether this profile manages the account's downloads and devices:\nsees and removes every profile's downloads, renames and removes\ndevices, and says whether they remove downloads once watched."
-          },
-          "may_send": {
-            "type": "boolean",
-            "description": "Whether this profile sends downloads to devices other than the one\nit's on (those `may_download` allows)."
-          }
-        }
       },
       "DownloadFileView": {
         "type": "object",
@@ -37214,7 +37118,7 @@
             "format": "uuid"
           },
           "kind": {
-            "$ref": "#/components/schemas/DownloadDeviceKind"
+            "$ref": "#/components/schemas/AccountDeviceKind"
           },
           "name": {
             "type": "string",
@@ -44140,13 +44044,6 @@
                 "enum": [
                   "hello"
                 ]
-              },
-              "used_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "When the browser was last used (a tab of it focused, shown or\nplaying), as it kept it: RFC 3339. One to come is taken as now."
               }
             }
           },
@@ -48887,7 +48784,7 @@
               "string",
               "null"
             ],
-            "description": "When a player was last used: a tab of its browser focused, shown or\nplaying. RFC 3339."
+            "description": "When a player was last used: a tab of its browser focused, shown or\nplaying, as its browser's record keeps it\n(playback.md#an-accounts-devices). RFC 3339."
           }
         }
       },

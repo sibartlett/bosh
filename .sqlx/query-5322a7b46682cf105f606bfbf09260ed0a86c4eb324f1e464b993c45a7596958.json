@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE download_devices SET\n                   -- The device's own name, chosen, is no name of its own.\n                   chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,\n                   remove_watched = IFNULL(?5, remove_watched)\n               WHERE account_id = ?1 AND id = ?2\n               RETURNING id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS \"own_name!: String\",\n                         seen AS \"seen!: i64\", remove_watched AS \"remove_watched!: bool\"",
+  "query": "UPDATE account_devices SET\n                   -- The device's own name, chosen, is no name of its own.\n                   chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,\n                   remove_watched = IFNULL(?5, remove_watched)\n               WHERE account_id = ?1 AND id = ?2\n               RETURNING id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS \"own_name!: String\",\n                         seen AS \"seen!: i64\", keeps AS \"keeps!: bool\", remove_watched AS \"remove_watched!: bool\"",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "app"
           }
         }
@@ -37,7 +37,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "name"
           }
         }
@@ -48,18 +48,29 @@
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
             "name": "seen"
           }
         }
       },
       {
-        "name": "remove_watched!: bool",
+        "name": "keeps!: bool",
         "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "download_devices",
+            "table": "account_devices",
+            "name": "keeps"
+          }
+        }
+      },
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
             "name": "remove_watched"
           }
         }
@@ -74,8 +85,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "f3159ced10cfdcb3d9590b6fcc2cf8c4314682439bd1a2408f743b0888e150b3"
+  "hash": "5322a7b46682cf105f606bfbf09260ed0a86c4eb324f1e464b993c45a7596958"
 }

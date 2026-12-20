@@ -87,6 +87,17 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     )
     .await;
     sql(&s.db, "INSERT INTO composed_covers (key, posters, blob) VALUES ('k', '[\"p\"]', 'blob:made')").await;
+    sql(
+        &s.db,
+        "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen)
+         VALUES (X'01', X'05', 'Mac · Chrome', 1, 1, 'Studio')",
+    )
+    .await;
+    sql(
+        &s.db,
+        "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created) VALUES (X'02', X'05', X'00', X'00', 1)",
+    )
+    .await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
 
     let made = s.backups.back_up(Kind::Manual).await.unwrap();
@@ -112,6 +123,11 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     assert_eq!(sessions, 0, "no one's session is in a backup");
     let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM composed_covers").fetch_one(&mut conn).await.unwrap();
     assert_eq!(covers, 0, "covers are made again as they're asked for");
+    let pushes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM push_subscriptions").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(pushes, 0, "browsers subscribe again");
+    let named: Option<String> =
+        sqlx::query_scalar("SELECT chosen FROM account_devices").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(named.as_deref(), Some("Studio"), "the account's devices are kept, with the names people gave them");
     let own: (String, String, String, String, bool) =
         sqlx::query_as("SELECT language, theme, fonts, text_size, autoplay FROM profiles")
             .fetch_one(&mut conn)

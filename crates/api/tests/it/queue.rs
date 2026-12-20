@@ -190,7 +190,8 @@ async fn server() -> Server {
         jobs,
         Arc::new(Signed(signed.clone(), confirmed.clone(), extended.clone(), broken.clone())),
     )
-    .with_playback(playback.clone());
+    .with_playback(playback.clone())
+    .with_downloads(playback::Downloads::new(playback.clone(), dir.path().join("conversions")));
     Server {
         _dir: dir,
         _media: media,
@@ -1071,4 +1072,38 @@ async fn an_idle_players_queue_is_said_unless_what_was_put_in_is_meant_to_be_qui
     let played = s.play(alien, json!({})).await;
     assert_eq!(played["queue_kept"], 3, "{played}");
     assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [ronin, heat, brazil]);
+}
+
+#[tokio::test]
+async fn an_entry_added_from_a_browser_the_person_named_says_its_name() {
+    let s = server().await;
+    let [alien, brazil, fargo, ..] = s.films[..] else { unreachable!() };
+    let laptop = Uuid::from_u128(41);
+    run(
+        &s.db,
+        sqlx::query(
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen) VALUES (?1, ?2, 'x', 0, 0, 'Studio Mac')",
+        )
+        .bind(SAM.account)
+        .bind(laptop),
+    )
+    .await;
+    let played = s.play(alien, json!({})).await;
+    let session = played["session"].as_str().unwrap();
+    let uri = format!("/api/v1/playback/{session}/queue");
+    let from = |device: Uuid, work: Uuid| {
+        Request::builder()
+            .method(Method::POST)
+            .uri(&uri)
+            .header("x-requested-with", "web")
+            .header("x-bosh-device", device.to_string())
+            .header("user-agent", "Mozilla/5.0 (Macintosh) Firefox/140.0")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "works": [work], "at": "last" }).to_string()))
+            .unwrap()
+    };
+    s.api.router().oneshot(from(laptop, brazil)).await.unwrap();
+    let added = json(s.api.router().oneshot(from(Uuid::from_u128(42), fargo)).await.unwrap()).await;
+    assert_eq!(added["next"][0]["added_by"]["device"], "Studio Mac", "{added}");
+    assert_eq!(added["next"][1]["added_by"]["device"], "Firefox on Mac", "not named: its browser and system");
 }

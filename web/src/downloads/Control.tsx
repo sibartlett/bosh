@@ -36,7 +36,7 @@ import {
   twinLine,
   whereElse,
   type Download,
-  type DownloadDevice,
+  type AccountDevice,
   type Seen,
 } from "./data";
 import { deviceName, apple, type CantKeep } from "./device";
@@ -67,7 +67,7 @@ export function useDownloads(enabled: boolean) {
 
 /** Where this profile may have a download go from here: this device first where it keeps them, then, sending, the others it may download to. */
 export function targetsOf(
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
   here: boolean,
   maySend: boolean,
 ): { id: string; name: string }[] {
@@ -89,7 +89,7 @@ export function targetsOf(
  */
 export function whyNotHere(options: {
   why: CantKeep | null;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   /** The profile downloads on any device, as the server says. */
   anyDevice: boolean | undefined;
   none: boolean;
@@ -185,7 +185,7 @@ export function downloadsOf(work: string, list: Download[] | undefined, here: He
  */
 export function controlWords(
   of: Seen[],
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
   freeHere: number | null,
 ): { words: Words; shown: string } | null {
   if (!of.length) return null;
@@ -210,7 +210,7 @@ export function controlWords(
  * Where this profile may have a download go from here, as the menu has it;
  * `skip`'s devices (those it's on or coming to already) left out.
  */
-function useTargets(devices: DownloadDevice[] | undefined, skip: string[] = []) {
+function useTargets(devices: AccountDevice[] | undefined, skip: string[] = []) {
   const access = useAccess();
   const maySend = useQuery({ ...devicesQuery, enabled: false }).data?.may_send ?? false;
   const skipped = skip.join(" ");
@@ -231,7 +231,7 @@ function useControlMenu() {
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
   // A device being renamed, from its row: the menu closes for the dialog.
-  const [renaming, setRenaming] = useState<DownloadDevice | null>(null);
+  const [renaming, setRenaming] = useState<AccountDevice | null>(null);
   // Focus goes back to the menu's button once the dialog has gone: while it's open, all else is inert.
   const back = useRef(false);
   useEffect(() => {
@@ -250,7 +250,7 @@ function useControlMenu() {
     choosing,
     shut,
     renaming,
-    rename: (device: DownloadDevice) => {
+    rename: (device: AccountDevice) => {
       shut();
       setRenaming(device);
     },
@@ -433,7 +433,7 @@ export function seasonWords(
   shares: SeasonShare[],
   count: number,
   number: number,
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
 ) {
   // This device's share wherever the server lists it, else the one other device's.
   const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
@@ -536,7 +536,7 @@ function ControlMenu(props: {
   subject: Subject;
   /** The work's downloads, this device's first. */
   of: Seen[];
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   className: string;
   round?: boolean;
@@ -662,7 +662,7 @@ const trackName = (language: string | null | undefined, title: string | null | u
 /** Choosing a download: the size, who it's for, audio and subtitles, then Download. */
 function Chooser(props: {
   subject: Subject;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   /** The devices it's on or coming to already, left out of For; with any, it was opened from the menu's list. */
   skip?: string[];
@@ -1039,7 +1039,7 @@ function PushAsk({ done, onAnswer }: { done: string; onAnswer: (said: string) =>
 export function menuTitle(
   title: string,
   live: { device: string; mine: boolean; done: boolean }[],
-  devices: DownloadDevice[] | undefined,
+  devices: AccountDevice[] | undefined,
 ): string {
   const one = live[0];
   if (!one) return title;
@@ -1053,7 +1053,7 @@ export function menuTitle(
 }
 
 /** Rename, from a row, for a profile that may: one that manages the account's downloads. */
-function useRenaming(onRename: (device: DownloadDevice) => void) {
+function useRenaming(onRename: (device: AccountDevice) => void) {
   const may = useQuery({ ...devicesQuery, enabled: false }).data?.may_manage ?? false;
   return may ? onRename : undefined;
 }
@@ -1069,12 +1069,12 @@ function StatusFrame(props: {
   live: { device: string; mine: boolean; done: boolean }[];
   /** The devices it's on or coming to, failed ones' too. */
   taken: string[];
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   onClose: () => void;
   onAnother: () => void;
-  onRename: (device: DownloadDevice) => void;
+  onRename: (device: AccountDevice) => void;
   /** The rows, told which devices it could be asked for again on now, and Rename where the profile may. */
-  children: (row: { askable: (device: string) => boolean; onRename?: (device: DownloadDevice) => void }) => ReactNode;
+  children: (row: { askable: (device: string) => boolean; onRename?: (device: AccountDevice) => void }) => ReactNode;
 }) {
   const heading = useId();
   const targets = useTargets(props.devices);
@@ -1095,11 +1095,11 @@ function StatusFrame(props: {
 function Status(props: {
   subject: Subject;
   of: Seen[];
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   onClose: () => void;
   onAnother: () => void;
-  onRename: (device: DownloadDevice) => void;
+  onRename: (device: AccountDevice) => void;
 }) {
   const { subject } = props;
   return (
@@ -1138,7 +1138,7 @@ function Status(props: {
 function Row(props: {
   device: string;
   mine: boolean;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   /** The state, for its look: a failed one's line in `danger`. */
   state?: string;
   line: ReactNode;
@@ -1149,7 +1149,7 @@ function Row(props: {
   under?: ReactNode;
   problem: Error | null;
   /** Rename, where the profile may. */
-  onRename?: (device: DownloadDevice) => void;
+  onRename?: (device: AccountDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const named = useId();
@@ -1242,12 +1242,12 @@ function useAct(onClose: () => void) {
 function Entry(props: {
   subject: Subject;
   seen: Seen;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   /** It could be asked for again now. */
   askable: boolean;
   onClose: () => void;
-  onRename?: (device: DownloadDevice) => void;
+  onRename?: (device: AccountDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { seen: s } = props;
@@ -1345,11 +1345,11 @@ function SeasonStatus(props: {
   subject: Subject;
   eps: EpisodeInfo[];
   shares: SeasonShare[];
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   onClose: () => void;
   onAnother: () => void;
-  onRename: (device: DownloadDevice) => void;
+  onRename: (device: AccountDevice) => void;
 }) {
   const total = props.eps.length;
   return (
@@ -1379,11 +1379,11 @@ function SeasonEntry(props: {
   subject: Subject;
   eps: EpisodeInfo[];
   share: SeasonShare;
-  devices: DownloadDevice[] | undefined;
+  devices: AccountDevice[] | undefined;
   here: Here;
   askable: boolean;
   onClose: () => void;
-  onRename?: (device: DownloadDevice) => void;
+  onRename?: (device: AccountDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
