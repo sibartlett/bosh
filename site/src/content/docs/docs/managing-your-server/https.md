@@ -21,9 +21,8 @@ The [Docker and Linux installation examples](/docs/getting-started/install-bosh/
 already limit access to that computer. This also means a TV can’t fetch
 a stream directly from Bosh for [casting](/docs/using-bosh/watch-on-tv/).
 
-To let people without Tailscale watch too, with Tailscale Funnel or your
-own domain, see [Watch away from home](/docs/managing-your-server/away-from-home/).
-It also explains how to use one address at home and away.
+If some devices can’t run Tailscale, see [Watch away from home](/docs/managing-your-server/away-from-home/).
+It covers Tailscale Funnel and your own domain.
 
 ## Use Caddy at home
 
@@ -101,8 +100,9 @@ in Tailscale. Certificate records list the full machine name, including
 the tailnet domain, so choose a name you’re comfortable making public.
 
 Choose **one** of the following setups. Both use **Serve**, which keeps
-Bosh private to your tailnet. To make it public, add
-[Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel) afterwards.
+Bosh private to your tailnet. If you plan to use
+[Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
+finish the private setup first.
 
 ### Run Tailscale in Docker
 
@@ -196,7 +196,7 @@ configured to replace incoming `X-Forwarded-For` headers.
    network you may see its gateway instead. Only trust that gateway
    if Bosh’s port is published on `127.0.0.1` alone and you trust the
    other software on the host.
-3. Choose **Trust** for that address alone. Never trust the whole network.
+3. Choose the **Trust** button that shows that address. Never trust the whole network.
 
 If the list is read-only, check where Bosh says it was configured.
 Reconnect through HTTPS and check the proxy’s last request.
