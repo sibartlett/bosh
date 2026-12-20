@@ -60,9 +60,8 @@ fn keep<K: Eq + std::hash::Hash + Clone, V>(
 }
 
 /// Keeps `flow` under `key`, as [`keep`] does, but at [`FLOWS_AT_MOST`]
-/// the flow that goes is the soonest expiring of those started from where
-/// the most were: a flood from many addresses, each within its limit,
-/// pushes out its own flows before anyone else's.
+/// the flow that goes is the one [`fairest_to_drop`] chooses by where
+/// each started from, so a flood pushes out its own flows first.
 fn keep_flow(flows: &mut HashMap<Vec<u8>, Flow>, key: Vec<u8>, flow: Flow, now: i64) {
     flows.retain(|_, f| f.expires > now);
     if flows.len() >= FLOWS_AT_MOST

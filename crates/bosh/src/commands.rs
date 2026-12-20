@@ -162,7 +162,7 @@ pub fn reset_two_step(flags: &Flags, name: &str) -> Result<(), RunError> {
         if reset.owner {
             say_password_sign_in(&reset, "its password");
         } else if !reset.password_sign_in {
-            println!("Password sign-in is off, so it signs in through the provider.");
+            println!("Password sign-in is off, so its password doesn't sign in.");
         }
         Ok(())
     })

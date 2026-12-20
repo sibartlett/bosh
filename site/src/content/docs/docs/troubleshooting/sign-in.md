@@ -62,8 +62,9 @@ If password sign-in is turned off, the command says so: the owner’s
 password then works only on the home network. Away from home, sign in
 through your [single sign-on provider](/docs/managing-your-server/single-sign-on/).
 
-While password sign-in is off, `bosh reset-two-step` won’t remove the
-passkeys of someone who would then have only a password. Turn password
+While password sign-in is off, `bosh reset-two-step` refuses to reset
+someone who would then sign in only with a password, and changes
+nothing. Turn password
 sign-in back on in **Settings → Users → Sign-in** and run it again. Turn
 it off once they’ve linked their account to your provider in
 **Account → Sign-in**.
