@@ -584,9 +584,9 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   refused for those accounts (`password_only`). With
   the count of passkeys made at the chosen name beside it, the owner sees
   what moving costs.
-- **Until the away address** (SEC5), the server knows no HTTPS name of its
+- **Until Bosh's address is built** (SEC5), the server knows no HTTPS name of its
   own, so the owner chooses the address Settings is open at, where
-  passkeys can work there. Once there's an away address it's the
+  passkeys can work there. Once Bosh's address is set it's the
   default, and the choice is between the HTTPS names the server has.
 - **Opened elsewhere** (plain HTTP, an IP address, another name), the
   sign-in page's public options say where passkeys work and whether this
@@ -1141,7 +1141,7 @@ As Pley's:
   can turn its two-step off. That signs the account out everywhere, and
   can remove its passkeys too.
 - **Offered firmly, never forced** (decided by the owner, 2026-12-19):
-  while an away address is set ([remote.md](remote.md#being-on-the-internet)),
+  while Bosh's address is set ([remote.md](remote.md#being-on-the-internet)),
   an administrator without two-step is asked to turn it on when the
   address is saved and at each of their sign-ins, with Not now.
 - Jellyfin's apps can't ask for a code, so accounts with two-step sign-in

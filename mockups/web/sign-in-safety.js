@@ -28,13 +28,13 @@
     // Where this browser has Bosh open: "name" (the HTTPS name passkeys belong to), "other" (another
     // HTTPS name), "plain" (plain HTTP, or an IP address).
     at: "name",
-    // An away address is set (Settings → Network → Away from home), so the sign-in is on the internet.
+    // Bosh’s address is set (Settings → Network → Address), so the sign-in is on the internet.
     away: true,
     // Password sign-in: off only while single sign-on is set up.
     passwords: true,
-    // Which name passkeys belong to: the away address by default.
+    // Which name passkeys belong to: Bosh’s address by default.
     pkName: "bosh.example.com",
-    awayName: "bosh.example.com", // the away address's name, which the firm offer names
+    awayName: "bosh.example.com", // Bosh’s address's name, which the firm offer names
     pkMade: 5, // passkeys made at that name, on every account
     addOutcome: "ok", // ok | cancel: what the browser does when asked to make a passkey
     // Others' second steps, for Settings → Users: an app, and how many passkeys.
@@ -43,7 +43,7 @@
   const names = () =>
     K.away
       ? [
-          ["bosh.example.com", "The away address"],
+          ["bosh.example.com", "Bosh’s address"],
           ["bosh-nas.example.ts.net", "Its tailnet name, through Tailscale Serve"],
         ]
       : [];
@@ -70,7 +70,7 @@
   // Why passkeys can't be added or used in this browser, or "" where they can.
   const elsewhere = () =>
     !names().length
-      ? "Passkeys need Bosh at an HTTPS address. An administrator gives it one with an away address."
+      ? "Passkeys need Bosh at an HTTPS address. An administrator gives it one in Settings → Network → Address."
       : K.at === "plain"
         ? `Open Bosh at its HTTPS address, <a class="mono" href="#account/sign-in">https://${esc(K.pkName)}</a>, to use passkeys.`
         : K.at === "other"
@@ -492,7 +492,7 @@
                 )
                 .join("")}</fieldset>
         <p class="hint">A passkey works only at the name it was made at, so people open Bosh there to use theirs. ${count(K.pkMade, "passkey")} ${K.pkMade === 1 ? "was" : "were"} made at <span class="mono">${esc(K.pkName)}</span>.${owner ? "" : ` Only ${esc(ownerName())}, the owner, changes it.`}</p>`
-            : `<p class="area-sub">Passkeys need Bosh at an HTTPS address, which an away address gives it, in <a href="#settings/network">Network</a>.</p>`
+            : `<p class="area-sub">Passkeys need Bosh at an HTTPS address, which it gets in <a href="#settings/network/address">Network → Address</a>.</p>`
         }
       </section>`;
   }
@@ -539,7 +539,7 @@
     return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet danger small" data-sx-reset="${a.id}" aria-label="Turn off ${who(a)}'s two-step sign-in">Turn off…</button>` : ""}`;
   }
 
-  /* ---------- The firm offer, once an away address is saved ---------- */
+  /* ---------- The firm offer, once Bosh’s address is saved ---------- */
 
   function offer() {
     const others = accounts.filter(
@@ -791,7 +791,7 @@
     <a href="#account/sign-in">Account → Sign-in: two-step and passkeys</a>
     <a href="#settings/users/sign-in">Settings → Users → Sign-in: required, passwords, passkeys' name</a>
     <a href="#settings/users/a/jordan">An account's two-step: Jordan</a>
-    <a href="#settings/network" data-sx-mock-offer>Saving an away address: the firm offer</a>
+    <a href="#settings/network/address" data-sx-mock-offer>Saving Bosh’s address: the firm offer</a>
     <label>Your two-step <select id="mock-sx-two">
       <option value="off">Off</option>
       <option value="on" selected>On, with an app</option>
@@ -801,7 +801,7 @@
     <label>Recovery codes left <select id="mock-sx-rc"><option value="8" selected>8</option><option value="2">2</option></select></label>
     <label>This browser's address <select id="mock-sx-at"><option value="name" selected>Passkeys' name (HTTPS)</option><option value="other">Another HTTPS name</option><option value="plain">Plain HTTP or an IP address</option></select></label>
     <label>Making a passkey <select id="mock-sx-add"><option value="ok">The browser makes one</option><option value="cancel">Canceled, or timed out</option></select></label>
-    <label><input type="checkbox" id="mock-sx-away" checked> An away address is set</label>
+    <label><input type="checkbox" id="mock-sx-away" checked> Bosh’s address is set</label>
     <label><input type="checkbox" id="mock-sx-req"> Two-step required of everyone</label>
     <label><input type="checkbox" id="mock-sx-pw" checked> Password sign-in on</label>
     <label><input type="checkbox" id="mock-sx-grandad"> Grandad has another way in (Authentik)</label>

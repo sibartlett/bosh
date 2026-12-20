@@ -3787,7 +3787,7 @@ internet ([accounts.md](specs/accounts.md#two-step-sign-in),
 [remote.md](specs/remote.md#being-on-the-internet)). Designed in SEC2a,
 built in SEC1 and SEC2b, and SEC7 for passkeys. The mock's **Signing in
 safely (SEC2a)** group switches the person's second steps, their
-passkeys, this browser's address, the away address, Require for everyone
+passkeys, this browser's address, Bosh's address, Require for everyone
 and password sign-in; `signin.html`'s own panel has the sign-in page's
 states (`?pw=off`, `?at=plain|other`, `?home=1`, `?second=both|passkeys`).
 
@@ -3924,13 +3924,13 @@ Password sign-in after its sections, since it depends on them, each
   provider off, or removing it, turns password sign-in back on, and says
   so.
 - **Passkeys**: a `.choice`, "Passkeys belong to", one option per HTTPS
-  name the server has (the away address first, the default), each the
+  name the server has (Bosh's address first, the default), each the
   name in mono over what it is, owner-only, and a hint: a passkey works
   only at the name it was made at, and how many were made at the chosen
   one. Choosing another asks first, saying those stop working and that accounts
   whose only second step is a passkey use a recovery code until they add
   one again. With no
-  HTTPS name, one line: passkeys need an away address, in Network.
+  HTTPS name, one line: passkeys need Bosh's address, in Network → Address.
 
 **An account's page** in Settings → Users: Two-step's fact names its
 second steps ("On, with an authenticator app and 1 passkey", "On, with 2
@@ -3976,10 +3976,10 @@ aside is Sign out. Then the recovery codes, whose aside says the
 Jellyfin apps were signed out too and to sign them in again with Quick
 Connect.
 
-**The firm offer** (an administrator without two-step, once an away
+**The firm offer** (an administrator without two-step, once Bosh's
 address is set): it offers, never forces.
 
-- **Saving an away address** (Settings → Network → Away from home)
+- **Saving Bosh's address** (Settings → Network → Address)
   opens a dialog with the shield chip: **Turn on two-step sign-in?**,
   "Bosh is on the internet at bosh.example.com now, so as an
   administrator, a stranger with your password could change the whole
@@ -5473,8 +5473,8 @@ says what it does and that no address leaves the server.
     a `well` field with no border, its hint naming `places_file`, and no
     **Use this file**. The facts and credit as for a file.
 - In the web client the section follows Casting's devices and AirPlay
-  pairings, the network's other sections, all under
-  [Reverse proxies](#reverse-proxies), which leads the page.
+  pairings, the network's other sections, all under the address's
+  summary and [Reverse proxies](#reverse-proxies), which lead the page.
 - Turning it off deletes the downloaded list, and places go at once.
 - Phones: one column; the choice keeps its two segments.
 
@@ -5490,7 +5490,8 @@ the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
 `catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `file`,
 `filesuggest`, `env`, `flag`, `admin`).
 
-**Settings → Network** opens with it, as a section headed **Reverse
+**Settings → Network** opens with it, after the address's summary
+([Bosh's address](#boshs-address)), as a section headed **Reverse
 proxies**: it decides every address the page's other sections, and the
 rest of Bosh, see. Its line says what it does: "Bosh sees each person's
 own address through the proxies listed here, like Caddy, nginx,
@@ -5554,7 +5555,12 @@ cloudflared or your NAS's own, and through no others."
   through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
   owner's [indicator](#the-administrators-indicator) lists it too
   ("Requests come through a proxy Bosh doesn't trust", "From 127.0.0.1,
-  so everyone seems to be on that computer"), linking here.
+  so everyone through it counts as away"), linking here. Until it's
+  trusted, its clients count as away (decided 2026-12-20, N3), and the
+  line about this browser says so when it's one of them: "You reach Bosh
+  through 127.0.0.1 (this computer), a proxy Bosh doesn't trust, so you
+  count as away." The check from home offers the same trust
+  ([Bosh's address](#boshs-address)).
 - **Set by the server's configuration** (`bosh.toml`,
   `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
   Remove, no field, and a `muted` line with a lock naming where it's set
@@ -5572,6 +5578,149 @@ cloudflared or your NAS's own, and through no others."
   added or removed, and the list after.
 - Phones: the address over its line, Remove beside both; the field and
   Add share a row. TV: as desktop, larger.
+
+### Bosh's address
+
+The one HTTPS address the household uses at home and away
+([remote.md](specs/remote.md#one-address)): the installed app, downloads,
+passkeys and notifications each belong to one address, so a home address
+beside an away one would split them. **Settings → Network → Address**
+(`#settings/network/address`) sets it and checks it, from away and from
+home. Designed in SEC5. `address.js` and `address.css`, with
+`away-check.html` for the phone's page; the mock's **Bosh's address
+(SEC5)** group picks the scene, and `?address=` opens each (`home`,
+`choose-proxy`, `choose-tailscale`, `saved`, `pass`, `away-waiting`,
+`away-running`, `away-noshow`, `away-dns`, `away-elsewhere`,
+`away-unreach`, `away-cert`, `away-other`, `away-slow`, `away-home`,
+`away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
+`home-away`, `funnel-long`).
+
+**Network's page** leads with a section headed **Address**: one bordered
+row with the globe, linking to the page. "Only at home" over "Set up an
+address to watch away from home too", or "Use bosh.example.com at home
+and away" over the way. A pill: none at home only, **Checked** (`ok`)
+when both checks passed, **Not checked**, or **A check failed** (`bad`),
+the row adding "see what failed".
+
+**The page** has no lede. Its back link is **Network**, its guide the
+website's HTTPS guide. Three sections:
+
+- **Bosh's address**:
+  - **Home only** (the default): "Only at home, at
+    http://192.168.1.10:2674" as the page's one large line (`subheading`
+    size, sans), then **How it's reached**, one bordered choice per way,
+    each its name over a `muted` line, the chosen one on `tint-soft`:
+    Home only, Tailscale, Tailscale Funnel, A reverse proxy with a domain.
+    The away relay isn't offered until it's built.
+  - **Choosing a way** opens under the choices: its guide, as a small
+    secondary button with the external icon ("Set up a reverse proxy
+    with a domain", the website's guide), then **Bosh's address**, a
+    field with `https://` fixed before it in a well, the name in mono.
+    Tailscale's name is filled in when Bosh sees it ("Bosh found this
+    name from Tailscale on this computer."). **Use this address** and
+    Cancel.
+  - **Saving** a way on the internet (Funnel, a reverse proxy) asks
+    first, not `danger`: "Put Bosh's sign-in on the internet at
+    bosh.example.com?", that anyone who finds it can try a password
+    (Bosh slows guessing and says so), that Jellyfin apps can sign in
+    from anywhere by the same rules, and that everyone at home uses it
+    too once it's checked; **Use bosh.example.com**. Then the firm offer
+    of two-step sign-in ([Signing in safely](#signing-in-safely)).
+    Tailscale saves at once.
+  - **Set**: "Use **bosh.example.com** at home and away", the name in
+    mono and `primary-strong`; a fact, Reached through ("A reverse proxy
+    with a domain (Caddy)"); **Copy the address** (to the clipboard) and
+    a quiet **Change how it's reached…**, which opens the choices and the
+    field in place. Choosing Home only from there asks first, `danger`:
+    "Stop watching away from home?", the address stopping for everyone,
+    at home too, and what was made at it staying behind.
+- **From away** and **From home**, each a section with its pill:
+  Checking (spinner), **Passed** (`ok`), **Slow** or **Check from a
+  phone** (`late`), **Failed** (`bad`). A report is a list of steps, each
+  a round mark (a check on `tint-soft`, a cross on `danger-soft`, an
+  alert on `caution-soft`, a spinner, or a dot for not yet, each named
+  for screen readers) and a title over a `text-sm` `muted` line. A
+  passed check is one line ("Reached directly in 84 ms, with a valid
+  certificate, at 41 Mbps.", "Devices at home reach Bosh directly.")
+  with **What was checked** to open its steps; a failed one shows them.
+  A failure is followed by **What to do**, a `sunken` panel listing the
+  fixes for the way in use. Then when it was checked, a `muted` line,
+  and **Check again**: primary after a failure, secondary after a pass.
+- **The check from away**:
+  - **Not checked**: "Not checked yet." and **Check from a phone**
+    (primary).
+  - **The code**: a QR code (on white, 176 px; 200 px on phones; 280 px
+    on a TV, to scan from the sofa) beside "Scan this with a phone on
+    mobile data, with Wi-Fi off." ("…with Tailscale on" for a Tailscale
+    address), the check page's address and a short code to type there
+    instead, and "Waiting for the phone… The code works for 10 minutes."
+    with a spinner. On a phone, **Open the check on this phone** ("Turn
+    Wi-Fi off first."). Cancel puts back the last result, which shows
+    above as "Last passed today at 9:14 AM." while the new one runs.
+  - **Running**: the steps fill in as the phone reports: Reached from a
+    phone on mobile data (direct, in 84 ms), The certificate is valid
+    (for the name, until when), It's this server (the signature), the
+    speed ("Downloading 10 MB… 6.2 MB so far", then "41 Mbps", "Enough
+    for 4K from away"), Outside counts as away (Jellyfin apps' sign-in
+    screen lists no one).
+  - **No phone after two minutes**: Bosh can't hear why, so it asks,
+    "No phone has reached Bosh yet. What did the phone show?", with four
+    small buttons: It couldn't open the page, It couldn't find the name,
+    It warned about the certificate, Something else opened. Each gives
+    that failure.
+  - **Failures**, each with its fixes: the name isn't found (Bosh looks
+    it up too: add an A record pointing to the home's address, with
+    dynamic DNS; for Funnel, turn it on); the name leads elsewhere (a
+    caution before any phone, as a service in front of Bosh may stand
+    elsewhere); nothing answered (forward TCP 443 to the proxy's
+    computer; a provider that shares one address among homes; for
+    Tailscale, that it's connected); the certificate (the proxy gets one
+    once 80 or 443 reach it; for Tailscale, HTTPS certificates in its
+    console); another server answered (an old address, or the port
+    forwarded to another computer); taken for a device at home (Docker
+    Desktop's address; the proxy on Bosh's network, trusted).
+  - **Slow**, a caution: "3.1 Mbps", "Enough for 480p from away, not
+    1080p", and that Bosh converts to fit; lowering guests' quality in
+    Users, or Funnel's own limit.
+  - **The phone was at home**: a caution notice, to turn Wi-Fi off and
+    scan again, with **Show the code again**.
+- **The check from home** runs from this browser: **Check from this
+  browser**.
+  - **Passed**: this browser reached Bosh directly (from 192.168.1.20,
+    through Caddy on this computer), and devices at home this week all
+    came directly.
+  - **The long way**: "This browser came the long way", from the home's
+    own address, "out to the internet and back", and the devices that
+    did too this week by name. **What to do, either of**: point the name
+    at the server in the home's DNS (router or Pi-hole), with a link to
+    how; or turn on the router's NAT loopback. With Funnel, the device
+    that doesn't run Tailscale is named, and the fixes are Tailscale on
+    it, or the home address for a TV that can't run it.
+  - **Through a proxy Bosh doesn't trust**: that browser's request came
+    through 127.0.0.1, and Reverse proxies' suggestion in its place,
+    "Is 127.0.0.1 your proxy?", that until it's trusted everyone through
+    it counts as away and shares one address, and **Trust 127.0.0.1**,
+    which checks again.
+  - **The name doesn't work at home**: this browser couldn't open it, and
+    the long way's fixes.
+  - **This browser is away**: where it is ("in Portugal (81.2.69.142)"),
+    to run it from home, and the button disabled.
+- **The phone's page** (`away-check.html`, `?scene=running|pass|slow|
+  home|wifi|other|code|expired`): no sign-in and no app shell, the logo
+  over a heading that names the address ("Checking bosh.example.com from
+  away", "bosh.example.com works from away"), the same steps, and a
+  result panel (`tint-soft`, `caution-soft` or `danger-soft`), then
+  "Sent to Bosh. You can close this page." Another server's page says
+  "This isn't your Bosh" and to answer Something else opened on the
+  other screen. Typing the code: one field in mono, uppercase, and
+  **Check**. A code past its 10 minutes says to show a new one.
+- **"Watch away from home too?"** at the moments remote.md lists, while
+  Bosh is at home only: a small dialog with the globe chip, one sentence
+  for the moment (the first invitation to someone who doesn't live here,
+  the first Jellyfin app by Quick Connect, the first sign-in from a phone
+  at home), **Not now** and **Set up an address**, which opens the page.
+- Phones: one column; the code over its words; the steps' lines wrap
+  under their titles. TV: as desktop, larger, the code bigger.
 
 ## Patterns
 

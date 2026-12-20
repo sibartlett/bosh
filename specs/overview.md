@@ -263,7 +263,7 @@ AUTO-2 to AUTO-4 and the rest of AUTO-8 are
   the away relay), each with a guide in the web client
   ([remote.md](remote.md)).
 - **REACH-2** A check from outside, by a phone off the home network, a
-  paired server or the away relay, says whether the away address works, for the right server, and
+  paired server or the away relay, says whether Bosh's address works, for the right server, and
   how fast; again daily while one is set.
 - **REACH-3** Under consideration: an away relay, the project's or
   one the owner runs, gives a server an HTTPS address with no port forward, domain or VPN, passing
@@ -426,7 +426,7 @@ interfaces settle before they're split.
 | `moving-in` | Moving in from Plex ([moving-in.md](moving-in.md)): signing in with plex.tv, the dry run, the move as a resumable job, its report | `catalog`, `accounts`, `limits`, `backups`, `scan`, `jobs`, `integrations` (outside requests to Plex) |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `proxies` | Who a request is from: the client's own address, and the scheme and host it asked for, from forwarded headers of proxies the owner named alone ([remote.md](remote.md#named-proxies)); keeps the list Settings changes (`proxies_trusted`) | `db`; `api` and `jellyfin` read every request's client with it |
-| `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
+| `away` | Bosh's address, the checks, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
 | `bosh-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
 | `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, cast sessions), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |

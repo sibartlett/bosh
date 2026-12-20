@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Checking from away · Bosh</title>
+    <link rel="icon" href="brand/icon.svg" type="image/svg+xml" sizes="any" />
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="mock.css" />
+    <!--
+      The check from away, on the phone (DESIGN.md#boshs-address; specs/remote.md#the-check).
+      The code on Settings → Network → Address opens https://<address>/away-check#<check>,
+      on a phone on mobile data. Nobody signs in: the check's one-time id and the server's
+      key are in the address's fragment, which never reaches a proxy's logs. The page fetches
+      /.well-known/away-check, checks the signature against that key, downloads 10 MB, reads
+      /Users/Public, shows what it found here, and sends it back through the same address.
+      ?scene=running|pass|slow|home|wifi|other|code|expired picks what it shows.
+    -->
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--color-paper);
+        color: var(--color-ink);
+        font: 400 var(--text-lg) / 1.5 var(--font-sans);
+      }
+      main {
+        max-width: 30rem;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+      .logo {
+        display: block;
+        width: 88px;
+        height: auto;
+        color: var(--color-brand);
+      }
+      h1 {
+        margin: 24px 0 0;
+        font: 600 var(--text-subheading) / 1.25 var(--font-sans);
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+      .lede {
+        margin: 8px 0 0;
+        color: var(--color-ink-soft);
+        text-wrap: pretty;
+      }
+      .mono {
+        font-family: var(--font-mono);
+        font-size: 0.94em;
+      }
+      .steps {
+        margin: 20px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .steps li {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 10px 0;
+        border-top: 1px solid var(--color-line);
+      }
+      .steps li:first-child {
+        border-top: 0;
+      }
+      .mark {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--color-well);
+        color: var(--color-ink-soft);
+      }
+      .mark svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ok .mark {
+        background: var(--color-tint-soft);
+        color: var(--color-primary-strong);
+      }
+      .bad .mark {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+      }
+      .warn .mark {
+        background: var(--color-caution-soft);
+        color: var(--color-caution);
+      }
+      .wait {
+        color: var(--color-muted);
+      }
+      .busy .mark svg {
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .busy .mark svg {
+          animation: none;
+        }
+      }
+      .text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .text strong {
+        font-weight: 500;
+      }
+      .text small {
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+        overflow-wrap: anywhere;
+      }
+      .bar {
+        width: 100%;
+        height: 4px;
+        margin-top: 6px;
+        accent-color: var(--color-primary);
+      }
+      .result {
+        margin-top: 20px;
+        padding: 14px 16px;
+        border-radius: var(--radius-md);
+        background: var(--color-tint-soft);
+        text-wrap: pretty;
+      }
+      .result.bad {
+        background: var(--color-danger-soft);
+      }
+      .result.warn {
+        background: var(--color-caution-soft);
+      }
+      .result p {
+        margin: 0;
+      }
+      .result p + p {
+        margin-top: 6px;
+      }
+      .sent {
+        margin: 12px 0 0;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+      }
+      form {
+        margin-top: 20px;
+      }
+      label {
+        display: block;
+        font: 500 var(--text-sm) var(--font-sans);
+        color: var(--color-ink-soft);
+      }
+      input {
+        width: 100%;
+        margin-top: 6px;
+        padding: 12px;
+        border: 1px solid var(--color-line-control);
+        border-radius: var(--radius-md);
+        background: var(--color-raised);
+        color: var(--color-ink);
+        font: 500 var(--text-subheading) var(--font-mono);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        padding: 12px 16px;
+        border: 0;
+        border-radius: var(--radius-full);
+        background: var(--color-primary);
+        color: var(--color-on-night);
+        font: 600 var(--text-base) var(--font-sans);
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="main"></main>
+    <script>
+      (() => {
+        const scene = new URLSearchParams(location.search).get("scene") || "running";
+        const name = "bosh.example.com";
+        const icon = {
+          ok: "M5 12.5l4.5 4.5L19 7.5",
+          bad: "M7 7l10 10M17 7 7 17",
+          warn: "M12 3.8 2.8 19.5h18.4L12 3.8z M12 9.8v4.4 M12 16.9v.1",
+          busy: "M12 3.5a8.5 8.5 0 1 0 8.5 8.5",
+          wait: "M12 11v2",
+        };
+        const label = { ok: "Passed", bad: "Failed", warn: "Caution", busy: "Checking", wait: "Not yet" };
+        const step = ([s, title, detail = "", extra = ""]) =>
+          `<li class="${s}"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[s]}"/></svg></span><span class="text"><strong><span class="sr">${label[s]}: </span>${title}</strong>${detail ? `<small>${detail}</small>` : ""}${extra}</span></li>`;
+        const ok = [
+          ["ok", "Reached", "From mobile data, direct, in 84 ms"],
+          ["ok", "The certificate is valid", `For ${name}`],
+          ["ok", "It’s your server", "Bosh’s signature matches"],
+          ["ok", "41 Mbps", "Enough for 4K"],
+          ["ok", "Outside counts as away", "Jellyfin apps’ sign-in screen lists no one"],
+        ];
+        const head = (title, lede) =>
+          `<img class="logo" src="brand/logo.svg" alt="Bosh">
+          <h1>${title}</h1>${lede ? `<p class="lede">${lede}</p>` : ""}`;
+        const sent = `<p class="sent">Sent to Bosh. You can close this page.</p>`;
+        const pages = {
+          running: () =>
+            head(
+              `Checking <span class="mono">${name}</span> from away`,
+              "Keep this page open. It takes about a minute.",
+            ) +
+            `<ul class="steps" role="status">${[
+              ok[0],
+              ok[1],
+              ok[2],
+              [
+                "busy",
+                "Speed",
+                "Downloading 10 MB… 6.2 MB so far",
+                '<progress class="bar" max="10" value="6.2" aria-label="Downloading 10 MB"></progress>',
+              ],
+              ["wait", "Outside counts as away"],
+            ]
+              .map(step)
+              .join("")}</ul>`,
+          pass: () =>
+            head(`<span class="mono">${name}</span> works from away`) +
+            `<ul class="steps">${ok.map(step).join("")}</ul>
+            <div class="result"><p><strong>All good.</strong> Use this address on every device, at home and away.</p></div>${sent}`,
+          slow: () =>
+            head(`<span class="mono">${name}</span> works from away, slowly`) +
+            `<ul class="steps">${[ok[0], ok[1], ok[2], ["warn", "3.1 Mbps", "Enough for 480p, not 1080p"], ok[4]].map(step).join("")}</ul>
+            <div class="result warn"><p>Bosh converts video to fit, so people away get lower quality. Settings says what to do.</p></div>${sent}`,
+          home: () =>
+            head(`<span class="mono">${name}</span> took this phone for a device at home`) +
+            `<ul class="steps">${[ok[0], ok[1], ok[2], ok[3], ["bad", "Outside counts as home", "Bosh saw this phone at 192.168.65.1"]].map(step).join("")}</ul>
+            <div class="result bad"><p>Anyone outside would count as home. Settings says what to do.</p></div>${sent}`,
+          wifi: () =>
+            head("This phone is at home") +
+            `<div class="result warn"><p>It reached Bosh over your Wi-Fi, which doesn’t show what people away see.</p><p><strong>Turn Wi-Fi off and open the code again.</strong></p></div>`,
+          other: () =>
+            head("This isn’t your Bosh") +
+            `<ul class="steps">${[ok[0], ok[1], ["bad", "Another server answered", `It didn’t sign as the server that showed the code. ${name} may lead to an old address.`]].map(step).join("")}</ul>
+            <div class="result bad"><p>Tell Bosh on the other screen: <strong>Something else opened</strong>. It says what to do.</p></div>`,
+          code: () =>
+            head(
+              `Check <span class="mono">${name}</span> from away`,
+              "Enter the code Settings shows beside the QR code.",
+            ) +
+            `<form><label for="code">Code</label><input id="code" value="KQ7-4F2" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"><button>Check</button></form>`,
+          expired: () =>
+            head("This code has run out") +
+            `<div class="result warn"><p>A code works for 10 minutes. Show a new one in Settings → Network → Address, and scan it again.</p></div>`,
+        };
+        document.getElementById("main").innerHTML = (pages[scene] || pages.running)();
+      })();
+    </script>
+    <style>
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    </style>
+  </body>
+</html>
