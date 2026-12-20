@@ -5626,7 +5626,7 @@ website's HTTPS guide. Three sections:
     from anywhere by the same rules, and that everyone at home uses it
     too once it's checked; **Use bosh.example.com**. Then the firm offer
     of two-step sign-in ([Signing in safely](#signing-in-safely)).
-    Tailscale saves at once.
+    Tailscale saves at once, unless it narrows Funnel (below).
   - **Set**: "Use **bosh.example.com** at home and away", the name in
     mono and `primary-strong`; a fact, Reached through ("A reverse proxy
     with a domain (Caddy)"); **Copy the address** (to the clipboard) and

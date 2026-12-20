@@ -1566,8 +1566,8 @@ in from Pley: the two servers stay separate.
 
 - Everything above that limits attempts counts behind a proxy by each
   client's address, from proxies the owner named (by their forwarded
-  header, [remote.md](remote.md#named-proxies); or, later, PROXY protocol
-  on the local PROXY port), never by a forwarded header from anywhere
+  header, [remote.md](remote.md#named-proxies); or PROXY protocol on the
+  local PROXY port, if it's kept, [remote.md](remote.md#open-questions)), never by a forwarded header from anywhere
   else. Built (RP1). Behind a proxy that isn't named, every request
   shares its address, so the limits per address act as limits for
   everyone; a named proxy's clients it gives no address for share one

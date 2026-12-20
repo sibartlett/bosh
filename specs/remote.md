@@ -122,7 +122,8 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   and so do Tailscale Serve and Funnel: their HTTP proxy sets
   `X-Forwarded-For` to the client's address, replacing any the client
   sent (Tailscale's source; checked in SEC4), so their guide names
-  `127.0.0.1` too. A tailnet client arrives as its 100.64.0.0/10
+  `127.0.0.1` and `::1` too (a Serve target of `localhost` may connect
+  over either). A tailnet client arrives as its 100.64.0.0/10
   address, a Funnel client as its own public one.
   - **PROXY protocol** (RP2, the PROXY port in [ops.md](ops.md#ports))
     was planned for Tailscale on the belief that Serve adds no forwarded

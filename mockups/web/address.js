@@ -568,7 +568,8 @@
     if (onPage()) return;
     clear();
     if (["waiting", "running", "noshow"].includes(AD.away)) AD.away = AD.prev || "none";
-    if (AD.home === "running") AD.home = "none";
+    if (AD.home === "running") AD.home = AD.homePrev || "none";
+    AD.homePrev = "";
     AD.prev = "";
   });
 
@@ -596,13 +597,19 @@
   }
   function startHome() {
     clear("home");
+    if (AD.home !== "running") AD.homePrev = AD.home;
     AD.home = "running";
     redraw("#ad-home-h");
     after("home", 2200, () => {
       if (AD.home !== "running") return;
       AD.home = "pass";
+      AD.homePrev = "";
       redraw();
-      A.say("The check from home passed. Devices at home reach Bosh directly.");
+      A.say(
+        overTailscale()
+          ? "The check from home is done. Devices at home reach Bosh over Tailscale, and count as away for now."
+          : "The check from home passed. Devices at home reach Bosh directly.",
+      );
     });
   }
 
@@ -611,13 +618,18 @@
       name = document
         .getElementById("ad-name")
         .value.trim()
-        .replace(/^https?:\/\//, "")
-        .replace(/\/$/, "");
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(name)) {
+        .replace(/^https?:\/\//i, "")
+        .replace(/\/$/, "")
+        .replace(/\.$/, "")
+        .toLowerCase();
+    // A name with a dot, each label not starting or ending with a hyphen, a port if it needs one; never an IP address.
+    const label = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
+    const ok = new RegExp(`^${label}(?:\\.${label})+(?::\\d{1,5})?$`).test(name) && !/^[\d.]+(?::\d+)?$/.test(name);
+    if (!ok) {
       const field = document.getElementById("ad-name");
       field.setAttribute("aria-invalid", "true");
       document.getElementById("ad-name-hint").outerHTML =
-        `<p class="field-error" id="ad-name-hint" role="alert">${svg("alert")}Type the name only, like bosh.example.com.</p>`;
+        `<p class="field-error" id="ad-name-hint" role="alert">${svg("alert")}Type a name, like bosh.example.com, with a port only if it needs one. An IP address has no certificate.</p>`;
       return field.focus();
     }
     // The same address the same way: nothing changes, and the checks stand.
@@ -637,8 +649,9 @@
       const S = window.boshSafety?.K;
       if (S) {
         S.awayName = name;
-        // Signing in safely reads this as "the sign-in is on the internet".
-        S.away = ["funnel", "proxy"].includes(w);
+        // Signing in safely: an address gives passkeys a name; the internet brings the firm offer.
+        S.away = true;
+        S.internet = ["funnel", "proxy"].includes(w);
       }
       redraw("#ad-h");
       // Signing in safely's firm offer follows, for an administrator without two-step, once the sign-in is on the internet.
@@ -654,23 +667,26 @@
         danger: false,
         onConfirm: done,
       });
+    const reach = (way) => ({ lan: 0, tailscale: 1, funnel: 2, proxy: 2 })[way] ?? 0;
+    const narrower =
+      AD.name && reach(w) < reach(AD.way)
+        ? w === "lan"
+          ? `Away, nothing plays, and Jellyfin apps away lose Bosh.`
+          : `People without Tailscale, friends among them, can’t reach it.`
+        : "";
     // A new name leaves what was made at the old one behind, so it asks first.
     if (AD.name && name !== AD.name)
       return A.askFirst({
         title: `Move Bosh from ${esc(AD.name)} to ${esc(name)}?`,
-        body: `<p>${mono(AD.name)} stops working. Installed apps, downloads, notifications and passkeys made there stay behind: each device installs, downloads and signs up again at ${mono(name)}.</p>`,
+        body: `<p>${mono(AD.name)} stops working. Installed apps, downloads, notifications and passkeys made there stay behind: each device installs, downloads and signs up again at ${mono(name)}.</p>${narrower ? `<p>${narrower}</p>` : ""}`,
         confirm: `Move to ${esc(name)}`,
         onConfirm: () => (onInternet ? setTimeout(internet, 50) : done()),
       });
     // Keeping the name but reaching fewer people (away to home only, Funnel to Tailscale) asks first too.
-    const reach = (way) => ({ lan: 0, tailscale: 1, funnel: 2, proxy: 2 })[way] ?? 0;
-    if (AD.name && reach(w) < reach(AD.way))
+    if (narrower)
       return A.askFirst({
         title: w === "lan" ? "Stop watching away from home?" : "Only devices with Tailscale?",
-        body:
-          w === "lan"
-            ? `<p>${mono(name)} keeps working at home. Away, nothing plays, and Jellyfin apps away lose Bosh.</p>`
-            : `<p>People without Tailscale, friends among them, can’t reach ${mono(name)} any more.</p>`,
+        body: `<p>${w === "lan" ? `${mono(name)} keeps working at home. ` : ""}${narrower}</p>`,
         confirm: w === "lan" ? "Use it at home only" : "Use Tailscale only",
         onConfirm: done,
       });
@@ -697,7 +713,7 @@
           onConfirm: () => {
             clear();
             const S = window.boshSafety?.K;
-            if (S) S.away = false;
+            if (S) S.away = S.internet = false;
             AD.way = "home";
             AD.draft = "";
             AD.name = "";
@@ -769,7 +785,7 @@
 
   /* ---------- "Watch away from home too?" ---------- */
 
-  // Asked at the moments it matters (specs/remote.md#setting-it-up), while Bosh is at home only.
+  // Asked of the owner at the moments it matters (specs/remote.md#setting-it-up), while nothing plays away.
   function prompt(moment) {
     const why = {
       invite: "Priya doesn’t live here, so she can watch only once Bosh has an address that works away from home.",

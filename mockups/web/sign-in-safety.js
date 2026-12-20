@@ -28,8 +28,10 @@
     // Where this browser has Bosh open: "name" (the HTTPS name passkeys belong to), "other" (another
     // HTTPS name), "plain" (plain HTTP, or an IP address).
     at: "name",
-    // Bosh’s address is set (Settings → Network → Address), so the sign-in is on the internet.
+    // Bosh’s address is set (Settings → Network → Address), so passkeys have a name.
     away: true,
+    // …and it's reached from the internet (Funnel or a reverse proxy), so the firm offer shows.
+    internet: true,
     // Password sign-in: off only while single sign-on is set up.
     passwords: true,
     // Which name passkeys belong to: Bosh’s address by default.
@@ -161,7 +163,7 @@
       on = a.twoStep;
     // The firm offer, kept on the page: an administrator without it, with Bosh on the internet.
     const offer =
-      !on && isAdmin() && K.away
+      !on && isAdmin() && K.away && K.internet
         ? `<div class="notice trouble sx-offer">${svg("shield")}<p>Bosh is on the internet at <span class="mono">${esc(K.awayName)}</span>, so as an administrator, a stranger with your password could change the whole server.</p></div>`
         : "";
     if (!on)
