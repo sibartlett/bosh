@@ -394,7 +394,7 @@ export function SignInPage() {
         {/* What a passkey's try came to: above the ways in, there while passkeys are offered. */}
         {passkeys?.usable && (
           <div role="alert" className={passkey.said ? "mt-6" : undefined}>
-            {passkey.said && <Notice tone={passkey.said.tone} title={passkey.said.title} live={false} />}
+            {passkey.said && <Notice tone={passkey.said.tone} icon="passkey" title={passkey.said.title} live={false} />}
           </div>
         )}
         {waysIn}
