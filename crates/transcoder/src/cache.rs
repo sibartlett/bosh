@@ -125,17 +125,19 @@ pub fn prune(dir: &Path, policy: &Policy, now: SystemTime) -> Pruned {
         if age > limit {
             remove(&path, meta.is_dir(), size, &mut pruned);
         } else if !temporary {
-            kept.push((used, size, path, meta.is_dir()));
+            // One still being made counts, but isn't taken from its run.
+            let running = resumable && age <= STALE_TEMPORARY;
+            kept.push((used, size, path, meta.is_dir(), running));
         }
     }
     let mut total: u64 = kept.iter().map(|(_, size, ..)| size).sum();
     if total > policy.max_bytes {
         kept.sort_by_key(|(used, ..)| *used);
-        for (_, size, path, is_dir) in kept {
+        for (_, size, path, is_dir, running) in kept {
             if total <= policy.max_bytes {
                 break;
             }
-            if remove(&path, is_dir, size, &mut pruned) {
+            if !running && remove(&path, is_dir, size, &mut pruned) {
                 total -= size;
             }
         }
@@ -227,14 +229,19 @@ mod tests {
     }
 
     #[test]
-    fn a_part_made_set_counts_toward_the_size() {
+    fn a_part_made_set_counts_toward_the_size_once_stopped() {
         let dir = tempfile::tempdir().unwrap();
         let set = dir.path().join("id-2000-320.part");
         std::fs::create_dir(&set).unwrap();
         file(&set, "0.jpg", 100, Duration::ZERO);
-        file(dir.path(), "k.txt", 10, Duration::ZERO);
+        let entry = file(dir.path(), "k.txt", 10, Duration::ZERO);
         let policy = Policy { max_age: DAY, max_bytes: 50 };
-        assert!(prune(dir.path(), &policy, SystemTime::now()).entries >= 1);
+        // Being made: it counts, so the entry goes, but it stays.
+        assert_eq!(prune(dir.path(), &policy, SystemTime::now()), Pruned { entries: 1, bytes: 10 });
+        assert!(set.exists() && !entry.exists());
+        // Stopped hours ago: it goes too.
+        let later = SystemTime::now() + Duration::from_secs(4 * 3600);
+        assert_eq!(prune(dir.path(), &policy, later).entries, 1);
         assert!(!set.exists());
     }
 

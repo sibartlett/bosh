@@ -437,7 +437,7 @@ impl Trickplay {
         // from its last whole sheet (decision 55 in #492).
         self.background.wait().await;
         let part = self.dir.join(format!("{id}.part"));
-        let kept = {
+        let mut kept = {
             let part = part.clone();
             tokio::task::spawn_blocking(move || sheets_kept(&part)).await.unwrap_or(0)
         };
@@ -467,6 +467,20 @@ impl Trickplay {
             let run = self.background.run_reading(cmd, run_limit(size), progress);
             let result = kept_fresh(run, KEEP_FRESH, || freshen(&part)).await;
             let result = result.map(|_| count_sheets(&part));
+            // Gone on with but nothing added: no keyframe follows where it
+            // went on from, and FFmpeg may fail for it. Made again from the
+            // start, on the same decoder.
+            let stalled = match &result {
+                Ok(sheets) => *sheets <= from,
+                Err(ApiError::Failed(_)) => count_sheets(&part) <= from,
+                Err(_) => false,
+            };
+            if from > 0 && stalled {
+                let _ = tokio::fs::remove_dir_all(&part).await;
+                tokio::fs::create_dir_all(&part).await?;
+                (from, kept) = (0, 0);
+                continue;
+            }
             // Too long on the GPU: software, which would take longer still,
             // isn't tried now, but makes that codec's next sets.
             if decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Timeout(_))) {
@@ -485,19 +499,6 @@ impl Trickplay {
                 let _ = tokio::fs::remove_dir_all(&part).await;
                 tokio::fs::create_dir_all(&part).await?;
                 (decoder, fell_back, from) = (Decoder::Software, true, 0);
-                continue;
-            }
-            // Gone on with but nothing added, or failed (FFmpeg fails when no
-            // keyframe follows where it went on from): made again from the
-            // start.
-            let stalled = match &result {
-                Ok(sheets) => *sheets <= from,
-                Err(err) => matches!(err, ApiError::Failed(_)),
-            };
-            if from > 0 && stalled {
-                let _ = tokio::fs::remove_dir_all(&part).await;
-                tokio::fs::create_dir_all(&part).await?;
-                from = 0;
                 continue;
             }
             match result {
