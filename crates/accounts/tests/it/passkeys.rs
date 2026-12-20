@@ -237,7 +237,7 @@ async fn asking_for_many_sign_in_challenges_pushes_out_no_confirmation() {
 }
 
 #[tokio::test]
-async fn sign_in_challenges_are_limited_by_address_and_a_flood_pushes_out_its_own() {
+async fn a_flood_of_sign_in_challenges_pushes_out_its_own() {
     let s = setup().await;
     belong_at(&s, HERE).await;
     let mut phone = SoftPasskey::at(HERE);
@@ -251,11 +251,6 @@ async fn sign_in_challenges_are_limited_by_address_and_a_flood_pushes_out_its_ow
     }
     let answer = phone.get(&someones.options);
     s.accounts.passkey_sign_in(&someones.id, &answer, &device()).await.expect("not pushed out");
-    for _ in 0..59 {
-        s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
-    }
-    let held = s.accounts.begin_passkey_sign_in(&device()).await.unwrap_err();
-    assert!(matches!(held, AccountsError::TooManyAttempts { .. }), "{held:?}");
 }
 
 #[tokio::test]
@@ -450,4 +445,19 @@ async fn the_command_lines_two_step_reset_removes_passkeys_too() {
     assert_eq!(reset.passkeys_removed, 1);
     assert!(!s.accounts.has_second_step(s.owner.account).await.unwrap());
     assert_eq!(refused(sign_in(&s, &mut phone).await), PasskeyRefused::Unknown);
+}
+
+#[tokio::test]
+async fn the_command_lines_two_step_reset_never_turns_password_sign_in_back_on() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let (jo, _) = jo(&s).await;
+    let mut jos = SoftPasskey::at(HERE);
+    add_with(&s, &jo, &mut jos, JOS).await;
+    let off = SignInSettingsChange { password_sign_in: Some(false), ..Default::default() };
+    s.accounts.change_sign_in_settings(&s.owner, off).await.unwrap();
+    let refused = s.accounts.reset_two_step("jo").await.unwrap_err();
+    assert!(matches!(refused, AccountsError::Conflict(Clash::OnlyWayInWhileOff)), "{refused:?}");
+    assert!(!s.accounts.password_sign_in().await.unwrap());
+    assert_eq!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.len(), 1, "nothing changed");
 }

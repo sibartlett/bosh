@@ -46,13 +46,7 @@ const CEREMONY_LASTS: Duration = Duration::from_secs(5 * 60);
 /// apart, so asking for many can't push out a second step's or a
 /// confirmation's.
 const CEREMONIES_AT_MOST: usize = 1000;
-/// Sign-in challenges an address may ask for in [`CEREMONY_LASTS`]: the
-/// sign-in page asks for one each time it's shown, so far more than a
-/// person needs, and far fewer than [`CEREMONIES_AT_MOST`].
-pub(crate) const SIGN_IN_CHALLENGES_FROM_AN_ADDRESS: usize = 60;
-/// Sign-in challenges everyone the server can't tell apart shares.
-pub(crate) const SIGN_IN_CHALLENGES_SHARED: usize = 300;
-pub(crate) const SIGN_IN_CHALLENGES_WINDOW: Duration = CEREMONY_LASTS;
+
 /// Bytes of a passkey sign-in's id, given to the page.
 const SIGN_IN_ID_LEN: usize = 32;
 
@@ -372,15 +366,10 @@ impl Accounts {
     /// Limited by the address `device` asks from.
     pub async fn begin_passkey_sign_in(&self, device: &Device) -> Result<SignInChallenge, AccountsError> {
         let place = self.place_needed().await?;
+        // Not limited: a limit by address would let anyone sharing one (a
+        // proxy not named) keep everyone else's passkeys out. A flood
+        // pushes out its own first instead ([`fairest_to_drop`]).
         let from = address_key(device.address);
-        let at = self.elapsed();
-        // Counted whatever comes of it: asking is what's limited.
-        self.count_attempt(
-            |attempts| attempts.passkey_challenges.wait(from, at),
-            |attempts| attempts.passkey_challenges.count(from, at),
-            |_| {},
-        )?
-        .keep();
         let (options, state) =
             self.relying_party(&place).await?.start_discoverable_authentication().map_err(|err| {
                 tracing::warn!(error = %err, "a passkey's challenge couldn't be made");

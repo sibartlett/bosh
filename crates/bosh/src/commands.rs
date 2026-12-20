@@ -144,13 +144,7 @@ pub fn reset_password(flags: &Flags, name: &str, password_file: Option<&Path>) -
                 reset.name
             );
         }
-        if !reset.password_sign_in {
-            if reset.owner {
-                println!("Password sign-in is off, so this password signs in only at home.");
-            } else {
-                println!("Password sign-in is off, so this password doesn't sign in until it's on again.");
-            }
-        }
+        say_password_sign_in(&reset);
         Ok(())
     })
 }
@@ -165,8 +159,21 @@ pub fn reset_two_step(flags: &Flags, name: &str) -> Result<(), RunError> {
             n => format!(", removed its {n} passkeys"),
         };
         println!("Turned off two-step sign-in for {}{passkeys}, and signed it out everywhere.", reset.name);
+        say_password_sign_in(&reset);
         Ok(())
     })
+}
+
+/// Says what the account's password does while password sign-in is off.
+fn say_password_sign_in(reset: &accounts::reset::Reset) {
+    if reset.password_sign_in {
+        return;
+    }
+    if reset.owner {
+        println!("Password sign-in is off, so the password signs in only at home.");
+    } else {
+        println!("Password sign-in is off, so the password doesn't sign in until it's on again.");
+    }
 }
 
 /// Runs `work` on the data folder's accounts, with the server stopped (the
@@ -178,6 +185,9 @@ where
 {
     let config = Config::resolve(flags)?;
     let folder = lock_stopped(&config, &format!("then {doing}"))?;
+    // A restore waiting for the next start would put its database over
+    // this change: it's put in place first, as a start would.
+    restore::finish_pending(folder.path()).map_err(RunError::Restore)?;
     let path = folder.path().join(database::FILE_NAME);
     if !path.exists() {
         return Err(RunError::Command(format!("there's no database in {}", folder.path().display())));
@@ -229,6 +239,11 @@ fn refused(name: &str, err: accounts::AccountsError) -> RunError {
         AccountsError::Conflict(accounts::Clash::TwoStepOff) => {
             format!("{} has no two-step sign-in or passkeys to turn off", name.trim())
         }
+        AccountsError::Conflict(accounts::Clash::OnlyWayInWhileOff) => format!(
+            "removing its passkeys would leave {} signing in only with a password while password sign-in is off: \
+             link it to the provider, or turn password sign-in on, first",
+            name.trim()
+        ),
         err => err.to_string(),
     })
 }

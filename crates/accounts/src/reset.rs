@@ -54,6 +54,9 @@ impl Accounts {
         if !had_app && passkeys.rows_affected() == 0 {
             return Err(AccountsError::Conflict(crate::Clash::TwoStepOff));
         }
+        // As an administrator's Turn off: never password sign-in back on
+        // for everyone as a side effect.
+        two_step::only_way_in_stays(&mut tx, id).await?;
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
         tx.commit().await?;

@@ -299,13 +299,16 @@ pub(crate) async fn start_sign_in(
 }
 
 /// Whether a request is the browser's own navigation to a page, as the
-/// `Sec-Fetch-` headers say where it sends them (every browser now).
-/// Another site may still send the browser here (a link the person
-/// follows, the sign-in page at another address), so the site it came
-/// from isn't asked.
+/// `Sec-Fetch-` headers say where it sends them (every browser now), or
+/// comes from this server's own pages (its service worker fetches a
+/// navigation again as `same-origin`). Another site may still send the
+/// browser here by a link (the sign-in page at another address), so only
+/// what another site loads by itself is refused.
 fn followed_as_a_page(headers: &HeaderMap) -> bool {
-    let is = |name: &str, value: &str| headers.get(name).is_none_or(|v| v.as_bytes() == value.as_bytes());
-    is("sec-fetch-dest", "document") && is("sec-fetch-mode", "navigate")
+    let header = |name: &str| headers.get(name).map(HeaderValue::as_bytes);
+    let is = |name: &str, value: &str| header(name).is_none_or(|v| v == value.as_bytes());
+    header("sec-fetch-site") == Some(b"same-origin".as_slice())
+        || (is("sec-fetch-dest", "document") && is("sec-fetch-mode", "navigate"))
 }
 
 /// What a flow is for.
@@ -1191,7 +1194,13 @@ mod tests {
         ]));
         assert!(!with(&[("sec-fetch-dest", "image"), ("sec-fetch-mode", "no-cors")]));
         assert!(!with(&[("sec-fetch-dest", "iframe"), ("sec-fetch-mode", "navigate")]));
-        assert!(!with(&[("sec-fetch-dest", "empty"), ("sec-fetch-mode", "cors")]));
+        assert!(!with(&[("sec-fetch-dest", "empty"), ("sec-fetch-mode", "cors"), ("sec-fetch-site", "cross-site")]));
+        // The service worker's fetch again of a navigation.
+        assert!(with(&[
+            ("sec-fetch-dest", "empty"),
+            ("sec-fetch-mode", "same-origin"),
+            ("sec-fetch-site", "same-origin")
+        ]));
     }
 
     #[test]

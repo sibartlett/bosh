@@ -25,19 +25,23 @@ pub(crate) fn address_key(address: Option<IpAddr>) -> Option<IpAddr> {
 }
 
 /// Which entry a full table pushes out, so that a flood from many
-/// addresses, each within its limit, pushes out its own first: the oldest
-/// (`age`) of the entries from where the most came (`from`, an
-/// [`address_key`]).
-pub(crate) fn fairest_to_drop<'a, K: Clone + 'a, V: 'a, A: Ord>(
+/// addresses pushes out its own first: the oldest (`age`, which grows
+/// with time) of the entries from where the most came (`from`, an
+/// [`address_key`]); between as many, from where the newest came, so a
+/// flood of one entry from each of many addresses goes before what was
+/// there first.
+pub(crate) fn fairest_to_drop<'a, K: Clone + 'a, V: 'a, A: Ord + Copy>(
     entries: impl Iterator<Item = (&'a K, &'a V)> + Clone,
     from: impl Fn(&V) -> Option<IpAddr>,
     age: impl Fn(&V) -> A,
 ) -> Option<K> {
-    let mut counts: HashMap<Option<IpAddr>, usize> = HashMap::new();
+    let mut groups: HashMap<Option<IpAddr>, (usize, A)> = HashMap::new();
     for (_, v) in entries.clone() {
-        *counts.entry(from(v)).or_default() += 1;
+        let group = groups.entry(from(v)).or_insert((0, age(v)));
+        group.0 += 1;
+        group.1 = group.1.max(age(v));
     }
-    let most = counts.into_iter().max_by_key(|(_, n)| *n)?.0;
+    let most = groups.into_iter().max_by_key(|(_, group)| *group)?.0;
     entries.filter(|(_, v)| from(v) == most).min_by_key(|(_, v)| age(v)).map(|(k, _)| k.clone())
 }
 
@@ -212,6 +216,18 @@ impl<K: Hash + Eq + Clone> Lockout<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_table_drops_from_where_most_came_then_from_where_the_newest_did() {
+        let entries: Vec<(u32, (&str, u32))> =
+            vec![(1, ("192.0.2.1", 1)), (2, ("192.0.2.2", 5)), (3, ("192.0.2.2", 6)), (4, ("192.0.2.3", 9))];
+        let drop = |entries: &[(u32, (&str, u32))]| {
+            fairest_to_drop(entries.iter().map(|(k, v)| (k, v)), |v| Some(v.0.parse().unwrap()), |v| v.1)
+        };
+        assert_eq!(drop(&entries), Some(2), "the oldest of the most");
+        // One each: the newest address's goes, never what was there first.
+        assert_eq!(drop(&[entries[0], entries[3]]), Some(4));
+    }
 
     #[test]
     fn a_key_waits_once_it_has_used_its_attempts() {

@@ -130,7 +130,8 @@ Four ways, each giving the app a token of its own:
   the limits. While password sign-in is off, no password but an app
   password is checked: every other is refused the same, right or wrong,
   and isn't counted, so the answer tells an outsider nothing. Answers
-  that aren't streams, plays or the socket take at most 30 seconds, the
+  other than streams, starting a play, Live TV's and the socket's take at
+  most 30 seconds, the
   request's body included, as the server's own API's do, so a sign-in
   sent a byte at a time doesn't hold its connection.
   Changing the password from an app (`POST /Users/{id}/Password`) is

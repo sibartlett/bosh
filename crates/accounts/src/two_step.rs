@@ -1094,19 +1094,7 @@ impl Accounts {
         let remove_passkeys = remove_passkeys || two_step_required(&mut *tx).await?;
         if remove_passkeys {
             sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
-            // While password sign-in is off, it can't leave the account
-            // with only its password: that's the owner's to turn on.
-            let password_only = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
-                          AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
-                          AS "refused!: bool""#,
-                id
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if password_only {
-                return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
-            }
+            only_way_in_stays(&mut tx, id).await?;
         }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
@@ -1366,6 +1354,21 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
     let removed = sqlx::query!("DELETE FROM two_step WHERE account_id = ?1", account).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(removed.rows_affected() > 0)
+}
+
+/// Refuses, within `tx`, a change that leaves `account` signing in only
+/// with its password while password sign-in is off: that's the owner's to
+/// turn on, never a side effect.
+pub(crate) async fn only_way_in_stays(tx: &mut Tx, account: Uuid) -> Result<(), AccountsError> {
+    let password_only = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                  AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                  AS "refused!: bool""#,
+        account
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if password_only { Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff)) } else { Ok(()) }
 }
 
 /// The accounts, other than the owner's, that sign in only with a

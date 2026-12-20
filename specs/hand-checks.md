@@ -1126,7 +1126,7 @@ none is written up in `bench-results/` yet (2026-12-04). For the phases
 built:
 
 - **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
-  CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-4,
+  CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-5,
   WIN-1 to WIN-4 and PI-1 to PI-3.
 - **The Synology package**: SYN-6.
 - **1b2, Shows**: CLI-11.

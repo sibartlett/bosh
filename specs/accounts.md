@@ -514,13 +514,18 @@ commands on the server's computer can. Built (SEC3):
   grants, Jellyfin tokens, app passwords and sign-ins waiting, since a
   lost device may still be signed in. While two-step is required, the
   account sets it up again at its next sign-in. An account with neither
-  is told so, and nothing changes.
+  is told so, and nothing changes; so is one that would be left signing
+  in only with a password while password sign-in is off, as an
+  administrator's Turn off refuses it (it's linked to the provider, or
+  password sign-in turned on, first).
 - **Names** are matched as sign-in matches them (spaces around ignored, in
   any case). Both need the server stopped: they take the data folder's
-  lock, as `bosh restore` does, and a database from an older version is
-  started once first. Nothing more is asked: reading the data folder
-  already means control of the server ([ops.md](ops.md#security)). Each is
-  logged, without the password.
+  lock, as `bosh restore` does, put a restore waiting for the next start
+  in place first (it would otherwise replace the change), and a database
+  from an older version is started once first. Nothing more is asked:
+  reading the data folder already means control of the server
+  ([ops.md](ops.md#security)). Each says at the terminal what it changed;
+  the server's log isn't written, as the server isn't running.
 
 ## PINs
 
@@ -600,11 +605,12 @@ How it's built:
 - **Challenges**: each waits in memory for one answer, at most 5 minutes,
   and is taken when answered, right or wrong; at most 1000 sign-in
   challenges wait, as anyone can ask for one, and at most 1000 others,
-  so a flood of the first never pushes out the second. An address asks
-  for at most 60 sign-in challenges in 5 minutes (a public IPv6 address
-  by its /64), and those it can't tell apart (this computer, unknown)
-  share 300; past the 1000, the oldest of those asked from where the
-  most were goes first (`too_many_attempts`, with `Retry-After`). A restart, or choosing another address,
+  so a flood of the first never pushes out the second. Past the 1000, the
+  sign-in challenge that goes is the oldest of those asked from where the
+  most were (an address, a public IPv6 address by its /64), and between
+  as many, from where the newest was: a flood pushes out its own first.
+  Asking isn't limited by address, which would let anyone sharing one
+  (behind a proxy that isn't named) keep everyone else's passkeys out. A restart, or choosing another address,
   drops them. A sign-in's challenge is named by an id given with it; the
   second step's is the waiting sign-in's; the rest are the session's.
 - **Checks**: the answer's origin must be the chosen address exactly

@@ -44,7 +44,6 @@ pub(crate) struct SignInChallengeView {
     responses(
         (status = 200, description = "The challenge", body = SignInChallengeView),
         (status = 409, description = "`passkeys_not_set_up`: the owner hasn't chosen where passkeys belong", body = ApiError),
-        (status = 429, description = "Too many challenges from this address: `Retry-After` says when", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
 )]

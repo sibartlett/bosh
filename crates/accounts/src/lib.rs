@@ -551,9 +551,6 @@ pub(crate) struct Attempts {
     sso_starts: AddressWindow,
     /// Wrong two-step codes for each account (accounts.md#two-step-sign-in).
     pub(crate) two_step_codes: Window<Uuid>,
-    /// Passkey sign-in challenges asked for, by address; and by everyone
-    /// the server can't tell apart (accounts.md#passkeys).
-    pub(crate) passkey_challenges: AddressWindow,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -677,11 +674,6 @@ impl Accounts {
                 sso::flows::STARTS_SHARED,
             ),
             two_step_codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
-            passkey_challenges: AddressWindow::new(
-                passkeys::SIGN_IN_CHALLENGES_WINDOW,
-                passkeys::SIGN_IN_CHALLENGES_FROM_AN_ADDRESS,
-                passkeys::SIGN_IN_CHALLENGES_SHARED,
-            ),
         };
         Self {
             inner: Arc::new(Inner {
@@ -1000,7 +992,11 @@ impl Accounts {
         // before anything is kept, so a name of a megabyte isn't held in
         // the limits for their window, nor a password of one hashed.
         if name.trim().chars().count() > NAME_AT_MOST || password.chars().count() > PASSWORD_AT_MOST {
-            return Err(AccountsError::WrongNameOrPassword);
+            // While password sign-in is off, refused as every other is.
+            return Err(match takes {
+                Takes::AppPassword => AccountsError::Forbidden(Forbid::PasswordSignInOff),
+                _ => AccountsError::WrongNameOrPassword,
+            });
         }
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
