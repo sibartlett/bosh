@@ -49,6 +49,7 @@ async fn setup() -> Setup {
         Router::new()
             .route("/guide.xml", get(no_guide))
             .route("/moved/guide.xml", get(no_guide))
+            .route("/xmltv.php", get(no_guide))
             .route("/{name}", get(list))
             .with_state(lists.clone())
     })
@@ -930,7 +931,19 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     assert_eq!(setup.guide_asked(), third, "the same guide");
     setup.serve_text("a", naming("moved/guide.xml"));
     setup.live.refresh(a).await.unwrap();
-    assert!(setup.guide_asked() > third, "another guide");
+    let moved = setup.guide_asked();
+    assert!(moved > third, "another guide");
+
+    // An Xtream-style guide with another account is another guide too.
+    setup.serve_text("a", naming("xmltv.php?username=u&password=p"));
+    setup.live.refresh(a).await.unwrap();
+    let xtream = setup.guide_asked();
+    assert!(xtream > moved);
+    setup.live.refresh(a).await.unwrap();
+    assert_eq!(setup.guide_asked(), xtream, "the same account waits");
+    setup.serve_text("a", naming("xmltv.php?username=u&password=new"));
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > xtream, "new credentials are tried at once");
 }
 
 #[tokio::test]

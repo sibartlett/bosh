@@ -2980,6 +2980,7 @@ mod tests {
             quality: None,
             offline: false,
             unplayable: false,
+            withdrawn: false,
             position: 0,
             limit: Some(1),
             reserve: 0,

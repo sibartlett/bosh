@@ -248,6 +248,22 @@ impl Recordings {
         .await?)
     }
 
+    /// Whether rule `id` records one program or movie and has nothing left
+    /// to record: asked for again, from another airing, it takes that up
+    /// ([`Recordings::add_rule_replacing`]).
+    pub async fn spent(&self, id: Uuid) -> Result<bool, LiveError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM live_rules l
+               WHERE l.id = ?1 AND l.kind IN ('program', 'movie')
+                 AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id
+                                 AND r.state IN ('scheduled', 'conflict', 'recording'))"#,
+            id
+        )
+        .fetch_optional(self.0.live.0.db.read())
+        .await?
+        .is_some())
+    }
+
     /// The categories of recordings `ids` that `asker` sees, as the guide
     /// had their programs', by recording.
     pub async fn categories(&self, asker: &Asker, ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<String>>, LiveError> {

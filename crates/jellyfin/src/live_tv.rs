@@ -415,7 +415,13 @@ pub(crate) fn failed(err: live::LiveError) -> JfError {
 /// Whether the caller has Live TV here: the server has it, the profile
 /// watches it, and it's listed a channel (under the setting for which).
 pub(crate) async fn has_live(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
-    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return Ok(false) };
+    lists_a_channel(jellyfin, seeing(caller)).await
+}
+
+/// Whether the server has Live TV and lists `seeing` a channel (under the
+/// setting for which); `None` for a profile that doesn't watch it.
+async fn lists_a_channel(jellyfin: &Jellyfin, seeing: Option<Seeing>) -> JfResult<bool> {
+    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing) else { return Ok(false) };
     let query = AppChannelQuery { limit: 1, chosen_only: chosen_only(tuning).await?, ..AppChannelQuery::default() };
     Ok(tuning.live().app_channels(&seeing, &query).await.map_err(failed)?.total > 0)
 }
@@ -435,14 +441,18 @@ pub(crate) fn has_tuning(jellyfin: &Jellyfin) -> bool {
     jellyfin.tuning().is_some()
 }
 
-/// Whether `profile` watches Live TV here, and whether it records, for
-/// its user's policy.
+/// Whether `profile` has Live TV here (as [`has_live`] says), and whether
+/// it records, for its user's policy.
 pub(crate) async fn watches_live(jellyfin: &Jellyfin, profile: Uuid, admin: bool) -> (bool, bool) {
     if jellyfin.tuning().is_none() {
         return (false, false);
     }
     match jellyfin.inner.seer.effective(profile, admin).await {
-        Ok(effective) => (effective.live.watch, crate::recordings::may_record(jellyfin, admin, &effective)),
+        Ok(effective) => {
+            let seeing = effective.live.watch.then(|| Seeing { profile, groups: effective.live.groups.clone() });
+            let record = crate::recordings::may_record(jellyfin, admin, &effective);
+            (lists_a_channel(jellyfin, seeing).await.unwrap_or(false), record)
+        }
         Err(err) => {
             tracing::warn!("a profile's limits can't be read for its Live TV: {err}");
             (false, false)

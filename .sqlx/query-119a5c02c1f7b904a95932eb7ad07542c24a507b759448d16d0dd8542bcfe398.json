@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM live_rules l\n               WHERE l.id = ?1 AND l.kind IN ('program', 'movie')\n                 AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id\n                                 AND r.state IN ('scheduled', 'conflict', 'recording'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "119a5c02c1f7b904a95932eb7ad07542c24a507b759448d16d0dd8542bcfe398"
+}

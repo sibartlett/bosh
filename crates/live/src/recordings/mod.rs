@@ -706,7 +706,10 @@ impl Recordings {
     /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
     /// profile for the same program, as [`Recordings::remove_rule`] does)
     /// in the same write: a new rule that's refused leaves them as they
-    /// were.
+    /// were. Where the profile has a rule for the same program or movie
+    /// with nothing left to record (it recorded it, or the recording was
+    /// deleted or taken off), that rule takes up this airing instead, and
+    /// is the one answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
@@ -813,10 +816,31 @@ impl Recordings {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        if made == 0 {
-            // Nothing replaced either: the write is dropped whole.
-            return Err(invalid("kind", RULE_EXISTS));
-        }
+        let id = if made == 0 {
+            // The profile's rule for one program or movie with nothing left
+            // to record takes up this airing (a repeat): what it finished
+            // before no longer counts, and it keeps its own settings.
+            let picked = sqlx::query_scalar!(
+                r#"UPDATE live_rules SET channel_id = ?4, start = ?5, picked_up = ?6
+                   WHERE profile_id = ?1 AND rule_key = ?2 AND only_channel IS ?3
+                     AND kind IN ('program', 'movie')
+                     AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = live_rules.id
+                                     AND r.state IN ('scheduled', 'conflict', 'recording'))
+                   RETURNING id AS "id: Uuid""#,
+                asker.profile,
+                key,
+                only,
+                new.channel,
+                new.start,
+                now
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            // Else, nothing replaced either: the write is dropped whole.
+            picked.ok_or_else(|| invalid("kind", RULE_EXISTS))?
+        } else {
+            id
+        };
         tx.commit().await?;
         drop(planning);
         for want in wants {
@@ -831,7 +855,8 @@ impl Recordings {
     /// The rule of `profile` for what a rule of `kind`, made from the
     /// airing at `start` on `channel`, would record (on that channel only,
     /// for a series with `only_this_channel`): the one that new rule would
-    /// be refused for. `None` when it has none, or the guide has no such
+    /// be refused for, or taken up by where it's spent
+    /// ([`Recordings::spent`]). `None` when it has none, or the guide has no such
     /// airing.
     pub async fn rule_like(
         &self,

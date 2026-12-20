@@ -33,6 +33,10 @@ pub struct FeedRow {
     pub offline: bool,
     /// It didn't play when last tuned.
     pub unplayable: bool,
+    /// Offline but for not playing: its account lapsed, or its lineup came
+    /// back empty. One that only didn't play is tried again, by a tuner or
+    /// in the background.
+    pub withdrawn: bool,
     /// Its provider's place in the administrators' order.
     pub position: i64,
     /// Connections set by hand; `None` for the provider's own.
@@ -148,6 +152,7 @@ impl Live {
                     quality: r.quality.as_deref().and_then(Quality::parse),
                     offline: lapsed || r.offline_since.is_some() || r.unplayable_since.is_some(),
                     unplayable: r.unplayable_since.is_some(),
+                    withdrawn: lapsed || r.offline_since.is_some(),
                     position: r.position,
                     limit: r.connection_limit,
                     reserve: r.reserve,

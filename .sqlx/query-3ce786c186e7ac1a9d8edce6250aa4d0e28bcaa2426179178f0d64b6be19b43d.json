@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_rules SET channel_id = ?4, start = ?5, picked_up = ?6\n                   WHERE profile_id = ?1 AND rule_key = ?2 AND only_channel IS ?3\n                     AND kind IN ('program', 'movie')\n                     AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = live_rules.id\n                                     AND r.state IN ('scheduled', 'conflict', 'recording'))\n                   RETURNING id AS \"id: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3ce786c186e7ac1a9d8edce6250aa4d0e28bcaa2426179178f0d64b6be19b43d"
+}
