@@ -135,7 +135,8 @@ async fn the_long_way_is_learned_from_the_check_from_home() {
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
     let nonce = away.start_home().unwrap();
     let home = ip("203.0.113.7");
-    let arrival = Arrival { client: Some(home), via: None, untrusted: None, network: ArrivalNetwork::Public };
+    let arrival =
+        Arrival { client: Some(home), via: None, untrusted: None, network: ArrivalNetwork::Public, learnable: true };
     away.arrived(&nonce, arrival);
     away.note_long_way("Living room TV".into());
     let report = away.finish_home(&nonce, true).await.unwrap();
@@ -166,7 +167,8 @@ async fn the_check_from_home_says_how_the_browser_came() {
     ] {
         let nonce = away.start_home().unwrap();
         if let Some((client, untrusted, network)) = arrival {
-            let arrival = Arrival { client: client.map(ip), via: None, untrusted: untrusted.map(ip), network };
+            let arrival =
+                Arrival { client: client.map(ip), via: None, untrusted: untrusted.map(ip), network, learnable: true };
             away.arrived(&nonce, arrival);
         }
         assert_eq!(away.finish_home(&nonce, reached).await.unwrap().outcome, outcome);
@@ -216,5 +218,22 @@ fn an_address_is_matched_as_asked_for() {
     assert!(!address.is("bosh.example.com:8443"));
     assert!(!address.is("192.168.1.10:2674"));
     assert!(proxy("bosh.example.com:8443").is("bosh.example.com:8443"));
+    // A proxy passing on `$host` drops the port.
+    assert!(proxy("bosh.example.com:8443").is("bosh.example.com"));
+    assert!(!proxy("bosh.example.com:8443").is("bosh.example.com:9443"));
     assert!(!Address::default().is("bosh.example.com"));
+}
+
+#[tokio::test]
+async fn an_address_a_proxy_hides_is_not_learned() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let nonce = away.start_home().unwrap();
+    let edge = ip("198.51.100.9");
+    away.arrived(
+        &nonce,
+        Arrival { client: Some(edge), via: None, untrusted: None, network: ArrivalNetwork::Public, learnable: false },
+    );
+    assert_eq!(away.finish_home(&nonce, true).await.unwrap().outcome, HomeOutcome::LongWay);
+    assert!(!away.is_home_public(edge));
 }

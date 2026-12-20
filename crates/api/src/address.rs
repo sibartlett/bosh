@@ -164,7 +164,8 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         owner: owner_name,
         tailscale_name,
         away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
-        home: found.home,
+        // The devices that came the long way since, too, not only those at the check.
+        home: found.home.map(|home| away::HomeReport { long_way: away.long_way(), ..home }),
         open,
         home_address: found.home_public.last().map(ToString::to_string),
         browser,
@@ -563,7 +564,9 @@ pub(crate) fn arrival(state: &AppState, client: &Client, headers: &HeaderMap) ->
         Some(ip) if !proxies::nearby(ip) => ArrivalNetwork::Public,
         _ => ArrivalNetwork::Private,
     };
-    Arrival { client: client.address, via: client.via, untrusted, network }
+    let forwarded_unnamed = client.via.is_none() && proxies::forwards(headers);
+    let learnable = client.address.is_some_and(|ip| ip != proxies::UNKNOWN_CLIENT) && !forwarded_unnamed;
+    Arrival { client: client.address, via: client.via, untrusted, network, learnable }
 }
 
 /// The host a request asked for: a named proxy's word for it, else its own.
@@ -576,6 +579,8 @@ pub(crate) fn host_asked(client: &Client, headers: &HeaderMap) -> Option<String>
 /// Jellyfin app by the device it names, a browser as History names it.
 pub(crate) async fn note_long_way(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if let Some(away) = state.away.get()
+        // The check from home's own request is its report, not a device's.
+        && request.uri().path() != "/.well-known/away-check"
         && let Some(ip) = request.extensions().get::<Client>().and_then(|c| c.address)
         && away.is_home_public(ip)
     {
@@ -609,13 +614,13 @@ fn requester(ip: IpAddr, headers: &HeaderMap) -> u64 {
 /// The device a Jellyfin app names in its authorization header
 /// (`MediaBrowser Client="…", Device="Living room TV", …`).
 fn jellyfin_device(headers: &HeaderMap) -> Option<String> {
-    let value = [header::AUTHORIZATION.as_str(), "x-emby-authorization"]
-        .into_iter()
-        .find_map(|name| headers.get(name).and_then(|v| v.to_str().ok()))?;
-    let (_, rest) = value.split_once("Device=\"")?;
-    let (device, _) = rest.split_once('"')?;
-    let device = device.trim();
-    (!device.is_empty()).then(|| device.chars().take(60).collect())
+    [header::AUTHORIZATION.as_str(), "x-emby-authorization"].into_iter().find_map(|name| {
+        let value = headers.get(name)?.to_str().ok()?;
+        let (_, rest) = value.split_once("Device=\"")?;
+        let (device, _) = rest.split_once('"')?;
+        let device = device.trim();
+        (!device.is_empty()).then(|| device.chars().take(60).collect())
+    })
 }
 
 /// Whether `ip` is on the server's own home network: one of its own

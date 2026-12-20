@@ -112,6 +112,14 @@ impl Server {
         (status, body)
     }
 
+    /// A phone's page at `host` opens the check named `check`.
+    async fn phone(&self, peer: &str, host: &str, check: &str) -> (StatusCode, Value) {
+        let body = json!({ "check": check });
+        let uri = "/api/v1/away-check/start";
+        let (status, _, body) = self.send_with("", peer, Method::POST, uri, Some(body), &[("host", host)]).await;
+        (status, body)
+    }
+
     async fn send_with(
         &self,
         who: &str,
@@ -226,16 +234,16 @@ async fn a_phone_away_checks_and_settings_shows_it() {
     assert_eq!(open["link"], format!("https://bosh.example.com/away-check#{id}.{}", server.key));
 
     // A phone at home is told to turn Wi-Fi off; the check stays open.
-    let start = |check: &str| json!({ "check": check });
-    let (status, at_home) =
-        server.send("", "192.168.1.30", Method::POST, "/api/v1/away-check/start", Some(start(&id))).await;
+    // At another name for this server, it's sent to Bosh's address, the check untouched.
+    let (status, elsewhere) = server.phone("198.51.100.9", "bosh.duckdns.org", &id).await;
+    assert_eq!((status, elsewhere["details"]["name"].as_str()), (StatusCode::CONFLICT, Some("bosh.example.com")));
+    let (status, at_home) = server.phone("192.168.1.30", "bosh.example.com", &id).await;
     assert_eq!((status, at_home["result"].as_str()), (StatusCode::OK, Some("at_home")), "{at_home}");
     assert_eq!(server.view("owner", "192.168.1.20").await["open"]["phase"], "at_home");
 
     // Away, by its typed code.
     let code = open["code"].as_str().unwrap().to_lowercase();
-    let (status, started) =
-        server.send("", "198.51.100.9", Method::POST, "/api/v1/away-check/start", Some(start(&code))).await;
+    let (status, started) = server.phone("198.51.100.9", "bosh.example.com", &code).await;
     assert_eq!((status, started["result"].as_str()), (StatusCode::OK, Some("check")), "{started}");
     assert_eq!(started["id"], id.as_str());
 
@@ -255,7 +263,7 @@ async fn a_phone_away_checks_and_settings_shows_it() {
     let view = server.view("admin", "192.168.1.21").await;
     assert_eq!(view["open"], Value::Null);
     assert_eq!((view["away"]["outcome"].as_str(), view["away"]["round_trip_ms"].as_u64()), (Some("passed"), Some(84)));
-    let (status, _) = server.send("", "198.51.100.9", Method::POST, "/api/v1/away-check/start", Some(start(&id))).await;
+    let (status, _) = server.phone("198.51.100.9", "bosh.example.com", &id).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "used up");
 }
 
@@ -273,8 +281,7 @@ async fn a_phone_through_a_proxy_bosh_doesnt_trust_is_taken_for_home() {
         )
         .await;
     let id = view["open"]["id"].as_str().unwrap();
-    let (status, started) =
-        server.send("", "127.0.0.1", Method::POST, "/api/v1/away-check/start", Some(json!({ "check": id }))).await;
+    let (status, started) = server.phone("127.0.0.1", "bosh.tail4f2a9.ts.net", id).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!((started["result"].as_str(), started["seen"].as_str()), (Some("taken_for_home"), Some("127.0.0.1")));
     let view = server.view("owner", "192.168.1.20").await;

@@ -218,7 +218,11 @@
   "awayCheck": {
     "window": "Checking from away",
     "checking": "Checking <mono>{{name}}</mono> from away",
-    "keepOpen": "Keep this page open. It takes about a minute.",
+    "keepOpen": "Keep this page open for about a minute.",
+    "codeUnknown": "This server doesn’t know that code. Check it and try again.",
+    "downloadFailed": "The test download didn’t come through whole.",
+    "elsewhereTitle": "This check runs at Bosh’s address",
+    "elsewhereOpen": "Open it at <mono>{{to}}</mono>",
     "check": "Check <mono>{{name}}</mono> from away",
     "enterCode": "Enter the code Settings shows beside the QR code.",
     "code": "Code",

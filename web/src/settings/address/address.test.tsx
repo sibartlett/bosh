@@ -203,7 +203,7 @@ test("the phone's page checks the signed answer, downloads, and reports", async 
       const signature = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, message));
       return { status: 200, body: { address: host, signature: b64(signature) } };
     },
-    "GET /api/v1/away-check/abc/download": () => ({ status: 200, raw: "x".repeat(1000) }),
+    "GET /api/v1/away-check/abc/download": () => ({ status: 200, raw: "x".repeat(10_000_000) }),
     "GET /Users/Public": () => ({ status: 200, body: [] }),
     "POST /api/v1/away-check/abc/report": () => ({
       status: 200,
@@ -228,8 +228,23 @@ test("the phone's page takes a typed code, and says when the server doesn't know
   start("/away-check");
   await userEvent.type(await screen.findByLabelText("Code"), "kq7-4f2");
   await userEvent.click(screen.getByRole("button", { name: "Check" }));
-  expect(await screen.findByRole("heading", { name: "This server doesn’t know that code" })).toBeTruthy();
+  expect(await screen.findByText("This server doesn’t know that code. Check it and try again.")).toBeTruthy();
+  expect(screen.getByLabelText("Code")).toBeTruthy();
   await waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/away-check/start")?.body).toEqual({ check: "KQ7-4F2" }),
   );
+});
+
+test("the phone's page at another name for the server sends it to Bosh's address", async () => {
+  serve({
+    "POST /api/v1/away-check/start": () => ({
+      status: 409,
+      body: { code: "conflict", message: "This check runs at Bosh's address.", details: { name: "bosh.example.com" } },
+    }),
+  });
+  start("/away-check");
+  await userEvent.type(await screen.findByLabelText("Code"), "kq7-4f2");
+  await userEvent.click(screen.getByRole("button", { name: "Check" }));
+  const link = await screen.findByRole("link", { name: "Open it at bosh.example.com" });
+  expect(link.getAttribute("href")).toBe("https://bosh.example.com/away-check");
 });

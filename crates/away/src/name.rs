@@ -37,8 +37,9 @@ pub fn parse(typed: &str) -> Option<String> {
     if labels.last().is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
-    Some(match port {
-        Some(port) => format!("{host}:{}", port.parse::<u16>().unwrap_or_default()),
+    // HTTPS's own port is left out, as browsers leave it out of `Host`.
+    Some(match port.and_then(|port| port.parse::<u16>().ok()).filter(|port| *port != 443) {
+        Some(port) => format!("{host}:{port}"),
         None => host.to_owned(),
     })
 }
@@ -72,7 +73,8 @@ mod tests {
             ("http://bosh.example.com.", "bosh.example.com"),
             ("media.example.org:8443", "media.example.org:8443"),
             ("bosh.tail4f2a9.ts.net", "bosh.tail4f2a9.ts.net"),
-            ("my-nas.example.co.uk:0443", "my-nas.example.co.uk:443"),
+            ("my-nas.example.co.uk:0443", "my-nas.example.co.uk"),
+            ("media.example.org:08443", "media.example.org:8443"),
         ] {
             assert_eq!(parse(typed).as_deref(), Some(kept), "{typed}");
         }

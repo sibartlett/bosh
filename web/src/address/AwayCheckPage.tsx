@@ -77,6 +77,7 @@ type Stage =
   | { kind: "home"; seen: string | null }
   | { kind: "wifi" }
   | { kind: "unknown" }
+  | { kind: "elsewhere"; to: string }
   | { kind: "expired" }
   | { kind: "failed"; message: string };
 
@@ -96,7 +97,10 @@ export function AwayCheckPage() {
       if (answer.result === "taken_for_home") return setStage({ kind: "home", seen: answer.seen ?? null });
       id = answer.id ?? "";
     } catch (error) {
-      if (error instanceof Failure && error.status === 404) return setStage({ kind: "unknown" });
+      if (error instanceof Failure && error.status === 404)
+        return setStage(key ? { kind: "unknown" } : { kind: "code", error: t("awayCheck.codeUnknown") });
+      const to = error instanceof Failure && error.status === 409 ? error.details.name : null;
+      if (typeof to === "string") return setStage({ kind: "elsewhere", to });
       if (error instanceof Failure && error.status === 410) return setStage({ kind: "expired" });
       return setStage({ kind: "failed", message: error instanceof Error ? error.message : "" });
     }
@@ -107,21 +111,16 @@ export function AwayCheckPage() {
       const signedAnswer = await fetch(`/.well-known/away-check?nonce=${asked}`, { cache: "no-store" });
       const ms = Math.round(performance.now() - before);
       const body = signedAnswer.ok ? ((await signedAnswer.json()) as { address: string; signature: string }) : null;
-      const signed = body
-        ? body.address === name
-          ? await signedBy(key, body.address, asked, body.signature)
-          : key
-            ? false
-            : null
-        : key
-          ? false
-          : null;
+      // Without a key (a typed code) there's nothing to tell the server by.
+      const signed =
+        body?.address === name ? await signedBy(key, body.address, asked, body.signature) : key ? false : null;
       setStage({ kind: "running", ms, signed, done: 0 });
       // The speed: 10 MB, timed from the first byte to the last.
       let mbps = 0;
       if (signed !== false) {
         const start = performance.now();
         const download = await fetch(`/api/v1/away-check/${encodeURIComponent(id)}/download`, { cache: "no-store" });
+        if (!download.ok) return setStage({ kind: "failed", message: t("awayCheck.downloadFailed") });
         const reader = download.body?.getReader();
         let bytes = 0;
         let shown = 0;
@@ -134,6 +133,8 @@ export function AwayCheckPage() {
             setStage({ kind: "running", ms, signed, done: bytes });
           }
         }
+        // Cut short, it's no measure of speed.
+        if (bytes < DOWNLOAD_BYTES) return setStage({ kind: "failed", message: t("awayCheck.downloadFailed") });
         const seconds = Math.max((performance.now() - start) / 1000, 0.001);
         mbps = (bytes * 8) / seconds / 1_000_000;
       }
@@ -298,6 +299,19 @@ function Body({ stage, name, onCode }: { stage: Stage; name: string; onCode: (co
           <Result tone="bad">
             <p>
               <Trans t={t} i18nKey="awayCheck.unknownMore" {...words} />
+            </p>
+          </Result>
+        </>
+      );
+    case "elsewhere":
+      return (
+        <>
+          <Head title={t("awayCheck.elsewhereTitle")} />
+          <Result tone="warn">
+            <p>
+              <a href={`https://${stage.to}/away-check${globalThis.location?.hash ?? ""}`} className="font-semibold">
+                <Trans t={t} i18nKey="awayCheck.elsewhereOpen" components={{ mono }} values={{ to: stage.to }} />
+              </a>
             </p>
           </Result>
         </>

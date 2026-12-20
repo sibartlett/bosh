@@ -312,15 +312,18 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   From home here means narrowly the server's own LAN networks or the
   home's public address, not every address that counts as home: a phone
   arriving from a container bridge's gateway (Docker Desktop's
-  192.168.65.1, say) is the failure "outside taken for home". On a phone,
-  Settings also offers to open the check there.
+  192.168.65.1, say) is the failure "outside taken for home". A check
+  opened at another name for the server (an old one, say) isn't started:
+  the page is sent to Bosh's address, so a pass is always of that
+  address. A download that comes through short fails the check rather
+  than measuring a speed. On a phone, Settings also offers to open the
+  check there.
 - **The typed code** carries no key, so the phone can't check the
   signature itself. Only this server knows the code, though: a report
   that reaches Settings shows the right server answered (short of a
   server that holds a certificate for the name and relays to this one,
   which no check here claims to catch), and a server
-  that doesn't know the code says so, which the page shows as "another
-  server may have answered, or the code was mistyped".
+  that doesn't know the code says so, and the page asks for it again.
 - **When no phone gets through**, the server can't hear why, so after two
   minutes Settings asks what the phone showed (it couldn't open the
   page, couldn't find the name, warned about the certificate, or
@@ -364,7 +367,8 @@ That devices at home reach Bosh's address directly, not out to the
 internet and back. The server learns its home's public addresses from its
 iroh endpoint's reports ([pairing.md](pairing.md); not built yet) and from
 the check from home, when a browser at home came the long way (it keeps
-the last four); a request at Bosh's address that arrives from one of them, or from
+the last four; not an address a proxy hides: one a named proxy didn't
+forward, or a public proxy's edge Bosh doesn't name); a request at Bosh's address that arrives from one of them, or from
 a relay (Funnel's, or the away relay's) for a device whose own address is
 the home's, came the long way.
 
@@ -378,8 +382,10 @@ the home's, came the long way.
   home; one that can't open the name at home fails with the same fixes as
   the long way.
 - **Every device, all the time**: the server notes requests at Bosh's
-  address that came the long way, by device, and Settings names them
-  ("The living room TV and Priya's iPad did too", this week).
+  address that came the long way, by device (each at most once a minute),
+  and Settings names them as they come ("The living room TV and Priya's
+  iPad did too", this week). A check from home that passes clears them:
+  they came before the fix.
 - **The fixes**, for the way in use: the home's DNS pointing the name at
   the server or its proxy (a router's or Pi-hole's local DNS), the
   router's NAT loopback (requests then come from the router, at home),

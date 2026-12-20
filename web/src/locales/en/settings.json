@@ -1001,8 +1001,10 @@
     },
     "move": {
       "title": "Move Bosh from {{from}} to {{to}}?",
-      "more": "<mono>{{from}}</mono> stops working. Installed apps, downloads, notifications and passkeys made there stay behind: each device installs, downloads and signs up again at <mono>{{to}}</mono>.",
-      "confirm": "Move to {{to}}"
+      "more": "<mono>{{from}}</mono> stops working. Installed apps, downloads and notifications stay behind: each device installs, downloads and signs up again at <mono>{{to}}</mono>.",
+      "confirm": "Move to {{to}}",
+      "passkeys_one": "Its passkey stops working. An account whose only second step is a passkey uses a recovery code until it adds one again.",
+      "passkeys_other": "Its {{count}} passkeys stop working. Accounts whose only second step is a passkey use a recovery code until they add one again."
     },
     "narrow": {
       "homeTitle": "Stop watching away from home?",
@@ -1129,6 +1131,7 @@
       }
     },
     "home": {
+      "reload": "This page opened before Bosh’s address was set. Reload it, then check again.",
       "title": "Check from home",
       "start": "Check from this browser",
       "isAway": "This browser is away from home, at <mono>{{address}}</mono>. Run this check from a device at home.",

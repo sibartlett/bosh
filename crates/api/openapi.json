@@ -4971,6 +4971,16 @@
               }
             }
           },
+          "409": {
+            "description": "Asked at a name that isn't Bosh's address, given as `details.name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "410": {
             "description": "That check was used, or ran out",
             "content": {

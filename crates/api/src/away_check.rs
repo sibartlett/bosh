@@ -85,7 +85,11 @@ pub(crate) async fn signed(
             if allowed(&state, &client, Limited::Answer) {
                 // A check from home names its request by its nonce.
                 away.arrived(&ask.nonce, arrival(&state, &client, &headers));
-                let address = host_asked(&client, &headers).unwrap_or_default().to_ascii_lowercase();
+                let asked = host_asked(&client, &headers).unwrap_or_default().to_ascii_lowercase();
+                // Bosh's address as it's kept, when that's what was asked, so a
+                // proxy that drops the port still answers for the name with one.
+                let kept = away.address();
+                let address = kept.name.clone().filter(|_| kept.is(&asked)).unwrap_or(asked);
                 let signature = away.signer().sign(&address, &ask.nonce);
                 Json(Signed { address, signature }).into_response()
             } else {
@@ -151,6 +155,7 @@ fn refused(refused: PhoneRefused) -> Response {
         (status = 200, description = "Placed", body = PhoneStartedView),
         (status = 400, description = "No check named", body = ApiError),
         (status = 404, description = "No check open has that id or code", body = ApiError),
+        (status = 409, description = "Asked at a name that isn't Bosh's address, given as `details.name`", body = ApiError),
         (status = 410, description = "That check was used, or ran out", body = ApiError),
         (status = 429, description = "Tried too often from this address", body = ApiError),
     ),
@@ -158,6 +163,7 @@ fn refused(refused: PhoneRefused) -> Response {
 )]
 pub(crate) async fn start(
     State(state): State<AppState>,
+    headers: HeaderMap,
     client: Client,
     body: Result<Json<PhoneStart>, JsonRejection>,
 ) -> Response {
@@ -167,6 +173,15 @@ pub(crate) async fn start(
     };
     if !allowed(&state, &client, Limited::Phone) {
         return too_many();
+    }
+    // The check is of Bosh's address: a phone at another name for this server would pass it untested.
+    let address = away.address();
+    if let Some(name) = address.name.clone()
+        && !host_asked(&client, &headers).is_some_and(|host| address.is(&host))
+    {
+        return ApiError::new(ErrorCode::Conflict, "awayCheck.elsewhere")
+            .with_details(serde_json::json!({ "name": name }))
+            .into_response();
     }
     let Some(ip) = client.address else { return refused(PhoneRefused::Unknown) };
     let at = if on_lan(&state, ip) {

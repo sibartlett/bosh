@@ -49,6 +49,7 @@ import {
   type Way,
 } from "./data";
 import { bare } from "../../address/data";
+import { signInSettingsQuery } from "../../twoStep/data";
 
 /** How long a check from away waits for a phone before it asks what the phone showed. */
 const NO_SHOW_MS = 2 * 60_000;
@@ -156,6 +157,7 @@ function AddressSection({ view }: { view: AddressView }) {
       .replace(/^https?:\/\//i, "")
       .replace(/\/$/, "")
       .replace(/\.$/, "")
+      .replace(/:0*443$/, "")
       .toLowerCase();
     // The same address the same way: nothing changes, and the checks stand.
     if (way === view.way && clean === view.name) return setDraft(null);
@@ -361,6 +363,16 @@ type Ask =
   | { kind: "move"; from: string; to: string; narrower: Way | null; then: () => void }
   | { kind: "narrow"; name: string; way: Way; then: () => void };
 
+/** What moving costs the passkeys made at `from`, where they belong there. */
+function PasskeysLeft({ from }: { from: string }) {
+  const { t } = useTranslation("settings");
+  const settings = useQuery(signInSettingsQuery).data;
+  const place = settings?.passkeys;
+  if (!place || place.address !== `https://${from}`) return null;
+  const count = settings.passkeys_made_at.find((m) => m.name === place.name)?.count ?? 0;
+  return count > 0 ? <p>{t("address.move.passkeys", { count })}</p> : null;
+}
+
 function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () => void; onHome: () => void }) {
   const { t } = useTranslation("settings");
   const { ask } = props;
@@ -408,6 +420,7 @@ function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () =
           <p>
             <Trans t={t} i18nKey="address.move.more" values={{ from: ask.from, to: ask.to }} components={{ mono }} />
           </p>
+          <PasskeysLeft from={ask.from} />
           {ask.narrower && <p>{narrowLine(ask.narrower)}</p>}
         </AskFirst>
       );
@@ -900,12 +913,23 @@ function HomeSection({ view }: { view: AddressView }) {
     mutationFn: async () => {
       const started = await call(api.POST("/api/v1/network/address/home-check"));
       let reached = false;
+      // A page opened before the address was set isn't allowed to reach it yet.
+      const origin = new URL(started.url).origin;
+      let blocked = false;
+      const onBlocked = (event: SecurityPolicyViolationEvent) => {
+        if (event.blockedURI.startsWith(origin)) blocked = true;
+      };
+      document.addEventListener("securitypolicyviolation", onBlocked);
       try {
         const answer = await fetch(started.url, { cache: "no-store", credentials: "omit" });
         reached = answer.ok;
       } catch {
-        reached = false;
+        // The violation's event comes after the refusal.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        document.removeEventListener("securitypolicyviolation", onBlocked);
       }
+      if (blocked) throw new Error(t("address.home.reload"));
       return call(
         api.POST("/api/v1/network/address/home-check/{nonce}", {
           params: { path: { nonce: started.nonce } },

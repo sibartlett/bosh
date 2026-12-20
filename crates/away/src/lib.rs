@@ -123,11 +123,14 @@ impl Address {
         self.name.as_ref().map(|name| format!("https://{name}"))
     }
 
-    /// Whether `host`, as a request asked for it, is this address.
+    /// Whether `host`, as a request asked for it, is this address. A host
+    /// without a port matches a name with one, as a proxy that passes on
+    /// `$host` drops the port.
     pub fn is(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let host = host.strip_suffix(":443").unwrap_or(&host);
         self.name.as_deref().is_some_and(|name| {
-            host == name || (name::port(name) == 443 && host.strip_suffix(":443").unwrap_or(&host) == name)
+            host == name || (!host.contains(':') && name.split_once(':').is_some_and(|(bare, _)| bare == host))
         })
     }
 }
@@ -252,6 +255,10 @@ pub struct Arrival {
     /// A nearby peer that isn't named but sent forwarded headers.
     pub untrusted: Option<IpAddr>,
     pub network: ArrivalNetwork,
+    /// Whether `client` is the home's own address if it came the long way:
+    /// false when a named proxy gave no address, or a peer Bosh doesn't
+    /// name forwarded the request (a public proxy's edge isn't the home).
+    pub learnable: bool,
 }
 
 /// Where the check from home's request came from.
@@ -440,6 +447,10 @@ impl Away {
         let mut counted = lock(&self.0.counted);
         if counted.len() >= COUNTED_AT_MOST {
             counted.retain(|_, (at, _)| *at == minute);
+            // Still full this minute: a new address waits for the next.
+            if counted.len() >= COUNTED_AT_MOST && !counted.contains_key(&(ip, what)) {
+                return false;
+            }
         }
         let entry = counted.entry((ip, what)).or_insert((minute, 0));
         if entry.0 != minute {
@@ -719,7 +730,12 @@ impl Away {
                 ArrivalNetwork::Private => HomeOutcome::OtherNetwork,
             },
         };
-        let learned = arrival.filter(|_| outcome == HomeOutcome::LongWay).and_then(|a| a.client);
+        let learned = arrival.filter(|a| outcome == HomeOutcome::LongWay && a.learnable).and_then(|a| a.client);
+        if outcome == HomeOutcome::Passed {
+            // Fixed: those noted before came the long way before the fix.
+            lock(&self.0.long_way).clear();
+            lock(&self.0.long_way_noted).clear();
+        }
         let report = HomeReport {
             outcome,
             at: self.now(),
@@ -749,7 +765,6 @@ impl Away {
         self.0.kept.read().unwrap_or_else(PoisonError::into_inner).home_public.contains(&ip.to_canonical())
     }
 
-    /// `device` reached Bosh's address the long way, now.
     /// Whether the requester `key` (its address and how it names itself,
     /// hashed) is due to be noted the long way: at most once a minute, so
     /// a TV playing the long way isn't noted at every segment.
@@ -764,6 +779,7 @@ impl Away {
         true
     }
 
+    /// `device` reached Bosh's address the long way, now.
     pub fn note_long_way(&self, device: String) {
         let now = self.now();
         let mut devices = lock(&self.0.long_way);

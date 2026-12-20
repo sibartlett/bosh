@@ -593,6 +593,7 @@
   },
   "awayCheck": {
     "unknown": "This server doesn't know that code.",
+    "elsewhere": "This check runs at Bosh's address.",
     "expired": "This check has run out. Show a new code in Settings → Network → Address.",
     "tooMany": "Too many tries from here. Wait a minute, then try again.",
     "nonce": "That isn't a check.",
