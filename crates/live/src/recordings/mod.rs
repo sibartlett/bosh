@@ -819,7 +819,8 @@ impl Recordings {
         let id = if made == 0 {
             // The profile's rule for one program or movie with nothing left
             // to record takes up this airing (a repeat): what it finished
-            // before no longer counts, and it keeps its own settings.
+            // before no longer counts, and it keeps its own settings. As
+            // `Recordings::spent` asks, in the same write.
             let picked = sqlx::query_scalar!(
                 r#"UPDATE live_rules SET channel_id = ?4, start = ?5, picked_up = ?6
                    WHERE profile_id = ?1 AND rule_key = ?2 AND only_channel IS ?3

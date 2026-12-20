@@ -250,7 +250,7 @@ impl Recordings {
 
     /// Whether rule `id` records one program or movie and has nothing left
     /// to record: asked for again, from another airing, it takes that up
-    /// ([`Recordings::add_rule_replacing`]).
+    /// ([`Recordings::add_rule_replacing`], whose pick-up asks the same).
     pub async fn spent(&self, id: Uuid) -> Result<bool, LiveError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64" FROM live_rules l

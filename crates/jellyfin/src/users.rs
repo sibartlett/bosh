@@ -520,9 +520,9 @@ async fn me(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<U
 /// Whether the caller's profile has Live TV here (it watches it, and is
 /// listed a channel), and whether it records, for its policy.
 async fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> (bool, bool) {
-    let live = crate::live_tv::has_tuning(jellyfin);
-    let record = crate::recordings::may_record(jellyfin, caller.token.role.is_admin(), &caller.limits);
-    (crate::live_tv::has_live(jellyfin, caller).await.unwrap_or(false), live && record)
+    let record = crate::live_tv::has_tuning(jellyfin)
+        && crate::recordings::may_record(jellyfin, caller.token.role.is_admin(), &caller.limits);
+    (crate::live_tv::has_live(jellyfin, caller).await.unwrap_or(false), record)
 }
 
 /// `/Users`: the token's profile alone.

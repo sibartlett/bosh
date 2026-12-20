@@ -400,11 +400,12 @@ impl Jellyfin {
 
 /// Who's looking, if the caller's profile watches Live TV.
 pub(crate) fn seeing(caller: &Caller) -> Option<Seeing> {
-    caller
-        .limits
-        .live
-        .watch
-        .then(|| Seeing { profile: caller.token.profile, groups: caller.limits.live.groups.clone() })
+    seeing_of(caller.token.profile, &caller.limits)
+}
+
+/// Who's looking, if `profile`, under `limits`, watches Live TV.
+fn seeing_of(profile: Uuid, limits: &limits::Effective) -> Option<Seeing> {
+    limits.live.watch.then(|| Seeing { profile, groups: limits.live.groups.clone() })
 }
 
 pub(crate) fn failed(err: live::LiveError) -> JfError {
@@ -449,9 +450,8 @@ pub(crate) async fn watches_live(jellyfin: &Jellyfin, profile: Uuid, admin: bool
     }
     match jellyfin.inner.seer.effective(profile, admin).await {
         Ok(effective) => {
-            let seeing = effective.live.watch.then(|| Seeing { profile, groups: effective.live.groups.clone() });
             let record = crate::recordings::may_record(jellyfin, admin, &effective);
-            (lists_a_channel(jellyfin, seeing).await.unwrap_or(false), record)
+            (lists_a_channel(jellyfin, seeing_of(profile, &effective)).await.unwrap_or(false), record)
         }
         Err(err) => {
             tracing::warn!("a profile's limits can't be read for its Live TV: {err}");

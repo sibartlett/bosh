@@ -338,6 +338,22 @@ impl Setup {
         panic!("never {state:?}, still {:?}", self.state_of(id).await);
     }
 
+    /// Waits until channel `id` is offline: every feed of it didn't play.
+    async fn until_offline(&self, id: Uuid) {
+        for _ in 0..300 {
+            let offline: i64 = sqlx::query_scalar("SELECT offline FROM live_channels WHERE id = ?1")
+                .bind(id)
+                .fetch_one(self.db.read())
+                .await
+                .unwrap();
+            if offline == 1 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never offline");
+    }
+
     fn asked(&self, key: &str) -> usize {
         self.served.asked.lock().unwrap().get(key).copied().unwrap_or(0)
     }
@@ -1212,21 +1228,7 @@ async fn a_recordings_feed_that_stops_playing_leaves_later_airings_and_other_pro
     s.served.failing.lock().unwrap().push("aNews".into());
     tokio::time::sleep(Duration::from_millis(500)).await;
     s.at(11).await;
-    let offline = || async {
-        let offline: i64 = sqlx::query_scalar("SELECT offline FROM live_channels WHERE id = ?1")
-            .bind(news)
-            .fetch_one(s.db.read())
-            .await
-            .unwrap();
-        offline == 1
-    };
-    for _ in 0..200 {
-        if offline().await {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(offline().await, "offline while its feed doesn't play");
+    s.until_offline(news).await;
 
     // A recording on another provider meanwhile isn't kept from it, and
     // the next episode, hours on, is still to be recorded: its feed is
