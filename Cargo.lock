@@ -213,6 +213,7 @@ dependencies = [
  "addresses",
  "automation",
  "automation-api",
+ "away",
  "axum",
  "backups",
  "base64 0.22.1",
@@ -403,6 +404,26 @@ version = "0.0.0"
 dependencies = [
  "integrations",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "away"
+version = "0.0.0"
+dependencies = [
+ "addresses",
+ "base64 0.22.1",
+ "context",
+ "db",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -607,6 +628,7 @@ dependencies = [
  "accounts",
  "api",
  "automation",
+ "away",
  "backups",
  "cast",
  "catalog",

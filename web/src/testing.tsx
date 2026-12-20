@@ -22,7 +22,9 @@ export type Route = Handler | ((body: unknown, url: URL) => Promise<Answer>);
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 export function serve(routes: Record<string, Route>) {
   const sent: { route: string; body: unknown; headers: Headers; url: URL }[] = [];
-  vi.stubGlobal("fetch", async (request: Request) => {
+  vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
+    // The API's client sends a request; a page's own fetch may send an address, which a page resolves against itself.
+    const request = typeof input === "string" ? new Request(new URL(input, globalThis.location.href), init) : input;
     const route = `${request.method} ${new URL(request.url).pathname}`;
     const text = await request.text();
     // A file sent as it is (a backup) comes as its text.

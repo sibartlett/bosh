@@ -16,5 +16,6 @@
   "connections": "managing-your-server/libraries/#connect-to-tmdb",
   "other-apps": "reference/devices/#jellyfin-apps",
   "backups": "managing-your-server/backups/",
-  "logs": "troubleshooting/logs/"
+  "logs": "troubleshooting/logs/",
+  "address": "managing-your-server/away-from-home/"
 }

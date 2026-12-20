@@ -364,7 +364,8 @@
     "yes": "Yes",
     "no": "No",
     "done": "Done",
-    "waiting": "The invitation is waiting."
+    "waiting": "The invitation is waiting.",
+    "atHome": "Works only on your home network"
   },
   "homeTab": {
     "homeLine": "The household living with the server. Their profiles cast to the TVs and speakers on the home network; friends elsewhere don't.",

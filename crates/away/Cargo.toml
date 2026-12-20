@@ -1,0 +1,35 @@
+[package]
+name = "away"
+description = "Bosh's address: the one HTTPS address used at home and away, how it's reached, and the checks from away and from home"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+addresses.workspace = true
+# The signed answer's base64url, as the phone's page reads it: already in
+# the tree through the oidc crate.
+base64 = "0.22.1"
+context.workspace = true
+db.workspace = true
+# Signing the check's answer with the server's Ed25519 key: ring is already
+# in the tree through rustls.
+ring = "0.17.14"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+utoipa.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

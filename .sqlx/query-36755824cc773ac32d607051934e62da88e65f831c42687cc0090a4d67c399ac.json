@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT way, name, set_by AS \"set_by: Uuid\", set_at, away_check, home_check, home_public\n           FROM away_address WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "way",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "way"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "set_by: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "set_by"
+          }
+        }
+      },
+      {
+        "name": "set_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "set_at"
+          }
+        }
+      },
+      {
+        "name": "away_check",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "away_check"
+          }
+        }
+      },
+      {
+        "name": "home_check",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "home_check"
+          }
+        }
+      },
+      {
+        "name": "home_public",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "home_public"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "36755824cc773ac32d607051934e62da88e65f831c42687cc0090a4d67c399ac"
+}

@@ -157,7 +157,7 @@ fn proxies_of(state: &AppState) -> Result<Proxies, Box<Response>> {
 
 /// Whether `viewer` is the owner: the profile, not just the account
 /// (accounts.md#roles).
-async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
+pub(crate) async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
     match state.accounts.me(viewer.account, viewer.profile).await {
         Ok(me) => Ok(me.is_some_and(|me| me.role == accounts::Role::Owner)),
         Err(err) => {

@@ -580,6 +580,25 @@
       "named": "{{entry}}: {{why}}"
     }
   },
+  "address": {
+    "ownerOnly": "Only the owner changes Bosh's address.",
+    "unavailable": "Bosh's address can't be read or changed now. Try again.",
+    "unreadable": "Bosh's address couldn't be read or written.",
+    "notSent": "That isn't a change to Bosh's address.",
+    "name": "Type a name, like bosh.example.com, with a port only if it needs one. An IP address has no certificate.",
+    "notSet": "Bosh's address isn't set up yet.",
+    "notAway": "Bosh's address works at home only, so there's no check from away.",
+    "notAtHome": "This browser is away from home. Run this check from a device at home.",
+    "homeCheckGone": "That check from home ran out. Check again."
+  },
+  "awayCheck": {
+    "unknown": "This server doesn't know that code.",
+    "elsewhere": "This check runs at Bosh's address.",
+    "expired": "This check has run out. Show a new code in Settings → Network → Address.",
+    "tooMany": "Too many tries from here. Wait a minute, then try again.",
+    "nonce": "That isn't a check.",
+    "notSent": "That isn't a check's report."
+  },
   "casting": {
     "forHousehold": "Casting to the network's devices is for the household's accounts.",
     "accountUnreadable": "Your account couldn't be read.",

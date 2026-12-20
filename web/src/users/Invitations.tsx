@@ -56,6 +56,9 @@ import {
 } from "./data";
 import { AddProfileDialog, UsersTabs } from "./parts";
 import { countryName } from "../names";
+import { Addresses } from "../address/Addresses";
+import { addressesOf, useAddresses } from "../address/data";
+import { meQuery } from "../signin/session";
 
 /** The month an invitation's birthday is read against: UTC, as the server checks invitations (#343). */
 function invitationMonth(now = new Date()): Month {
@@ -323,7 +326,7 @@ export function NewInvitation({ me }: { me: Me }) {
   const ratings = useQuery(ratingsQuery);
   const labels = useQuery(labelsQuery);
   const libraries = useQuery(librariesQuery);
-  const [made, setMade] = useState<{ link: string; invitation: Invitation } | null>(null);
+  const [made, setMade] = useState<{ link: string; path: string; invitation: Invitation } | null>(null);
   if (made) return <Made made={made} libraries={libraries.data?.items ?? []} />;
   const failed = ratings.error ?? labels.error ?? libraries.error;
   const ready = ratings.data && labels.data && libraries.data;
@@ -350,7 +353,7 @@ function Form(props: {
   systems: RatingSystem[];
   labels: string[];
   libraries: Library[];
-  onMade: (made: { link: string; invitation: Invitation }) => void;
+  onMade: (made: { link: string; path: string; invitation: Invitation }) => void;
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
@@ -404,7 +407,9 @@ function Form(props: {
     },
     onSuccess: (answer) => {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
-      props.onMade({ link: `${globalThis.location?.origin ?? ""}${answer.path}`, invitation: answer.invitation });
+      // At Bosh's address, once it has one: it works at home and away.
+      const at = addressesOf(client.getQueryData<Me>(meQuery.queryKey)).main ?? globalThis.location?.origin ?? "";
+      props.onMade({ link: `${at}${answer.path}`, path: answer.path, invitation: answer.invitation });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -716,12 +721,19 @@ export function InviteAge(props: {
 }
 
 /** The invitation just made: its link, this once. Leaving the page forgets it. */
-function Made({ made, libraries }: { made: { link: string; invitation: Invitation }; libraries: Library[] }) {
+function Made({
+  made,
+  libraries,
+}: {
+  made: { link: string; path: string; invitation: Invitation };
+  libraries: Library[];
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const navigate = useNavigate();
   const id = useId();
   // What happened, worded when drawn, so a change of language rewords it (#206).
   const [copied, setCopied] = useState<"copied" | "byHand" | null>(null);
+  const { main } = useAddresses();
   const i = made.invitation;
   const copy = async () => {
     const field = document.getElementById(id) as HTMLInputElement | null;
@@ -762,6 +774,8 @@ function Made({ made, libraries }: { made: { link: string; invitation: Invitatio
             {copied === "copied" ? t("made.copied") : copied === "byHand" ? t("made.copyByHand") : ""}
           </p>
         </div>
+        {/* The same link on this network, for a TV at home, once Bosh's address leads the way. */}
+        {main && <Addresses page path={made.path} purpose={t("made.atHome")} />}
         <Notice tone="trouble" icon="alert" live={false} title={t("made.once")}>
           <p>{t("made.onceLine")}</p>
         </Notice>

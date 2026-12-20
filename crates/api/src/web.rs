@@ -20,6 +20,18 @@ const POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; i
                       media-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; \
                       base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// The policy for a page that also reaches `origin`: Settings at the
+/// address on this network fetches the check's answer at Bosh's address
+/// (remote.md#from-home).
+pub(crate) fn policy_reaching(origin: &str) -> String {
+    POLICY.replacen("connect-src 'self'", &format!("connect-src 'self' {origin}"), 1)
+}
+
+/// Whether `policy` is the client's own.
+pub(crate) fn is_policy(policy: &HeaderValue) -> bool {
+    policy.as_bytes() == POLICY.as_bytes()
+}
+
 /// The service worker's script ([web.md](../../../specs/web.md#the-installed-app)):
 /// at the root, so its scope is the whole client.
 const WORKER: &str = "sw.js";

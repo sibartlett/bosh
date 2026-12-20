@@ -105,5 +105,19 @@
     "tailscale": "Tailscale",
     "away": "Away from home",
     "credit": "Places: <by/>"
+  },
+  "address": {
+    "main": "Bosh’s address",
+    "local": "On this network",
+    "forTv": "For a TV or app at home",
+    "copy": "Copy",
+    "copyMain": "Copy Bosh’s address",
+    "copyLocal": "Copy the address on this network",
+    "copiedMain": "Copied Bosh’s address.",
+    "copiedLocal": "Copied the address on this network.",
+    "copiedLocalMore": "Copied the address on this network. Downloads and passkeys need Bosh’s address.",
+    "copyFailed": "Couldn’t copy. Select the address and copy it instead.",
+    "openAt": "Open this page at <mono>{{name}}</mono>",
+    "adminSets": "An administrator sets it up in Settings → Network → Address."
   }
 }

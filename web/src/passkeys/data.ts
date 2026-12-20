@@ -25,20 +25,33 @@ function ipAddress(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[") || host.includes(":");
 }
 
+/** Whether this page is at a plain `http://` address, or an IP address, where passkeys never work. */
+function plainPage(): boolean {
+  const page = globalThis.location;
+  return !page || page.protocol !== "https:" || ipAddress(page.hostname);
+}
+
 /**
  * Where passkeys work, from this page: `usable` here, or why not, with the
- * address to open instead. `null` until the server says.
+ * address to open instead. `plain` at a plain `http://` address, where the
+ * pages that offer passkeys link to their address instead (`OpenAt`).
+ * `null` until the server says.
  */
-function passkeysWhere(where: PasskeysHere | null | undefined): { usable: boolean; why: string | null } {
-  if (!where) return { usable: false, why: t("signin:passkeys.notSetUp") };
+function passkeysWhere(where: PasskeysHere | null | undefined): {
+  usable: boolean;
+  why: string | null;
+  plain: boolean;
+} {
+  if (!where) return { usable: false, why: t("signin:passkeys.notSetUp"), plain: plainPage() };
   const page = globalThis.location;
   // The server may not know the address the page was opened at (a proxy
   // that doesn't pass it on); the page itself does.
   const atIt = where.here || (page?.origin === where.address && globalThis.isSecureContext === true);
-  if (atIt && browserHasPasskeys()) return { usable: true, why: null };
-  const plain = !page || page.protocol !== "https:" || ipAddress(page.hostname);
+  if (atIt && browserHasPasskeys()) return { usable: true, why: null, plain: false };
+  const plain = plainPage();
   return {
     usable: false,
+    plain,
     why: plain
       ? t("signin:passkeys.openThere", { address: where.address })
       : t("signin:passkeys.belongElsewhere", { name: where.name }),

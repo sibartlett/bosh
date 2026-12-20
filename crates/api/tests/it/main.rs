@@ -3,6 +3,7 @@
 
 mod activity;
 mod activity_now;
+mod address;
 mod artwork;
 mod attention;
 mod auth;

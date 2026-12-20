@@ -1,4 +1,5 @@
-// Settings → Network: first the reverse proxies Bosh believes
+// Settings → Network: first Bosh's address (address/AddressSummary.tsx),
+// then the reverse proxies Bosh believes
 // (ProxiesSection.tsx), as they decide every address the rest sees; then, of
 // it what casting needs (specs/casting.md): the
 // casting switch, with why devices can't be reached where the server sees
@@ -12,6 +13,7 @@ import { api, call } from "../api";
 import { date } from "../format";
 import type { components } from "../schema";
 import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
+import { AddressSummary } from "./address/AddressSummary";
 import { PlacesSection } from "./PlacesSection";
 import { ProxiesSection, retryNetwork } from "./ProxiesSection";
 import { AreaHead, asError, fieldError, Section, useSaving, useSay } from "./common";
@@ -45,6 +47,7 @@ export function NetworkArea() {
   return (
     <div className="flex flex-col gap-section" aria-busy={status.isPending || undefined}>
       <AreaHead area="network" line={t("network.line")} />
+      <AddressSummary />
       {/* Its own: it doesn't wait on casting's status. */}
       <ProxiesSection />
       {status.error && <Problem error={status.error} retry={() => void retryNetwork(client)} />}

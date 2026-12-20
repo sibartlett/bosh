@@ -1,0 +1,1215 @@
+// Settings → Network → Address (DESIGN.md#boshs-address; specs/remote.md#one-address):
+// the one HTTPS address the household uses at home and away, how it's
+// reached, and its two checks. From away: a phone on mobile data opens the
+// check page by a QR code, or its typed code, and reports; when no phone gets
+// through, the owner says what the phone showed and gets that failure's
+// fixes. From home: this browser fetches the signed answer at Bosh's
+// address, and the server says how it arrived. The owner alone changes the
+// address; other administrators read it and run the checks.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { api, call } from "../../api";
+import { andList, when } from "../../format";
+import { t as translate } from "../../i18n";
+import { AreaHead, asError, fieldError, SavedMark, Section, useSay } from "../common";
+import { areaName } from "../areas";
+import { proxiesQuery } from "../ProxiesSection";
+import {
+  AskFirst,
+  Badge,
+  Button,
+  Choice,
+  cx,
+  Field,
+  Icon,
+  mono,
+  Notice,
+  Problem,
+  QrCode,
+  Skeleton,
+  Spinner,
+  useUntil,
+} from "../../ui";
+import { Addresses } from "../../address/Addresses";
+import {
+  addressQuery,
+  awayStanding,
+  GUIDES,
+  guideUrl,
+  onInternet,
+  homeStanding,
+  playsAway,
+  reach,
+  WAYS,
+  type AddressView,
+  type AwayCheck,
+  type HomeCheck,
+  type Way,
+} from "./data";
+import { bare } from "../../address/data";
+import { signInSettingsQuery } from "../../twoStep/data";
+
+/** How long a check from away waits for a phone before it asks what the phone showed. */
+const NO_SHOW_MS = 2 * 60_000;
+/** How long a phone that started may take to report before Settings offers a new code. */
+const STALLED_MS = 5 * 60_000;
+
+/** When a check ran, as Settings says it: "today at 9:14 AM". */
+const at = (ms: number) => when(new Date(ms).toISOString());
+
+/** A name's host and its domain, for a DNS record: `bosh` and `example.com`. */
+function split(name: string): { host: string; domain: string } {
+  const host = name.split(":")[0] ?? name;
+  const labels = host.split(".");
+  return labels.length > 2 ? { host: labels[0]!, domain: labels.slice(1).join(".") } : { host: "@", domain: host };
+}
+
+/** The server's address on this network, without its scheme or port: `192.168.1.10`. */
+const serverAt = (view: AddressView) => (view.local ? new URL(view.local).hostname : null);
+
+export function AddressPage() {
+  const { t } = useTranslation("settings");
+  const address = useQuery({
+    ...addressQuery,
+    // While a phone may be checking, what it found comes in.
+    refetchInterval: (query) => (query.state.data?.open ? 2000 : false),
+  });
+  return (
+    <div className="flex flex-col gap-section" aria-busy={address.isPending || undefined}>
+      <AreaHead
+        area="network"
+        guide="address"
+        title={t("address.title")}
+        back={{ to: "/settings/network", label: areaName("network") }}
+      />
+      {address.error && <Problem error={address.error} retry={() => void address.refetch()} />}
+      {address.isPending && <Skeleton className="h-48 w-full max-w-[44rem]" />}
+      {address.data && <Body view={address.data} />}
+    </div>
+  );
+}
+
+function Body({ view }: { view: AddressView }) {
+  return (
+    <>
+      <AddressSection view={view} />
+      {view.way !== "home" && (
+        <>
+          {playsAway(view.way) && <AwaySection view={view} />}
+          <HomeSection view={view} />
+        </>
+      )}
+    </>
+  );
+}
+
+// ---- The address ----
+
+/** What's being changed: the way picked, and the name typed for it. */
+type Draft = { way: Way; typed: string };
+
+function AddressSection({ view }: { view: AddressView }) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [asking, setAsking] = useState<Ask | null>(null);
+  const [saved, setSaved] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const set = useMutation({
+    mutationFn: (sent: { way: Way; name: string | null }) =>
+      call(api.PUT("/api/v1/network/address", { body: { way: sent.way, name: sent.name } })),
+    onMutate: () => setSaved(false),
+    onSuccess: (answer) => {
+      client.setQueryData(addressQuery.queryKey, answer);
+      // Who's signed in carries both addresses, for every page.
+      void client.invalidateQueries({ queryKey: ["me"] });
+      setDraft(null);
+      setAsking(null);
+      setSaved(true);
+      say(
+        answer.name ? t("address.saved", { name: answer.name, where: whereWords(answer.way) }) : t("address.savedHome"),
+      );
+      requestAnimationFrame(() => heading.current?.focus());
+    },
+  });
+  const choose = (way: Way) => {
+    set.reset();
+    if (way === "home") {
+      if (view.way === "home") return setDraft(null);
+      return setAsking({ kind: "home", name: view.name ?? "" });
+    }
+    // A name of your own carries over between the ways that use one; Tailscale's ways use Tailscale's.
+    const own = (w: Way) => w === "proxy" || w === "home_https";
+    const typed =
+      way === view.way || (own(way) && own(view.way))
+        ? (view.name ?? "")
+        : own(way)
+          ? ""
+          : (view.tailscale_name ?? (own(view.way) ? "" : (view.name ?? "")));
+    setDraft({ way, typed });
+  };
+  const save = (name: string) => {
+    if (!draft) return;
+    const way = draft.way;
+    const clean = name
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/$/, "")
+      .replace(/\.$/, "")
+      .replace(/:0*443$/, "")
+      .toLowerCase();
+    // The same address the same way: nothing changes, and the checks stand.
+    if (way === view.way && clean === view.name) return setDraft(null);
+    const send = () => set.mutate({ way, name: clean });
+    const internet = (next?: Ask) =>
+      onInternet(way) && !onInternet(view.way) ? { kind: "internet" as const, name: clean, then: send, next } : null;
+    const narrower = view.name && reach(way) < reach(view.way) ? way : null;
+    // A new name leaves what was made at the old one behind, so it asks first.
+    if (view.name && clean && clean !== view.name)
+      return setAsking({
+        kind: "move",
+        from: view.name,
+        to: clean,
+        narrower,
+        then: () => {
+          const ask = internet();
+          if (ask) setAsking(ask);
+          else send();
+        },
+      });
+    // Keeping the name but reaching fewer people asks first too.
+    if (narrower) return setAsking({ kind: "narrow", name: clean, way: narrower, then: send });
+    const ask = internet();
+    if (ask) return setAsking(ask);
+    send();
+  };
+  const where = whereWords(view.way);
+  const changing = draft !== null || (view.way === "home" && view.changes);
+  return (
+    <section aria-labelledby="address" className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2
+          id="address"
+          ref={heading}
+          tabIndex={-1}
+          className="scroll-mt-24 font-display text-subheading [overflow-wrap:anywhere] focus:outline-none"
+        >
+          {view.way === "home" ? (
+            t("address.onlyAtHome")
+          ) : (
+            <Trans
+              t={t}
+              i18nKey="address.use"
+              values={{ name: view.name, where }}
+              components={{ name: <span className="font-mono" /> }}
+            />
+          )}
+        </h2>
+        <SavedMark shown={saved && !set.isPending} />
+      </div>
+      {view.way === "home" ? (
+        <>
+          <Addresses page given={{ main: view.url ?? null, local: view.local ?? null }} />
+          <p className="text-base text-pretty text-ink-soft">{t("address.why")}</p>
+        </>
+      ) : (
+        <dl className="flex flex-wrap gap-x-3 text-base">
+          <dt className="text-ink-soft">{t("address.reachedThrough")}</dt>
+          <dd className="text-ink">{t(`address.ways.${view.way}`)}</dd>
+        </dl>
+      )}
+      {view.changes && changing ? (
+        <>
+          <Choice
+            legend={t("address.ways.legend")}
+            value={draft?.way ?? view.way}
+            onChange={(way) => choose(way as Way)}
+            options={WAYS.map((way) => ({
+              value: way,
+              label: t(`address.ways.${way}`),
+              line: t(`address.ways.${way}Line`),
+            }))}
+          />
+          {draft && draft.way !== "home" && (
+            <SetUp
+              key={draft.way}
+              draft={draft}
+              view={view}
+              busy={set.isPending && !asking}
+              error={asking ? undefined : set.error}
+              onSave={save}
+              onCancel={() => {
+                setDraft(null);
+                set.reset();
+              }}
+            />
+          )}
+        </>
+      ) : view.way !== "home" ? (
+        <div className="flex flex-wrap gap-3">
+          {view.changes && (
+            <Button kind="quiet" onClick={() => choose(view.way)}>
+              {t("address.change")}
+            </Button>
+          )}
+        </div>
+      ) : null}
+      {!view.changes && <Locked owner={view.owner} />}
+      {view.way !== "home" && !draft && (
+        <Addresses page given={{ main: view.url ?? null, local: view.local ?? null }} />
+      )}
+      {asking && (
+        <Asking
+          ask={asking}
+          busy={set.isPending}
+          error={set.error}
+          onCancel={() => {
+            setAsking(null);
+            set.reset();
+          }}
+          onHome={() => set.mutate({ way: "home", name: null })}
+        />
+      )}
+    </section>
+  );
+}
+
+/** "at home", or "at home and away". */
+function whereWords(way: Way): string {
+  return way === "home_https" ? translate("settings:address.atHome") : translate("settings:address.atHomeAndAway");
+}
+
+/** Setting up a way: its guide, then the name, with what Bosh found filled in. */
+function SetUp(props: {
+  draft: Draft;
+  view: AddressView;
+  busy: boolean;
+  error: unknown;
+  onSave: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation("settings");
+  const way = props.draft.way as Exclude<Way, "home">;
+  const [typed, setTyped] = useState(props.draft.typed);
+  const [bad, setBad] = useState(false);
+  const found = (way === "tailscale" || way === "funnel") && props.view.tailscale_name === typed && !!typed;
+  const hint = found ? t("address.nameHint.found") : t(`address.nameHint.${way === "funnel" ? "tailscale" : way}`);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const ok = looksLikeName(typed);
+    setBad(!ok);
+    if (ok && !props.busy) props.onSave(typed);
+  };
+  const error = bad ? t("address.nameBad") : fieldError(props.error, "name");
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <p>
+        <a
+          href={guideUrl(GUIDES[way])}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-1 font-semibold"
+        >
+          {t(`address.setUp.${way}`)}
+          <Icon name="external" className="size-4" />
+          <span className="sr-only">{t("address.newTab")}</span>
+        </a>
+      </p>
+      <Field
+        label={t("address.name")}
+        value={typed}
+        autoFocus
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
+        inputMode="url"
+        className="max-w-[28rem] [&_input]:font-mono"
+        error={error}
+        hint={hint}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          setBad(false);
+        }}
+      />
+      <div className="flex flex-wrap gap-3" data-nav-row="">
+        <Button type="submit" kind="primary" busy={props.busy && t("address.saving")}>
+          {t("address.useThis")}
+        </Button>
+        <Button kind="quiet" onClick={props.onCancel}>
+          {t("address.cancel")}
+        </Button>
+      </div>
+      {props.error != null && !fieldError(props.error, "name") && <Problem error={asError(props.error)} />}
+    </form>
+  );
+}
+
+/** A name with a dot, each label not starting or ending with a hyphen, a port if it needs one; never an IP address. */
+function looksLikeName(typed: string): boolean {
+  const name = typed
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/$/, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+  const label = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
+  return new RegExp(`^${label}(?:\\.${label})+(?::\\d{1,5})?$`).test(name) && !/^[\d.]+(?::\d+)?$/.test(name);
+}
+
+type Ask =
+  | { kind: "home"; name: string }
+  | { kind: "internet"; name: string; then: () => void; next?: Ask }
+  | { kind: "move"; from: string; to: string; narrower: Way | null; then: () => void }
+  | { kind: "narrow"; name: string; way: Way; then: () => void };
+
+/** What moving costs the passkeys made at `from`, where they belong there. */
+function PasskeysLeft({ from }: { from: string }) {
+  const { t } = useTranslation("settings");
+  const settings = useQuery(signInSettingsQuery).data;
+  const place = settings?.passkeys;
+  if (!place || place.address !== `https://${from}`) return null;
+  const count = settings.passkeys_made_at.find((m) => m.name === place.name)?.count ?? 0;
+  return count > 0 ? <p>{t("address.move.passkeys", { count })}</p> : null;
+}
+
+function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () => void; onHome: () => void }) {
+  const { t } = useTranslation("settings");
+  const { ask } = props;
+  const busy = props.busy && t("address.saving");
+  const common = { busy, error: props.error, onCancel: props.onCancel };
+  const narrowLine = (way: Way) => (way === "home_https" ? t("address.narrow.home") : t("address.narrow.tailscale"));
+  switch (ask.kind) {
+    case "home":
+      return (
+        <AskFirst
+          {...common}
+          title={t("address.toHome.title")}
+          confirm={t("address.toHome.confirm")}
+          onConfirm={props.onHome}
+        >
+          <p>
+            <Trans t={t} i18nKey="address.toHome.more" values={{ name: ask.name }} components={{ mono }} />
+          </p>
+        </AskFirst>
+      );
+    case "internet":
+      return (
+        <AskFirst
+          {...common}
+          kind="primary"
+          title={t("address.internet.title", { name: ask.name })}
+          confirm={t("address.internet.confirm", { name: ask.name })}
+          onConfirm={ask.then}
+        >
+          <ul className="flex list-disc flex-col gap-1 pl-5">
+            <li>{t("address.internet.guess")}</li>
+            <li>{t("address.internet.apps")}</li>
+            <li>{t("address.internet.everyone")}</li>
+          </ul>
+        </AskFirst>
+      );
+    case "move":
+      return (
+        <AskFirst
+          {...common}
+          title={t("address.move.title", { from: ask.from, to: ask.to })}
+          confirm={t("address.move.confirm", { to: ask.to })}
+          onConfirm={ask.then}
+        >
+          <p>
+            <Trans t={t} i18nKey="address.move.more" values={{ from: ask.from, to: ask.to }} components={{ mono }} />
+          </p>
+          <PasskeysLeft from={ask.from} />
+          {ask.narrower && <p>{narrowLine(ask.narrower)}</p>}
+        </AskFirst>
+      );
+    case "narrow":
+      return (
+        <AskFirst
+          {...common}
+          kind="primary"
+          title={ask.way === "home_https" ? t("address.narrow.homeTitle") : t("address.narrow.tailscaleTitle")}
+          confirm={ask.way === "home_https" ? t("address.narrow.homeConfirm") : t("address.narrow.tailscaleConfirm")}
+          onConfirm={ask.then}
+        >
+          <p>
+            {ask.way === "home_https" && (
+              <>
+                <Trans t={t} i18nKey="address.narrow.keeps" values={{ name: ask.name }} components={{ mono }} />{" "}
+              </>
+            )}
+            {narrowLine(ask.way)}
+          </p>
+        </AskFirst>
+      );
+  }
+}
+
+/** Another administrator reads the address and runs the checks; the owner alone changes it. */
+function Locked({ owner }: { owner?: string | null }) {
+  const { t } = useTranslation("settings");
+  return (
+    <p className="flex items-start gap-2 text-sm text-muted">
+      <Icon name="lock" className="mt-0.5 size-4 flex-none" />
+      <span>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</span>
+    </p>
+  );
+}
+
+// ---- What each check says ----
+
+type StepState = "ok" | "bad" | "warn" | "busy" | "wait";
+type Step = { state: StepState; title: ReactNode; detail?: ReactNode };
+
+const STEP_ICON = { ok: "check", bad: "close", warn: "alert", busy: null, wait: "minus" } as const;
+
+/** A report, step by step: what passed, failed or waits. */
+function Steps({ steps, label }: { steps: Step[]; label: string }) {
+  const { t } = useTranslation("settings");
+  return (
+    <ul aria-label={label} className="flex flex-col">
+      {steps.map((step, i) => {
+        const icon = STEP_ICON[step.state];
+        return (
+          <li key={i} className="flex items-start gap-3 border-t border-line py-2.5 first:border-t-0">
+            <span
+              className={cx(
+                "grid size-6.5 flex-none place-items-center rounded-full",
+                step.state === "ok" && "bg-tint-soft text-primary-strong",
+                step.state === "bad" && "bg-danger-soft text-danger",
+                step.state === "warn" && "bg-caution-soft text-caution",
+                (step.state === "busy" || step.state === "wait") && "bg-well text-ink-soft",
+              )}
+            >
+              {icon ? <Icon name={icon} className="size-4" /> : <Spinner className="size-4" />}
+              <span className="sr-only">{t(`address.state.${step.state}`)}: </span>
+            </span>
+            <span className={cx("flex min-w-0 flex-col gap-0.5", step.state === "wait" && "text-muted")}>
+              <strong className="font-medium [overflow-wrap:anywhere]">{step.title}</strong>
+              {step.detail && <small className="text-sm [overflow-wrap:anywhere] text-muted">{step.detail}</small>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What to do, a list of fixes, with the guide's section where it helps. */
+function Fixes({ items, either, guide }: { items: ReactNode[]; either?: boolean; guide?: string }) {
+  const { t } = useTranslation("settings");
+  if (!items.length) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-md bg-sunken px-4 py-3">
+      <h3 className="text-sm font-semibold text-ink-soft">
+        {either ? t("address.whatToDoEither") : t("address.whatToDo")}
+      </h3>
+      <ul className="flex list-disc flex-col gap-1.5 pl-5 text-base text-pretty">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+      {guide && (
+        <a href={guideUrl(guide)} target="_blank" rel="noopener noreferrer" className="self-start font-semibold">
+          {t("address.howToDoIt")}
+          <span className="sr-only"> {t("address.newTab")}</span>
+        </a>
+      )}
+    </div>
+  );
+}
+
+const T = ({ k, values }: { k: string; values?: Record<string, unknown> }) => {
+  const { t } = useTranslation("settings");
+  // Keys built from a check's outcome and step.
+  return <Trans t={t} i18nKey={k as never} values={values} components={{ mono, strong: <strong /> }} />;
+};
+
+// ---- The check from away ----
+
+function AwaySection({ view }: { view: AddressView }) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const heading = `away-check`;
+  const answer = (said?: (v: AddressView) => string | null) => ({
+    onSuccess: (v: AddressView) => {
+      client.setQueryData(addressQuery.queryKey, v);
+      const words = said?.(v);
+      if (words) say(words);
+    },
+  });
+  const start = useMutation({
+    mutationFn: (force: boolean) => call(api.POST("/api/v1/network/address/away-check", { body: { force } })),
+    ...answer((v) => (v.open ? t("address.away.shownSaid") : null)),
+  });
+  const cancel = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/network/address/away-check")),
+    ...answer(),
+  });
+  const again = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/network/address/away-check/again")),
+    ...answer((v) => (v.open ? t("address.away.shownSaid") : null)),
+  });
+  const told = useMutation({
+    mutationFn: (shown: "unreachable" | "not_found" | "certificate" | "other_server") =>
+      call(api.POST("/api/v1/network/address/away-check/told", { body: { shown } })),
+    ...answer(),
+  });
+  // What the phone found, said as it comes in.
+  const phase = view.open?.phase;
+  const was = useRef(phase);
+  useEffect(() => {
+    if (was.current === phase) return;
+    if (phase === "running") say(t("address.away.runningSaid"));
+    else if (!phase && was.current === "running")
+      say(view.away?.outcome === "passed" ? t("address.away.passedSaid") : t("address.away.doneSaid"));
+    was.current = phase;
+  }, [phase, say, t, view.away?.outcome]);
+  const failure = start.error ?? cancel.error ?? again.error ?? told.error;
+  const standing = awayStanding(view);
+  const report = view.away;
+  const pill = view.open ? (
+    <Badge>
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        {t("address.pill.checking")}
+      </span>
+    </Badge>
+  ) : !report ? null : report.outcome === "passed" ? (
+    <Badge tone="ok">{t("address.pill.passed")}</Badge>
+  ) : report.outcome === "slow" ? (
+    <Badge tone="caution">{t("address.pill.slow")}</Badge>
+  ) : report.outcome === "elsewhere" ? (
+    <Badge tone="caution">{t("address.pill.fromPhone")}</Badge>
+  ) : standing === "failed" ? (
+    <Badge tone="bad">{t("address.pill.failed")}</Badge>
+  ) : null;
+  return (
+    <Section id={heading} title={t("address.away.title")} badge={pill}>
+      {view.open ? (
+        <>
+          {report && (report.outcome === "passed" || report.outcome === "slow") && (
+            <p className="text-sm text-muted">{t("address.lastPassed", { when: at(report.at) })}</p>
+          )}
+          <Open
+            view={view}
+            open={view.open}
+            onCancel={() => cancel.mutate()}
+            cancelling={cancel.isPending}
+            onAgain={() => again.mutate()}
+            onNew={() => start.mutate(true)}
+            onTold={(shown) => told.mutate(shown)}
+            telling={told.isPending}
+          />
+        </>
+      ) : report ? (
+        <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
+      ) : (
+        <>
+          <p className="text-base text-ink-soft">{t("address.notChecked")}</p>
+          <div>
+            <Button
+              kind="primary"
+              busy={start.isPending && t("address.away.starting")}
+              onClick={() => start.mutate(false)}
+            >
+              {t("address.away.start")}
+            </Button>
+          </div>
+        </>
+      )}
+      {failure != null && <Problem error={asError(failure)} />}
+    </Section>
+  );
+}
+
+type Shown = "unreachable" | "not_found" | "certificate" | "other_server";
+
+/** A check open: the code to scan or type, while it waits for the phone and runs. */
+function Open(props: {
+  view: AddressView;
+  open: NonNullable<AddressView["open"]>;
+  onCancel: () => void;
+  cancelling: boolean;
+  onAgain: () => void;
+  onNew: () => void;
+  onTold: (shown: Shown) => void;
+  telling: boolean;
+}) {
+  const { t } = useTranslation("settings");
+  const { view, open } = props;
+  const name = view.name ?? "";
+  // Two minutes on, and no phone yet: what did it show?
+  const [late, setLate] = useState(() => Date.now() > open.opened_at + NO_SHOW_MS);
+  useUntil(late ? null : open.opened_at + NO_SHOW_MS, () => setLate(true));
+  // Five minutes on, and a phone that started hasn't reported: it stopped partway.
+  const [stalled, setStalled] = useState(() => Date.now() > open.opened_at + STALLED_MS);
+  useUntil(stalled ? null : open.opened_at + STALLED_MS, () => setStalled(true));
+  const legend = useId();
+  if (open.phase === "at_home")
+    return (
+      <Notice
+        tone="caution"
+        title={t("address.away.atHome")}
+        action={
+          <Button kind="secondary" onClick={props.onAgain}>
+            {t("address.away.again")}
+          </Button>
+        }
+      >
+        <p>{t("address.away.atHomeMore")}</p>
+      </Notice>
+    );
+  return (
+    <div className="flex flex-wrap items-start gap-6">
+      <QrCode text={open.link} label={t("address.away.qrLabel", { name })} />
+      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-3" role="status">
+        <p className="text-md font-semibold text-pretty">
+          {view.way === "tailscale" ? t("address.away.scanTailscale") : t("address.away.scan")}
+        </p>
+        <p className="text-base text-ink-soft">
+          <Trans
+            t={t}
+            i18nKey="address.away.or"
+            values={{ page: bare(open.page), code: open.code }}
+            components={{ mono, code: <span className="font-mono text-md font-semibold tracking-wider text-ink" /> }}
+          />
+        </p>
+        {open.phase === "waiting" && view.way !== "tailscale" && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a
+              href={open.link}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex min-h-11 items-center gap-1 font-semibold"
+            >
+              {t("address.away.here")}
+              <Icon name="external" className="size-4" />
+              <span className="sr-only">{t("address.newTab")}</span>
+            </a>
+            <span className="text-sm text-muted">{t("address.away.wifiOff")}</span>
+          </p>
+        )}
+        {open.phase === "waiting" && !late && (
+          <p className="flex items-center gap-2 text-base text-ink-soft">
+            <Spinner />
+            {t("address.away.waiting")}
+          </p>
+        )}
+        {open.phase === "running" && !stalled && (
+          <p className="flex items-center gap-2 text-base text-ink-soft">
+            <Spinner />
+            {t("address.away.running")}
+          </p>
+        )}
+        {open.phase === "running" && stalled && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-base text-ink-soft">
+            {t("address.away.stalled")}
+            <Button kind="secondary" onClick={props.onNew}>
+              {t("address.away.newCode")}
+            </Button>
+          </p>
+        )}
+        {open.phase === "waiting" && late && (
+          <fieldset className="flex flex-col gap-2" aria-describedby={legend}>
+            <legend id={legend} className="mb-1 text-base font-semibold text-pretty">
+              {t("address.away.noShow")}
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {(["unreachable", "not_found", "certificate", "other_server"] as const).map((shown) => (
+                <Button key={shown} kind="secondary" disabled={props.telling} onClick={() => props.onTold(shown)}>
+                  {t(`address.away.told.${shown}`)}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <div>
+          <Button kind="quiet" busy={props.cancelling && t("address.away.cancel")} onClick={props.onCancel}>
+            {t("address.away.cancel")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The last check from away: what it found, and what to do. */
+function AwayReport(props: {
+  view: AddressView;
+  report: AwayCheck;
+  starting: boolean;
+  onStart: (force: boolean) => void;
+}) {
+  const { t } = useTranslation("settings");
+  const { view, report } = props;
+  const name = report.name;
+  const server = serverAt(view);
+  const tailscale = view.way === "tailscale" || view.way === "funnel";
+  const ok = (key: string, detail?: ReactNode): Step => ({ state: "ok", title: <T k={key} />, detail });
+  const wait = (key: string): Step => ({ state: "wait", title: <T k={key} /> });
+  const p = "address.away.step.";
+  const speed = (state: StepState): Step => ({
+    state,
+    title: t("address.away.step.mbps", { mbps: report.mbps ?? 0 }),
+    detail: report.enough_for ? t(`address.away.enough.${report.enough_for}`) : undefined,
+  });
+  const order: Step[] = [
+    ok(`${p}reach`, report.round_trip_ms != null ? t(`${p}reachIn`, { ms: report.round_trip_ms }) : undefined),
+    ok(`${p}cert`, <T k={`${p}certFor`} values={{ name }} />),
+    ok(`${p}right`, t(`${p}rightMore`)),
+    report.mbps != null ? speed("ok") : wait(`${p}speed`),
+    ok(`${p}outside`, t(`${p}outsideMore`)),
+  ];
+  const waiting = [wait(`${p}reach`), wait(`${p}cert`), wait(`${p}right`), wait(`${p}speed`), wait(`${p}outside`)];
+  // The steps up to `upto`, then `failed` there, and the rest not reached.
+  const upto = (n: number, failed: Step) => [...order.slice(0, n), failed, ...waiting.slice(n + 1)];
+  const bad = (key: string, detail: ReactNode): Step => ({
+    state: "bad",
+    title: <T k={key} values={{ name }} />,
+    detail,
+  });
+  let steps: Step[] = [];
+  let fixes: ReactNode[] = [];
+  let force = false;
+  switch (report.outcome) {
+    case "passed":
+      steps = order;
+      break;
+    case "slow":
+      steps = [...order.slice(0, 3), speed("warn"), order[4]!];
+      fixes = [
+        t("address.away.fix.slow"),
+        view.way === "funnel" ? (
+          t("address.away.fix.slowFunnel")
+        ) : (
+          <Trans t={t} i18nKey="address.away.fix.slowGuests" components={{ users: <Link to="/settings/users" /> }} />
+        ),
+      ];
+      break;
+    case "unreachable":
+      steps = upto(0, bad(`${p}unreachable`, <T k={`${p}unreachableMore`} values={{ name }} />));
+      fixes = tailscale
+        ? [
+            view.way === "funnel"
+              ? t("address.away.fix.unreachableTailscale")
+              : t("address.away.fix.unreachableTailscaleOnly"),
+          ]
+        : [
+            server ? <T k="address.away.fix.forward" values={{ server }} /> : t("address.away.fix.forwardNoAddress"),
+            t("address.away.fix.shared"),
+          ];
+      break;
+    case "certificate":
+      steps = upto(1, bad(`${p}certificate`, <T k={`${p}certificateMore`} values={{ name }} />));
+      fixes = [tailscale ? t("address.away.fix.certTailscale") : <T k="address.away.fix.cert" values={{ name }} />];
+      break;
+    case "other_server":
+      steps = upto(2, bad(`${p}otherServer`, t(`${p}otherServerMore`)));
+      fixes = [
+        server ? (
+          <T k="address.away.fix.other" values={{ name, server }} />
+        ) : (
+          <T k="address.away.fix.otherNoAddress" values={{ name }} />
+        ),
+      ];
+      break;
+    case "taken_for_home":
+      steps = upto(
+        4,
+        bad(
+          `${p}takenForHome`,
+          report.seen ? (
+            <T k={`${p}takenForHomeMore`} values={{ seen: report.seen }} />
+          ) : (
+            t(`${p}takenForHomeNoAddress`)
+          ),
+        ),
+      );
+      fixes = [
+        <Trans
+          key="home"
+          t={t}
+          i18nKey="address.away.fix.home"
+          components={{ proxies: <Link to="/settings/network#reverse-proxies" /> }}
+        />,
+      ];
+      break;
+    case "not_found": {
+      steps = [bad(`${p}notFound`, report.by === "told" ? t(`${p}notFoundTold`) : t(`${p}notFoundMore`))];
+      const { host, domain } = split(name);
+      fixes =
+        view.way === "funnel"
+          ? [<T key="f" k="address.away.fix.dnsTailscale" values={{ name }} />]
+          : [
+              view.home_address ? (
+                <T key="r" k="address.away.fix.dnsRecord" values={{ domain, host, home: view.home_address }} />
+              ) : (
+                <T key="r" k="address.away.fix.dnsRecordNoHome" values={{ domain, host }} />
+              ),
+              t("address.away.fix.dnsDynamic"),
+            ];
+      force = true;
+      break;
+    }
+    case "elsewhere": {
+      const { host } = split(name);
+      steps = [
+        {
+          state: "warn",
+          title: <T k={`${p}elsewhere`} values={{ name, to: andList(report.leads_to ?? []) }} />,
+          detail: <T k={`${p}elsewhereMore`} values={{ home: view.home_address ?? "" }} />,
+        },
+      ];
+      fixes = view.home_address
+        ? [<T key="e" k="address.away.fix.elsewhere" values={{ host, home: view.home_address }} />]
+        : [];
+      force = true;
+      break;
+    }
+  }
+  const passed = report.outcome === "passed";
+  const failed = awayStanding(view) === "failed";
+  const fromPhone = report.by === "phone";
+  return (
+    <>
+      {passed ? (
+        <>
+          <p className="text-base text-ink-soft">
+            {report.round_trip_ms != null
+              ? t("address.away.passedLine", { ms: report.round_trip_ms, mbps: report.mbps ?? 0 })
+              : t("address.away.passedLineNoTime", { mbps: report.mbps ?? 0 })}
+          </p>
+          <details className="group">
+            <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold">
+              {t("address.whatWasChecked")}
+            </summary>
+            <Steps steps={steps} label={t("address.away.title")} />
+          </details>
+        </>
+      ) : (
+        <Steps steps={steps} label={t("address.away.title")} />
+      )}
+      <Fixes items={fixes} />
+      {!force && (
+        <p className="text-sm text-muted">
+          {failed
+            ? fromPhone
+              ? t("address.checkedPhone", { when: at(report.at) })
+              : t("address.checked", { when: at(report.at) })
+            : fromPhone
+              ? t("address.lastCheckedPhone", { when: at(report.at) })
+              : t("address.lastChecked", { when: at(report.at) })}
+        </p>
+      )}
+      <div>
+        <Button
+          kind={failed || report.outcome === "elsewhere" ? "primary" : "secondary"}
+          busy={props.starting && t("address.away.starting")}
+          onClick={() => props.onStart(force)}
+        >
+          {force ? t("address.away.start") : t("address.checkAgain")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+// ---- The check from home ----
+
+function HomeSection({ view }: { view: AddressView }) {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const proxies = useQuery({ ...proxiesQuery, enabled: view.home?.outcome === "proxy" });
+  const run = useMutation({
+    mutationFn: async () => {
+      const started = await call(api.POST("/api/v1/network/address/home-check"));
+      let reached = false;
+      // A page opened before the address was set isn't allowed to reach it yet.
+      const origin = new URL(started.url).origin;
+      let blocked = false;
+      let heard = () => {};
+      const onBlocked = (event: SecurityPolicyViolationEvent) => {
+        if (!event.blockedURI.startsWith(origin)) return;
+        blocked = true;
+        heard();
+      };
+      document.addEventListener("securitypolicyviolation", onBlocked);
+      try {
+        const answer = await fetch(started.url, { cache: "no-store", credentials: "omit" });
+        reached = answer.ok;
+      } catch {
+        // The violation's event may come after the refusal: a moment's wait for it.
+        if (!blocked)
+          await new Promise<void>((resolve) => {
+            heard = resolve;
+            setTimeout(resolve, 500);
+          });
+      } finally {
+        document.removeEventListener("securitypolicyviolation", onBlocked);
+      }
+      if (blocked) throw new Error(t("address.home.reload"));
+      return call(
+        api.POST("/api/v1/network/address/home-check/{nonce}", {
+          params: { path: { nonce: started.nonce } },
+          body: { reached },
+        }),
+      );
+    },
+    onSuccess: (answer) => {
+      client.setQueryData(addressQuery.queryKey, answer);
+      const standing = homeStanding(answer);
+      say(
+        standing === "failed"
+          ? t("address.home.failedSaid")
+          : answer.home?.outcome === "tailscale"
+            ? t("address.home.tailscaleSaid")
+            : t("address.home.passedSaid"),
+      );
+    },
+  });
+  const trust = useMutation({
+    mutationFn: (proxy: string) => call(api.POST("/api/v1/network/proxies", { body: { add: proxy, internet: false } })),
+    onSuccess: (answer, proxy) => {
+      client.setQueryData(proxiesQuery.queryKey, answer);
+      say(t("address.home.fix.trustedSaid", { proxy }));
+      run.mutate();
+    },
+  });
+  const away = view.browser.at === "away";
+  const report = run.isPending ? null : view.home;
+  const standing = homeStanding(view);
+  const pill = run.isPending ? (
+    <Badge>
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3" />
+        {t("address.pill.checking")}
+      </span>
+    </Badge>
+  ) : !report ? null : standing === "failed" ? (
+    <Badge tone="bad">{t("address.pill.failed")}</Badge>
+  ) : report.outcome === "tailscale" ? (
+    <Badge tone="caution">{t("address.pill.tailscale")}</Badge>
+  ) : (
+    <Badge tone="ok">{t("address.pill.passed")}</Badge>
+  );
+  const awayFirst = playsAway(view.way) && awayStanding(view) !== "passed";
+  return (
+    <Section id="home-check" title={t("address.home.title")} badge={pill}>
+      {run.isPending ? (
+        <div role="status">
+          <Steps
+            label={t("address.home.title")}
+            steps={[
+              {
+                state: "busy",
+                title: <T k="address.home.running" values={{ name: view.name ?? "" }} />,
+              },
+              { state: "wait", title: t("address.home.devicesWeek") },
+            ]}
+          />
+        </div>
+      ) : away ? (
+        <>
+          <p className="text-base text-ink-soft">
+            {view.browser.address ? (
+              <Trans
+                t={t}
+                i18nKey="address.home.isAway"
+                values={{ address: view.browser.address }}
+                components={{ mono }}
+              />
+            ) : (
+              t("address.home.isAwayNoAddress")
+            )}
+          </p>
+          <div>
+            <Button kind="secondary" disabled>
+              {t("address.home.start")}
+            </Button>
+          </div>
+        </>
+      ) : report ? (
+        <HomeReport
+          view={view}
+          report={report}
+          onRun={() => run.mutate()}
+          trust={
+            report.outcome === "proxy" && report.proxy
+              ? {
+                  proxy: report.proxy,
+                  may: proxies.data?.changes ?? view.changes,
+                  busy: trust.isPending,
+                  run: () => trust.mutate(report.proxy!),
+                }
+              : null
+          }
+        />
+      ) : (
+        <>
+          <p className="text-base text-ink-soft">{t("address.notChecked")}</p>
+          <div>
+            <Button kind={awayFirst ? "secondary" : "primary"} onClick={() => run.mutate()}>
+              {t("address.home.start")}
+            </Button>
+          </div>
+        </>
+      )}
+      {run.error != null && <Problem error={asError(run.error)} />}
+      {trust.error != null && <Problem error={asError(trust.error)} />}
+    </Section>
+  );
+}
+
+function HomeReport(props: {
+  view: AddressView;
+  report: HomeCheck;
+  onRun: () => void;
+  trust: { proxy: string; may: boolean; busy: boolean; run: () => void } | null;
+}) {
+  const { t } = useTranslation("settings");
+  const { view, report } = props;
+  const name = report.name;
+  const from = report.from ?? "";
+  const server = serverAt(view);
+  const p = "address.home.step.";
+  const longWay = report.long_way ?? [];
+  const tailscaleWay = view.way === "tailscale" || view.way === "funnel";
+  const devices: Step = longWay.length
+    ? {
+        state: "bad",
+        title:
+          longWay.length === 1
+            ? t(`${p}cameLongWayAt`, { device: longWay[0]!.device, when: at(longWay[0]!.at) })
+            : t(`${p}cameLongWay`, { devices: andList(longWay.slice(0, 4).map((d) => d.device)) }),
+      }
+    : {
+        state: "ok",
+        title: t("address.home.devicesWeek"),
+        detail: report.outcome === "tailscale" ? t(`${p}noneLongTailscale`) : t(`${p}noneLong`),
+      };
+  let first: Step;
+  switch (report.outcome) {
+    case "passed":
+      first = {
+        state: "ok",
+        title: t(`${p}direct`),
+        detail: report.via ? (
+          <T k={`${p}directVia`} values={{ from, via: report.via }} />
+        ) : (
+          <T k={`${p}directFrom`} values={{ from }} />
+        ),
+      };
+      break;
+    case "tailscale":
+      first = { state: "warn", title: t(`${p}tailscale`), detail: <T k={`${p}tailscaleMore`} values={{ from }} /> };
+      break;
+    case "long_way":
+      first = { state: "bad", title: t(`${p}longWay`), detail: <T k={`${p}longWayMore`} values={{ from }} /> };
+      break;
+    case "proxy":
+      first = {
+        state: "bad",
+        title: t(`${p}proxy`),
+        detail: <T k={`${p}proxyMore`} values={{ proxy: report.proxy ?? "", from }} />,
+      };
+      break;
+    case "unreachable":
+      first = { state: "bad", title: <T k={`${p}unreachable`} values={{ name }} />, detail: t(`${p}unreachableMore`) };
+      break;
+    case "other_network":
+      first = {
+        state: "bad",
+        title: t(`${p}otherNetwork`),
+        detail: <T k={`${p}otherNetworkMore`} values={{ from }} />,
+      };
+      break;
+  }
+  const steps = report.outcome === "unreachable" || report.outcome === "proxy" ? [first] : [first, devices];
+  const failed = homeStanding(view) === "failed";
+  const dns = server ? (
+    <T key="d" k="address.home.fix.dns" values={{ name, server }} />
+  ) : (
+    <T key="d" k="address.home.fix.dnsNoAddress" values={{ name }} />
+  );
+  let fixes: ReactNode = null;
+  if (report.outcome === "proxy" && props.trust) {
+    const trust = props.trust;
+    fixes = (
+      <Notice
+        tone="question"
+        icon="proxy"
+        live={false}
+        title={<T k="address.home.fix.trustTitle" values={{ proxy: trust.proxy }} />}
+        action={
+          trust.may ? (
+            <Button kind="secondary" busy={trust.busy && t("address.home.fix.trusting")} onClick={trust.run}>
+              {t("address.home.fix.trust", { proxy: trust.proxy })}
+            </Button>
+          ) : undefined
+        }
+      >
+        <p>{t("address.home.fix.trustMore")}</p>
+        {!trust.may && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>}
+      </Notice>
+    );
+  } else if (report.outcome === "other_network") {
+    fixes = <Fixes items={[t("address.home.fix.otherNetwork")]} />;
+  } else if (longWay.length && tailscaleWay) {
+    fixes = (
+      <Fixes
+        items={[
+          t("address.home.fix.funnelTv"),
+          view.local ? (
+            <T key="l" k="address.home.fix.funnelLocal" values={{ local: view.local }} />
+          ) : (
+            t("address.home.fix.funnelLocalNone")
+          ),
+        ]}
+        guide={GUIDES.funnel.replace("#tailscale-funnel", "#at-home-with-funnel")}
+      />
+    );
+  } else if (report.outcome === "long_way" || report.outcome === "unreachable" || longWay.length) {
+    fixes = (
+      <Fixes
+        either
+        items={[dns, <T key="n" k="address.home.fix.loopback" />]}
+        guide={GUIDES.proxy.replace("#your-own-domain", "#at-home-with-your-domain")}
+      />
+    );
+  }
+  const passed = !failed;
+  return (
+    <>
+      {passed ? (
+        <>
+          <p className="text-base text-ink-soft">
+            {report.outcome === "tailscale" ? t("address.home.passedTailscale") : t("address.home.passed")}
+          </p>
+          <details>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold">
+              {t("address.whatWasChecked")}
+            </summary>
+            <Steps steps={steps} label={t("address.home.title")} />
+          </details>
+        </>
+      ) : (
+        <Steps steps={steps} label={t("address.home.title")} />
+      )}
+      {fixes}
+      <p className="text-sm text-muted">
+        {failed ? t("address.checked", { when: at(report.at) }) : t("address.lastChecked", { when: at(report.at) })}
+      </p>
+      <div>
+        <Button kind={failed ? "primary" : "secondary"} onClick={props.onRun}>
+          {t("address.checkAgain")}
+        </Button>
+      </div>
+    </>
+  );
+}

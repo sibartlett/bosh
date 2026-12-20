@@ -6,7 +6,7 @@ import { onTv } from "../shell/tv";
 
 /** Why this device can't keep downloads, if it can't. */
 export type CantKeep =
-  /** A plain `http://` address: no Download at all. */
+  /** A plain `http://` address: other devices still, and a link to Bosh's address. */
   | "insecure"
   /** A TV's browser keeps nothing. */
   | "tv"
@@ -47,13 +47,14 @@ function browserCan(): boolean {
 }
 
 /**
- * Why this device can't keep downloads, or null when it can: a secure
- * address, not a TV, the browser able to, and on an iPhone or iPad only
- * the Home Screen app. Whether its worker runs is the hook's to say.
+ * Why this device can't keep downloads, or null when it can: not a TV, a
+ * secure address, the browser able to, and on an iPhone or iPad only the
+ * Home Screen app. A TV comes first: Bosh's address wouldn't help it, so
+ * it isn't sent there. Whether its worker runs is the hook's to say.
  */
 export function cantKeep(): CantKeep | null {
-  if (!globalThis.isSecureContext) return "insecure";
   if (onTv()) return "tv";
+  if (!globalThis.isSecureContext) return "insecure";
   if (apple() && !installed()) return "homeScreen";
   if (!browserCan()) return "browser";
   return null;

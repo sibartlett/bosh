@@ -18,6 +18,8 @@ import { Face } from "../signin/Face";
 import { Button, cx, Field, Icon, Notice, Problem, Skeleton, useUntil } from "../ui";
 import { picksQuery, type Pick } from "./data";
 import { AccountHead } from "./parts";
+import { Addresses } from "../address/Addresses";
+import { useAddresses } from "../address/data";
 import { codeFrom, takeCode } from "./quickConnectLink";
 
 type Waiting = components["schemas"]["QuickConnectRequestView"];
@@ -236,7 +238,24 @@ export function QuickConnectArea({ me }: { me: Me }) {
         )}
         {other && <Problem error={asError(lookup.error)} />}
       </form>
+      <AddingToApp />
     </div>
+  );
+}
+
+/** Where an app finds Bosh: Bosh's address, and the one on this network for a TV at home. */
+function AddingToApp() {
+  const { t } = useTranslation("account");
+  const { main, local } = useAddresses();
+  if (!main && !local) return null;
+  return (
+    <section aria-labelledby="qc-where" className="flex max-w-[44rem] flex-col gap-2 border-t border-line pt-6">
+      <h2 id="qc-where" className="font-display text-subheading">
+        {t("quickConnect.addingTitle")}
+      </h2>
+      <p className="text-sm text-ink-soft">{t("quickConnect.addingLine")}</p>
+      <Addresses />
+    </section>
   );
 }
 

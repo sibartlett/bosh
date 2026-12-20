@@ -16,17 +16,28 @@ addresses, your [installed web app](/docs/using-bosh/install-the-web-app/)
 and [offline downloads](/docs/using-bosh/watch-offline/) stay at the
 old address. You may also need to set up passkeys and notifications again.
 
+Bosh calls this address **Bosh’s address**. You tell Bosh what it is in
+**Settings → Network → Address** after you finish the steps for your
+option below. Until then, Bosh works at home only, at an address such as
+`http://192.168.1.10:2674`. That address keeps working for a TV or an
+app at home, but browsers at that address can’t keep downloads or use
+passkeys.
+
 ## Choose a way
 
 Start with **Tailscale** if everyone can install it. It keeps Bosh
 private to your Tailscale network (your *tailnet*). With either public
 option, anyone can reach the sign-in page. Viewers still need an account.
+If you only watch at home, choose **HTTPS at home only**: it gives Bosh a
+secure address for installing the app, downloads and passkeys, and
+nothing outside your home can reach it.
 
 | Option | Who can reach the sign-in page | What you need |
 |---|---|---|
 | [Tailscale](#tailscale) | People you give access to in Tailscale | Tailscale on the server and each device |
 | [Tailscale Funnel](#tailscale-funnel) | Anyone on the internet | Tailscale on the server only |
 | [Your own domain](#your-own-domain) | Anyone on the internet | A domain, a router that can forward a port and a public IP address |
+| [HTTPS at home only](#https-at-home-only) | Devices on your home network | A domain whose DNS you can change |
 
 Cloudflare Tunnel isn’t covered here. Cloudflare’s terms limit serving
 video through its network, and it decrypts everything that passes
@@ -48,17 +59,56 @@ connections, even if you haven’t shared the address yet.
 
 1. Follow [Use Tailscale away from home](/docs/managing-your-server/https/#use-tailscale-away-from-home)
    to give Bosh an HTTPS address with Tailscale Serve.
-2. [Trust the proxy](#trust-the-proxy).
-3. [Check that it works](#check-that-it-works).
+2. If Tailscale runs in Docker beside Bosh, [allow only port 443](#allow-only-port-443).
+3. [Trust the proxy](#trust-the-proxy).
+4. [Set Bosh’s address](#set-boshs-address), choosing **Tailscale**.
+5. [Check that it works](#check-that-it-works).
 
 To let a friend in without adding them to your tailnet, share the server
 from [Tailscale’s admin console](https://tailscale.com/kb/1084/sharing).
 They install Tailscale and accept the invitation.
 
+### Allow only port 443
+
+The [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker)
+hands Bosh every connection from your tailnet as if it came from
+`127.0.0.1`. Once you trust `127.0.0.1`, a device that opens port
+`2674` directly, skipping Serve, could pretend to be at home. Stop that
+in Tailscale’s access controls: let devices reach the server on port
+`443` only.
+
+1. In the [access controls](https://login.tailscale.com/admin/acls) of
+   Tailscale’s admin console, add `tag:bosh` to `tagOwners` and a grant
+   for port `443`, inside the policy’s outer braces. Merge them with any
+   `tagOwners` or `grants` already there. `autogroup:shared` lets in
+   friends you’ve shared the server with.
+
+   ```json wrap
+   "tagOwners": { "tag:bosh": ["autogroup:admin"] },
+   "grants": [
+     {
+       "src": ["autogroup:member", "autogroup:shared"],
+       "dst": ["tag:bosh"],
+       "ip": ["tcp:443"]
+     }
+   ]
+   ```
+
+2. If your policy still has the default rule that allows everything,
+   change its `"dst": ["*"]` to `"dst": ["autogroup:member"]`, so it no
+   longer reaches the server.
+3. In the admin console’s **Machines**, choose **Edit ACL tags** on
+   **bosh** and add `tag:bosh`.
+
+With Tailscale installed on the host instead, Tailscale doesn’t do this,
+and you can skip it.
+
 ### At home with Tailscale
 
 Keep Tailscale on when you’re at home. Tailscale usually connects
 devices on the same Wi-Fi directly. If it can’t, it uses a relay.
+Bosh can’t yet tell a device on your tailnet at home from one away, so
+it counts it as away, and the check from home shows **Over Tailscale**.
 
 ## Tailscale Funnel
 
@@ -81,7 +131,8 @@ watching at once.
    for your tailnet, open the link it prints and allow it.
 3. Check that Tailscale lists your address under **Available on the internet**.
 4. [Trust the proxy](#trust-the-proxy), if you haven’t already.
-5. [Check that it works](#check-that-it-works).
+5. [Set Bosh’s address](#set-boshs-address), choosing **Tailscale Funnel**.
+6. [Check that it works](#check-that-it-works).
 
 To make Bosh private again, run `tailscale funnel reset` (with the
 sidecar, `docker compose exec tailscale tailscale funnel reset`), then
@@ -92,7 +143,9 @@ sidecar, `docker compose exec tailscale tailscale funnel reset`), then
 Devices connected to your tailnet can use the same address without
 going through Funnel.
 Devices without Tailscale go out through Funnel and back, so turn
-Tailscale on wherever you can.
+Tailscale on wherever you can. A TV that can’t run Tailscale can use
+the address on your home network instead, which **Settings → Network →
+Address** shows under **On this network**.
 
 ## Your own domain
 
@@ -136,7 +189,9 @@ or DNS provider’s dynamic DNS to keep the record up to date.
    server.
 6. [Set up access from home](#at-home-with-your-domain) so you can
    open the new address on Wi-Fi.
-7. [Trust the proxy](#trust-the-proxy), then [check that it works](#check-that-it-works).
+7. [Trust the proxy](#trust-the-proxy), [set Bosh’s address](#set-boshs-address)
+   choosing **A reverse proxy with a domain**, then
+   [check that it works](#check-that-it-works).
 
 Each example below lets Bosh’s live updates and remote control keep
 their connections open and lets uploads, such as a backup to restore,
@@ -278,6 +333,20 @@ Use your home’s DNS if you can. When the router turns connections
 around, Bosh may see every device at home as the router, or even as away
 from home, and they all share one limit on wrong passwords.
 
+## HTTPS at home only
+
+A secure address lets people install Bosh as an app, keep downloads and
+use passkeys, even if nobody watches away from home. You need a domain
+whose DNS you can change, such as `bosh.example.com`. Nothing outside
+your home can reach the server.
+
+1. Follow [Use Caddy at home with your own domain](/docs/managing-your-server/https/#with-your-own-domain).
+   Caddy gets a certificate for the name without opening a port.
+2. [Trust the proxy](#trust-the-proxy).
+3. [Set Bosh’s address](#set-boshs-address), choosing **HTTPS at home only**.
+4. Run the [check from home](#check-from-home). Skip the check from
+   away: nothing outside your home can reach Bosh.
+
 ## Trust the proxy
 
 Tailscale Serve, Funnel and each proxy above pass Bosh the address of
@@ -289,7 +358,8 @@ at home, and they all share one limit on wrong passwords.
    **Settings → Network → Reverse proxies**.
 2. Bosh suggests the proxy’s address once a request comes through it.
    For Tailscale Serve, Funnel or a proxy on the same computer as Bosh,
-   expect `127.0.0.1` and choose **Trust 127.0.0.1**.
+   expect `127.0.0.1` and choose **Trust 127.0.0.1**. If Bosh suggests
+   `::1` instead (a proxy that connects over IPv6), trust that.
 3. Check that the page now says you reach Bosh from your device’s own
    address, through the proxy.
 
@@ -302,6 +372,73 @@ its own address. Give it a fixed address and trust only that address.
 Once you trust `127.0.0.1`, a browser on the server itself that opens
 Bosh at `localhost` counts as away from home.
 
+## Set Bosh’s address
+
+Only the owner can set it. Other administrators can see it and run the
+checks.
+
+1. Open Bosh through its new address and go to **Settings → Network →
+   Address**.
+2. Choose how it’s reached, and type the name, such as
+   `bosh.example.com`. For Tailscale, Bosh fills in the name it finds.
+3. Choose **Use this address**. For Funnel or your own domain, Bosh
+   asks first, as the sign-in page goes on the internet.
+
+Bosh shows both addresses: Bosh’s address, for everyone at home and
+away, and the address **On this network**, for a TV or an app at home.
+Make new passkeys at Bosh’s address. Pages opened at the address on this
+network link to Bosh’s address wherever downloads or passkeys need it.
+
+If you change the address later, the old one stops working. Installed
+apps, downloads, notifications and passkeys made there stay behind, so
+Bosh asks first.
+
+## Check that it works
+
+**Settings → Network → Address** has two checks. Run both after setting
+the address, and again after you change your router, DNS or proxy.
+
+### Check from away
+
+1. Choose **Check from a phone**. Bosh first looks the name up, and
+   says if it isn’t found.
+2. On your phone, turn off Wi-Fi and check that you have mobile data.
+   For Tailscale, keep Tailscale connected. For Funnel or a reverse
+   proxy with a domain, disconnect Tailscale, so you test the
+   connection a visitor would use.
+3. Scan the QR code. Or open the address it shows, such as
+   `bosh.example.com/away-check`, and enter the code beside it.
+4. Keep the page open for about a minute. The phone checks that it
+   reached your server, that the certificate is valid, how fast a 10 MB
+   download is, and that Bosh counts it as away from home.
+
+The phone and Settings both show the result. **Slow** means people away
+can watch, but at lower quality than 1080p: see
+[Plan for quality away from home](#plan-for-quality-away-from-home). If no phone reaches Bosh
+within two minutes, Settings asks what the phone showed and says what
+to do about it. A phone still on Wi-Fi is asked to turn it off and scan
+again.
+
+### Check from home
+
+On a computer or phone at home, choose **Check from this browser**. Bosh
+checks that devices at home reach it directly, not out to the internet
+and back. It also lists devices that reached Bosh the long way this week,
+such as a TV. For your own domain, Bosh shows how to [set up access from
+home](#at-home-with-your-domain); for Funnel, it suggests Tailscale on
+the TV or the address **On this network**. With Tailscale, the result is
+**Over Tailscale**, as Bosh counts tailnet devices as away for now.
+
+If a proxy Bosh doesn’t trust passed the request on, choose **Trust**
+followed by the proxy’s address, and Bosh checks again.
+
+Then share the address with your household. Each person can
+[install the web app](/docs/using-bosh/install-the-web-app/) from it.
+
+If a check fails and its fixes don’t help, follow the steps for the
+connection that failed, either [mobile data](/docs/troubleshooting/connections/#bosh-works-at-home-but-not-away)
+or [home Wi-Fi](/docs/troubleshooting/connections/#bosh-works-away-but-not-at-home).
+
 ## Plan for quality away from home
 
 Everyone watching away from home shares your home’s upload speed. With
@@ -313,22 +450,3 @@ quality in the player’s **Settings → Quality**, as
 [Adjust playback quality](/docs/using-bosh/playback/#adjust-playback-quality)
 explains. To watch without relying on the connection,
 [download a movie](/docs/using-bosh/watch-offline/) before leaving home.
-
-## Check that it works
-
-1. Turn off Wi-Fi on your phone and check that you have mobile data.
-2. For **Tailscale Serve**, keep Tailscale connected. For **Funnel**
-   or **your own domain**, disconnect Tailscale so you’re testing
-   the same connection a visitor would use.
-3. Open the full HTTPS address. If you see a certificate warning,
-   stop and [check the connection](/docs/troubleshooting/connections/#bosh-works-at-home-but-not-away).
-   Otherwise, sign in and play a movie.
-4. Turn Wi-Fi back on and open the same address. Play another movie
-   to check that you can start a new stream at home.
-
-Then share the address with your household. Each person can
-[install the web app](/docs/using-bosh/install-the-web-app/) from it.
-
-If the address won’t open, follow the steps for the connection that
-failed, either [mobile data](/docs/troubleshooting/connections/#bosh-works-at-home-but-not-away)
-or [home Wi-Fi](/docs/troubleshooting/connections/#bosh-works-away-but-not-at-home).

@@ -10,6 +10,69 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/.well-known/away-check": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The nonce signed by the server's key, with the address the request\nasked for, so a phone can tell this server answered at that name. Any\npage may ask for it.",
+        "operationId": "away_check_answer",
+        "parameters": [
+          {
+            "name": "nonce",
+            "in": "query",
+            "description": "1 to 32 characters of base64url's letters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No nonce, or not one taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Asked too often from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Bosh's address isn't available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
     "/api/v1/account": {
       "get": {
         "tags": [
@@ -4858,6 +4921,200 @@
           }
         },
         "x-access": "key"
+      }
+    },
+    "/api/v1/away-check/start": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Opens a check from the phone's page, by its id or short code: the phone\nis placed, and told whether to check, to turn Wi-Fi off first, or that\nit was taken for a device at home.",
+        "operationId": "start_phone_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Placed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneStartedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No check named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No check open has that id or code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The check, opened at a name that isn't Bosh's address: that is `details.name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "That check was used, or ran out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Tried too often from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/away-check/{id}/download": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "10 MB to measure the phone's speed by, only while its check runs.",
+        "operationId": "away_check_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The check's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "10 MB",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "404": {
+            "description": "No check runs with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/away-check/{id}/report": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The phone's report: the check ends, and Settings shows it.",
+        "operationId": "away_check_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The check's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneReportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No check runs with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "That check was used, or ran out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
       }
     },
     "/api/v1/box-sets/{id}": {
@@ -17756,6 +18013,479 @@
         "x-access": "session"
       }
     },
+    "/api/v1/network/address": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Bosh's address, how it's reached, its checks, and this browser.",
+        "operationId": "get_address",
+        "responses": {
+          "200": {
+            "description": "Bosh's address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "It can't be read now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Sets Bosh's address, for the owner alone. The same address the same\nway changes nothing and keeps the checks; another clears them. Passkeys\nbelong to it when they belonged to none, or to the address before.",
+        "operationId": "set_address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't an address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`name` isn't a name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/network/address/away-check": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Starts a check from away: the name is looked up, then a check opens for\na phone, with its code (in place of any open).",
+        "operationId": "start_away_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AwayCheckStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Started, or ended by the lookup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No address is set, or it works at home only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Cancels the check from away open: the last result stands.",
+        "operationId": "cancel_away_check",
+        "responses": {
+          "200": {
+            "description": "Canceled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/network/address/away-check/again": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Shows the code again, after a phone reached Bosh from home.",
+        "operationId": "show_away_check_again",
+        "responses": {
+          "200": {
+            "description": "Waiting for a phone again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/network/address/away-check/told": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Says what the phone showed, when no phone got through: the check ends\nwith that failure.",
+        "operationId": "tell_away_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AwayCheckTold"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ended with that failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't what the phone showed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No address is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/network/address/home-check": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Starts a check from home: the browser then fetches `url` and says\nwhether it opened. Refused for a browser away from home.",
+        "operationId": "start_home_check",
+        "responses": {
+          "200": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeCheckStarted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No address is set, or this browser is away from home",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/network/address/home-check/{nonce}": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Finishes a check from home: how its request arrived, and the devices\nthat came the long way this week.",
+        "operationId": "finish_home_check",
+        "parameters": [
+          {
+            "name": "nonce",
+            "in": "path",
+            "description": "The check's nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeCheckDone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't how the browser did",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The check ran out, or the address changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/network/airplay-pairings": {
       "get": {
         "tags": [
@@ -28482,6 +29212,123 @@
         },
         "additionalProperties": false
       },
+      "AddressSet": {
+        "type": "object",
+        "description": "Bosh's address to set.",
+        "required": [
+          "way"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name, for every way but Home only: `bosh.example.com`, with a\nport only where it needs one."
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AddressView": {
+        "type": "object",
+        "description": "Bosh's address and its checks.",
+        "required": [
+          "way",
+          "changes",
+          "browser"
+        ],
+        "properties": {
+          "away": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AwayCheckView",
+                "description": "The last check from away."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "browser": {
+            "$ref": "#/components/schemas/BrowserView",
+            "description": "This browser, as the server sees it."
+          },
+          "changes": {
+            "type": "boolean",
+            "description": "Whether the one asking may change it: the owner."
+          },
+          "home": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HomeReport",
+                "description": "The last check from home."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The home's public address, as the check from home found it."
+          },
+          "local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address on this network, when it can be told."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name: `bosh.example.com`. None at Home only."
+          },
+          "open": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OpenCheckView",
+                "description": "The check from away open now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's name, who changes it."
+          },
+          "tailscale_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tailscale's name for this computer, when Bosh finds it."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With its scheme: `https://bosh.example.com`."
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way"
+          }
+        }
+      },
       "AgeLimit": {
         "oneOf": [
           {
@@ -29386,6 +30233,68 @@
           }
         }
       },
+      "AwayCheckStart": {
+        "type": "object",
+        "description": "Starting a check from away.",
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "Check from a phone even though the name wasn't found, or leads\nelsewhere."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AwayCheckTold": {
+        "type": "object",
+        "description": "What the phone showed.",
+        "required": [
+          "shown"
+        ],
+        "properties": {
+          "shown": {
+            "$ref": "#/components/schemas/Told"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AwayCheckView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AwayReport"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "enough_for": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EnoughFor",
+                    "description": "What its speed is enough for."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The last check from away, as shown."
+      },
+      "AwayOutcome": {
+        "type": "string",
+        "description": "How the check from away ended.",
+        "enum": [
+          "passed",
+          "slow",
+          "not_found",
+          "elsewhere",
+          "unreachable",
+          "certificate",
+          "other_server",
+          "taken_for_home"
+        ]
+      },
       "AwayQuality": {
         "type": "string",
         "description": "The best quality away from home.",
@@ -29395,6 +30304,71 @@
           "p720",
           "p480"
         ]
+      },
+      "AwayReport": {
+        "type": "object",
+        "description": "The last check from away.",
+        "required": [
+          "outcome",
+          "by",
+          "at",
+          "name"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When, in milliseconds since 1970."
+          },
+          "by": {
+            "$ref": "#/components/schemas/FoundBy"
+          },
+          "leads_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The addresses the name leads to, when they aren't the home's."
+          },
+          "mbps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The phone's download speed, in megabits a second."
+          },
+          "name": {
+            "type": "string",
+            "description": "The address checked: `bosh.example.com`."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AwayOutcome"
+          },
+          "round_trip_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The signed answer's round trip from the phone, in milliseconds.",
+            "minimum": 0
+          },
+          "seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address the phone was seen at, when it was taken for home."
+          },
+          "signed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The phone checked the answer's signature against this server's key:\nnone when it couldn't (a typed code carries no key), and a report\nthat reaches this server then shows the right server answered."
+          }
+        }
       },
       "BackgroundAnswer": {
         "type": "object",
@@ -30548,6 +31522,45 @@
           "opera",
           "safari"
         ]
+      },
+      "BrowserAt": {
+        "type": "string",
+        "description": "Where this browser is, as the server sees it.",
+        "enum": [
+          "home",
+          "tailscale",
+          "away"
+        ]
+      },
+      "BrowserView": {
+        "type": "object",
+        "description": "This browser, as the server sees the request.",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its address."
+          },
+          "at": {
+            "$ref": "#/components/schemas/BrowserAt"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where that is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "BucketView": {
         "type": "object",
@@ -33977,6 +34990,17 @@
           }
         }
       },
+      "EnoughFor": {
+        "type": "string",
+        "description": "What a speed is enough for, from away: the quality ladder's rates\n(playback.md), as playback takes three quarters of what's measured.",
+        "enum": [
+          "less",
+          "480p",
+          "720p",
+          "1080p",
+          "4k"
+        ]
+      },
       "EntryAnswer": {
         "type": "object",
         "description": "A title in a queue.",
@@ -34853,6 +35877,15 @@
           }
         }
       },
+      "FoundBy": {
+        "type": "string",
+        "description": "Who found it.",
+        "enum": [
+          "phone",
+          "told",
+          "lookup"
+        ]
+      },
       "FoundTuner": {
         "type": "object",
         "required": [
@@ -35495,6 +36528,38 @@
           }
         }
       },
+      "HomeCheckDone": {
+        "type": "object",
+        "description": "How the check from home's browser did.",
+        "required": [
+          "reached"
+        ],
+        "properties": {
+          "reached": {
+            "type": "boolean",
+            "description": "Whether it opened the signed answer at Bosh's address."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HomeCheckStarted": {
+        "type": "object",
+        "description": "A check from home, started.",
+        "required": [
+          "nonce",
+          "url"
+        ],
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "Its nonce, which finishing it names."
+          },
+          "url": {
+            "type": "string",
+            "description": "What the browser fetches: the signed answer at Bosh's address."
+          }
+        }
+      },
       "HomeFeature": {
         "type": "object",
         "required": [
@@ -35559,6 +36624,69 @@
               "null"
             ],
             "description": "For administrators: what it waits for (`sign_in`, `plex`)."
+          }
+        }
+      },
+      "HomeOutcome": {
+        "type": "string",
+        "description": "How the check from home ended.",
+        "enum": [
+          "passed",
+          "tailscale",
+          "long_way",
+          "proxy",
+          "unreachable",
+          "other_network"
+        ]
+      },
+      "HomeReport": {
+        "type": "object",
+        "description": "The last check from home.",
+        "required": [
+          "outcome",
+          "at",
+          "name"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When, in milliseconds since 1970."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The browser's address as the server saw it at the name."
+          },
+          "long_way": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LongWayDevice"
+            },
+            "description": "Devices that came the long way this week, the latest first."
+          },
+          "name": {
+            "type": "string",
+            "description": "The address checked."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/HomeOutcome"
+          },
+          "proxy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The proxy Bosh doesn't trust that it came through."
+          },
+          "via": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The named proxy it came through."
           }
         }
       },
@@ -37659,6 +38787,25 @@
           "dark"
         ]
       },
+      "LongWayDevice": {
+        "type": "object",
+        "description": "A device that reached Bosh's address the long way this week.",
+        "required": [
+          "device",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When, in milliseconds since 1970."
+          },
+          "device": {
+            "type": "string",
+            "description": "Its name: a Jellyfin app's device, or the browser as History names it."
+          }
+        }
+      },
       "LoweredFor": {
         "type": "string",
         "enum": [
@@ -37958,6 +39105,13 @@
           "home"
         ],
         "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Bosh's address, once it's set: `https://bosh.example.com`\n(remote.md#one-address)."
+          },
           "country": {
             "type": [
               "string",
@@ -37975,6 +39129,13 @@
               "null"
             ],
             "description": "The server's BCP 47 language (Settings → Server's): a profile's own\nwhere it chose none. Left out while it can't be read."
+          },
+          "local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address on this network, when it can be told:\n`http://192.168.1.10:2674`."
           },
           "owner": {
             "type": [
@@ -39043,6 +40204,65 @@
           }
         }
       },
+      "OpenCheck": {
+        "type": "object",
+        "description": "The check from away open now.",
+        "required": [
+          "id",
+          "code",
+          "opened_at",
+          "until",
+          "phase"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The short code to type instead: `KQ7-4F2`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The check's id, for the QR code's link."
+          },
+          "opened_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it opened, in milliseconds since 1970."
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When its id and code stop working."
+          }
+        }
+      },
+      "OpenCheckView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OpenCheck"
+          },
+          {
+            "type": "object",
+            "required": [
+              "link",
+              "page"
+            ],
+            "properties": {
+              "link": {
+                "type": "string",
+                "description": "The check page's address, with the check's id and the server's key\nin its fragment: what the QR code holds."
+              },
+              "page": {
+                "type": "string",
+                "description": "The check page's address without them, for typing the code at."
+              }
+            }
+          }
+        ],
+        "description": "The check from away open now."
+      },
       "Order": {
         "type": "object",
         "required": [
@@ -40048,6 +41268,134 @@
           },
           "work": {
             "$ref": "#/components/schemas/WorkInfo"
+          }
+        }
+      },
+      "Phase": {
+        "type": "string",
+        "description": "Where a check from away stands.",
+        "enum": [
+          "waiting",
+          "at_home",
+          "running"
+        ]
+      },
+      "PhoneReportBody": {
+        "type": "object",
+        "description": "What the phone found.",
+        "required": [
+          "round_trip_ms",
+          "mbps",
+          "listed"
+        ],
+        "properties": {
+          "listed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Profiles `/Users/Public` listed.",
+            "minimum": 0
+          },
+          "mbps": {
+            "type": "number",
+            "format": "double",
+            "description": "The download's speed, in megabits a second."
+          },
+          "round_trip_ms": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The signed answer's round trip, in milliseconds.",
+            "minimum": 0
+          },
+          "signed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the signature was this server's; none when the page had no\nkey to check it with (a typed code)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhoneResult": {
+        "type": "object",
+        "description": "The check's result, as the phone shows it.",
+        "required": [
+          "outcome"
+        ],
+        "properties": {
+          "enough_for": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnoughFor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mbps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AwayOutcome"
+          }
+        }
+      },
+      "PhoneStart": {
+        "type": "object",
+        "description": "A check opened by the phone's page.",
+        "required": [
+          "check"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "description": "The check's id, from the QR code's link, or its short code, typed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhoneStartResult": {
+        "type": "string",
+        "description": "How a phone's check starts.",
+        "enum": [
+          "check",
+          "at_home",
+          "taken_for_home"
+        ]
+      },
+      "PhoneStartedView": {
+        "type": "object",
+        "description": "What the phone's page is told.",
+        "required": [
+          "result",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The check's id, to download and report with."
+          },
+          "name": {
+            "type": "string",
+            "description": "The address checked."
+          },
+          "result": {
+            "$ref": "#/components/schemas/PhoneStartResult"
+          },
+          "seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the phone was seen, when it was taken for home."
           }
         }
       },
@@ -47768,6 +49116,24 @@
         },
         "additionalProperties": false
       },
+      "Signed": {
+        "type": "object",
+        "description": "The signed answer.",
+        "required": [
+          "address",
+          "signature"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address signed: the host the request asked for."
+          },
+          "signature": {
+            "type": "string",
+            "description": "Ed25519's signature of `bosh away-check v1`, the address and the\nnonce, each on a line, by the server's key; base64url."
+          }
+        }
+      },
       "SignedInByView": {
         "oneOf": [
           {
@@ -49029,6 +50395,16 @@
           "on"
         ]
       },
+      "Told": {
+        "type": "string",
+        "description": "What the owner said the phone showed, when none got through.",
+        "enum": [
+          "unreachable",
+          "not_found",
+          "certificate",
+          "other_server"
+        ]
+      },
       "Track": {
         "type": "object",
         "description": "An audio or subtitle track a target can be told to play.",
@@ -50022,6 +51398,17 @@
             "description": "The stream's address, as `delivery` says: its key is its access, so\na player plays it without the sign-in."
           }
         }
+      },
+      "Way": {
+        "type": "string",
+        "description": "How Bosh's address is reached ([remote.md](../../../specs/remote.md#the-ways)).",
+        "enum": [
+          "home",
+          "home_https",
+          "tailscale",
+          "funnel",
+          "proxy"
+        ]
       },
       "WebhookView": {
         "type": "object",

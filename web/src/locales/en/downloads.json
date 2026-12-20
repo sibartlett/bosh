@@ -39,7 +39,8 @@
     "instead": "Choose Download on {{where}} instead.",
     "thisOne": "device",
     "notOn": "Downloads to this {{device}} aren’t on for you.",
-    "notOnAsk": "Downloads to this {{device}} aren’t on for you; {{main}} can turn them on."
+    "notOnAsk": "Downloads to this {{device}} aren’t on for you; {{main}} can turn them on.",
+    "insecure": "Downloads to this device need Bosh’s address."
   },
   "free": {
     "here": "{{free}} free on this device.",
@@ -136,7 +137,6 @@
     "other": "It couldn’t be downloaded."
   },
   "none": {
-    "insecure": "Downloads need Bosh at a secure (https://) address.",
     "off": "Downloads are off for {{name}}."
   },
   "storage": {
@@ -335,7 +335,9 @@
     "tv": "This TV’s browser can’t keep downloads",
     "browser": "This browser can’t keep downloads",
     "browserLine": "Open Bosh in a current Chrome, Edge, Firefox or Safari to keep them here.",
-    "stillSends": "Download on a title still sends one to your other devices."
+    "stillSends": "Download on a title still sends one to your other devices.",
+    "insecure": "Downloads to this device need Bosh’s address",
+    "insecureMore": "Installing Bosh as an app does too."
   },
   "other": {
     "asOf": "As it was when Bosh last opened there, {{when}}.",

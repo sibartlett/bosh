@@ -315,7 +315,9 @@
     "another": "Enter another code",
     "undo": "Undo",
     "undoing": "Undoing…",
-    "undoneTitle": "Undone: {{app}} on {{device}} isn't signed in."
+    "undoneTitle": "Undone: {{app}} on {{device}} isn't signed in.",
+    "addingTitle": "Adding Bosh to an app",
+    "addingLine": "In the app, add a server at"
   },
   "look": {
     "title": "Appearance",

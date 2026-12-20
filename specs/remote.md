@@ -2,9 +2,11 @@
 
 Status: **draft**. Expect changes. Built so far: named proxies'
 forwarded headers ([below](#named-proxies), RP1), and the list in
-Settings → Network (RP3); the rest isn't yet. Settings → Network →
-Address and both checks are designed (SEC5, `address.js` in the mockup,
-[DESIGN.md](../DESIGN.md#boshs-address)).
+Settings → Network (RP3); Settings → Network → Address with its ways and
+both checks, the phone's check page, and both addresses where Bosh hands
+its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). Not yet:
+"Watch away from home too?", the daily check and its Health line and
+notification, the away relay, and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -154,10 +156,10 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   `127.0.0.1` and `::1` too (a Serve target of `localhost` may connect
   over either). A tailnet client arrives as its 100.64.0.0/10
   address, a Funnel client as its own public one.
-  - **PROXY protocol** (RP2, the PROXY port in [ops.md](ops.md#ports))
-    was planned for Tailscale on the belief that Serve adds no forwarded
-    header. It isn't needed for Serve's HTTP proxy; whether to drop it is
-    the owner's ([Open questions](#open-questions)).
+  - **PROXY protocol** isn't used. It was planned for Tailscale (RP2) on
+    the belief that Serve adds no forwarded header; Serve's HTTP proxy
+    does, so it was dropped (decided in SEC5). It comes back only if a
+    way that forwards raw TCP is added.
 
   While Bosh's address is set, a connection from the server's own
   computer counts as local only when it comes from no named proxy, or
@@ -310,15 +312,21 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   From home here means narrowly the server's own LAN networks or the
   home's public address, not every address that counts as home: a phone
   arriving from a container bridge's gateway (Docker Desktop's
-  192.168.65.1, say) is the failure "outside taken for home". On a phone,
-  Settings also offers to open the check there.
+  192.168.65.1, say) is the failure "outside taken for home". A check
+  opened at another name for the server (an old one, say) isn't started:
+  the page is sent to Bosh's address, so a pass is always of that
+  address (a host that's an IP address isn't a name: a proxy that
+  rewrites it is the check's to find). A download that comes through
+  short measures nothing: the phone shows the check stopped, and once a
+  phone that started hasn't reported in five minutes, Settings offers a
+  new code. On a phone, Settings also offers to open the
+  check there.
 - **The typed code** carries no key, so the phone can't check the
   signature itself. Only this server knows the code, though: a report
   that reaches Settings shows the right server answered (short of a
   server that holds a certificate for the name and relays to this one,
   which no check here claims to catch), and a server
-  that doesn't know the code says so, which the page shows as "another
-  server may have answered, or the code was mistyped".
+  that doesn't know the code says so, and the page asks for it again.
 - **When no phone gets through**, the server can't hear why, so after two
   minutes Settings asks what the phone showed (it couldn't open the
   page, couldn't find the name, warned about the certificate, or
@@ -341,6 +349,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   certificate is wrong, another server answered, too slow for 1080p (a
   caution, not a failure), outside taken for home. Each failure says what
   to do, for the way in use (DESIGN.md's [Bosh's address](../DESIGN.md#boshs-address)).
+- **Its routes are limited per address** (an IPv6 one by its /64), and
+  past 4,096 addresses in a minute the count forgets one rather than
+  refuse a newcomer.
 - **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
   network changes. With only a phone, the server looks the name up daily
@@ -360,8 +371,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 
 That devices at home reach Bosh's address directly, not out to the
 internet and back. The server learns its home's public addresses from its
-iroh endpoint's reports ([pairing.md](pairing.md)) and from the check from
-away; a request at Bosh's address that arrives from one of them, or from
+iroh endpoint's reports ([pairing.md](pairing.md); not built yet) and from
+the check from home, when a browser at home came the long way (it keeps
+the last four; not an address a proxy hides: one a named proxy didn't
+forward, or a public proxy's edge Bosh doesn't name); a request at Bosh's address that arrives from one of them, or from
 a relay (Funnel's, or the away relay's) for a device whose own address is
 the home's, came the long way.
 
@@ -375,8 +388,10 @@ the home's, came the long way.
   home; one that can't open the name at home fails with the same fixes as
   the long way.
 - **Every device, all the time**: the server notes requests at Bosh's
-  address that came the long way, by device, and Settings names them
-  ("The living room TV and Priya's iPad did too", this week).
+  address that came the long way, by device (each at most once a minute),
+  and Settings names them as they come ("The living room TV and Priya's
+  iPad did too", this week). A check from home that passes clears them:
+  they came before the fix.
 - **The fixes**, for the way in use: the home's DNS pointing the name at
   the server or its proxy (a router's or Pi-hole's local DNS), the
   router's NAT loopback (requests then come from the router, at home),
@@ -443,8 +458,3 @@ internet. That is what accounts.md is built for, and the setup says so:
   changes; until it's built the check from home says it as a caution
   ("Over Tailscale").
 
-- **PROXY protocol (RP2).** Serve and Funnel's HTTP proxy sets
-  `X-Forwarded-For`, so naming `127.0.0.1` gives each Funnel client its
-  own address without it. Recommended: drop RP2 and ops.md's PROXY port,
-  keeping PROXY protocol only if a way that forwards raw TCP is added
-  later.

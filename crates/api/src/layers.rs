@@ -144,6 +144,13 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
         headers.insert(name, HeaderValue::from_static(value));
     }
     headers.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
+    // The client's pages may fetch the check's answer at Bosh's address.
+    if headers.get(header::CONTENT_SECURITY_POLICY).is_some_and(crate::web::is_policy)
+        && let Some(url) = crate::address::address_url(&state)
+        && let Ok(policy) = HeaderValue::from_str(&crate::web::policy_reaching(&url))
+    {
+        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
     if let Ok(id) = HeaderValue::from_str(&id.to_string()) {
         headers.insert(HeaderName::from_static("x-request-id"), id);
     }

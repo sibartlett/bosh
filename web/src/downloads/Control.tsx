@@ -44,6 +44,7 @@ import { orList } from "../format";
 import type { Rung, Size } from "./kept";
 import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
 import { RenameDevice } from "./rename";
+import { OpenAt } from "../address/Addresses";
 import { elsewhereWords, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -102,6 +103,8 @@ export function whyNotHere(options: {
   const where = anyDevice ? t("downloads:why.anyDevice") : orList(names);
   const go = none && (anyDevice || names.length) ? ` ${t("downloads:why.instead", { where })}` : "";
   if (why === "tv") return `${t("downloads:why.tv")}${go}`;
+  // Followed by the link to Bosh's address (`OpenAt`).
+  if (why === "insecure") return `${t("downloads:why.insecure")}${go}`;
   if (why === "browser") return `${t("downloads:why.browser")}${go}`;
   if (why === "homeScreen") return t("downloads:why.homeScreen", { device: apple() ?? "iPhone" });
   const self = devices?.find((d) => d.id === me);
@@ -653,7 +656,11 @@ function SeeAll({ onClose }: { onClose: () => void }) {
 
 /** The icon beside why this device isn't offered: a TV, a browser, or the device. */
 export const whyIcon = (why: CantKeep | null) =>
-  why === "tv" ? ("screen" as const) : why === "browser" ? ("browser" as const) : ("device" as const);
+  why === "tv"
+    ? ("screen" as const)
+    : why === "browser" || why === "insecure"
+      ? ("browser" as const)
+      : ("device" as const);
 
 /** A track's name for the menu: its language, else its title. */
 const trackName = (language: string | null | undefined, title: string | null | undefined) =>
@@ -885,7 +892,15 @@ function Chooser(props: {
         {head}
         <div className="dl-nowhere">
           <Icon name={whyIcon(access.why)} />
-          <p>{why}</p>
+          <p>
+            {why}
+            {access.why === "insecure" && (
+              <>
+                {" "}
+                <OpenAt />
+              </>
+            )}
+          </p>
         </div>
         <SeeAll onClose={props.onClose} />
       </div>
@@ -952,6 +967,12 @@ function Chooser(props: {
             <Icon name={whyIcon(access.why)} />
             <span>
               {why}
+              {access.why === "insecure" && (
+                <>
+                  {" "}
+                  <OpenAt />
+                </>
+              )}
               {access.why === "homeScreen" && (
                 <>
                   {" "}

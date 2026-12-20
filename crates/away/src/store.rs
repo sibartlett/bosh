@@ -1,0 +1,86 @@
+//! What the `away` part keeps: one row, Bosh's address and each check's
+//! last result.
+
+use std::net::IpAddr;
+
+use db::{Db, DbError};
+use uuid::Uuid;
+
+use crate::report::{AwayReport, HomeReport};
+use crate::{Address, Way};
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error(transparent)]
+    Db(#[from] DbError),
+    #[error(transparent)]
+    Sql(#[from] sqlx::Error),
+}
+
+/// The row, as read.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Kept {
+    pub address: Address,
+    pub set_by: Option<Uuid>,
+    pub set_at: Option<i64>,
+    pub away: Option<AwayReport>,
+    pub home: Option<HomeReport>,
+    pub home_public: Vec<IpAddr>,
+}
+
+/// JSON kept, read back; what doesn't read (written by an older version, or
+/// by hand) is none.
+fn json<T: serde::de::DeserializeOwned>(text: Option<String>) -> Option<T> {
+    text.and_then(|text| serde_json::from_str(&text).ok())
+}
+
+fn text<T: serde::Serialize>(value: Option<&T>) -> Option<String> {
+    value.and_then(|value| serde_json::to_string(value).ok())
+}
+
+pub(crate) async fn read(db: &Db) -> Result<Kept, StoreError> {
+    let row = sqlx::query!(
+        r#"SELECT way, name, set_by AS "set_by: Uuid", set_at, away_check, home_check, home_public
+           FROM away_address WHERE id = 1"#
+    )
+    .fetch_optional(db.read())
+    .await?;
+    let Some(row) = row else { return Ok(Kept::default()) };
+    // A way or name that doesn't read is Home only: nothing is offered at an address that may be wrong.
+    let address = match (Way::parse(&row.way), row.name.as_deref().and_then(crate::name::parse)) {
+        (Some(Way::Home), _) | (None, _) | (_, None) => Address::default(),
+        (Some(way), Some(name)) => Address { way, name: Some(name) },
+    };
+    Ok(Kept {
+        address,
+        set_by: row.set_by,
+        set_at: row.set_at,
+        away: json(row.away_check),
+        home: json(row.home_check),
+        home_public: json(Some(row.home_public)).unwrap_or_default(),
+    })
+}
+
+pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
+    let mut tx = db.write().await?;
+    let way = kept.address.way.as_str();
+    let (away, home) = (text(kept.away.as_ref()), text(kept.home.as_ref()));
+    let home_public = serde_json::to_string(&kept.home_public).unwrap_or_else(|_| "[]".to_owned());
+    sqlx::query!(
+        "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (id) DO UPDATE SET way = ?1, name = ?2, set_by = ?3, set_at = ?4,
+             away_check = ?5, home_check = ?6, home_public = ?7",
+        way,
+        kept.address.name,
+        kept.set_by,
+        kept.set_at,
+        away,
+        home,
+        home_public,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}

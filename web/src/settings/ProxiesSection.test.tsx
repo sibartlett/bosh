@@ -82,7 +82,8 @@ test("the section leads Network: the list, how this browser is seen, and none at
   expect(rp.getByText("None. Each request’s address is the one it arrives from.")).toBeTruthy();
   expect(rp.getByText(/You reach Bosh from/).textContent).toBe("You reach Bosh from 127.0.0.1 (this computer).");
   const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(headings[0]).toBe("Reverse proxies");
+  // Bosh's address first, then the proxies.
+  expect(headings.slice(0, 2)).toEqual(["Address", "Reverse proxies"]);
 });
 
 test("the suggestion is trusted with its button, and the browser is then seen through it", async () => {
