@@ -19,6 +19,7 @@
 //!   that counts, may be from a copy of it, and is refused.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -44,6 +45,13 @@ const CEREMONY_LASTS: Duration = Duration::from_secs(5 * 60);
 /// apart, so asking for many can't push out a second step's or a
 /// confirmation's.
 const CEREMONIES_AT_MOST: usize = 1000;
+/// Sign-in challenges an address may ask for in [`CEREMONY_LASTS`]: the
+/// sign-in page asks for one each time it's shown, so far more than a
+/// person needs, and far fewer than [`CEREMONIES_AT_MOST`].
+pub(crate) const SIGN_IN_CHALLENGES_FROM_AN_ADDRESS: usize = 60;
+/// Sign-in challenges everyone the server can't tell apart shares.
+pub(crate) const SIGN_IN_CHALLENGES_SHARED: usize = 300;
+pub(crate) const SIGN_IN_CHALLENGES_WINDOW: Duration = CEREMONY_LASTS;
 /// Bytes of a passkey sign-in's id, given to the page.
 const SIGN_IN_ID_LEN: usize = 32;
 
@@ -164,6 +172,8 @@ struct Pending {
     /// Where passkeys belonged when it was asked: answered only there.
     address: String,
     since: i64,
+    /// Where a sign-in challenge was asked from, as its limit counts it.
+    from: Option<IpAddr>,
 }
 
 /// A passkey being added.
@@ -232,8 +242,10 @@ impl Accounts {
     }
 
     /// Keeps `ceremony` waiting for its answer, by `key`; past the most of
-    /// its kind, the oldest of that kind goes.
-    fn hold(&self, key: Key, ceremony: Ceremony, place: &Place) {
+    /// its kind, the oldest of that kind goes, of those asked from where
+    /// the most were (`from`: sign-in challenges'), so a flood from many
+    /// addresses pushes out its own first.
+    fn hold(&self, key: Key, ceremony: Ceremony, place: &Place, from: Option<IpAddr>) {
         let now = self.now();
         let mut pending = self.ceremonies().pending();
         pending.retain(|_, p| now - p.since < ms(CEREMONY_LASTS));
@@ -241,13 +253,21 @@ impl Accounts {
         let kind = anyones(&key);
         let same = pending.keys().filter(|k| anyones(k) == kind).count();
         if same >= CEREMONIES_AT_MOST && !pending.contains_key(&key) {
-            let oldest =
-                pending.iter().filter(|(k, _)| anyones(k) == kind).min_by_key(|(_, p)| p.since).map(|(k, _)| k.clone());
+            let mut asked: HashMap<Option<IpAddr>, usize> = HashMap::new();
+            for p in pending.iter().filter(|(k, _)| anyones(k) == kind).map(|(_, p)| p) {
+                *asked.entry(p.from).or_default() += 1;
+            }
+            let most = asked.into_iter().max_by_key(|(_, n)| *n).map(|(from, _)| from);
+            let oldest = pending
+                .iter()
+                .filter(|(k, p)| anyones(k) == kind && Some(p.from) == most)
+                .min_by_key(|(_, p)| p.since)
+                .map(|(k, _)| k.clone());
             if let Some(oldest) = oldest {
                 pending.remove(&oldest);
             }
         }
-        pending.insert(key, Pending { ceremony, address: place.address.clone(), since: now });
+        pending.insert(key, Pending { ceremony, address: place.address.clone(), since: now, from });
     }
 
     /// Takes the challenge waiting by `key` out, once, if it's still good
@@ -287,7 +307,7 @@ impl Accounts {
                 tracing::warn!(error = %err, "a passkey's challenge couldn't be made");
                 AccountsError::PasskeyRefused(PasskeyRefused::Failed)
             })?;
-        self.hold(key, Ceremony::Account(account, state), &place);
+        self.hold(key, Ceremony::Account(account, state), &place, None);
         Ok(serde_json::to_value(options).unwrap_or_default())
     }
 
@@ -356,15 +376,30 @@ impl Accounts {
 
     /// A challenge for signing in with a passkey by itself: from the
     /// button, or offered as the name field is focused.
-    pub async fn begin_passkey_sign_in(&self) -> Result<SignInChallenge, AccountsError> {
+    /// Limited by the address `device` asks from.
+    pub async fn begin_passkey_sign_in(&self, device: &Device) -> Result<SignInChallenge, AccountsError> {
         let place = self.place_needed().await?;
+        let from = crate::sso::flows::starts_key(device.address);
+        let at = self.elapsed();
+        self.count_attempt(
+            |attempts| match from {
+                Some(key) => attempts.passkey_challenges.wait(&key, at),
+                None => attempts.passkey_challenges_shared.wait(&(), at),
+            },
+            |attempts| match from {
+                Some(key) => attempts.passkey_challenges.count(key, at),
+                None => attempts.passkey_challenges_shared.count((), at),
+            },
+            |_| {},
+        )?
+        .keep();
         let (options, state) =
             self.relying_party(&place).await?.start_discoverable_authentication().map_err(|err| {
                 tracing::warn!(error = %err, "a passkey's challenge couldn't be made");
                 AccountsError::PasskeyRefused(PasskeyRefused::Failed)
             })?;
         let id = self.hex::<SIGN_IN_ID_LEN>();
-        self.hold(Key::SignIn(hash_token(&id)), Ceremony::Anyone(state), &place);
+        self.hold(Key::SignIn(hash_token(&id)), Ceremony::Anyone(state), &place, from);
         Ok(SignInChallenge { id, options: serde_json::to_value(options).unwrap_or_default() })
     }
 

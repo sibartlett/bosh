@@ -521,6 +521,11 @@ enum Takes {
     /// The account's password, or one of its app passwords: the
     /// Jellyfin-compatible API's name-and-password sign-in alone.
     PasswordOrAppPassword,
+    /// One of the account's app passwords alone: the Jellyfin-compatible
+    /// API's sign-in while password sign-in is off. The account's own
+    /// password isn't checked, so the answer says nothing of whether it
+    /// was right.
+    AppPassword,
 }
 
 struct Setup {
@@ -547,6 +552,10 @@ pub(crate) struct Attempts {
     sso_starts_shared: Window<()>,
     /// Wrong two-step codes for each account (accounts.md#two-step-sign-in).
     pub(crate) two_step_codes: Window<Uuid>,
+    /// Passkey sign-in challenges asked for, by address; and by everyone
+    /// the server can't tell apart (accounts.md#passkeys).
+    pub(crate) passkey_challenges: Window<IpAddr>,
+    pub(crate) passkey_challenges_shared: Window<()>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -667,6 +676,14 @@ impl Accounts {
             sso_starts: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_FROM_AN_ADDRESS),
             sso_starts_shared: Window::new(sso::flows::STARTS_WINDOW, sso::flows::STARTS_SHARED),
             two_step_codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
+            passkey_challenges: Window::new(
+                passkeys::SIGN_IN_CHALLENGES_WINDOW,
+                passkeys::SIGN_IN_CHALLENGES_FROM_AN_ADDRESS,
+            ),
+            passkey_challenges_shared: Window::new(
+                passkeys::SIGN_IN_CHALLENGES_WINDOW,
+                passkeys::SIGN_IN_CHALLENGES_SHARED,
+            ),
         };
         Self {
             inner: Arc::new(Inner {
@@ -981,6 +998,12 @@ impl Accounts {
         device: &Device,
         takes: Takes,
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
+        // No account has a longer name, and no password is longer: refused
+        // before anything is kept, so a name of a megabyte isn't held in
+        // the limits for their window, nor a password of one hashed.
+        if name.trim().chars().count() > NAME_AT_MOST || password.chars().count() > PASSWORD_AT_MOST {
+            return Err(AccountsError::WrongNameOrPassword);
+        }
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
         // Counted before the password is checked; taken back if it was
@@ -1015,7 +1038,7 @@ impl Accounts {
         let app_password = match takes {
             // Looked up whether or not the name is an account's, so it takes
             // as long either way.
-            Takes::PasswordOrAppPassword => self.app_password_of(password).await?,
+            Takes::PasswordOrAppPassword | Takes::AppPassword => self.app_password_of(password).await?,
             Takes::Password => None,
         };
         if let Some(row) = row.as_ref().filter(|r| !r.disabled)
@@ -1034,6 +1057,11 @@ impl Accounts {
                 password_hash: row.password_hash.clone(),
             };
             return Ok((checked, profile));
+        }
+        if takes == Takes::AppPassword {
+            // No password was checked: nothing guessed, nothing counted.
+            drop(counted);
+            return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
         }
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.

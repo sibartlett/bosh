@@ -58,6 +58,27 @@ fn keep<K: Eq + std::hash::Hash + Clone, V>(
     map.insert(key, value);
 }
 
+/// Keeps `flow` under `key`, as [`keep`] does, but at [`FLOWS_AT_MOST`]
+/// the flow that goes is the soonest expiring of those started from where
+/// the most were: a flood from many addresses, each within its limit,
+/// pushes out its own flows before anyone else's.
+fn keep_flow(flows: &mut HashMap<Vec<u8>, Flow>, key: Vec<u8>, flow: Flow, now: i64) {
+    flows.retain(|_, f| f.expires > now);
+    if flows.len() >= FLOWS_AT_MOST {
+        let mut from: HashMap<Option<IpAddr>, usize> = HashMap::new();
+        for f in flows.values() {
+            *from.entry(f.from).or_default() += 1;
+        }
+        let most = from.into_iter().max_by_key(|(_, n)| *n).map(|(from, _)| from);
+        if let Some(oldest) =
+            flows.iter().filter(|(_, f)| Some(f.from) == most).min_by_key(|(_, f)| f.expires).map(|(k, _)| k.clone())
+        {
+            flows.remove(&oldest);
+        }
+    }
+    flows.insert(key, flow);
+}
+
 /// What a flow is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Purpose {
@@ -99,6 +120,8 @@ pub(super) struct Flow {
     /// ever the `__Host-` cookie's, which no other site can set.
     pub(super) https: bool,
     expires: i64,
+    /// Where a start nobody signed in for came from, as its limit counts it.
+    from: Option<IpAddr>,
 }
 
 /// The browser's flow bindings, from its cookies: the `__Host-` one, set
@@ -193,7 +216,7 @@ pub struct Tried {
 /// local IPv6 address whole (a tailnet's share one prefix). None when it
 /// isn't the client's own: unknown, or this computer (a proxy or tunnel
 /// the server isn't told of); everyone then shares a larger limit.
-fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
+pub(crate) fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
     match address?.to_canonical() {
         a if a.is_loopback() => None,
         IpAddr::V6(v6) => {
@@ -223,6 +246,7 @@ fn return_path(asked: Option<&str>, default: &str) -> String {
             if path.starts_with('/')
                 && !path.starts_with("//")
                 && !path.contains(['\\', '#'])
+                && path.is_ascii()
                 && !path.chars().any(char::is_control)
                 && path.len() <= 512 =>
         {
@@ -256,8 +280,12 @@ impl Accounts {
         // bound on flows. Only a start that asked the provider stays
         // counted.
         let at = self.elapsed();
+        let from = match start {
+            Start::SignIn { device } | Start::Invitation { device, .. } => starts_key(device.address),
+            _ => None,
+        };
         let counted = match start {
-            Start::SignIn { device } | Start::Invitation { device, .. } => Some(match starts_key(device.address) {
+            Start::SignIn { .. } | Start::Invitation { .. } => Some(match from {
                 Some(key) => self.count_attempt(
                     |attempts| attempts.sso_starts.wait(&key, at),
                     |attempts| attempts.sso_starts.count(key, at),
@@ -339,8 +367,9 @@ impl Accounts {
             https: found.address.starts_with("https://"),
             expires: now + ms(FLOW_LASTS),
             secrets: secrets.clone(),
+            from,
         };
-        keep(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now, |f| f.expires);
+        keep_flow(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now);
         Ok(Started { address, binding })
     }
 
@@ -431,5 +460,35 @@ mod tests {
         assert_eq!(return_path(Some("/\\evil.example"), "/"), "/");
         assert_eq!(return_path(Some("/a\r\nSet-Cookie: x"), "/"), "/");
         assert_eq!(return_path(None, "/settings"), "/settings");
+        // It goes back in a `Location`, which takes ASCII alone.
+        assert_eq!(return_path(Some("/caf\u{e9}"), "/"), "/");
+    }
+
+    fn flow(from: &str, expires: i64) -> Flow {
+        Flow {
+            provider: Uuid::nil(),
+            purpose: Purpose::SignIn,
+            secrets: FlowSecrets { state: String::new(), nonce: String::new(), verifier: String::new() },
+            binding: Vec::new(),
+            return_to: "/".into(),
+            https: true,
+            expires,
+            from: Some(from.parse().unwrap()),
+        }
+    }
+
+    #[test]
+    fn a_full_table_pushes_out_the_flows_of_where_most_came_from() {
+        let mut flows = HashMap::new();
+        // Someone's, expiring soonest, and a flood's from two addresses.
+        keep_flow(&mut flows, b"someone".to_vec(), flow("192.0.2.1", 10), 0);
+        for n in 0..FLOWS_AT_MOST - 1 {
+            let from = if n % 3 == 0 { "2001:db8:1::" } else { "2001:db8:2::" };
+            keep_flow(&mut flows, n.to_be_bytes().to_vec(), flow(from, 20 + i64::try_from(n).unwrap()), 0);
+        }
+        keep_flow(&mut flows, b"more".to_vec(), flow("2001:db8:1::", 5000), 0);
+        assert_eq!(flows.len(), FLOWS_AT_MOST);
+        assert!(flows.contains_key(b"someone".as_slice()), "the flood's own went first");
+        assert!(!flows.contains_key(1usize.to_be_bytes().as_slice()), "the soonest of the most: {}", flows.len());
     }
 }

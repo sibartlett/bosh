@@ -134,10 +134,11 @@ impl Accounts {
     /// (accounts.md#apps-and-tools). An account whose password an
     /// administrator set is refused until it's changed in the web client,
     /// as its sessions are (accounts.md#passwords). The account's own
-    /// password is refused, once it's found right, while password sign-in
-    /// is off, and where the account has (or must set up) two-step sign-in,
-    /// which an app can't ask for: Quick Connect or an app password signs
-    /// the app in instead (jellyfin.md#signing-in).
+    /// password isn't checked while password sign-in is off (refused, right
+    /// or wrong, so the answer tells nobody which), and is refused, once
+    /// it's found right, where the account has (or must set up) two-step
+    /// sign-in, which an app can't ask for: Quick Connect or an app
+    /// password signs the app in instead (jellyfin.md#signing-in).
     pub async fn jellyfin_sign_in(
         &self,
         name: &str,
@@ -145,14 +146,19 @@ impl Accounts {
         app: &AppDevice,
         device: &Device,
     ) -> Result<JellyfinSignedIn, AccountsError> {
-        let (account, profile) =
-            self.right_sign_in(name, password, device, crate::Takes::PasswordOrAppPassword).await?;
+        let takes = if self.password_sign_in().await? {
+            crate::Takes::PasswordOrAppPassword
+        } else {
+            crate::Takes::AppPassword
+        };
+        let (account, profile) = self.right_sign_in(name, password, device, takes).await?;
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
         let second_step = self.two_step_on(account.id).await?;
         if profile.app_password.is_none() {
-            if !self.password_sign_in().await? {
+            // Turned off since it was read above.
+            if takes == crate::Takes::AppPassword || !self.password_sign_in().await? {
                 return Err(AccountsError::Forbidden(Forbid::PasswordSignInOff));
             }
             if second_step {

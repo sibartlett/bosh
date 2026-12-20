@@ -44,11 +44,16 @@ pub(crate) struct SignInChallengeView {
     responses(
         (status = 200, description = "The challenge", body = SignInChallengeView),
         (status = 409, description = "`passkeys_not_set_up`: the owner hasn't chosen where passkeys belong", body = ApiError),
+        (status = 429, description = "Too many challenges from this address: `Retry-After` says when", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
 )]
-pub(crate) async fn sign_in_challenge(State(state): State<AppState>) -> Response {
-    match state.accounts.begin_passkey_sign_in().await {
+pub(crate) async fn sign_in_challenge(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+) -> Response {
+    match state.accounts.begin_passkey_sign_in(&device(&headers, address)).await {
         Ok(challenge) => Json(SignInChallengeView { id: challenge.id, options: challenge.options }).into_response(),
         Err(err) => error(err),
     }

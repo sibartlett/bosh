@@ -27,6 +27,10 @@ RestartSec=5
 TimeoutStopSec=45
 StateDirectory=bosh
 StateDirectoryMode=0700
+# Each connection holds a file, beside the library's and the database's:
+# systemd's soft limit of 1024 would let a few hundred idle connections
+# stop new ones and file opens elsewhere.
+LimitNOFILE=65536
 
 # Hardening. Media folders stay readable; only the state directory is writable.
 NoNewPrivileges=true

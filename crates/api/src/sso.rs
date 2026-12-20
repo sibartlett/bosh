@@ -246,6 +246,12 @@ pub(crate) async fn start_sign_in(
     headers: HeaderMap,
     Query(query): Query<StartQuery>,
 ) -> Response {
+    // Only the browser going there itself starts one: not a picture, frame
+    // or script another site's page loads, which would use up the limit
+    // on starts for everyone at the visitor's address.
+    if !followed_as_a_page(&headers) {
+        return see_other(&with_outcome("/sign-in", "refused"));
+    }
     let provider = match state.accounts.sign_in_ways().await {
         Ok(ways) => ways.into_iter().find(|w| w.provider == query.provider),
         Err(err) => return error(err),
@@ -290,6 +296,16 @@ pub(crate) async fn start_sign_in(
         Err(accounts::AccountsError::TooManyAttempts { .. }) => see_other(&with_outcome("/sign-in", "too_many")),
         Err(err) => error(err),
     }
+}
+
+/// Whether a request is the browser's own navigation to a page, as the
+/// `Sec-Fetch-` headers say where it sends them (every browser now).
+/// Another site may still send the browser here (a link the person
+/// follows, the sign-in page at another address), so the site it came
+/// from isn't asked.
+fn followed_as_a_page(headers: &HeaderMap) -> bool {
+    let is = |name: &str, value: &str| headers.get(name).is_none_or(|v| v.as_bytes() == value.as_bytes());
+    is("sec-fetch-dest", "document") && is("sec-fetch-mode", "navigate")
 }
 
 /// What a flow is for.
@@ -1156,6 +1172,26 @@ mod tests {
         assert!(from_saved_address(&headers, "https://bosh.example/bosh"));
         headers.insert(header::ORIGIN, HeaderValue::from_static("http://bosh.example"));
         assert!(!from_saved_address(&headers, "https://bosh.example"));
+    }
+
+    #[test]
+    fn only_a_page_followed_starts_a_sign_in() {
+        let with = |pairs: &[(&'static str, &'static str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, HeaderValue::from_static(value));
+            }
+            followed_as_a_page(&headers)
+        };
+        assert!(with(&[]), "a browser that sends none");
+        assert!(with(&[
+            ("sec-fetch-dest", "document"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-site", "cross-site")
+        ]));
+        assert!(!with(&[("sec-fetch-dest", "image"), ("sec-fetch-mode", "no-cors")]));
+        assert!(!with(&[("sec-fetch-dest", "iframe"), ("sec-fetch-mode", "navigate")]));
+        assert!(!with(&[("sec-fetch-dest", "empty"), ("sec-fetch-mode", "cors")]));
     }
 
     #[test]

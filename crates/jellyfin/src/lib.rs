@@ -316,19 +316,26 @@ impl Jellyfin {
     /// Every route of this API, with what every answer gets. Paths are
     /// routed in lowercase, as Jellyfin reads them in any case.
     pub fn router(&self) -> Router {
-        let routes = Router::new()
+        // What answers at once is given the server's own API's time, which
+        // covers reading the request's body: a sign-in sent a byte at a
+        // time doesn't hold its connection for ever. Streams, plays and the
+        // socket run as long as they take.
+        let quick = Router::new()
             .merge(users::routes())
             .merge(quick_connect::routes())
             .merge(items::routes())
             .merge(lists::routes())
             .merge(browse::routes())
             .merge(shows::routes())
-            .merge(live_tv::routes())
-            .merge(play::routes())
-            .merge(trickplay::routes())
             .merge(watched::routes())
             .merge(favorites::routes())
             .merge(sessions::routes())
+            .route_layer(middleware::from_fn(time_limit));
+        let routes = Router::new()
+            .merge(quick)
+            .merge(live_tv::routes())
+            .merge(play::routes())
+            .merge(trickplay::routes())
             .merge(socket::routes())
             .fallback(|| async { JfError::NotFound })
             .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
@@ -432,6 +439,18 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
         headers.insert(header::HeaderName::from_static("x-request-id"), id);
     }
     response
+}
+
+/// How long an answer that isn't a stream may take, its request's body
+/// read included: the server's own API's limit.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// Answers `503` for a request still running after [`TIME_LIMIT`].
+async fn time_limit(request: Request, next: Next) -> Response {
+    match tokio::time::timeout(TIME_LIMIT, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => JfError::Unavailable(Text::new("errors.tookTooLong")).into_response(),
+    }
 }
 
 /// An answer that isn't a success, as Jellyfin gives them: a status, and

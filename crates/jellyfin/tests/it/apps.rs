@@ -16,6 +16,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use axum::response::Response;
 use catalog::{NewLibrary, NewLocation, Probed};
 use context::{Context, ManualClock, SeededRandom};
+use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -308,6 +309,24 @@ async fn an_app_finds_the_server_and_signs_in_with_a_password() {
     assert_eq!(left, 0);
     let unsent = s.send(Method::POST, "/Sessions/Logout", None, &[("authorization", APP)]).await;
     assert_eq!(unsent.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_sign_in_whose_body_never_comes_is_let_go() {
+    let s = server().await;
+    tokio::time::pause();
+    // The body's first bytes, then nothing.
+    let trickle = futures_util::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from("{\"User")) })
+        .chain(futures_util::stream::pending());
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/Users/AuthenticateByName")
+        .header("content-type", "application/json")
+        .header("authorization", APP)
+        .body(Body::from_stream(trickle))
+        .unwrap();
+    let answer = s.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

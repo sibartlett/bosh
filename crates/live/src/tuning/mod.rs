@@ -822,7 +822,7 @@ impl Tuning {
         let inner = &self.0;
         let mut state = inner.state();
         let now = inner.now();
-        let Some(session) = state.sessions.values_mut().find(|s| s.key == key) else {
+        let Some(session) = state.sessions.values_mut().find(|s| same_key(&s.key, key)) else {
             return Err(gone_by_key(&state, key));
         };
         session.readers += 1;
@@ -854,7 +854,7 @@ impl Tuning {
     pub async fn hls(&self, key: &str) -> Result<(Transcoder, String), Gone> {
         let (id, tuner, fits, chosen) = {
             let state = self.0.state();
-            match state.sessions.values().find(|s| s.key == key) {
+            match state.sessions.values().find(|s| same_key(&s.key, key)) {
                 Some(session) => {
                     // What the HLS sends counts for who's watching, as the
                     // raw stream's does.
@@ -1030,7 +1030,7 @@ impl Tuning {
 
     fn tuner_of(&self, key: &str) -> Result<Arc<Tuner>, Gone> {
         let state = self.0.state();
-        match state.sessions.values().find(|s| s.key == key) {
+        match state.sessions.values().find(|s| same_key(&s.key, key)) {
             Some(session) => Ok(session.tuner.clone()),
             None => Err(gone_by_key(&state, key)),
         }
@@ -1039,7 +1039,7 @@ impl Tuning {
     /// The session with `key` was read from: it's seen.
     pub fn seen(&self, key: &str) {
         let now = self.0.now();
-        if let Some(session) = self.0.state().sessions.values_mut().find(|s| s.key == key) {
+        if let Some(session) = self.0.state().sessions.values_mut().find(|s| same_key(&s.key, key)) {
             session.last_seen = now;
             session.last_read = now;
         }
@@ -1869,8 +1869,14 @@ fn stream_key(context: &Context) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether two stream keys are the same, compared in the same time
+/// whatever matches: a key is all a stream's address asks for.
+fn same_key(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 fn gone_by_key(state: &State, key: &str) -> Gone {
-    state.ended.iter().find(|e| e.1 == key).map_or(Gone::NotFound, |e| Gone::Ended(e.3.clone()))
+    state.ended.iter().find(|e| same_key(&e.1, key)).map_or(Gone::NotFound, |e| Gone::Ended(e.3.clone()))
 }
 
 fn gone_by_id(state: &State, profile: Uuid, id: Uuid) -> Gone {

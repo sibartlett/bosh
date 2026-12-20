@@ -8,7 +8,7 @@
 
 use accounts::passkeys::{Given, PasskeyRefused};
 use accounts::two_step::{SignInSettingsChange, Way};
-use accounts::{AccountsError, Clash, Forbid, Refused, SessionViewer};
+use accounts::{AccountsError, Clash, Device, Forbid, Refused, SessionViewer};
 
 use crate::soft_passkey::SoftPasskey;
 use crate::sso::{PASSWORD, Setup, device, setup};
@@ -31,7 +31,7 @@ async fn add(s: &Setup, viewer: &SessionViewer, authenticator: &mut SoftPasskey)
 
 /// Signs in with a passkey by itself.
 async fn sign_in(s: &Setup, authenticator: &mut SoftPasskey) -> Result<accounts::SignedIn, AccountsError> {
-    let challenge = s.accounts.begin_passkey_sign_in().await.unwrap();
+    let challenge = s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
     assert_eq!(challenge.options["mediation"], "conditional", "offered as the name is typed");
     let answer = authenticator.get(&challenge.options);
     s.accounts.passkey_sign_in(&challenge.id, &answer, &device()).await
@@ -61,7 +61,10 @@ async fn jo(s: &Setup) -> (SessionViewer, String) {
 #[tokio::test]
 async fn nothing_is_offered_until_the_owner_chooses_where_they_belong() {
     let s = setup().await;
-    assert!(matches!(s.accounts.begin_passkey_sign_in().await, Err(AccountsError::Conflict(Clash::NoPasskeysPlace))));
+    assert!(matches!(
+        s.accounts.begin_passkey_sign_in(&device()).await,
+        Err(AccountsError::Conflict(Clash::NoPasskeysPlace))
+    ));
     let adding = s.accounts.begin_adding_passkey(&s.owner, Some(PASSWORD), None, &device()).await;
     assert!(matches!(adding, Err(AccountsError::Conflict(Clash::NoPasskeysPlace))), "{adding:?}");
     for wrong in ["http://bosh.example.com", "https://192.168.1.20", "https://bosh.example.com/web"] {
@@ -97,7 +100,7 @@ async fn a_passkey_signs_in_by_itself_as_both_steps() {
     assert!(own.passkeys[0].here && own.passkeys[0].last_used.is_some(), "used to sign in here");
 
     // Each challenge is answered once.
-    let challenge = s.accounts.begin_passkey_sign_in().await.unwrap();
+    let challenge = s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
     let answer = phone.get(&challenge.options);
     s.accounts.passkey_sign_in(&challenge.id, &answer, &device()).await.unwrap();
     assert_eq!(refused(s.accounts.passkey_sign_in(&challenge.id, &answer, &device()).await), PasskeyRefused::Gone);
@@ -226,10 +229,33 @@ async fn asking_for_many_sign_in_challenges_pushes_out_no_confirmation() {
     let mut phone = SoftPasskey::at(HERE);
     add(&s, &s.owner, &mut phone).await;
     let options = s.accounts.begin_own_passkey(&s.owner).await.unwrap();
-    for _ in 0..1100 {
-        s.accounts.begin_passkey_sign_in().await.unwrap();
+    for n in 0..1100 {
+        let from = Device { address: Some(format!("10.0.{}.{}", n / 200, n % 200 + 1).parse().unwrap()), ..device() };
+        s.accounts.begin_passkey_sign_in(&from).await.unwrap();
     }
     s.accounts.confirm_with_passkey(&s.owner, &phone.get(&options)).await.unwrap();
+}
+
+#[tokio::test]
+async fn sign_in_challenges_are_limited_by_address_and_a_flood_pushes_out_its_own() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let mut phone = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut phone).await;
+    // Someone's, then a flood from many networks, each within its limit.
+    let someones = s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
+    for n in 0..1100 {
+        let from = format!("2001:db8:{}::{}", n / 50, n % 50 + 1);
+        let from = Device { address: Some(from.parse().unwrap()), ..device() };
+        s.accounts.begin_passkey_sign_in(&from).await.unwrap();
+    }
+    let answer = phone.get(&someones.options);
+    s.accounts.passkey_sign_in(&someones.id, &answer, &device()).await.expect("not pushed out");
+    for _ in 0..59 {
+        s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
+    }
+    let held = s.accounts.begin_passkey_sign_in(&device()).await.unwrap_err();
+    assert!(matches!(held, AccountsError::TooManyAttempts { .. }), "{held:?}");
 }
 
 #[tokio::test]
@@ -313,7 +339,7 @@ async fn passkeys_made_at_another_name_stop_working() {
     assert!(!own.passkeys[0].works);
     assert!(!s.accounts.has_second_step(s.owner.account).await.unwrap());
     // Asked at the new name, the old passkey's answer isn't one here.
-    let challenge = s.accounts.begin_passkey_sign_in().await.unwrap();
+    let challenge = s.accounts.begin_passkey_sign_in(&device()).await.unwrap();
     let old = phone.sign(&phone.ids()[0], challenge.options["publicKey"]["challenge"].as_str().unwrap());
     assert_eq!(refused(s.accounts.passkey_sign_in(&challenge.id, &old, &device()).await), PasskeyRefused::Unknown);
     // It can still be removed.

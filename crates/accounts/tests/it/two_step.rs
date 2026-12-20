@@ -412,6 +412,12 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
     // Apps: the password is refused, an app password still works.
     let refused = s.accounts.jellyfin_sign_in("jo", JOS, &app_device(), &device()).await.unwrap_err();
     assert!(matches!(refused, AccountsError::Forbidden(Forbid::PasswordSignInOff)), "{refused:?}");
+    // A wrong one the same: nothing tells an app which was right, and
+    // nothing is counted, as no password was checked.
+    for _ in 0..10 {
+        let wrong = s.accounts.jellyfin_sign_in("jo", "not it", &app_device(), &device()).await.unwrap_err();
+        assert!(matches!(wrong, AccountsError::Forbidden(Forbid::PasswordSignInOff)), "{wrong:?}");
+    }
     s.accounts.jellyfin_sign_in("jo", jo_app_password.password.expose(), &app_device(), &device()).await.unwrap();
 
     // Invitations join through the provider alone; accounts aren't made
