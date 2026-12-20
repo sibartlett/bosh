@@ -4,7 +4,7 @@
 // rest; Light or dark at the sidebar's foot on setup. On phones the sidebar
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
-import { Children, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { Children, createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { HeaderActions } from "../shell/headerActions";
@@ -12,6 +12,9 @@ import { useBeforeProfile } from "../shell/look";
 import { applyTheme, themes, useTheme } from "../shell/theme";
 import { cx, Icon, Logo } from "../ui";
 import "./door.css";
+
+/** A `Door` with `art`: its panels are sign-in's card, over the night. */
+const OnArt = createContext(false);
 
 export function Door(props: {
   children: ReactNode;
@@ -77,7 +80,7 @@ export function Door(props: {
           onArt && "max-wide:grid max-wide:min-h-[calc(100dvh-5rem)] max-wide:content-center",
         )}
       >
-        {props.children}
+        <OnArt value={onArt}>{props.children}</OnArt>
       </main>
       {props.appearance && (
         <div className="door-foot z-[1] p-4 max-wide:border-t max-wide:border-line max-wide:px-gutter max-wide:pb-8 wide:col-start-1 wide:row-start-2">
@@ -166,10 +169,22 @@ function Appearance() {
   );
 }
 
-/** A screen's panel: 28rem, or wider for wide forms; entering as it shows. */
+/** A screen's panel: 28rem, or wider for wide forms; entering as it shows. Over art, sign-in's card. */
 export function Panel(props: { children: ReactNode; width?: "narrow" | "wide" | "wider"; className?: string }) {
+  const card = useContext(OnArt);
   const width = { narrow: "max-w-[28rem]", wide: "max-w-[34rem]", wider: "max-w-[38rem]" }[props.width ?? "narrow"];
-  return <div className={cx("door-enter w-full", width, props.className)}>{props.children}</div>;
+  return (
+    <div
+      className={cx(
+        "door-enter w-full",
+        width,
+        card && "justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg",
+        props.className,
+      )}
+    >
+      {props.children}
+    </div>
+  );
 }
 
 /** A screen's title, which focus moves to as the screen changes. */

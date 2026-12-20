@@ -147,6 +147,7 @@ export function createHousehold(
     password: true,
     password_change_needed: false,
     two_step: false,
+    two_step_required: false,
   });
   const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
@@ -231,7 +232,7 @@ export function createHousehold(
         } satisfies Schema["AppsView"];
       case "/api/v1/accounts":
         return accounts;
-      // Both accounts sign in with a password, and neither has two-step sign-in on.
+      // Both accounts sign in with a password, and neither has two-step sign-in on. Named by their main profiles.
       case "/api/v1/sign-in/settings":
         return {
           two_step_required: false,
@@ -239,7 +240,10 @@ export function createHousehold(
           provider_on: false,
           with_password: accounts.length,
           with_second_step: 0,
-          without_second_step: accounts.map(({ id, name }) => ({ id, name })),
+          without_second_step: accounts.map(({ id, name, profiles }) => ({
+            id,
+            name: profiles.find((profile) => profile.main)?.name ?? name,
+          })),
           password_only: [],
         } satisfies Schema["SignInSettingsView"];
       case "/api/v1/invitations":

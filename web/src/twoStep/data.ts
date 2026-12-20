@@ -1,9 +1,9 @@
 // What two-step sign-in and how people sign in ask the server
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
-import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
-import { api, call, Failure, tryAgainIn } from "../api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
 
@@ -33,10 +33,15 @@ export const signInSettingsQuery = {
   queryFn: () => call(api.GET("/api/v1/sign-in/settings")),
 };
 
+/** Whether a refusal asks for a code none was sent with. */
+function codeNeeded(error: unknown): boolean {
+  return error instanceof Failure && error.code === "wrong_code" && error.reason === "needed";
+}
+
 /** What can follow the password, where an answer says a second step is due (`two_step`) or needed with it. */
 export function askedOf(error: unknown): Asked | null {
   if (!(error instanceof Failure)) return null;
-  if (error.code !== "two_step" && !(error.code === "wrong_code" && error.reason === "needed")) return null;
+  if (error.code !== "two_step" && !codeNeeded(error)) return null;
   const ways = error.details.ways;
   return {
     ways: Array.isArray(ways) ? ways.filter((w): w is string => typeof w === "string") : [],
@@ -87,13 +92,27 @@ export function codeProblem(error: unknown, recovery = false): string | undefine
 }
 
 /**
- * A code was needed and none was sent: two-step sign-in came on since
- * `me` was read (another tab, another browser). `me` is read again, so the
- * code field shows.
+ * For a form whose code field (`field`, there while `shown`) shows only
+ * with two-step on: a code was needed and none was sent, as two-step came
+ * on since `me` was read (another tab, another browser). `me` is read
+ * again, so the field shows, and focus moves to it once it's there.
  */
-export function codeNowNeeded(client: QueryClient, error: unknown): void {
-  if (error instanceof Failure && error.code === "wrong_code" && error.reason === "needed")
-    void client.invalidateQueries({ queryKey: ["me"] });
+export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, shown: boolean) {
+  const client = useQueryClient();
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (!shown || !waiting.current) return;
+    waiting.current = false;
+    field.current?.focus();
+  }, [shown, field]);
+  return (error: unknown) => {
+    if (!codeNeeded(error)) return;
+    if (!shown) waiting.current = true;
+    // `me` back without a second step: no field comes, and one that shows later is another form's.
+    void client.invalidateQueries({ queryKey: ["me"] }).finally(() => {
+      if (!client.getQueryData<Me>(["me"])?.account.second_step) waiting.current = false;
+    });
+  };
 }
 
 /** Whether a refused answer means the password was wrong. */

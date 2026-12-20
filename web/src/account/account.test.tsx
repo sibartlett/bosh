@@ -87,6 +87,7 @@ function signedIn(more: Record<string, Handler> = {}, who: unknown = mainMe) {
         home: true,
         password_change_needed: false,
         two_step: false,
+        two_step_required: false,
         created: "2026-10-02T09:12:00Z",
         profiles: [simon, kids],
       },

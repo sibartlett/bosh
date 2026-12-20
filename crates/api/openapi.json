@@ -26738,6 +26738,7 @@
           "password_change_needed",
           "password",
           "two_step",
+          "two_step_required",
           "created",
           "profiles",
           "profiles_at_most"
@@ -26795,6 +26796,10 @@
           "two_step": {
             "type": "boolean",
             "description": "Its two-step sign-in is on: it has a second step, for Users'\nfilter."
+          },
+          "two_step_required": {
+            "type": "boolean",
+            "description": "The server requires two-step sign-in of it: of everyone, and it has\na password. Off, it sets it up at its next sign-in; on, it stays on."
           },
           "watching": {
             "type": [
@@ -37514,7 +37519,8 @@
             "format": "uuid"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Its main profile's name, as the household knows it; not the\nsign-in name."
           }
         }
       },

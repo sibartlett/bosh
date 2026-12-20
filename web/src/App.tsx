@@ -2,7 +2,7 @@
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
@@ -315,6 +315,9 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   useProfileLook(me.data?.profile.id, me.data?.profile.appearance);
   const drawn = useRef<string | null>(null);
   if (shown && me.data) drawn.current = me.data.profile.id;
+  // Required two-step set up, its recovery codes stay until they're kept,
+  // though `me`, read again, no longer asks for it.
+  const [keepingCodes, setKeepingCodes] = useState(false);
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -337,7 +340,8 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   // refuses the rest until then).
   if (me.data.account.password_change_needed) return <ChoosePasswordPage me={me.data} />;
   // Then two-step sign-in, where the server requires it and the account has no second step.
-  if (me.data.account.two_step_setup_needed) return <TwoStepSetUpPage me={me.data} />;
+  if (me.data.account.two_step_setup_needed || keepingCodes)
+    return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
       {children(me.data)}

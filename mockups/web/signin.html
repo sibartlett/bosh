@@ -440,7 +440,8 @@
       .door:has(.door-art) main {
         grid-column: 1/-1;
       }
-      .panel.signin {
+      .panel.signin,
+      .panel.card {
         justify-self: center;
         padding: clamp(24px, 4vw, 40px);
         border-radius: var(--radius-lg);
@@ -2481,7 +2482,7 @@
           const notice = `<div class="notice ${state && notices[state] ? notices[state][0] : ""}" id="signin-notice" role="alert" data-say="${state && notices[state] ? esc(noticeHTML(state)) : ""}"></div>`;
           // The server's own art behind the form: a backdrop from a library every
           // profile sees. The owner can turn it off (Settings → Server).
-          return `<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div><div class="panel signin">
+          return `${doorArt}<div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ""}</h1>
    ${/^(sso|ts|passkey)-|^required$/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}
    ${
@@ -2985,6 +2986,8 @@
         } catch {}
         location.href = "index.html#home";
       }
+      // Sign-in's night: the server's art, blurred.
+      const doorArt = '<div class="door-art" aria-hidden="true" style="--art:url(backdrops/1538251548.webp)"></div>';
       function parse() {
         const [page = "signin", step = "", extra = ""] = location.hash.slice(1).split("/");
         return { page: screens[page] ? page : "signin", step, extra };
@@ -2996,6 +2999,15 @@
         screen.classList.toggle("steps-page", route.page === "setup" || route.page === "restore");
         screen.innerHTML = screens[route.page](route);
         screen.firstElementChild.classList.add("enter");
+        // The second step and setting it up, and an invitation that joins through the provider alone (and its
+        // return from it), sit on sign-in's card over the night, so the way in reads as one.
+        if (
+          route.page === "two-step" ||
+          (route.page === "invite" && !["expired", "used", "ts"].includes(route.step) && !mock.pw)
+        ) {
+          screen.firstElementChild.classList.add("card");
+          screen.insertAdjacentHTML("afterbegin", doorArt);
+        }
         const titles = {
           signin: "Sign in",
           setup: "Setup",

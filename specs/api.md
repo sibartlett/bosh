@@ -298,9 +298,13 @@ questions](#open-questions)
   with a second step, `no_second_step` otherwise; `password_sign_in`, the
   owner's, refused with `sso_off` while the provider is off and
   `password_only`, with `accounts`, while any other account has only a
-  password). While it's off, password sign-ins answer `forbidden` with
+  password). While password sign-in is off, password sign-ins answer `forbidden` with
   `password_sign_in_off` (but the owner's from home), and so do accepting
-  an invitation with a password and making an account with one. Who is
+  an invitation with a password and making an account with one. The
+  settings' lists of accounts (`without_second_step`, `password_only`)
+  name each by its main profile, as people know it. An account
+  (`GET /api/v1/accounts/{id}`) says `two_step_required` when the server
+  requires it of that account. Who is
   signed in carries `account.two_step_setup_needed` (the session reaches
   little else until it's set up: `forbidden`, `two_step_setup_needed`),
   `account.second_step` and `account.two_step_offer`.
