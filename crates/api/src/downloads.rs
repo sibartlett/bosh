@@ -604,7 +604,7 @@ pub(crate) async fn managers_of(state: &AppState, account: Uuid, profile: Uuid) 
             }
         };
         let viewer = Viewer { account, profile: other, admin };
-        if downloading(state, &viewer).await.is_ok_and(|effective| effective.downloading.manage) {
+        if manages(state, &viewer).await.is_ok_and(|manages| manages) {
             managers.push(other);
         }
     }

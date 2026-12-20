@@ -431,7 +431,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             }
         })
     };
-    let sound_in = |segments| audio.zip(audio_in(segments)).map_or(0, |(a, request)| sound_kbps(&request, a));
+    let sound_of = |request: Option<&AudioRequest>| audio.zip(request).map_or(0, |(a, r)| sound_kbps(r, a));
+    let sound_in = |segments| sound_of(audio_in(segments).as_ref());
     let mut converted_at = None;
     let mut variants = Vec::new();
     let (method, video_request, segments) = match (video, copied) {
@@ -454,8 +455,9 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
                 input.quality,
                 burn.is_some(),
                 hdr_only,
-                (ts, fmp4),
-                &sound_in,
+                ts,
+                fmp4,
+                sound_in,
             );
             converted_at = Some(at);
             if hls.variants {
@@ -490,8 +492,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         audio: audio_index,
         stream: Some(StreamPlan {
             video: video_request,
+            sound_kbps: sound_of(audio_request.as_ref()),
             audio: audio_request,
-            sound_kbps: sound_in(segments),
             segments,
             variants,
             subtitle: burn,
@@ -587,10 +589,12 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     };
     // At a quality asked for, its box and bitrate; else as the transcoder
     // makes it.
+    let audio = AudioRequest { channels: Some(aac_channels(input.profile, 2)), ..AudioRequest::default() };
+    let (_, sound_kbps) = audio.made(2);
     let at = input.quality.map(|q| {
         let lines = q.lines();
         let width = u32::try_from(quality::box_width(i64::from(lines))).ok();
-        (width, lines, quality::video_kbps(q, CopySize::default(), AudioCodec::Aac.default_kbps(2)))
+        (width, lines, quality::video_kbps(q, CopySize::default(), sound_kbps))
     });
     let video = VideoRequest {
         mode: VideoMode::Transcode,
@@ -600,7 +604,6 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         max_bitrate_kbps: at.map(|a| a.2),
         ..VideoRequest::default()
     };
-    let audio = AudioRequest { channels: Some(aac_channels(input.profile, 2)), ..AudioRequest::default() };
     let mut reasons = vec![Reason::NotProbed];
     if input.quality.is_some() {
         reasons.push(Reason::Quality);
@@ -610,7 +613,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         audio: None,
         stream: Some(StreamPlan {
             video: Some(video),
-            sound_kbps: audio.codec.default_kbps(audio.channels.unwrap_or(2)),
+            sound_kbps,
             audio: Some(audio),
             segments,
             variants: Vec::new(),
@@ -750,10 +753,7 @@ fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
             .and_then(|b| u32::try_from(b / 1000).ok())
             .filter(|kbps| *kbps > 0)
             .unwrap_or_else(|| AudioCodec::Ac3.default_kbps(source)),
-        AudioMode::Transcode => {
-            let channels = request.channels.unwrap_or(2).clamp(1, source);
-            request.bitrate_kbps.unwrap_or_else(|| request.codec.default_kbps(channels)).clamp(64, 640)
-        }
+        AudioMode::Transcode => request.made(source).1,
     }
 }
 
@@ -781,8 +781,9 @@ fn transcode_video(
     asked: Option<QualityId>,
     burn: bool,
     hevc_for_hdr_only: bool,
-    (ts, fmp4): (bool, bool),
-    sound_kbps: &dyn Fn(SegmentFormat) -> u32,
+    ts: bool,
+    fmp4: bool,
+    sound_kbps: impl Fn(SegmentFormat) -> u32,
 ) -> (VideoRequest, SegmentFormat, QualityId) {
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     // HDR is kept only as HEVC Main 10, which the transcoder must make and

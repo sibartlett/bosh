@@ -146,9 +146,6 @@ fn progress_of(line: &str, duration_ms: i64, from_ms: i64) -> Option<f64> {
 /// removed. None where there's no such folder, or fewer than two sheets.
 /// Blocking.
 fn sheets_kept(part: &Path) -> u32 {
-    if !part.is_dir() {
-        return 0;
-    }
     let made = count_sheets(part);
     if made < 2 {
         return 0;

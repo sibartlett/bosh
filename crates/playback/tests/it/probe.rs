@@ -285,7 +285,7 @@ async fn a_transcoder_of_another_release_is_refused() {
     assert!(message.contains("9.8.7") && message.contains(ours), "{message}");
     let older = serve(serde_json::json!({"version": "0.0.1-old", "api_version": 0})).await;
     let err = Transcoder::connect(older, TOKEN).await.unwrap_err();
-    assert!(matches!(&err, TranscoderError::Version { theirs: 0, release } if release == "0.0.1-old"), "{err}");
+    assert!(matches!(&err, TranscoderError::Release { theirs } if theirs == "0.0.1-old"), "{err}");
     let message = err.to_string();
     assert!(message.contains("0.0.1-old") && message.contains(ours), "{message}");
 }

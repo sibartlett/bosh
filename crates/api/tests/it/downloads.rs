@@ -38,6 +38,8 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
 pub(crate) const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 pub(crate) const SAMS_PHONE: Uuid = Uuid::from_u128(0xa);
@@ -1122,16 +1124,6 @@ async fn a_manager_sees_and_cancels_every_profiles_downloads() {
     let robins_first = format!("/api/v1/conversions/{}", robins[0]);
     assert_eq!(s.send("sam", Method::DELETE, &robins_first, None, None).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.list("kid").await["downloads"].as_array().unwrap().len(), 2);
-}
-
-/// What an event stream says until it has said `event`.
-async fn told_until(body: &mut Body, event: &str) -> String {
-    let mut told = String::new();
-    while !told.contains(event) {
-        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
-        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
-    }
-    told
 }
 
 #[tokio::test(flavor = "multi_thread")]

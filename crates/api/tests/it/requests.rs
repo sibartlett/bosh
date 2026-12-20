@@ -19,6 +19,8 @@ use servarr::fake::{FakeMovie, FakeServarr};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// The owner's other profile: an administrator's, which never requests.
@@ -426,17 +428,6 @@ async fn a_request_says_why_it_cant_be_made() {
     let down = json(down).await;
     assert_eq!(down["code"], "connection_down");
     assert_eq!(down["details"]["connection"], json!(radarr));
-}
-
-/// What an event stream says until it has said `event`.
-async fn told_until(body: &mut Body, event: &str) -> String {
-    let mut told = String::new();
-    while !told.contains(event) {
-        let frame =
-            tokio::time::timeout(std::time::Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
-        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
-    }
-    told
 }
 
 #[tokio::test]

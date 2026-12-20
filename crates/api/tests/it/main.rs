@@ -51,6 +51,7 @@ mod soft_passkey;
 mod sso;
 mod tailscale;
 mod task_runs;
+mod told;
 mod trusted_proxies;
 mod two_step;
 mod watched;

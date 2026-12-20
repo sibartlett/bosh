@@ -23,6 +23,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 /// The owner, an administrator.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// A member's main profile, with no limits.
@@ -447,16 +449,6 @@ async fn limits_set_end_what_they_no_longer_let_through() {
     let (status, _) = s.limit_kid(json!({ "libraries": [s.kids] })).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
-}
-
-/// What an event stream says until it has said `event`.
-async fn told_until(body: &mut Body, event: &str) -> String {
-    let mut told = String::new();
-    while !told.contains(event) {
-        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
-        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
-    }
-    told
 }
 
 #[tokio::test]

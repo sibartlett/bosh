@@ -69,11 +69,12 @@ impl MediaInfo {
             else {
                 continue;
             };
-            let before = (stream.sample_aspect_ratio.clone(), stream.mirrored, stream.rockchip_details);
+            changed |= !stream.rockchip_details
+                || stream.sample_aspect_ratio != found.sample_aspect_ratio
+                || stream.mirrored != found.mirrored;
             stream.sample_aspect_ratio = found.sample_aspect_ratio.clone();
             stream.mirrored = found.mirrored;
             stream.rockchip_details = true;
-            changed |= before != (stream.sample_aspect_ratio.clone(), stream.mirrored, true);
         }
         changed
     }
@@ -1405,6 +1406,25 @@ impl AudioCodec {
             AudioCodec::Aac => 64 * channels,
             AudioCodec::Ac3 | AudioCodec::Eac3 => 640,
         }
+    }
+
+    /// The most channels it's made with: AC-3 and E-AC-3 (as Dolby makes
+    /// them, and FFmpeg's encoders) stop at 5.1; AAC goes to 7.1.
+    fn most_channels(self) -> u32 {
+        if self == AudioCodec::Aac { 8 } else { 6 }
+    }
+}
+
+impl AudioRequest {
+    /// The channels and bitrate (kbit/s) the transcoder converts a track of
+    /// `source_channels` to as asked: never more channels than the source
+    /// has or the codec takes; the bitrate asked for, else the codec's own
+    /// for those channels, 64 to 640. The server budgets a stream's sound
+    /// by it.
+    pub fn made(&self, source_channels: u32) -> (u32, u32) {
+        let channels = self.channels.unwrap_or(2).clamp(1, self.codec.most_channels()).min(source_channels.max(1));
+        let kbps = self.bitrate_kbps.unwrap_or(self.codec.default_kbps(channels)).clamp(64, 640);
+        (channels, kbps)
     }
 }
 
