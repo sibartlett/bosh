@@ -2,7 +2,7 @@
 title: Set up single sign-on
 description: Let people sign in to Bosh with an account they already use.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 ## Connect an OpenID Connect provider

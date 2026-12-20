@@ -2,7 +2,7 @@
 title: Back up and restore Bosh
 description: Keep a copy of your accounts, libraries, settings and watch history in case the server fails.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 ## Choose what to protect

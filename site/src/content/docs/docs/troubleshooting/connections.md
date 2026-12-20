@@ -26,9 +26,13 @@ A home address such as `bosh.home.arpa` only works on your local network.
 If you use Tailscale Serve, turn on Tailscale on your device and open
 the HTTPS address for Bosh. Use the full name, including the tailnet domain.
 
-If you run the server, check that both devices are online in Tailscale
-and the viewer can reach port `443`. Run `tailscale serve status` on
-the host or, for the [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker),
+### Tailscale Serve or Funnel
+
+If you use Serve, check that both devices are online in Tailscale and
+the viewer can reach port `443`. For Funnel, disconnect Tailscale on
+the phone to test public access.
+
+Run `tailscale serve status` on the host. For the [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker),
 run this from your Compose folder.
 
 ```sh wrap
@@ -37,6 +41,29 @@ docker compose exec tailscale tailscale serve status
 
 Compare the address with the one you opened. If there’s no address,
 [check the Serve setup](/docs/managing-your-server/https/#use-tailscale-away-from-home).
+
+With [Tailscale Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
+the status should show the address with **(Funnel on)**. If it shows
+**(tailnet only)**, [turn Funnel on](/docs/managing-your-server/away-from-home/#tailscale-funnel)
+again.
+
+### Your own domain
+
+Turn off Wi-Fi on your phone and try the HTTPS address over mobile data.
+
+- **The name doesn’t resolve.** Check the **A** record and that it
+  points to your home’s current internet address.
+- **Nothing answers.** Check the port forward to the server’s private
+  address, the server’s firewall, and that the proxy is running. If
+  your provider shares your internet address with other customers,
+  port forwarding can’t work.
+- **The browser warns about the certificate.** Check the proxy’s log
+  for a certificate it couldn’t get, often because a port isn’t
+  forwarded or the server’s firewall blocks it.
+
+## Bosh works away but not at home
+
+If you use your own domain, [check your router and local DNS](/docs/managing-your-server/away-from-home/#at-home-with-your-domain).
 
 ## The TV is missing
 

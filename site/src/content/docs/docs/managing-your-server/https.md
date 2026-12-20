@@ -21,6 +21,9 @@ The [Docker and Linux installation examples](/docs/getting-started/install-bosh/
 already limit access to that computer. This also means a TV can’t fetch
 a stream directly from Bosh for [casting](/docs/using-bosh/watch-on-tv/).
 
+If some devices can’t run Tailscale, see [Watch away from home](/docs/managing-your-server/away-from-home/).
+It covers Tailscale Funnel and your own domain.
+
 ## Use Caddy at home
 
 Reserve a private IP address for the server on your router. Allow
@@ -96,8 +99,10 @@ sign in to your private network (tailnet). Enable MagicDNS and
 in Tailscale. Certificate records list the full machine name, including
 the tailnet domain, so choose a name you’re comfortable making public.
 
-Choose **one** of the following setups. Use **Serve** for private access.
-**Funnel** would make Bosh public.
+Choose **one** of the following setups. Both use **Serve**, which keeps
+Bosh private to your tailnet. If you plan to use
+[Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel),
+finish the private setup first.
 
 ### Run Tailscale in Docker
 
@@ -181,18 +186,17 @@ Bosh sees the proxy’s address for every viewer unless you tell it which
 proxy can pass along each viewer’s address. This affects playback quality
 and sign-in limits.
 
-Follow these steps for Caddy or another proxy you’ve configured to
-replace incoming `X-Forwarded-For` headers. If you use Tailscale Serve,
-skip this step. People connecting through Serve may share a sign-in limit.
+Follow these steps for Tailscale Serve, Caddy or another proxy you’ve
+configured to replace incoming `X-Forwarded-For` headers.
 
 1. Visit Bosh through the new address. As the owner, open **Settings →
    Network → Reverse proxies**.
-2. Verify that the suggested address belongs to your proxy. For Caddy
-   on the same computer, expect `127.0.0.1`. With Docker’s default
+2. Verify that the suggested address belongs to your proxy. For Tailscale
+   Serve or Caddy on the same computer, expect `127.0.0.1`. With Docker’s default
    network you may see its gateway instead. Only trust that gateway
    if Bosh’s port is published on `127.0.0.1` alone and you trust the
    other software on the host.
-3. Choose **Trust** for that address alone. Never trust the whole network.
+3. Choose the **Trust** button that shows that address. Never trust the whole network.
 
 If the list is read-only, check where Bosh says it was configured.
 Reconnect through HTTPS and check the proxy’s last request.
