@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET probe = ?3 WHERE id = ?1 AND probe = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "40303466de2a5908dafe725357b20ff273cc7b1fe284c6babcdc6f604c0ab8aa"
+}

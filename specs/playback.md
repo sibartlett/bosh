@@ -634,7 +634,13 @@ Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-
   network waits.
 - **Automatic** is Original until it doesn't play well ([below](#automatic)).
 - A quality fits the video into its box, keeping its shape, at its bitrate
-  less 192 kbps for sound, never above half again the copy's own. A
+  less what the sound takes, never above half again the copy's own. Sound
+  is chosen as without a quality, so surround stays surround: converted,
+  stereo takes 192 kbps, AAC above stereo 64 per channel and AC-3 or
+  E-AC-3 above stereo 640; copied, its own bitrate (as AC-3 of its
+  channels where that isn't known). The video gives up the difference, so
+  the stream keeps to the quality's bitrate (never less than 500 kbps of
+  video). A
   portrait video (as shown, turned upright) is named by its width, and its
   box stands on its side.
 - A quality that can't be made for the device (no streams it takes, no
@@ -1755,8 +1761,10 @@ the native apps. Jellyfin's apps only download files as they are
   collect, what the device keeps to show it offline (`about`: its show,
   length, where the profile got to, its picture and its show's poster);
   `/downloads/{key}/…` for the keyed files; `conversion_changed` on the
-  event stream, also at each percent converted or fetched by its device,
-  marked `progress`, so lists follow without asking again on a timer.
+  event stream, to the profile and to those that manage its account's
+  downloads, also at each percent converted or fetched by its device,
+  marked `progress`, so lists, a manager's included, follow without
+  asking again on a timer.
 - **Not in backups**, being made again on request.
 - **Clearing up**, by a `playback.downloads_clear_up` job every hour
   (ops.md#clean-up). A file is being fetched while its device asked for

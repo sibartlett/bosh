@@ -106,7 +106,9 @@ or `~/.cache/bosh-transcoder` on Linux.
   Reading an entry counts as using it.
 - Temporaries left by a crash go after 3 hours untouched (a long subtitle pass
   touches its outputs every 10 minutes, and seek previews their folder, even
-  while paused).
+  while paused). A seek-preview set made in part is kept and counted as a set
+  is (a day), for its next run to go on with; one being made (marked in
+  the last 20 minutes) is neither counted nor removed for the size.
 - What the transcoder keeps here is private to its user, live channels'
   segments included, and so is the work folder when the transcoder creates
   it or it is the default. A folder that already exists (such as `/tmp`)
@@ -341,6 +343,15 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   longer; paused time doesn't count. Its folder is made only once it may
   start, and is marked as being written every 10 minutes while it runs or
   waits paused, so the cache's pruning doesn't take it for abandoned.
+- A set whose run stopped part way (the server ended the request: a
+  playback starting, the end of quiet hours, a title opened) is gone on
+  with by the next request for it: its whole sheets are kept but the last,
+  which may have been cut short, and FFmpeg reads from where that one
+  starts (`-ss` before the input), numbering sheets on from it; its
+  thumbnails are timed from there (`fps`'s `start_time=0`), not from the
+  first keyframe after. With fewer than two sheets, after the GPU failed
+  it, or when going on adds nothing (no keyframe after where it went on
+  from), the set starts again.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
   otherwise FFmpeg chooses.
@@ -453,7 +464,11 @@ its palette, DVB) next to an HLS stream.
 
 `POST /v1/jobs` takes a `JobRequest` and returns `201` with `JobCreated {id,
 duration_ms, segment_seconds, segment_count, video, audio, warnings,
-variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
+variants, segment_format, learned}`. `learned` lists what the job read of
+its file's video that the media info it was given didn't say: each
+stream's `index`, `sample_aspect_ratio` and `mirrored` ([Rockchip's pixel
+shape](#rockchip)), which the server keeps with the file's probe. See
+[How HLS jobs work](#how-hls-jobs-work).
 
 `JobRequest`:
 
@@ -467,7 +482,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `subtitle?` | `{stream_index?, external_path?}`: an embedded track or a subtitle file (`.srt`, `.ass`, `.sup`, …) to burn in |
 | `segment_seconds?` | segment length, 1 to 10 s (default 4) |
 | `start_ms?` | start transcoding here right away (playback start or resume) |
-| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job makes every rendition's init ahead, 2 s after it's made, one after the other, each by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted rendition's init holds the encoder, hardware session and preset of the time it's made, which every later process keeps: one made ahead is committed to only at the player's first request of the rendition, and only if a process starting then would make its video the same way; else it's forgotten, with what its process made, and made again then. Until then, checked every 15 s, one that a process starting then wouldn't make (the load moved the automatic preset, a hardware session was taken or freed) two checks in a row is made ahead again, at most 4 times a rendition, the stale one forgotten only once a slot is taken for it, and put back when the new one isn't made (its process failed or gave its slot up; one that can't start at all isn't tried again): a seek then still starts FFmpeg once. A process making an init ahead, the first time or again, may take the last slot or hardware session: a stream or live channel starting (or a stream's process restarting for its player: a seek, a new bitrate) stops it and takes the slot rather than be refused, when that lets it start. The transcoder's own restarts (a new preset, the GPU's load, memory running short) take a slot free then, or leave the process to the stream's next request. Its failing doesn't fail the job, count against the segment, give the hardware encoder up or turn OpenCL or Quick Sync's decoder off; the player's own process does. A first one that couldn't be made, or was stopped, isn't tried again |
+| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job makes every rendition's init ahead, 2 s after it's made, one after the other, each by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted rendition's init holds the encoder, hardware session and preset of the time it's made, which every later process keeps: one made ahead is committed to only at the player's first request of the rendition, and only if a process starting then would make its video the same way; else it's forgotten, with what its process made, and made again then. Until then, checked every 15 s, one that a process starting then wouldn't make (the load moved the automatic preset, a hardware session was taken or freed) two checks in a row is made ahead again, at most 4 times a rendition, the stale one forgotten only once a slot is taken for it, and put back when the new one isn't made (its process failed or gave its slot up; one that can't start at all isn't tried again): a seek then still starts FFmpeg once. A process making an init ahead, the first time or again, may take the last slot or hardware session: a stream or live channel starting (or a stream's process restarting for its player: a seek, a new bitrate) stops it and takes the slot rather than be refused, when that lets it start. A rendition's process starting once its player asked anything of it (a segment, an init, a seek, a new bitrate) waits up to 3 s for any slot to come free, rather than be told `busy` at once: a new stream that took the last slot just as the player's process stopped doesn't keep the player out; a new stream is told `busy` at once. The transcoder's own restarts (a new preset, the GPU's load, memory running short) take a slot free then, or leave the process to the stream's next request. Its failing doesn't fail the job, count against the segment, give the hardware encoder up or turn OpenCL or Quick Sync's decoder off; the player's own process does. A first one that couldn't be made, or was stopped, isn't tried again |
 | `options` | `TranscodeOptions` |
 | `variants` | lower renditions, highest first: `[{max_width?, max_height?, max_bitrate_kbps?}]` ([Renditions](#renditions)) |
 | `segment_format` | `ts` (default) or `fmp4` ([fMP4 segments](#fmp4-segments)); `JobCreated.segment_format` says what the job makes |
@@ -1230,13 +1245,16 @@ the start-up test.
   line for a new job names the source's HDR, its decoder and the warnings.
 - **Pixel shape.** MPP writes no sample aspect ratio, so `h264_metadata` or
   `hevc_metadata` writes the source's (`MediaStream.sample_aspect_ratio`).
-  Video under 1920 pixels wide whose media info says none (probed before
-  probes read it) is probed again, for a job MPP encodes (or a lower
-  rendition of one) where the output codec's metadata filter passed its
-  start-up test or RGA turns pictures (not one copied or encoded in
-  software); so is a turned picture whose media info doesn't say whether
-  it is mirrored. `probe_version` stays 1, so the server's stored probes
-  aren't all read again for it.
+  Video under 1920 pixels wide whose media info says none is probed
+  again, for a job MPP encodes (or a lower rendition of one) where the
+  output codec's metadata filter passed its start-up test or RGA turns
+  pictures (not one copied or encoded in software); so is a turned
+  picture whose media info doesn't say whether it is mirrored. Not a
+  stream marked `rockchip_details`: a probe reads both and marks its video
+  streams so, and what a job reads it says in `JobCreated.learned`, which
+  the server keeps with the file's probe, marked, so the file isn't read
+  again for it, after a restart included. `probe_version` stays as it is,
+  so the server's stored probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
   saying it was decoding the video that failed (any error from the video's
   decoder, told by FFmpeg's log context, `[vist#0:0/…] [dec:…]`, from 7.0

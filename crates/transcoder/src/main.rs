@@ -199,10 +199,38 @@ fn init_logging(log: &str, format: LogFormat) {
         }
     };
     tracing_subscriber::registry().with(filter).with(output).init();
+    install_panic_hook();
     let _ = http::LOG_FILTER.set(Box::new(move |levels: &str| {
         let filter = EnvFilter::try_new(http::with_request_span(levels))
             .map_err(|err| format!("`{levels}` isn't a log filter: {err}"))?;
         handle.reload(filter).map_err(|err| err.to_string())
+    }));
+}
+
+/// Logs panics through tracing, as the server does, so `transcoder.log`
+/// gets the message, where it happened and a backtrace. Rust's own message
+/// isn't printed as well, as it would go to the same standard error without
+/// the backtrace, unless the log's filter leaves errors out (`--log off`):
+/// then it alone is.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !tracing::enabled!(tracing::Level::ERROR) {
+            return previous(info);
+        }
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("Box<dyn Any>");
+        let location = info.location().map_or_else(|| "an unknown place".to_owned(), ToString::to_string);
+        let thread = std::thread::current();
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        tracing::error!(
+            "thread '{}' panicked at {location}: {message}\nbacktrace:\n{backtrace}",
+            thread.name().unwrap_or("<unnamed>")
+        );
     }));
 }
 

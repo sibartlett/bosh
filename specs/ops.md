@@ -549,8 +549,8 @@ Then:
   server says so and doesn't start), so a server from before it starts
   again from an empty data folder ([practices.md](practices.md#the-database)).
 - **The transcoder and the server** are the same release: neither keeps
-  fields or fallbacks for another's. They check each other's protocol
-  version at connect; where it differs, the server shows Playback as
+  fields or fallbacks for another's. The server checks the transcoder's
+  version and protocol version at connect; where either differs, the server shows Playback as
   unhealthy with the version each side has, and plays only what needs no
   transcoder. A managed transcoder is always the same release. A separate
   one, or one given by hand (`transcoder` in `bosh.toml`), is updated with
@@ -607,7 +607,8 @@ Then:
   whatever its levels; the transcoder writes JSON
   lines (`--log-format json`) on its standard error, which the server
   keeps as `logs/transcoder.log` in the same shape. A line that isn't
-  JSON (a panic) is kept as a message.
+  JSON is kept as a message. A panic, in the server or the transcoder,
+  is logged as an error with where it happened and a backtrace.
 - **Areas** are what the levels, the filters and Settings → Logs name,
   each covering parts of the code (`crates/logs/src/areas.rs`). The
   server's: requests, signin, scan, metadata, playback, live, jobs,

@@ -254,7 +254,7 @@ impl LiveManager {
         let slot = match plan.encoder {
             // An init made ahead gives its slot up (#141).
             Some(enc) => {
-                let slot = self.slots.take_yielding(enc.hardware, enc.hardware).await.ok_or_else(|| {
+                let slot = self.slots.take_yielding(enc.hardware, enc.hardware, false).await.ok_or_else(|| {
                     ApiError::Busy("every transcode slot is taken: no transcode is free for this channel".into())
                 })?;
                 // Every hardware session is in use: x264 encodes it, rather

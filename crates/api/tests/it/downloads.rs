@@ -38,6 +38,8 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
 pub(crate) const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 pub(crate) const SAMS_PHONE: Uuid = Uuid::from_u128(0xa);
@@ -102,7 +104,7 @@ impl Fake {
 async fn info() -> Response {
     Json(TranscoderInfo {
         name: "bosh-transcoder".into(),
-        version: "0.0.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION,
         capabilities: Capabilities { ffmpeg_available: true, ffprobe_available: true, ..Capabilities::default() },
         limits: Limits { max_jobs: 4, max_hw_jobs: 0 },
@@ -1122,6 +1124,36 @@ async fn a_manager_sees_and_cancels_every_profiles_downloads() {
     let robins_first = format!("/api/v1/conversions/{}", robins[0]);
     assert_eq!(s.send("sam", Method::DELETE, &robins_first, None, None).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.list("kid").await["downloads"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manager_is_told_of_every_profiles_downloads() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    tokio::spawn(s.api.clone().send_download_changes());
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None, None).await.into_body();
+    let mut robins = s.send("kid", Method::GET, "/api/v1/events", None, None).await.into_body();
+
+    // Robin's download: Robin is told, and Sam, who manages the account's.
+    let body = json!({ "works": [s.work], "size": "720p", "device": SAMS_PHONE, "from": SAMS_PHONE });
+    let answer = s.send("kid", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let robins_download = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+    let told = told_until(&mut sams, "event: conversion_changed\n").await;
+    assert!(told.contains(&robins_download), "{told}");
+    let told = told_until(&mut robins, "event: conversion_changed\n").await;
+    assert!(told.contains(&robins_download), "{told}");
+
+    // Sam's: Robin, who doesn't manage, isn't told.
+    let sams_download = s.ask_size("360p").await;
+    let told = told_until(&mut sams, &sams_download).await;
+    assert!(told.contains("event: conversion_changed\n"), "{told}");
+    let mut heard = String::new();
+    while let Ok(Some(Ok(frame))) = tokio::time::timeout(Duration::from_millis(300), robins.frame()).await {
+        heard.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
+    }
+    assert!(!heard.contains(&sams_download), "{heard}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

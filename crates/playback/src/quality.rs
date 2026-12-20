@@ -200,16 +200,16 @@ pub fn server_choice(copy: CopySize, most_lines: Option<u32>) -> QualityId {
         .unwrap_or(QualityId::M8)
 }
 
-/// Sound's share of a quality's bitrate (playback.md#quality).
-pub const SOUND_KBPS: u32 = 192;
 /// The least a conversion's video is asked for.
 const LEAST_VIDEO_KBPS: u32 = 500;
 
 /// What a conversion's video at `quality` aims for, kbit/s: its bitrate
-/// less the sound's, never above half again the copy's own.
-pub fn video_kbps(quality: QualityId, copy: CopySize) -> u32 {
+/// less the sound's, `sound_kbps` (surround's included: the video gives up
+/// what it takes, playback.md#quality), never above half again the copy's
+/// own.
+pub fn video_kbps(quality: QualityId, copy: CopySize, sound_kbps: u32) -> u32 {
     let most = copy.kbps().map_or(u32::MAX, |k| k.saturating_add(k / 2));
-    quality.kbps().min(most).saturating_sub(SOUND_KBPS).max(LEAST_VIDEO_KBPS)
+    quality.kbps().min(most).saturating_sub(sound_kbps).max(LEAST_VIDEO_KBPS)
 }
 
 /// The width of a 16:9 box `lines` tall, even.
@@ -318,9 +318,13 @@ mod tests {
 
     #[test]
     fn a_conversion_leaves_room_for_sound_and_is_never_far_above_the_copy() {
-        assert_eq!(video_kbps(QualityId::M8, copy(1920, 1080, 20.0)), 7_808);
-        assert_eq!(video_kbps(QualityId::M4, copy(1920, 1080, 2.0)), 2_808, "half again 2 Mbps");
-        assert_eq!(video_kbps(QualityId::M2, CopySize::default()), 1_808);
+        assert_eq!(video_kbps(QualityId::M8, copy(1920, 1080, 20.0), 192), 7_808);
+        assert_eq!(video_kbps(QualityId::M4, copy(1920, 1080, 2.0), 192), 2_808, "half again 2 Mbps");
+        assert_eq!(video_kbps(QualityId::M2, CopySize::default(), 192), 1_808);
+        // Surround converted to AC-3 takes 640: the video gives it up.
+        assert_eq!(video_kbps(QualityId::M2, CopySize::default(), 640), 1_360);
+        // Never below the least.
+        assert_eq!(video_kbps(QualityId::M2, CopySize::default(), 1_800), 500);
     }
 
     #[test]

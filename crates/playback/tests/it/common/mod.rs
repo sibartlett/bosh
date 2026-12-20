@@ -92,6 +92,9 @@ pub struct Fake {
     pub indexed: Arc<Mutex<Vec<String>>>,
     /// Reads ahead are put off, as while a playback starts.
     pub puts_off_reads: Arc<Mutex<bool>>,
+    /// What its jobs say they read of their files' video
+    /// (`JobCreated::learned`).
+    pub learns: Arc<Mutex<Vec<transcoder_api::LearnedVideo>>>,
 }
 
 /// A file read ahead: its path, and where from.
@@ -131,6 +134,7 @@ impl Fake {
             prefetched: Arc::default(),
             indexed: Arc::default(),
             puts_off_reads: Arc::default(),
+            learns: Arc::default(),
         }
     }
 
@@ -181,7 +185,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     }
     Json(TranscoderInfo {
         name: "bosh-transcoder".into(),
-        version: "0.0.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION,
         capabilities: Capabilities {
             ffprobe_available: fake.ffprobe,
@@ -316,6 +320,7 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
             ..VideoPlan::default()
         }),
         variants: u32::try_from(request.variants.len()).unwrap(),
+        learned: fake.learns.lock().unwrap().clone(),
         ..JobCreated::default()
     };
     (StatusCode::CREATED, Json(created)).into_response()

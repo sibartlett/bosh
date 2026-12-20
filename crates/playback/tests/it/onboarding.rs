@@ -148,7 +148,7 @@ struct Probes {
 async fn transcoder_info() -> impl IntoResponse {
     Json(TranscoderInfo {
         name: "bosh-transcoder".into(),
-        version: "0.0.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION,
         capabilities: TranscoderCapabilities {
             ffprobe_available: true,

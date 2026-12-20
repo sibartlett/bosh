@@ -60,6 +60,25 @@ pub struct MediaInfo {
 }
 
 impl MediaInfo {
+    /// Takes in what a job read of the file's video
+    /// ([`JobCreated::learned`]): whether that changed anything.
+    pub fn learn(&mut self, learned: &[LearnedVideo]) -> bool {
+        let mut changed = false;
+        for found in learned {
+            let Some(stream) = self.streams.iter_mut().find(|s| s.index == found.index && s.kind == StreamKind::Video)
+            else {
+                continue;
+            };
+            changed |= !stream.rockchip_details
+                || stream.sample_aspect_ratio != found.sample_aspect_ratio
+                || stream.mirrored != found.mirrored;
+            stream.sample_aspect_ratio = found.sample_aspect_ratio.clone();
+            stream.mirrored = found.mirrored;
+            stream.rockchip_details = true;
+        }
+        changed
+    }
+
     pub fn video(&self) -> Option<&MediaStream> {
         self.streams.iter().find(|s| s.kind == StreamKind::Video)
     }
@@ -198,6 +217,13 @@ pub struct MediaStream {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_aspect_ratio: Option<String>,
+    /// The pixels' shape and whether a turned picture is mirrored, which
+    /// only Rockchip's jobs need, were read from the file: what they say
+    /// stands, none included, and isn't read again. A probe reads them;
+    /// media info from before one did learns them from a job
+    /// ([`JobCreated::learned`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rockchip_details: bool,
     /// Frames are stored out of order (B-frames). FFmpeg then seeks a little
     /// before the point asked for in containers that don't seek by
     /// presentation time (Matroska, MPEG-TS).
@@ -1370,6 +1396,43 @@ impl AudioCodec {
     pub fn display_name(self) -> &'static str {
         codec_display_name(self.as_str())
     }
+
+    /// The bitrate it's made at with `channels` unless another is asked
+    /// for, kbit/s: 192 for stereo, 64 per channel for more AAC, 640 for
+    /// AC-3 and E-AC-3 above stereo.
+    pub fn default_kbps(self, channels: u32) -> u32 {
+        match self {
+            _ if channels <= 2 => 192,
+            AudioCodec::Aac => 64 * channels,
+            AudioCodec::Ac3 | AudioCodec::Eac3 => 640,
+        }
+    }
+
+    /// The most channels it's made with: AC-3 and E-AC-3 (as Dolby makes
+    /// them, and FFmpeg's encoders) stop at 5.1; AAC goes to 7.1.
+    fn most_channels(self) -> u32 {
+        if self == AudioCodec::Aac { 8 } else { 6 }
+    }
+}
+
+impl AudioRequest {
+    /// Whether a track of `source_codec` is copied as asked: only codecs
+    /// every HLS player takes are; others are converted, as
+    /// [`made`](Self::made) says.
+    pub fn copies(&self, source_codec: &str) -> bool {
+        self.mode == AudioMode::Copy && matches!(source_codec, "aac" | "mp3" | "ac3" | "eac3")
+    }
+
+    /// The channels and bitrate (kbit/s) the transcoder converts a track of
+    /// `source_channels` to as asked: never more channels than the source
+    /// has or the codec takes; the bitrate asked for, else the codec's own
+    /// for those channels, 64 to 640. The server budgets a stream's sound
+    /// by it.
+    pub fn made(&self, source_channels: u32) -> (u32, u32) {
+        let channels = self.channels.unwrap_or(2).clamp(1, self.codec.most_channels()).min(source_channels.max(1));
+        let kbps = self.bitrate_kbps.unwrap_or(self.codec.default_kbps(channels)).clamp(64, 640);
+        (channels, kbps)
+    }
 }
 
 /// A codec as people know it, from FFmpeg's name; another as FFmpeg names
@@ -1669,6 +1732,25 @@ pub struct JobCreated {
     /// How its segments are packaged: fragmented MP4 only when asked for
     /// and the job has video.
     pub segment_format: SegmentFormat,
+    /// What the job read of its video's file that the media info it was
+    /// given didn't say ([`MediaStream::rockchip_details`]): the server keeps
+    /// it with the file's probe, so it isn't read again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub learned: Vec<LearnedVideo>,
+}
+
+/// What a job read of a video stream for Rockchip's encoder and RGA
+/// ([`MediaStream::rockchip_details`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LearnedVideo {
+    /// The stream's index.
+    pub index: i64,
+    /// [`MediaStream::sample_aspect_ratio`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_aspect_ratio: Option<String>,
+    /// [`MediaStream::mirrored`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirrored: Option<bool>,
 }
 
 /// Where a conversion is.

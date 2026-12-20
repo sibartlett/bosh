@@ -583,6 +583,34 @@ async fn manages(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response
     Ok(downloading(state, viewer).await?.downloading.manage)
 }
 
+/// The profiles of `account` other than `profile` that manage its
+/// downloads, so see `profile`'s too: none where it has no other profile,
+/// or they can't be read (said in the log).
+pub(crate) async fn managers_of(state: &AppState, account: Uuid, profile: Uuid) -> Vec<Uuid> {
+    let others = match state.accounts.profile_ids(account).await {
+        Ok(ids) => ids.into_iter().filter(|id| *id != profile).collect::<Vec<_>>(),
+        Err(err) => {
+            tracing::warn!("the profiles told of a download's change can't be read: {err}");
+            return Vec::new();
+        }
+    };
+    let mut managers = Vec::new();
+    for other in others {
+        let admin = match state.seer.who(other).await {
+            Ok(who) => who.admin,
+            Err(err) => {
+                tracing::warn!("the profiles told of a download's change can't be read: {err}");
+                continue;
+            }
+        };
+        let viewer = Viewer { account, profile: other, admin };
+        if manages(state, &viewer).await.is_ok_and(|manages| manages) {
+            managers.push(other);
+        }
+    }
+    managers
+}
+
 /// What applies to `viewer` for downloads: its limits, but an
 /// administrator's profile that isn't its account's main one manages the
 /// account's downloads and devices no more than any other profile there

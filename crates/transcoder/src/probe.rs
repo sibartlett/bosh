@@ -30,7 +30,8 @@ use crate::util::{file_key, input_arg, input_options};
 /// which only Rockchip's encoder needs said, nor whether a turned picture
 /// is mirrored, which only RGA's turning needs: a job or conversion that
 /// encodes on it reads them again where they're missing
-/// ([`Prober::with_rockchip_details`]), rather than every library re-read.
+/// ([`Prober::with_rockchip_details`]), and a job says what it read for
+/// the server to keep, rather than every library re-read.
 /// 2: audio description, commentary, hearing impaired and original
 /// language, from the streams' dispositions.
 pub const VERSION: u32 = 2;
@@ -182,10 +183,12 @@ impl Prober {
     /// (`plan::VideoOut::sample_aspect`): anamorphic video is narrower than
     /// 1080p's (DVDs, 1440×1080), so wider video is taken for square,
     /// unread. And whether a turned picture's display matrix mirrors it
-    /// too, as RGA's turning doesn't (`MediaStream::mirrored`).
+    /// too, as RGA's turning doesn't (`MediaStream::mirrored`). Not where
+    /// they were read (`MediaStream::rockchip_details`), which those it
+    /// reads now say, for the server to keep ([`transcoder_api::JobCreated::learned`]).
     pub async fn with_rockchip_details(&self, path: &Path, media: &MediaInfo, urgent: bool) -> MediaInfo {
         let mut known = media.clone();
-        let video = |s: &MediaStream| s.kind == StreamKind::Video;
+        let video = |s: &MediaStream| s.kind == StreamKind::Video && !s.rockchip_details;
         let no_shape =
             |s: &MediaStream| video(s) && s.sample_aspect_ratio.is_none() && s.width.is_some_and(|w| w < 1920);
         let no_mirror = |s: &MediaStream| video(s) && s.rotation_degrees() != 0 && s.mirrored.is_none();
@@ -194,17 +197,36 @@ impl Prober {
         }
         let probed = if urgent { self.probe_now(path).await } else { self.probe(path).await };
         let Ok(probed) = probed else { return known };
-        for stream in known.streams.iter_mut() {
-            let (shape, mirror) = (no_shape(stream), no_mirror(stream));
-            let Some(file) = probed.streams.iter().find(|p| p.index == stream.index && video(p)) else { continue };
-            if shape {
+        for stream in known.streams.iter_mut().filter(|s| video(s)) {
+            let Some(file) = probed.streams.iter().find(|p| p.index == stream.index && p.kind == StreamKind::Video)
+            else {
+                continue;
+            };
+            if stream.sample_aspect_ratio.is_none() {
                 stream.sample_aspect_ratio = file.sample_aspect_ratio.clone();
             }
-            if mirror {
+            if stream.mirrored.is_none() {
                 stream.mirrored = file.mirrored;
             }
+            stream.rockchip_details = true;
         }
         known
+    }
+
+    /// What [`Self::with_rockchip_details`] read of `media`'s video into
+    /// `known`, for the server to keep.
+    pub fn learned(media: &MediaInfo, known: &MediaInfo) -> Vec<transcoder_api::LearnedVideo> {
+        known
+            .streams
+            .iter()
+            .filter(|s| s.kind == StreamKind::Video && s.rockchip_details)
+            .filter(|s| media.streams.iter().any(|m| m.index == s.index && !m.rockchip_details))
+            .map(|s| transcoder_api::LearnedVideo {
+                index: s.index,
+                sample_aspect_ratio: s.sample_aspect_ratio.clone(),
+                mirrored: s.mirrored,
+            })
+            .collect()
     }
 
     /// What only a video's frames say, so the first few are decoded (a
@@ -669,6 +691,7 @@ pub fn parse_ffprobe_json(json: &[u8], path: &Path) -> anyhow::Result<MediaInfo>
                 stream.rotation = display_rotation(&s.side_data_list);
                 stream.mirrored = stream.rotation.and_then(|_| display_mirrored(&s.side_data_list));
                 stream.sample_aspect_ratio = s.sample_aspect_ratio.as_deref().and_then(pixel_shape);
+                stream.rockchip_details = true;
                 stream.has_b_frames = s.has_b_frames.map(|n| n > 0);
                 stream.closed_captions = s.closed_captions.map(|n| n > 0);
                 // Suspected only: the prober decodes a few frames to know.
@@ -970,6 +993,21 @@ mod tests {
         let older = MediaInfo { streams: vec![video.clone()], ..Default::default() };
         let known = prober.with_rockchip_details(&dvd, &older, true).await;
         assert_eq!(known.streams[0].sample_aspect_ratio.as_deref(), Some("32:27"));
+        // Said for the server to keep, and then not read again, even where
+        // the file said none.
+        assert!(known.streams[0].rockchip_details);
+        let learned = Prober::learned(&older, &known);
+        assert_eq!(
+            learned,
+            [transcoder_api::LearnedVideo { index: 0, sample_aspect_ratio: Some("32:27".into()), mirrored: None }]
+        );
+        let mut kept = older.clone();
+        assert!(kept.learn(&learned));
+        assert_eq!(kept, known);
+        assert!(Prober::learned(&known, &known).is_empty());
+        let read =
+            MediaInfo { streams: vec![MediaStream { rockchip_details: true, ..video.clone() }], ..Default::default() };
+        assert_eq!(prober.with_rockchip_details(&dvd, &read, true).await, read);
         // 1080p's width and wider: taken for square, unread.
         let wide =
             MediaInfo { streams: vec![MediaStream { width: Some(1920), ..video.clone() }], ..Default::default() };

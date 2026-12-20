@@ -22,22 +22,13 @@ export type Devices = components["schemas"]["AccountDevicesView"];
 /** Where Downloads opens from navigation: in the demo, show the sample devices first. */
 export const downloadsHome = () => (usesServerTransport() ? "/downloads" : "/downloads/other");
 
-/** States that move on of themselves, quickly. */
-const moving = new Set(["converting", "collecting"]);
-/** States a download leaves without its profile doing anything, though maybe only hours later (its turn, its device). */
-const waiting = new Set(["queued", "ready", "waiting"]);
-
-/** Asked again as the stream says the profile's own moved on: each percent converted or fetched included. */
+/**
+ * Asked again as the stream says the profile's own moved on, each percent converted or fetched included, and for one
+ * that manages the account's downloads, every other profile's.
+ */
 export const downloadsQuery = {
   queryKey: ["downloads", "list"],
   queryFn: () => call(api.GET("/api/v1/conversions")),
-  // Other profiles' (a manager's view) aren't told to this one: followed while one moves, and now
-  // and then while one waits to.
-  refetchInterval: (query: { state: { data?: { others: { download: { state: string } }[] } } }) => {
-    const states = query.state.data?.others.map((o) => o.download.state) ?? [];
-    if (states.some((s) => moving.has(s))) return 15_000;
-    return states.some((s) => waiting.has(s)) ? 5 * 60_000 : false;
-  },
 } as const;
 
 /** The account's devices: those that keep downloads, and Jellyfin apps' (`kind: app`). */

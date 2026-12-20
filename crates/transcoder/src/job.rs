@@ -111,6 +111,7 @@ const YIELD_LOOK: Duration = Duration::from_millis(250);
 
 /// How long a process starting waits for one making an init ahead to give
 /// its slot up ([`Slots::take_yielding`]): FFmpeg takes 0.1-0.3 s to exit.
+/// A player's waits as long for any slot to come free.
 const YIELD_WAIT: Duration = Duration::from_secs(3);
 
 /// Concurrency budget shared by all jobs.
@@ -184,8 +185,12 @@ impl Slots {
     /// [`YIELD_WAIT`]. One holding a hardware session is stopped only for
     /// one that wants one, and only one holding a session for one that
     /// `needs_hw` (a hardware init, no software stand-in): stopping another
-    /// wouldn't let it start.
-    pub(crate) async fn take_yielding(self: &Arc<Self>, want_hw: bool, needs_hw: bool) -> Option<Slot> {
+    /// wouldn't let it start. For a rendition its `player` asked of already,
+    /// with every slot taken and none to give up, it waits as long for one
+    /// to come free, rather than be told busy at once: a new stream taking
+    /// the last slot as a player's run stopped and started again doesn't
+    /// keep the player out (#212).
+    pub(crate) async fn take_yielding(self: &Arc<Self>, want_hw: bool, needs_hw: bool, player: bool) -> Option<Slot> {
         let deadline = tokio::time::Instant::now() + YIELD_WAIT;
         loop {
             let freed = self.freed.notified();
@@ -218,10 +223,12 @@ impl Slots {
                             tracing::debug!("a process making an init ahead gives its slot up to a stream starting");
                             a.stop.cancel();
                         }
-                        None => {
+                        None if !player || slot_free => {
                             drop(ahead);
                             return self.take(want_hw);
                         }
+                        // A player waits for a slot to come free.
+                        None => {}
                     }
                 }
             }
@@ -1221,10 +1228,13 @@ impl JobManager {
         // may fit its encoder where the job's own size doesn't), not one
         // copied or encoded in software (#306). And whether a turned
         // picture is mirrored too, which RGA's turning doesn't follow.
+        // What it read, the server keeps.
+        let mut learned = Vec::new();
         if self.needs_rockchip_details(&req, &media, &plan) {
             let probing = Instant::now();
             let said = self.prober.with_rockchip_details(&input, &media, true).await;
             probed += probing.elapsed();
+            learned = Prober::learned(&media, &said);
             if said != *media {
                 media = Arc::new(said);
                 plan = build(&media)?;
@@ -1284,6 +1294,7 @@ impl JobManager {
             warnings: plan.warnings.clone(),
             variants: variants.len() as u32,
             segment_format: plan.segment_format,
+            learned,
         };
         let job =
             Arc::new(Job { variants, memory, ..Job::new(id.clone(), req, media, plan, input, dir, start_segment) });
@@ -1920,13 +1931,14 @@ impl JobManager {
 
     /// [`JobManager::spawn`] for a process a player waits for: a slot
     /// taken for an init made ahead is given up to it, when that's what
-    /// stands in its way ([`Slots::take_yielding`], #141).
+    /// stands in its way ([`Slots::take_yielding`], #141); once its player
+    /// asked anything of the rendition, it waits briefly for any slot.
     async fn start(self: &Arc<Self>, job: &Arc<Job>, start: u32, preset: Option<usize>) -> ApiResult<Proc> {
         // An encoder that can't start stops no one's init.
         let (want_hw, needs_hw) = self.wants_hw(job)?;
         let slot = self
             .slots
-            .take_yielding(want_hw, needs_hw)
+            .take_yielding(want_hw, needs_hw, job.asked.load(Relaxed))
             .await
             .ok_or_else(|| ApiError::Busy(format!("all {} transcode slots are in use", self.limits.max_jobs)))?;
         self.spawn(job, start, preset, slot)
@@ -5453,17 +5465,17 @@ mod tests {
         let on_gpu = slots.take(true).unwrap();
         assert!(on_gpu.hw);
         let made = run(slots.take_ahead(false, &ahead).unwrap());
-        let stream = slots.take_yielding(false, false).await.expect("given way");
+        let stream = slots.take_yielding(false, false, false).await.expect("given way");
         made.await.unwrap();
         drop(stream);
 
         // A stream on the GPU's one session, taken by another stream: the
         // slot alone wouldn't let a hardware init's process start.
         let made = run(slots.take_ahead(false, &ahead).unwrap());
-        assert!(slots.take_yielding(true, true).await.is_none());
+        assert!(slots.take_yielding(true, true, false).await.is_none());
         assert_eq!(cancelled(), 0, "left as it is");
         // One with a software stand-in takes it, without the session.
-        let stream = slots.take_yielding(true, false).await.expect("given way");
+        let stream = slots.take_yielding(true, false, false).await.expect("given way");
         assert!(!stream.hw);
         made.await.unwrap();
         drop((stream, on_gpu));
@@ -5472,7 +5484,7 @@ mod tests {
         // free or not.
         let made = run(slots.take_ahead(true, &ahead).unwrap());
         assert_eq!(slots.counts(), (2, 1));
-        let stream = slots.take_yielding(true, false).await.expect("given way");
+        let stream = slots.take_yielding(true, false, false).await.expect("given way");
         assert!(stream.hw, "with the session");
         made.await.unwrap();
         drop((stream, playing));
@@ -5484,7 +5496,7 @@ mod tests {
         let (hw_ahead, sw_ahead) = (slots.take_ahead(true, &ahead).unwrap(), slots.take_ahead(false, &ahead).unwrap());
         assert!(hw_ahead.hw && !sw_ahead.hw);
         let (hw_stop, made) = (hw_ahead.yielded().unwrap(), run(sw_ahead));
-        let stream = slots.take_yielding(true, false).await.expect("given way");
+        let stream = slots.take_yielding(true, false, false).await.expect("given way");
         assert!(stream.hw && !hw_stop.is_cancelled());
         made.await.unwrap();
         drop((stream, hw_ahead, on_gpu));
@@ -5494,10 +5506,33 @@ mod tests {
         let made = run(slots.take_ahead(false, &ahead).unwrap());
         let other = slots.take(false).unwrap();
         ahead.asked.store(true, Relaxed);
-        assert!(slots.take_yielding(false, false).await.is_none());
+        assert!(slots.take_yielding(false, false, false).await.is_none());
         assert_eq!(cancelled(), 0);
         made.abort();
         drop((other, playing));
+    }
+
+    /// A player whose rendition finds every slot taken, none to give up,
+    /// waits briefly for one to come free rather than be told busy; a new
+    /// stream is told at once (#212).
+    #[tokio::test(start_paused = true)]
+    async fn a_player_waits_briefly_for_the_last_slot() {
+        let slots = Arc::new(Slots::new(&Limits { max_jobs: 1, max_hw_jobs: 0 }, Background::new()));
+        let new_stream = slots.take(false).unwrap();
+        assert!(slots.take_yielding(false, false, false).await.is_none(), "a new stream: busy");
+        let player = tokio::spawn({
+            let slots = slots.clone();
+            async move { slots.take_yielding(false, false, true).await }
+        });
+        tokio::time::sleep(YIELD_WAIT / 2).await;
+        drop(new_stream);
+        assert!(player.await.unwrap().is_some(), "taken as it came free");
+        // None comes free: busy after the wait.
+        let held = slots.take(false).unwrap();
+        let started = tokio::time::Instant::now();
+        assert!(slots.take_yielding(false, false, true).await.is_none());
+        assert!(started.elapsed() >= YIELD_WAIT);
+        drop(held);
     }
 
     /// A process making an init ahead may take the last slot: a stream
