@@ -720,7 +720,8 @@ impl Accounts {
 
     /// Where passkeys belong now, from `address` (the owner's to choose):
     /// those made at another name stop working. In `tx`, from the sign-in
-    /// settings' change. The accounts whose two-step went off with it, for
+    /// settings' change, which forgets the sign-ins waiting on the
+    /// accounts whose two-step went off with it (returned), and calls
     /// [`Self::passkeys_moved`] once it's written.
     pub(crate) async fn move_passkeys(&self, tx: &mut Tx, address: &str) -> Result<Vec<Uuid>, AccountsError> {
         let place = Place::parse(address)
@@ -750,14 +751,9 @@ impl Accounts {
         Ok(stranded)
     }
 
-    /// After passkeys moved (written): the sign-ins waiting on a two-step
-    /// that went off are forgotten, and challenges asked at the old
-    /// address are answered nowhere now.
-    pub(crate) fn passkeys_moved(&self, stranded: &[Uuid]) {
-        for &account in stranded {
-            self.forget_waiting(account);
-            tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
-        }
+    /// After passkeys moved (written): challenges asked at the old address
+    /// are answered nowhere now.
+    pub(crate) fn passkeys_moved(&self) {
         self.ceremonies().pending().clear();
         self.ceremonies().registering().clear();
     }

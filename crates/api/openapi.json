@@ -2647,6 +2647,16 @@
               }
             }
           },
+          "415": {
+            "description": "A body that isn't JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "A body that isn't one",
             "content": {

@@ -679,6 +679,7 @@ pub(crate) struct TurnOffRequest {
         (status = 403, description = "Not an administrator, `owner_only` for an account with an administrator, or `yourself`", body = ApiError),
         (status = 404, description = "No such account", body = ApiError),
         (status = 409, description = "`two_step_off`", body = ApiError),
+        (status = 415, description = "A body that isn't JSON", body = ApiError),
         (status = 422, description = "A body that isn't one", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -690,10 +691,12 @@ pub(crate) async fn turn_off(
     body: axum::body::Bytes,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    // No body removes nothing more; one that isn't a request is refused,
-    // whatever its content type says.
+    // No body removes nothing more; one that isn't JSON (which a page
+    // elsewhere could send without asking) or isn't a request is refused.
     let request = if body.is_empty() {
         TurnOffRequest::default()
+    } else if !headers.get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json")) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
     } else {
         match serde_json::from_slice::<TurnOffRequest>(&body) {
             Ok(request) => request,

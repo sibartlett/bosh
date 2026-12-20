@@ -1089,7 +1089,19 @@ impl Accounts {
         let remove_passkeys = remove_passkeys || two_step_required(&mut *tx).await?;
         if remove_passkeys {
             sqlx::query!("DELETE FROM passkeys WHERE account_id = ?1", id).execute(&mut *tx).await?;
-            password_sign_in_holds(&mut tx).await?;
+            // While password sign-in is off, it can't leave the account
+            // with only its password: that's the owner's to turn on.
+            let password_only = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM password_only_accounts WHERE account_id = ?1)
+                          AND EXISTS (SELECT 1 FROM sign_in_settings WHERE id = 1 AND password_sign_in = 0)
+                          AS "refused!: bool""#,
+                id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if password_only {
+                return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
+            }
         }
         end_everything(&mut tx, id, None, None).await?;
         self.forget_waiting(id);
@@ -1182,14 +1194,7 @@ impl Accounts {
     /// The accounts, other than the owner's, that sign in only with a
     /// password: no link through a provider that's on.
     async fn password_only(&self) -> Result<Vec<Named>, AccountsError> {
-        let rows = sqlx::query!(
-            r#"SELECT o.account_id AS "id!: Uuid", p.name FROM password_only_accounts o
-               JOIN profiles p ON p.account_id = o.account_id AND p.main = 1
-               ORDER BY p.name COLLATE NOCASE, o.account_id"#
-        )
-        .fetch_all(self.inner.db.read())
-        .await?;
-        Ok(rows.into_iter().map(|r| Named { id: r.id, name: r.name }).collect())
+        password_only(self.inner.db.read()).await
     }
 
     /// Changes how people sign in. Requiring two-step is for an
@@ -1225,13 +1230,25 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let mut signed_out = 0;
         let mut own_codes = None;
-        let mut moved = None;
+        let moved = change.passkeys_address.is_some();
         if let Some(address) = &change.passkeys_address {
-            moved = Some(self.move_passkeys(&mut tx, address).await?);
+            let stranded = self.move_passkeys(&mut tx, address).await?;
             // Passkeys made elsewhere stop working: still one to require
-            // it with?
+            // it with, and nobody left with only a password to turn it off?
             if change.two_step_required == Some(true) && !has_second_step(&mut *tx, viewer.account).await? {
                 return Err(AccountsError::Forbidden(Forbid::NoSecondStep));
+            }
+            if change.password_sign_in == Some(false) {
+                let password_only = password_only(&mut *tx).await?;
+                if !password_only.is_empty() {
+                    return Err(AccountsError::PasswordOnly(password_only));
+                }
+            }
+            // Within the write, so a sign-in finishing meanwhile finds
+            // them ended.
+            for account in stranded {
+                self.forget_waiting(account);
+                tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
             }
         }
         if let Some(required) = change.two_step_required {
@@ -1287,8 +1304,8 @@ impl Accounts {
             password_sign_in_holds(&mut tx).await?;
         }
         tx.commit().await?;
-        if let Some(stranded) = moved {
-            self.passkeys_moved(&stranded);
+        if moved {
+            self.passkeys_moved();
         }
         if signed_out > 0 {
             self.sign_ins_may_have_ended();
@@ -1344,6 +1361,19 @@ pub(crate) async fn turn_off(tx: &mut Tx, account: Uuid) -> Result<bool, Account
     let removed = sqlx::query!("DELETE FROM two_step WHERE account_id = ?1", account).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM recovery_codes WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(removed.rows_affected() > 0)
+}
+
+/// The accounts, other than the owner's, that sign in only with a
+/// password, as `db` reads them.
+async fn password_only<'e>(db: impl sqlx::SqliteExecutor<'e>) -> Result<Vec<Named>, AccountsError> {
+    let rows = sqlx::query!(
+        r#"SELECT o.account_id AS "id!: Uuid", p.name FROM password_only_accounts o
+           JOIN profiles p ON p.account_id = o.account_id AND p.main = 1
+           ORDER BY p.name COLLATE NOCASE, o.account_id"#
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|r| Named { id: r.id, name: r.name }).collect())
 }
 
 /// Whether `account` has a second step, as `db` reads it.

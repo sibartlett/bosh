@@ -541,7 +541,9 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   passkeys signs in with a recovery code until it adds one again; with no
   recovery codes left (or none made yet), its two-step goes off, and while
   two-step is required it sets it up again at its next sign-in. An
-  account left with only a password turns password sign-in back on. With
+  account left with only a password turns password sign-in back on, and
+  a change that moves them and turns password sign-in off together is
+  refused for those accounts (`password_only`). With
   the count of passkeys made at the chosen name beside it, the owner sees
   what moving costs.
 - **Until the away address** (SEC5), the server knows no HTTPS name of its
@@ -589,7 +591,9 @@ How it's built:
   account's passkeys, unless "Also remove their passkeys" is ticked
   ([Two-step sign-in](#two-step-sign-in)). While two-step is required
   they're removed too: kept, they'd meet it again, and nothing would
-  change.
+  change. While password sign-in is off, removing them is refused when
+  it would leave the account with only its password (`only_way_in`); turning
+  password sign-in back on is the owner's.
 
 ## Single sign-on
 

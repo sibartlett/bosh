@@ -1068,6 +1068,21 @@ test("an account's two-step, turned off by an administrator for someone who lost
   expect(sentTo(sent, "GET /api/v1/sign-in/settings")).toHaveLength(0);
 });
 
+test("required, an administrator's turn-off says their passkeys go too, with no box", async () => {
+  signedIn({
+    [`GET /api/v1/accounts/${JORDAN_A}`]: () => ({
+      status: 200,
+      body: { ...jordanA, two_step: true, two_step_app: true, passkeys: 2, two_step_required: true },
+    }),
+  });
+  start(`/settings/users/a/${JORDAN_A}`);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Turn off Jordan's two-step sign-in" }));
+  const dialog = await screen.findByRole("dialog", { name: "Turn off Jordan's two-step sign-in?" });
+  expect(within(dialog).getByText(/their passkeys are removed, and they set it up again/)).toBeTruthy();
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+});
+
 test("See who doesn't: the accounts list, cut to those with no second step", async () => {
   signedIn();
   start("/settings/users", { state: { filter: "no-two-step" } });

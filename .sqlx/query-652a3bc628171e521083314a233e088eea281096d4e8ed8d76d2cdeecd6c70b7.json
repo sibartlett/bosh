@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT o.account_id AS \"id!: Uuid\", p.name FROM password_only_accounts o\n               JOIN profiles p ON p.account_id = o.account_id AND p.main = 1\n               ORDER BY p.name COLLATE NOCASE, o.account_id",
+  "query": "SELECT o.account_id AS \"id!: Uuid\", p.name FROM password_only_accounts o\n           JOIN profiles p ON p.account_id = o.account_id AND p.main = 1\n           ORDER BY p.name COLLATE NOCASE, o.account_id",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "457eb888837f2081fe1d576f331d0456e630a46ec5690612ec3d1e6a973c2660"
+  "hash": "652a3bc628171e521083314a233e088eea281096d4e8ed8d76d2cdeecd6c70b7"
 }

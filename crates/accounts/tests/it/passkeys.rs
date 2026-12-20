@@ -378,6 +378,23 @@ async fn requiring_it_while_moving_the_only_passkey_away_is_refused() {
 }
 
 #[tokio::test]
+async fn password_sign_in_goes_off_only_if_moving_passkeys_leaves_nobody_with_only_a_password() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let (jo, _) = jo(&s).await;
+    let mut jos = SoftPasskey::at(HERE);
+    add_with(&s, &jo, &mut jos, JOS).await;
+    let change = SignInSettingsChange {
+        passkeys_address: Some("https://media.example.org".into()),
+        password_sign_in: Some(false),
+        ..Default::default()
+    };
+    let refused = s.accounts.change_sign_in_settings(&s.owner, change).await;
+    assert!(matches!(&refused, Err(AccountsError::PasswordOnly(named)) if named.len() == 1), "{refused:?}");
+    assert!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys[0].works, "nothing moved");
+}
+
+#[tokio::test]
 async fn confirming_with_no_password_asks_for_it() {
     let s = setup().await;
     let asked = s.accounts.confirm(&s.owner, "", None, &device(), false).await;
