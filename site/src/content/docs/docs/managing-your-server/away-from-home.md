@@ -272,10 +272,10 @@ then sees each device’s own address at home.
 ## Trust the proxy
 
 Tailscale Serve, Funnel and each proxy above pass Bosh the address of
-every viewer. Bosh uses it only from a proxy you trust. Without it, every
-viewer looks like the server itself: they count as at home, so
-away-from-home limits don’t apply, and they share one limit on wrong
-passwords.
+every viewer. Bosh uses it only from a proxy you trust. Until you trust
+it, every viewer looks like the proxy, which is at home: viewers count
+as at home, so away-from-home limits don’t apply, and they all share
+one limit on wrong passwords.
 
 1. Open Bosh through its new address. As the owner, go to
    **Settings → Network → Reverse proxies**.
