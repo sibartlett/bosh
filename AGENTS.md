@@ -18,15 +18,16 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 - **A batch agent** builds one batch, from branch to an open pull request ([A batch](#a-batch-end-to-end)). It
   stops there: it never merges, never edits #426 or other issues' lines, and never starts another batch.
 - **The orchestrator**, when the owner puts an agent in charge of the backlog, hands batches to batch agents, merges
-  what's ready and keeps the issues up to date ([Orchestrating](#orchestrating)).
+  what's ready and keeps the issues up to date ([Orchestrating](#orchestrating)). With no orchestrator, the owner
+  does this, or asks an agent to.
 - **The owner** approves anything people see, settles decisions and runs the hand checks.
 
 ## A batch, end to end
 
 - **Branch** from an up-to-date `origin/main`, named `<kind>/<topic>` (`fix`, `feature`, `design`, `docs`,
   `optimization`, `experiment`, `deployment`), the name #426 gives. One batch, one branch, one pull request.
-- **Migrations** take the next number after the newest in `crates/db/migrations/`. Two branches in flight must not
-  pick the same one.
+- **Migrations** take the number the orchestrator gave the batch, or else the next after the newest in
+  `crates/db/migrations/`. Two branches in flight must not pick the same one.
 - **Specs** change in the same pull request as the behavior they describe.
 - **User guides** live in `site/src/content/docs/docs/`. Update affected guides in the same pull request as a
   user-facing change. Follow [the documentation spec](specs/user-documentation.md). For website changes run
@@ -57,33 +58,38 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 - **The pull request** fills in [the template](.github/pull_request_template.md): what each review round found and
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
+- **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`).
 - **Commits and pull requests** carry no `Co-Authored-By`, "Generated with" or other tool trailers, whatever a tool's
   own defaults say. Subjects start with the area (`server: …`, `web: …`, `docs: …`).
-- **Stop** once the pull request is open, and report its address and head commit.
+- **Stop** once the pull request is open, and report its address and head commit, and the paths of any screenshots
+  waiting for the owner.
 
 ## Screenshots
 
-A change people see needs screenshots for the owner's approval ([Merging](#merging)): desktop, phone (390 px wide)
-and TV, covering its states, with the change marked.
+A change visible in the web client or the mockup needs screenshots for the owner's approval
+([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with the change
+marked. The owner sees them first: report their paths, and they go in the pull request once approved.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
   aren't the server's. A change to the demo itself is shot from the demo, built from your worktree.
 - **Scripting the client** (Playwright): calls that change something need the header `X-Requested-With: web`, and
-  setup must be finished first (`PUT /api/v1/server/setup` with `{"finished": true}`). Headless Chrome accepts a
+  setup must be finished first: create the administrator and sign in, then `PUT /api/v1/server/setup` with every
+  field (`{"at": "playback", "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
   Background Fetch but never runs it, so a download stays at 0 bytes: abort the registration, then
   `ctx.addInitScript(() => delete ServiceWorkerRegistration.prototype.backgroundFetch)` so the page fetches the file
   itself.
-- **Kept outside the repository**, as are website prototypes, until the owner has seen them.
+- **Kept outside the repository**, as are public website prototypes.
 
 ## Orchestrating
 
 - **Handing out batches:** bring the checkout batch agents start from up to date with `origin/main` first. Give each
-  agent the batch, its issues, explicit file boundaries against the other agents in flight, and this page's process.
+  agent the batch, its issues, explicit file boundaries against the other agents in flight, its migration number when
+  it changes the schema, and this page's process.
 - **Shared foundations:** when parallel batches would each need the same base (shared components, tokens, a helper
   crate), give that base one owner as its own small pull request that lands first. The others build what doesn't
   depend on it meanwhile.
-- **Design ahead:** while a batch builds, look at the next one in #426. If it needs new design, start its design pull
+- **Design ahead,** while the backlog is running: as a batch builds, look at the next one in #426. If it needs new design, start its design pull
   request in parallel, so the owner's approval is ready when the build slot frees up.
 
 ### Merging
@@ -94,13 +100,13 @@ and TV, covering its states, with the change marked.
   [screenshots](#screenshots). Design pull requests (mockup and DESIGN.md) are always the owner's to approve.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
-  Other merge tools fill the body with every commit message.
-- **A web-only change runs one check** ("Types, tests and build"): the Rust workflows are filtered by path. That's its
-  full CI, not a missing run.
+  Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
+  point them at `main` first: deleting the branch below closes them, for good.
+- **Checks are filtered by path:** a web-only change runs no Rust workflow, only "Types, tests and build", and the
+  repository checks when it touches English words, top-level CSS or Markdown. Wait for every check listed on the head;
+  fewer than usual is not a missing run.
 - **When `main` has moved** in the same area since a pull request's checks ran, check the two together, and look for
   shared pieces both built.
-- **Stacked pull requests:** point the ones above at `main` before deleting the branch below; deleting it first
-  closes them, for good.
 - **A flaky check** in code the change doesn't touch is rerun once. A CI fix goes on the same branch, not a separate
   pull request.
 - **Hand checks** don't block a merge; keep a list of those waiting on the owner.
@@ -137,8 +143,9 @@ in GitHub's GraphQL API).
 - **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete
   examples to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
   language. Preserve the first-person voice of the founder's note.
-- **No emoji on the public website,** nor symbols some systems draw as emoji (↗, ➜, ✓). Use an icon from the sprite
-  in `site/src/layouts/Site.astro`, adding a `<symbol>` when it lacks one.
+- **No emoji on the public website,** nor symbols some systems draw as emoji (↗, ➜, ✓). Use an icon: on the
+  marketing pages from the sprite in `site/src/layouts/Site.astro` (add a `<symbol>` when it lacks one), in the guides
+  Starlight's `<Icon>`.
 - **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
@@ -146,6 +153,8 @@ in GitHub's GraphQL API).
 - **Design work** runs impeccable's critique on every surface, lists the taste calls for the owner with a
   recommendation, and adds each new page to DESIGN.md. Keep web client pages in the mockup too.
 - **`crates/transcoder`** mirrors Pley's layout. Don't split or reorganize it.
-- **Finish before starting:** work in flight is merged, and its leftovers filed, before anything new begins.
+- **Finish before starting:** leave nothing half done. A batch is merged and its leftovers filed before whoever ran
+  it takes on new work. Batches run side by side only when the owner started each, or the backlog is running.
 - **The owner's details** (email, machines, addresses) never go into the repository, issues or outside services. The
-  repository is public. Their notes stay in ignored files ([practices.md](specs/practices.md#from-pley)).
+  repository is public. Notes for the owner go in ignored files: `docs/QUESTIONS.md`, `docs/*.local.md` and
+  `notes/`.

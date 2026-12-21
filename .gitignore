@@ -7,3 +7,8 @@ node_modules/
 /dist
 /mockups/**/*.jpg
 /mockups/**/*.webp
+
+# Notes to the maintainer (specs/practices.md#from-pley): never committed.
+/docs/QUESTIONS.md
+/docs/*.local.md
+/notes/

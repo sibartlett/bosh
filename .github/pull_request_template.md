@@ -1,5 +1,6 @@
 <!--
 Title: like a commit subject, starting with the area (`server: …`, `web: …`, `docs: …`).
+Labels: the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`).
 No `Co-Authored-By`, "Generated with" or other tool lines, here or in commits (AGENTS.md).
 Delete the comments and any section that doesn't apply.
 -->
@@ -15,8 +16,9 @@ Part of #N <!-- or Closes #N, only when every line of #N is done -->
 ## Screenshots
 
 <!--
-For anything people see: desktop, phone (390 px wide) and TV, before and after, covering its states, the change
-marked. From a real server built from this branch, never the demo (AGENTS.md#screenshots).
+For a change visible in the web client or the mockup: desktop, phone (390 px wide) and TV, before and after,
+covering its states, the change marked. From a real server built from this branch, not the demo, unless the change
+is to the demo (AGENTS.md#screenshots). Added once the owner has approved them; until then, "Waiting for the owner".
 -->
 
 ## Reviews
@@ -24,6 +26,7 @@ marked. From a real server built from this branch, never the demo (AGENTS.md#scr
 - **/simplify:** <!-- what it changed, what it skipped and why; or "skipped: mostly deletes or rewords" -->
 - **Round 1 (`/code-review xhigh`):** <!-- each finding, fixed or why left -->
 - **Round 2 (`/code-review high`):**
+- **Round 3 (`/code-review high`):** <!-- if needed: name the fixes made after it, which weren't reviewed again -->
 - **/security-review:**
 
 ## Checks
