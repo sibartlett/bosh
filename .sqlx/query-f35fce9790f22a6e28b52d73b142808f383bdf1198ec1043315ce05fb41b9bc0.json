@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.kind, w.language, coalesce(c.asked_title, w.title) AS \"title!: String\",\n                  CASE WHEN c.asked_title IS NULL THEN w.year ELSE c.asked_year END AS \"year?: i64\",\n                  p.added AS \"added!: i64\"\n           FROM copies p JOIN works w ON w.id = p.work_id LEFT JOIN match_close_calls c ON c.copy_id = p.id\n           WHERE p.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "language",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "year?: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "added"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f35fce9790f22a6e28b52d73b142808f383bdf1198ec1043315ce05fb41b9bc0"
+}

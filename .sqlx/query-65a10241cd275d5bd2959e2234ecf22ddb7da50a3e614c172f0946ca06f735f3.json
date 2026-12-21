@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE match_close_calls SET revisit = 0 WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "65a10241cd275d5bd2959e2234ecf22ddb7da50a3e614c172f0946ca06f735f3"
+}

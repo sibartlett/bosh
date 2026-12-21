@@ -1129,6 +1129,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(needs_match::own))
         .routes(routes!(needs_match::close_calls))
         .routes(routes!(needs_match::close_call_right))
+        .routes(routes!(needs_match::close_call_match))
         .routes(routes!(problems::list))
         .routes(routes!(problems::retry))
         .routes(routes!(libraries::works))

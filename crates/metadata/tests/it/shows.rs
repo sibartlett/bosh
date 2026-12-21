@@ -462,7 +462,7 @@ async fn a_match_fix_failing_at_its_seasons_leaves_the_show_as_it_was() {
     .unwrap();
     tx.commit().await.unwrap();
     let (fixed, told) =
-        metadata::fix::rematch_telling(&s.catalog, &s.connections, show, &[], "tmdb", "95396", || "told").await;
+        metadata::fix::rematch_telling(&s.catalog, &s.connections, show, None, &[], "tmdb", "95396", || "told").await;
     assert!(fixed.is_err(), "{fixed:?}");
     // One write: the show isn't left matched with the seasons it had.
     assert_eq!(s.catalog.work_revision(show).await.unwrap(), Some(revision), "the show is as it was");

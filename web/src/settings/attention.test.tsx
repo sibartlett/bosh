@@ -206,6 +206,7 @@ test("files with problems page in; a page that fails says so, and Show more asks
 });
 
 const wish = {
+  call: "c9",
   id: "w9",
   library: { id: "l1", name: "Movies" },
   title: "Wish",
@@ -269,7 +270,7 @@ test("close calls are listed quietly under the works waiting, and not counted", 
 });
 
 test("close calls page in under their heading, counted from the first page", async () => {
-  const other = { ...wish, id: "w10", title: "Heat", year: 1995, parsed: { title: "Heat", year: 1995 } };
+  const other = { ...wish, call: "c10", id: "w10", title: "Heat", year: 1995, parsed: { title: "Heat", year: 1995 } };
   signedIn({
     "GET /api/v1/libraries/close-calls": (_, url) =>
       url.searchParams.get("after") === "c1"
@@ -288,15 +289,14 @@ test("close calls page in under their heading, counted from the first page", asy
 test("another candidate can be chosen from a close call", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/close-calls": () => waiting([wish]),
-    "POST /api/v1/works/w9/match": () => ({ status: 200, body: { work: "w9", merged: false, alike: 0 } }),
+    "POST /api/v1/libraries/close-calls/c9/match": () => ({ status: 204 }),
   });
   start("/settings/libraries/match");
   const others = await screen.findByRole("list", { name: "The others that came close to Wish (2023)" });
   await userEvent.click(within(others).getByRole("button", { name: "Choose Wish (2023) · TMDB 1257708 instead" }));
-  expect(sentTo(sent, "POST /api/v1/works/w9/match")[0]?.body).toEqual({
+  expect(sentTo(sent, "POST /api/v1/libraries/close-calls/c9/match")[0]?.body).toEqual({
     provider: "tmdb",
     id: "1257708",
-    alike: false,
   });
   const list = screen.getByRole("list", { name: /Matched, worth a look/ });
   expect(
@@ -406,14 +406,14 @@ test("saying a close call is right takes it off, said where it was", async () =>
   let kept = false;
   const sent = signedIn({
     "GET /api/v1/libraries/close-calls": () => waiting(kept ? [] : [wish]),
-    "POST /api/v1/libraries/close-calls/w9/right": () => {
+    "POST /api/v1/libraries/close-calls/c9/right": () => {
       kept = true;
       return { status: 204 };
     },
   });
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByRole("button", { name: "Wish (2023) is right" }));
-  expect(sentTo(sent, "POST /api/v1/libraries/close-calls/w9/right")).toHaveLength(1);
+  expect(sentTo(sent, "POST /api/v1/libraries/close-calls/c9/right")).toHaveLength(1);
   const list = screen.getByRole("list", { name: /Matched, worth a look/ });
   expect(await within(list).findByText("Kept as matched")).toBeTruthy();
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/close-calls").length).toBeGreaterThan(1));

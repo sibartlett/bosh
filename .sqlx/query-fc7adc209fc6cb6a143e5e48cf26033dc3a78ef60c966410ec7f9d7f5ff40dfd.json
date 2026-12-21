@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO match_close_calls (id, copy_id, work_id, decided, provider, settled, chosen, runners_up,\n                 asked_title, asked_year, revisit)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)\n             ON CONFLICT DO UPDATE SET decided = excluded.decided, provider = excluded.provider,\n                 settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,\n                 asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "fc7adc209fc6cb6a143e5e48cf26033dc3a78ef60c966410ec7f9d7f5ff40dfd"
+}

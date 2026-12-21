@@ -1,30 +1,41 @@
-//! Close calls (scanning.md#needs-a-match): works matched without a clear
+//! Close calls (scanning.md#needs-a-match): matches taken without a clear
 //! lead, by a tie-breaker or by a score only a little ahead, each with
-//! what settled it and the candidates that came near. They play and browse
-//! as matched; Settings → Libraries lists them beside Needs a match for the
-//! owner to check, until the owner fixes the match or says it's right.
+//! what settled it and the candidates that came near. A movie's are kept
+//! per copy, the copies it matched, whether their work was made for them
+//! or was matched already; a show's on the show, matched whole. They play
+//! and browse as matched; Settings → Libraries lists them beside Needs a
+//! match for the owner to check, until the owner fixes the match or says
+//! it's right.
 
+use context::Context;
 use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
+use crate::scanned::availability;
 use crate::{Catalog, CatalogError, Metadata, Written};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
 
-/// A work matched by a close call.
+/// A close call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Closed {
+    /// The close call's own id: what the owner's answers name.
+    pub id: Uuid,
+    /// The work matched, as it is now, and the copy the close call
+    /// matched (`None` for a show, matched whole).
     pub work: Uuid,
+    pub copy: Option<Uuid>,
     /// Its title and year, as matched.
     pub title: String,
     pub year: Option<i64>,
     pub library: Uuid,
     pub library_name: String,
-    /// Its first copy's first file: the location's root and the file's
-    /// path in it; `None` for a work without files now.
+    /// The copy's first file (for a show, its first copy's): the
+    /// location's root and the file's path in it; `None` for one without
+    /// files now.
     pub root: Option<String>,
     pub path: Option<String>,
     /// When it was matched, in milliseconds since 1970.
@@ -35,7 +46,7 @@ pub struct Closed {
 }
 
 /// A page of the close calls, how many there are in all, and where the
-/// next page starts (the last one's time matched and work), if there's one.
+/// next page starts (the last one's time matched and id), if there's one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CloseCallList {
     pub items: Vec<Closed>,
@@ -43,15 +54,23 @@ pub struct CloseCallList {
     pub next: Option<(i64, Uuid)>,
 }
 
+/// What a close call matched: a movie's copy in its work, or a show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CloseCallOf {
+    pub work: Uuid,
+    pub copy: Option<Uuid>,
+}
+
 impl Catalog {
-    /// The works matched by a close call, in `library` or every library,
-    /// the latest first.
+    /// The close calls, in `library` or every library, the latest first.
     pub async fn close_calls(&self, library: Option<Uuid>) -> Result<CloseCallList, CatalogError> {
         self.close_calls_after(library, None, CLOSE_CALLS_AT_MOST).await
     }
 
     /// The close calls a page at a time, by keyset (api.md#listings): at
-    /// most `limit` after `after` (a call's time matched and work).
+    /// most `limit` after `after` (a call's time matched and id). A copy's
+    /// is in the library of its first file there, a show's in its library
+    /// first by name.
     pub async fn close_calls_after(
         &self,
         library: Option<Uuid>,
@@ -61,16 +80,22 @@ impl Catalog {
         let (after_at, after_id) = (after.map(|a| a.0), after.map(|a| a.1));
         let fetched = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
         let mut read = self.db.read().begin().await?;
-        // Each work once, in its library first by name.
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.title, w.year, l.id AS "library!: Uuid", l.name AS library_name,
-                      c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS "revisit: bool"
-               FROM match_close_calls c JOIN works w ON w.id = c.work_id
-               JOIN libraries l ON l.id = (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id
-                                           WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
-                                           ORDER BY x.name, x.id LIMIT 1)
-               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, w.id) < (?2, ?3))
-               ORDER BY c.decided DESC, w.id DESC LIMIT ?4"#,
+            r#"SELECT c.id AS "id!: Uuid", c.copy_id AS "copy?: Uuid", w.id AS "work!: Uuid", w.title, w.year,
+                      l.id AS "library!: Uuid", l.name AS library_name, c.decided, c.provider, c.settled, c.chosen,
+                      c.runners_up, c.revisit AS "revisit: bool"
+               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id
+               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)
+               JOIN libraries l ON l.id = coalesce(
+                   (SELECT o.library_id FROM copy_parts cp JOIN files f ON f.id = cp.file_id
+                    JOIN locations o ON o.id = f.location_id
+                    WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),
+                   (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id
+                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
+                    ORDER BY x.name, x.id LIMIT 1))
+               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))
+                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
+               ORDER BY c.decided DESC, c.id DESC LIMIT ?4"#,
             library,
             after_at,
             after_id,
@@ -79,9 +104,14 @@ impl Catalog {
         .fetch_all(&mut *read)
         .await?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM match_close_calls c JOIN works w ON w.id = c.work_id
-               WHERE w.origin = 'provider'
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1))"#,
+            r#"SELECT COUNT(*) AS "n!: i64" FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id
+               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)
+               WHERE w.origin = 'provider' AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
+                 AND (EXISTS (SELECT 1 FROM copy_parts cp JOIN files f ON f.id = cp.file_id
+                              JOIN locations o ON o.id = f.location_id
+                              WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1))
+                      OR EXISTS (SELECT 1 FROM library_works lw
+                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)))"#,
             library
         )
         .fetch_one(&mut *read)
@@ -98,15 +128,18 @@ impl Catalog {
             let file = sqlx::query!(
                 r#"SELECT l.root, f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id
                    JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                   WHERE c.work_id = ?1 AND l.library_id = ?2
+                   WHERE (c.id = ?1 OR (?1 IS NULL AND c.work_id = ?2)) AND l.library_id = ?3
                    ORDER BY c.added, c.id, p.position LIMIT 1"#,
-                row.id,
+                row.copy,
+                row.work,
                 row.library
             )
             .fetch_optional(&mut *read)
             .await?;
             items.push(Closed {
-                work: row.id,
+                id: row.id,
+                work: row.work,
+                copy: row.copy,
                 title: row.title,
                 year: row.year,
                 library: row.library,
@@ -126,17 +159,60 @@ impl Catalog {
         Ok(CloseCallList { items, total, next })
     }
 
-    /// The owner says `work`'s close call is right: it leaves the list, and
-    /// its copies are the work's by the owner, as a match chosen by hand's
-    /// are, so no later scan or match second-guesses it. The libraries it's
-    /// in; `None` if it had no close call.
-    pub async fn close_call_right(&self, work: Uuid) -> Result<Option<Vec<Uuid>>, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let gone = sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
-        if gone.rows_affected() == 0 {
+    /// What the close call `id` matched, if it's of a work matched and its
+    /// copy doesn't count as none.
+    pub async fn close_call_of(&self, id: Uuid) -> Result<Option<CloseCallOf>, CatalogError> {
+        Ok(sqlx::query!(
+            r#"SELECT w.id AS "work!: Uuid", c.copy_id AS "copy?: Uuid"
+               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id
+               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)
+               WHERE c.id = ?1 AND w.origin = 'provider'
+                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))"#,
+            id
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .map(|row| CloseCallOf { work: row.work, copy: row.copy }))
+    }
+
+    /// The owner says the close call `id` is right: it leaves the list,
+    /// and the copy it matched is its work's by the owner (a show is the
+    /// owner's match), as a match chosen by hand is, so no later scan or
+    /// match second-guesses it. The work's other copies are as they were.
+    /// The libraries its work is in; `None` if there's no such close call.
+    pub async fn close_call_right(&self, id: Uuid) -> Result<Option<Vec<Uuid>>, CatalogError> {
+        // Only one of a work matched whose copy counts, as the list has
+        // them: asked before the writer's taken, which the delete then needs.
+        if self.close_call_of(id).await?.is_none() {
             return Ok(None);
         }
-        owners_copies(&mut tx, work).await?;
+        let mut tx = self.db.write().await?;
+        let Some(gone) = sqlx::query!(
+            r#"DELETE FROM match_close_calls WHERE id = ?1
+               RETURNING copy_id AS "copy?: Uuid", work_id AS "work?: Uuid""#,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let work = match (gone.copy, gone.work) {
+            (Some(copy), _) => {
+                sqlx::query_scalar!(
+                    r#"UPDATE copies SET work_by_owner = 1 WHERE id = ?1 RETURNING work_id AS "w!: Uuid""#,
+                    copy
+                )
+                .fetch_one(&mut *tx)
+                .await?
+            }
+            (None, Some(work)) => {
+                owners_copies(&mut tx, work).await?;
+                work
+            }
+            // Never: a close call is a copy's or a show's.
+            (None, None) => return Ok(None),
+        };
         let libraries = sqlx::query_scalar!(
             r#"SELECT library_id AS "l!: Uuid" FROM library_works WHERE work_id = ?1 ORDER BY library_id"#,
             work
@@ -148,12 +224,37 @@ impl Catalog {
     }
 }
 
-/// Keeps `close` as `work`'s close call, matched by `provider` at `now`,
-/// for a work searched for as `asked` (its title and year as its files'
-/// names say), to decide again if it's [`CloseCall::revisit`].
-pub(crate) async fn record(
+/// What a close call matching `work`, of `kind`, would be kept for:
+/// (copy, show), one of them given. A movie's copies (not one the owner
+/// placed: its work is settled), or a show.
+pub(crate) async fn matched_by(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
+    kind: &str,
+) -> Result<Vec<(Option<Uuid>, Option<Uuid>)>, CatalogError> {
+    if kind == "show" {
+        return Ok(vec![(None, Some(work))]);
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM copies WHERE work_id = ?1 AND part_of IS NULL AND work_by_owner = 0"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|copy| (Some(copy), None))
+    .collect())
+}
+
+/// Keeps `close` as the close call of each of `of` ([`matched_by`]),
+/// matched by `provider` at `now`. Recorded once the copies are where the
+/// match put them: one moved after leaves it behind. `asked` is what the
+/// work was searched for as (its title and year as its files' names say),
+/// to decide it again if it's [`CloseCall::revisit`].
+pub(crate) async fn record(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    of: &[(Option<Uuid>, Option<Uuid>)],
     provider: &str,
     close: &CloseCall,
     asked: (&str, Option<i64>),
@@ -163,26 +264,128 @@ pub(crate) async fn record(
     let runners_up = Value::Array(close.runners_up.iter().map(MatchCandidate::to_json).collect()).to_string();
     let revisit = close.revisit;
     let (asked_title, asked_year) = asked;
+    for &(copy, show) in of {
+        let id = context.new_id();
+        sqlx::query!(
+            "INSERT INTO match_close_calls (id, copy_id, work_id, decided, provider, settled, chosen, runners_up,
+                 asked_title, asked_year, revisit)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
+                 settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,
+                 asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
+            id,
+            copy,
+            show,
+            now,
+            provider,
+            close.settled,
+            chosen,
+            runners_up,
+            asked_title,
+            asked_year,
+            revisit
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// `work`'s close calls go, its copies' and its own: the owner has looked
+/// at the whole work.
+pub(crate) async fn forget(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
     sqlx::query!(
-        "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen, runners_up, asked_title,
-             asked_year, revisit)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (work_id) DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
-             settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,
-             asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
-        work,
-        now,
-        provider,
-        close.settled,
-        chosen,
-        runners_up,
-        asked_title,
-        asked_year,
-        revisit
+        "DELETE FROM match_close_calls WHERE work_id = ?1 OR copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+        work
     )
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Moves `copy` out of `work` into a work of its own, waiting for its
+/// match, named as its close call's search was (else as `work` is), for
+/// the owner's choice to be written to it alone. The new work's id and
+/// revision.
+async fn apart(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+    copy: Uuid,
+    seq: i64,
+    now: i64,
+) -> Result<(Uuid, i64), CatalogError> {
+    let from = sqlx::query!(
+        r#"SELECT w.kind, w.language, coalesce(c.asked_title, w.title) AS "title!: String",
+                  CASE WHEN c.asked_title IS NULL THEN w.year ELSE c.asked_year END AS "year?: i64",
+                  p.added AS "added!: i64"
+           FROM copies p JOIN works w ON w.id = p.work_id LEFT JOIN match_close_calls c ON c.copy_id = p.id
+           WHERE p.id = ?1"#,
+        copy
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let id = context.new_id();
+    let named = (from.title.as_str(), from.year);
+    crate::scanned::new_work(tx, id, &from.kind, &from.language, named, from.added, seq).await?;
+    sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", copy, id, seq).execute(&mut **tx).await?;
+    sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+        .execute(&mut **tx)
+        .await?;
+    for changed in [work, id] {
+        availability(tx, changed, now).await?;
+        crate::local::local_artwork(tx, context, changed).await?;
+    }
+    let revision = sqlx::query_scalar!("SELECT revision FROM works WHERE id = ?1", id).fetch_one(&mut **tx).await?;
+    Ok((id, revision))
+}
+
+impl Catalog {
+    /// The owner's choice for the copy `copy` matched by a close call in
+    /// `work`, if the work is still at `revision` and has it: as
+    /// [`Catalog::write_metadata`]'s match chosen by hand, of the copy
+    /// alone. The only copy of its work, the work is matched; else the
+    /// copy leaves it first for a work of its own, and the work's other
+    /// copies (and what people have of it) stay as they are.
+    pub async fn write_copy_metadata(
+        &self,
+        work: Uuid,
+        revision: i64,
+        copy: Uuid,
+        provider: &str,
+        found: &Metadata,
+    ) -> Result<Written, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let others = sqlx::query_scalar!(
+            r#"SELECT (SELECT COUNT(*) FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL AND o.id != ?3)
+                      AS "n!: i64"
+               FROM works w JOIN copies c ON c.work_id = w.id
+               WHERE w.id = ?1 AND w.revision = ?2 AND c.id = ?3
+                 AND EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = ?3)"#,
+            work,
+            revision,
+            copy
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(others) = others else {
+            return Ok(Written::Stale);
+        };
+        let (target, revision) = if others == 0 {
+            (work, revision)
+        } else {
+            let seq = crate::next_seq(&mut tx).await?;
+            apart(&mut tx, &self.context, work, copy, seq, now).await?
+        };
+        let written = self.metadata_in(&mut tx, target, revision, provider, found, true).await?;
+        // As a match chosen by hand that's kept apart, nothing's written.
+        if written != Written::KeptApart {
+            tx.commit().await?;
+            self.told_my_list_moves().await;
+        }
+        Ok(written)
+    }
 }
 
 /// A close call to decide again, now its copy's runtime is known.
@@ -215,9 +418,12 @@ pub enum Rechecked<'a> {
 
 impl Catalog {
     /// Of `library`'s movies, after `after` in the order of their ids, up to
-    /// `limit` close calls settled without the copy's runtime while the
-    /// probe was yet to read its files, which it now has: to decide again.
-    /// Not one with a copy the owner placed there, whose choice stays.
+    /// `limit` matched by close calls settled without the copy's runtime
+    /// while the probe was yet to read its files, which it now has: to
+    /// decide again, each work once, by its latest. Not one with a copy
+    /// the owner placed there, whose choice stays, nor one with a copy whose
+    /// close call doesn't wait for it (or that has none): a work matched
+    /// already that close calls went into is left for the owner to check.
     pub async fn close_calls_to_revisit(
         &self,
         library: Uuid,
@@ -228,13 +434,20 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.revision, c.asked_title AS "title!: String", c.asked_year, c.provider,
                       c.chosen
-               FROM match_close_calls c JOIN works w ON w.id = c.work_id
-               JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1
-               WHERE c.revisit = 1 AND c.asked_title IS NOT NULL AND w.kind = 'movie' AND w.origin = 'provider'
-                 AND (?2 IS NULL OR w.id > ?2)
+               FROM library_works lw JOIN works w ON w.id = lw.work_id
+               JOIN match_close_calls c ON c.id = (
+                   SELECT x.id FROM copies p CROSS JOIN match_close_calls x ON x.copy_id = p.id
+                   WHERE p.work_id = w.id AND x.revisit = 1 AND x.asked_title IS NOT NULL
+                   ORDER BY x.decided DESC, x.id LIMIT 1)
+               WHERE lw.library_id = ?1 AND (?2 IS NULL OR lw.work_id > ?2)
+                 AND lw.work_id IN (SELECT p.work_id FROM match_close_calls x JOIN copies p ON p.id = x.copy_id
+                                    WHERE x.revisit = 1)
                  AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)
+                 AND w.kind = 'movie' AND w.origin = 'provider'
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)
-               ORDER BY w.id LIMIT ?3"#,
+                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL
+                                 AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id AND x.revisit = 1))
+               ORDER BY lw.work_id LIMIT ?3"#,
             library,
             after,
             limit
@@ -258,8 +471,8 @@ impl Catalog {
             .collect())
     }
 
-    /// Writes what deciding `work`'s close call again found, if the work is
-    /// still at `revision` and its close call still waits for it: `false`
+    /// Writes what deciding `work`'s close calls again found, if the work is
+    /// still at `revision` and its close calls still wait for it: `false`
     /// if not (changed, fixed, said to be right, or given a copy by the
     /// owner meanwhile).
     pub async fn close_call_rechecked(
@@ -274,16 +487,14 @@ impl Catalog {
         }
         match rechecked {
             Rechecked::Kept(known) => kept(&mut tx, work, known).await?,
-            Rechecked::Confirmed(None) => {
-                sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
-            }
+            Rechecked::Confirmed(None) => forget(&mut tx, work).await?,
             Rechecked::Confirmed(Some(close)) => {
                 let chosen = close.chosen.to_json().to_string();
                 let runners_up =
                     Value::Array(close.runners_up.iter().map(MatchCandidate::to_json).collect()).to_string();
                 sqlx::query!(
                     "UPDATE match_close_calls SET settled = ?2, chosen = ?3, runners_up = ?4, revisit = 0
-                     WHERE work_id = ?1",
+                     WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
                     work,
                     close.settled,
                     chosen,
@@ -297,14 +508,14 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Deciding `work`'s close call again found, by the copy's runtime,
+    /// Deciding `work`'s close calls again found, by the copy's runtime,
     /// another movie: the work becomes it, as matching would have made it
     /// with the runtime known, if the work is still at `revision` and its
-    /// close call waits for it. Its ids and the provider's fields are
+    /// close calls wait for it. Its ids and the provider's fields are
     /// replaced (what the owner set stays), and `close` is kept as its
-    /// close call. Not the owner's choice: a work another already has an id
-    /// of is left as it is, not decided again, for the owner to check, its
-    /// candidates taking what `close` knows of their runtimes.
+    /// copies' close call. Not the owner's choice: a work another already
+    /// has an id of is left as it is, not decided again, for the owner to
+    /// check, its candidates taking what `close` knows of their runtimes.
     pub async fn rematch_close_call(
         &self,
         work: Uuid,
@@ -339,22 +550,27 @@ impl Catalog {
             }
         }
         sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut *tx).await?;
-        sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
+        forget(&mut tx, work).await?;
         let seq = crate::next_seq(&mut tx).await?;
         crate::matched::apply(&mut tx, &self.context, work, "movie", provider, found, true, seq, now).await?;
-        record(&mut tx, work, provider, close, asked, now).await?;
+        let of = matched_by(&mut tx, work, "movie").await?;
+        record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
         tx.commit().await?;
         Ok(Written::Matched)
     }
 }
 
-/// `work`'s close call stays, not decided again; of its candidates, those
-/// among `known` with a runtime take it, and whether it agrees with the
-/// copy's (not whether that ruled them out: what settled it stays).
+/// `work`'s close calls stay, not decided again; of their candidates,
+/// those among `known` with a runtime take it, and whether it agrees with
+/// the copy's (not whether that ruled them out: what settled it stays).
 async fn kept(tx: &mut Transaction<'static, Sqlite>, work: Uuid, known: &[MatchCandidate]) -> Result<(), CatalogError> {
-    let row = sqlx::query!("SELECT chosen, runners_up FROM match_close_calls WHERE work_id = ?1", work)
-        .fetch_one(&mut **tx)
-        .await?;
+    let rows = sqlx::query!(
+        r#"SELECT c.id AS "id!: Uuid", c.chosen, c.runners_up FROM match_close_calls c JOIN copies p ON p.id = c.copy_id
+           WHERE p.work_id = ?1"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
     let learn = |mut candidate: MatchCandidate| {
         if let Some(now) = known.iter().find(|k| k.id == candidate.id && k.runtime.is_some()) {
             // Not whether it was ruled out: what settled it is as it was.
@@ -363,32 +579,38 @@ async fn kept(tx: &mut Transaction<'static, Sqlite>, work: Uuid, known: &[MatchC
         }
         candidate
     };
-    let chosen = match serde_json::from_str::<Value>(&row.chosen).ok().as_ref().and_then(MatchCandidate::from_json) {
-        Some(chosen) => learn(chosen).to_json().to_string(),
-        None => row.chosen,
-    };
-    let runners_up =
-        Value::Array(MatchCandidate::list_from(&row.runners_up).into_iter().map(|c| learn(c).to_json()).collect())
-            .to_string();
-    sqlx::query!(
-        "UPDATE match_close_calls SET chosen = ?2, runners_up = ?3, revisit = 0 WHERE work_id = ?1",
-        work,
-        chosen,
-        runners_up
-    )
-    .execute(&mut **tx)
-    .await?;
+    for row in rows {
+        let chosen = match serde_json::from_str::<Value>(&row.chosen).ok().as_ref().and_then(MatchCandidate::from_json)
+        {
+            Some(chosen) => learn(chosen).to_json().to_string(),
+            None => row.chosen,
+        };
+        let runners_up =
+            Value::Array(MatchCandidate::list_from(&row.runners_up).into_iter().map(|c| learn(c).to_json()).collect())
+                .to_string();
+        sqlx::query!(
+            "UPDATE match_close_calls SET chosen = ?2, runners_up = ?3, revisit = 0 WHERE id = ?1",
+            row.id,
+            chosen,
+            runners_up
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
 
-/// Whether `work` is still at `revision`, matched, with a close call that
-/// waits to be decided again, and no copy the owner placed there.
+/// Whether `work` is still at `revision`, its close calls decided again
+/// ([`Catalog::close_calls_to_revisit`]), and one waits for it.
 async fn to_revisit(tx: &mut Transaction<'static, Sqlite>, work: Uuid, revision: i64) -> Result<bool, CatalogError> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM works w JOIN match_close_calls c ON c.work_id = w.id
-               WHERE w.id = ?1 AND w.revision = ?2 AND w.origin = 'provider' AND c.revisit = 1
-                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1))
-           AS "x!: bool""#,
+        r#"SELECT EXISTS (SELECT 1 FROM works w WHERE w.id = ?1 AND w.revision = ?2
+               AND EXISTS (SELECT 1 FROM match_close_calls c JOIN copies p ON p.id = c.copy_id
+                           WHERE p.work_id = w.id AND c.revisit = 1)
+               AND w.kind = 'movie' AND w.origin = 'provider'
+               AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)
+               AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL
+                               AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id AND x.revisit = 1))) AS "x!: bool""#,
         work,
         revision
     )

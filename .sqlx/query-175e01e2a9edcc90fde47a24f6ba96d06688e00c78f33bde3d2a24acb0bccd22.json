@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM match_close_calls WHERE work_id = ?1 OR copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "175e01e2a9edcc90fde47a24f6ba96d06688e00c78f33bde3d2a24acb0bccd22"
+}

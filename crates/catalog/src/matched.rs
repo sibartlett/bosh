@@ -433,9 +433,10 @@ impl Catalog {
     }
 
     /// [`Catalog::write_match`], and, for a match taken without a clear
-    /// lead, the close call to list for the owner to check: kept with the
-    /// work matched (not one it merged into, whose match was settled
-    /// already).
+    /// lead, the close call to list for the owner to check: a movie's kept
+    /// with each of the copies it matched, in the work matched or the one
+    /// they went into (whose other copies' match was settled already); a
+    /// show's with the show, unless it went into another.
     pub async fn write_match_with(
         &self,
         work: &Unmatched,
@@ -470,8 +471,28 @@ impl Catalog {
                 Written::KeptApart
             }
             Some(into) => {
+                // A movie's copies keep their close call where they go.
+                let of = match close {
+                    Some(_) if work.kind != "show" => crate::close_calls::matched_by(&mut tx, work.id, "movie").await?,
+                    _ => Vec::new(),
+                };
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
+                // Not decided again (scanning.md#needs-a-match): the work
+                // it went into had the id before it, matched or by name.
+                if let Some(close) = close {
+                    let close = CloseCall { revisit: false, ..close.clone() };
+                    let asked = (work.title.as_str(), work.year);
+                    crate::close_calls::record(&mut tx, &self.context, &of, provider, &close, asked, now).await?;
+                    // Nor are those of the work's own copies: it's no longer
+                    // theirs alone (they wait for the owner).
+                    sqlx::query!(
+                        "UPDATE match_close_calls SET revisit = 0 WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+                        into
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata too.
@@ -487,7 +508,8 @@ impl Catalog {
                 apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
                 if let Some(close) = close {
                     let asked = (work.title.as_str(), work.year);
-                    crate::close_calls::record(&mut tx, work.id, provider, close, asked, now).await?;
+                    let of = crate::close_calls::matched_by(&mut tx, work.id, &work.kind).await?;
+                    crate::close_calls::record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
                 }
                 Written::Matched
             }
@@ -577,8 +599,8 @@ impl Catalog {
         }
         if rematch {
             sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut **tx).await?;
-            // The owner has looked: a close call is settled.
-            sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut **tx).await?;
+            // The owner has looked: the work's close calls are settled.
+            crate::close_calls::forget(tx, work).await?;
         }
         let mut other = None;
         for (id_provider, value) in &found.ids {

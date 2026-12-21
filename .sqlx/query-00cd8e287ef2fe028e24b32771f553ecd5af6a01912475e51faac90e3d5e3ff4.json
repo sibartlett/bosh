@@ -1,11 +1,33 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, l.id AS \"library!: Uuid\", l.name AS library_name,\n                      c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN libraries l ON l.id = (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id\n                                           WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)\n                                           ORDER BY x.name, x.id LIMIT 1)\n               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, w.id) < (?2, ?3))\n               ORDER BY c.decided DESC, w.id DESC LIMIT ?4",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.copy_id AS \"copy?: Uuid\", w.id AS \"work!: Uuid\", w.title, w.year,\n                      l.id AS \"library!: Uuid\", l.name AS library_name, c.decided, c.provider, c.settled, c.chosen,\n                      c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               JOIN libraries l ON l.id = coalesce(\n                   (SELECT o.library_id FROM copy_parts cp JOIN files f ON f.id = cp.file_id\n                    JOIN locations o ON o.id = f.location_id\n                    WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),\n                   (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id\n                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)\n                    ORDER BY x.name, x.id LIMIT 1))\n               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))\n                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))\n               ORDER BY c.decided DESC, c.id DESC LIMIT ?4",
   "describe": {
     "columns": [
       {
         "name": "id!: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -16,7 +38,7 @@
       },
       {
         "name": "title",
-        "ordinal": 1,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +49,7 @@
       },
       {
         "name": "year",
-        "ordinal": 2,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,7 +60,7 @@
       },
       {
         "name": "library!: Uuid",
-        "ordinal": 3,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -49,7 +71,7 @@
       },
       {
         "name": "library_name",
-        "ordinal": 4,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +82,7 @@
       },
       {
         "name": "decided",
-        "ordinal": 5,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +93,7 @@
       },
       {
         "name": "provider",
-        "ordinal": 6,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +104,7 @@
       },
       {
         "name": "settled",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +115,7 @@
       },
       {
         "name": "chosen",
-        "ordinal": 8,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +126,7 @@
       },
       {
         "name": "runners_up",
-        "ordinal": 9,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +137,7 @@
       },
       {
         "name": "revisit: bool",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -129,6 +151,8 @@
       "Right": 4
     },
     "nullable": [
+      false,
+      true,
       true,
       false,
       true,
@@ -142,5 +166,5 @@
       false
     ]
   },
-  "hash": "0b05432ff29b141ae0703b0c4cdcbc48084cc3140b62229c0182d48b8a6eaa25"
+  "hash": "00cd8e287ef2fe028e24b32771f553ecd5af6a01912475e51faac90e3d5e3ff4"
 }

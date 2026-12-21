@@ -2,9 +2,10 @@
 //! for administrators: the copies a search couldn't match on its own, each
 //! with its path, what its name says, and its best candidates with their
 //! posters, years and why they scored as they did; and making one the
-//! owner's own. Beside them, the close calls: works matched without a
-//! clear lead, with what settled each and the runners-up, until the owner
-//! fixes the match (a work page's Fix the match) or says it's right.
+//! owner's own. Beside them, the close calls: matches taken without a
+//! clear lead (a movie's per copy, a show's whole), with what settled each
+//! and the runners-up, until the owner fixes the match (a work page's Fix
+//! the match), chooses another for the copy, or says it's right.
 //!
 //! Searching again, entering an id and choosing are shared with a work
 //! page's Fix the match: `/metadata/candidates` and `/works/{id}/match`
@@ -12,7 +13,7 @@
 //! folder too, when asked.
 
 use axum::Json;
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -82,6 +83,11 @@ pub(crate) struct WaitingInfo {
     /// How many other works waiting are in the same folder, named alike: a
     /// choice can be theirs too.
     alike: usize,
+    /// What it waits for besides the owner's choice: `provider` while no
+    /// metadata provider is set up (Settings → Connections), so nothing
+    /// looks it up. More may come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiting_for: Option<&'static str>,
 }
 
 /// A page of the works waiting for a match, newest first.
@@ -121,7 +127,7 @@ pub(crate) fn whole_path(root: &str, path: &str) -> String {
     if root.ends_with('/') { format!("{root}{path}") } else { format!("{root}/{path}") }
 }
 
-fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
+fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -> WaitingInfo {
     let name = scan::names::parse_movie(&waiting.path, context::time::max_year(state.context.clock().now()));
     let provider = waiting.provider.clone();
     WaitingInfo {
@@ -142,6 +148,7 @@ fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
         tried: rfc3339(waiting.tried),
         candidates: waiting.candidates.into_iter().map(|c| CandidateInfo::kept(&provider, c)).collect(),
         alike: waiting.alike.len(),
+        waiting_for,
     }
 }
 
@@ -174,26 +181,36 @@ pub(crate) async fn list(
     };
     let (limit, after) = take!(page_of(&query));
     match state.catalog.waiting_works_after(query.library, after, limit).await {
-        Ok(list) => Json(WaitingList {
-            total: list.total,
-            next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
-            items: list.items.into_iter().map(|w| info(&state, w)).collect(),
-        })
-        .into_response(),
+        Ok(list) => {
+            // Nothing looks them up without a metadata provider.
+            let none = list.items.is_empty() || crate::not_here::tmdb_connected(&state).await;
+            let waiting_for = (!none).then_some("provider");
+            Json(WaitingList {
+                total: list.total,
+                next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
+                items: list.items.into_iter().map(|w| info(&state, w, waiting_for)).collect(),
+            })
+            .into_response()
+        }
         Err(err) => internal(&err.to_string()),
     }
 }
 
-/// A work matched by a close call (scanning.md#needs-a-match).
+/// A match taken by a close call (scanning.md#needs-a-match): a movie's
+/// copy, or a show.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CloseCallInfo {
+    /// The close call's id: what `…/close-calls/{call}/right` and
+    /// `…/close-calls/{call}/match` take.
+    call: Uuid,
     /// The work's id: it plays and browses as matched.
     id: Uuid,
     library: LibraryName,
     /// Its title and year, as matched.
     title: String,
     year: Option<i64>,
-    /// Its first file, by its whole path, when it has one.
+    /// The copy's first file (a show's first), by its whole path, when it
+    /// has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
     /// What that file's name says.
@@ -239,6 +256,7 @@ fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
         }
     });
     CloseCallInfo {
+        call: closed.id,
         id: closed.work,
         library: LibraryName { id: closed.library, name: closed.library_name },
         title: closed.title,
@@ -252,8 +270,9 @@ fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
     }
 }
 
-/// The works matched by a close call, in every library or one, the latest
-/// first, a page at a time: matched, and listed for the owner to check.
+/// The close calls, in every library or one, the latest first, a page at a
+/// time: matched, and listed for the owner to check. A movie's are each
+/// copy's, in the library of its file.
 #[utoipa::path(
     get,
     path = "/libraries/close-calls",
@@ -291,35 +310,36 @@ pub(crate) async fn close_calls(
     }
 }
 
-/// Says a close call is right: it leaves the list, and the work keeps its
-/// match as the owner's, never second-guessed by a scan or a match after.
-/// Fixing the match from the work's page takes it off too.
+/// Says a close call is right: it leaves the list, and the copy it matched
+/// (a show, matched whole) keeps its match as the owner's, never
+/// second-guessed by a scan or a match after; the work's other copies are
+/// as they were. Fixing the match from the work's page takes it off too.
 #[utoipa::path(
     post,
-    path = "/libraries/close-calls/{work}/right",
+    path = "/libraries/close-calls/{call}/right",
     operation_id = "close_call_right",
     tag = "libraries",
-    params(("work" = Uuid, Path, description = "The work matched by a close call")),
+    params(("call" = Uuid, Path, description = "The close call")),
     responses(
         (status = 204, description = "It's off the list"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "The work has no close call", body = ApiError),
+        (status = 404, description = "There's no such close call", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn close_call_right(
     State(state): State<AppState>,
     headers: HeaderMap,
-    work: Result<Path<Uuid>, PathRejection>,
+    call: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
-    let Ok(Path(work)) = work else {
+    let Ok(Path(call)) = call else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.close_call_right(work).await {
+    match state.catalog.close_call_right(call).await {
         Ok(None) => ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
         Ok(Some(libraries)) => {
             // Its libraries' works changed: other pages showing them, and
@@ -330,6 +350,68 @@ pub(crate) async fn close_call_right(
             StatusCode::NO_CONTENT.into_response()
         }
         Err(err) => internal(&err.to_string()),
+    }
+}
+
+/// Another match for a close call: the movie or show a provider's id
+/// names.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct CloseCallChoice {
+    /// `tmdb`, or `imdb` (looked up on TMDB), or for a show `tvdb` too.
+    provider: String,
+    /// The provider's id: `949`, or `tt0113277`.
+    id: String,
+}
+
+/// Chooses another match for a close call (a runner-up, or any by its id):
+/// the copy it matched alone becomes that movie, as the owner's, and the
+/// close call is settled. The only copy of its work, the work is matched
+/// again; else the copy leaves it, and the work's other copies (and what
+/// people have of it) stay as they are. A show's is the show's, matched
+/// again whole, as Fix the match does. Another work that's already the one
+/// named takes the copy.
+#[utoipa::path(
+    post,
+    path = "/libraries/close-calls/{call}/match",
+    operation_id = "close_call_match",
+    tag = "libraries",
+    params(("call" = Uuid, Path, description = "The close call")),
+    request_body = CloseCallChoice,
+    responses(
+        (status = 204, description = "Matched, and off the list"),
+        (status = 400, description = "The body isn't a match", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such close call", body = ApiError),
+        (status = 409, description = "The work changed meanwhile, or is kept apart from the one named", body = ApiError),
+        (status = 422, description = "The provider has no work with that id; `details.fields` says so", body = ApiError),
+        (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn close_call_match(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    call: Result<Path<Uuid>, PathRejection>,
+    choice: Result<Json<CloseCallChoice>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(call)) = call else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(choice)) = choice else {
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAMatch").into_response();
+    };
+    let of = match state.catalog.close_call_of(call).await {
+        Ok(Some(of)) => of,
+        Ok(None) => return ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
+        Err(err) => return internal(&err.to_string()),
+    };
+    match crate::manage::match_by_hand(&state, of.work, of.copy, false, &choice.provider, &choice.id).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(response) => *response,
     }
 }
 

@@ -473,78 +473,95 @@ pub(crate) async fn match_work(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "manage.notAMatch").into_response();
     };
-    let given = request.id.trim();
+    let result = match match_by_hand(&state, work, None, request.alike, &request.provider, &request.id).await {
+        Ok((Fixed::Merged { into }, went)) => MatchResult { work: into, merged: true, alike: went },
+        Ok((_, went)) => MatchResult { work, merged: false, alike: went },
+        Err(response) => return *response,
+    };
+    Json(result).into_response()
+}
+
+/// Makes `work` (its movie `copy` alone, when given: a close call's) the
+/// one `provider`'s `id` names, and with `alike`, the works named alike
+/// beside it, for `/works/{id}/match` and a close call's choice: what
+/// became of it, matched or merged, or the answer to give otherwise.
+pub(crate) async fn match_by_hand(
+    state: &AppState,
+    work: Uuid,
+    copy: Option<Uuid>,
+    alike: bool,
+    provider: &str,
+    id: &str,
+) -> Result<(Fixed, usize), Box<Response>> {
+    let given = id.trim();
     let wanted = match state.catalog.work_kind(work).await {
         // A season or an episode is matched with its show.
         Ok(Some(kind)) => match metadata::fix::Wanted::of(&kind) {
             Some(wanted) => wanted,
-            None => return ApiError::not_found().into_response(),
+            None => return Err(Box::new(ApiError::not_found().into_response())),
         },
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
+        Ok(None) => return Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => return Err(Box::new(internal(&err))),
     };
-    if let Err(response) = id_shaped(&request.provider, given, wanted) {
-        return *response;
-    }
+    id_shaped(provider, given, wanted)?;
     // The works named alike beside it, still waiting.
-    let mut alike = Vec::new();
-    if request.alike {
+    let mut alike_works = Vec::new();
+    if alike {
         match state.catalog.waiting_work(work).await {
             Ok(Some(waiting)) => {
                 for other in waiting.alike {
                     match state.catalog.waiting_work(other).await {
-                        Ok(Some(other)) => alike.push((other.work.id, other.work.revision)),
+                        Ok(Some(other)) => alike_works.push((other.work.id, other.work.revision)),
                         Ok(None) => {}
-                        Err(err) => return internal(&err),
+                        Err(err) => return Err(Box::new(internal(&err))),
                     }
                 }
             }
             Ok(None) => {}
-            Err(err) => return internal(&err),
+            Err(err) => return Err(Box::new(internal(&err))),
         }
     }
     // The libraries told it changed: its own and the works alike's, read
     // now, as once matched they may be gone, and then the one it merges
     // into's.
-    let works: Vec<Uuid> = std::iter::once(work).chain(alike.iter().map(|&(other, _)| other)).collect();
+    let works: Vec<Uuid> = std::iter::once(work).chain(alike_works.iter().map(|&(other, _)| other)).collect();
     let libraries = match state.catalog.libraries_holding(&works).await {
         Ok(holding) => holding.libraries,
-        Err(err) => return internal(&err),
+        Err(err) => return Err(Box::new(internal(&err))),
     };
     // In a task of its own, so a client gone meanwhile doesn't stop what
     // follows a write: what plays is still checked, and the libraries told.
     let fixing = tokio::spawn({
         let state = state.clone();
-        let (provider, given) = (request.provider.clone(), given.to_owned());
-        async move { fix_and_tell(&state, work, &alike, &provider, &given, libraries).await }
+        let (provider, given) = (provider.to_owned(), given.to_owned());
+        async move { fix_and_tell(&state, work, copy, &alike_works, &provider, &given, libraries).await }
     });
     let fixed = match fixing.await {
         Ok(fixed) => fixed,
-        Err(err) => return internal(&err),
+        Err(err) => return Err(Box::new(internal(&err))),
     };
-    let result = match fixed {
-        Ok((Fixed::Matched, went)) => MatchResult { work, merged: false, alike: went },
-        Ok((Fixed::Merged { into }, went)) => MatchResult { work: into, merged: true, alike: went },
-        Ok((Fixed::NotFound, _)) => return not_found_by_id(&request.provider, wanted),
+    match fixed {
+        Ok(fixed @ (Fixed::Matched | Fixed::Merged { .. }, _)) => Ok(fixed),
+        Ok((Fixed::NotFound, _)) => Err(Box::new(not_found_by_id(provider, wanted))),
         Ok((Fixed::KeptApart, _)) => {
-            return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
+            Err(Box::new(ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response()))
         }
         Ok((Fixed::Stale, _)) => {
-            return ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response();
+            Err(Box::new(ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response()))
         }
-        Err(err) => return fix_failed(&err),
-    };
-    Json(result).into_response()
+        Err(err) => Err(Box::new(fix_failed(&err))),
+    }
 }
 
-/// Makes `work` the one `provider`'s `id` names, with the works `alike`,
-/// and follows what it wrote: what plays is checked against the ratings it
+/// Makes `work` (its movie `copy` alone, when given) the one `provider`'s
+/// `id` names, with the works `alike`, and follows what it wrote: what plays is checked against the ratings it
 /// may have changed, and once the work is matched or merged, `libraries`
 /// and the library of the work it went into are told, search refreshed,
 /// and the new pictures and people's photos fetched.
 pub(crate) async fn fix_and_tell(
     state: &AppState,
     work: Uuid,
+    copy: Option<Uuid>,
     alike: &[(Uuid, i64)],
     provider: &str,
     id: &str,
@@ -553,8 +570,9 @@ pub(crate) async fn fix_and_tell(
     // Its rating (and the works alike's, and a work it merges into) may
     // change with the match: told once the provider has answered, before
     // it's written.
+    let (catalog, connections) = (&state.catalog, &state.connections);
     let (fixed, changing) =
-        metadata::fix::rematch_telling(&state.catalog, &state.connections, work, alike, provider, id, || {
+        metadata::fix::rematch_telling(catalog, connections, work, copy, alike, provider, id, || {
             crate::profile_limits::changing(state, playback::LimitsChange::Everything)
         })
         .await;

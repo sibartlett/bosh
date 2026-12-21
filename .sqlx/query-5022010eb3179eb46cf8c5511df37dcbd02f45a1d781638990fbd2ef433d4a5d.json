@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET work_by_owner = 1 WHERE id = ?1 RETURNING work_id AS \"w!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5022010eb3179eb46cf8c5511df37dcbd02f45a1d781638990fbd2ef433d4a5d"
+}

@@ -940,24 +940,40 @@ impl Catalog {
             return Ok(work);
         }
         let id = self.context.new_id();
-        let sort = sort_title(&guess.title);
-        sqlx::query!(
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)
-             VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?7, ?8)",
-            id,
-            guess.kind,
-            library.language,
-            guess.title,
-            sort,
-            guess.year,
-            now,
-            seq
-        )
-        .execute(&mut **tx)
-        .await?;
+        let named = (guess.title.as_str(), guess.year.map(i64::from));
+        new_work(tx, id, guess.kind, &library.language, named, now, seq).await?;
         add_ids(tx, id, guess).await?;
         Ok(id)
     }
+}
+
+/// Makes `id` a work of `kind` waiting to be identified, in `language`,
+/// named `title` and `year` as its files say, added at `added`.
+pub(crate) async fn new_work(
+    tx: &mut Transaction<'static, Sqlite>,
+    id: Uuid,
+    kind: &str,
+    language: &str,
+    (title, year): (&str, Option<i64>),
+    added: i64,
+    seq: i64,
+) -> Result<(), CatalogError> {
+    let sort = sort_title(title);
+    sqlx::query!(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)
+         VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?7, ?8)",
+        id,
+        kind,
+        language,
+        title,
+        sort,
+        year,
+        added,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Gives `work` the ids `guess` names that no other work has.

@@ -708,6 +708,88 @@ mod tests {
         db.close().await;
     }
 
+    /// A server from before close calls were kept per copy keeps each of a
+    /// movie's on its copies (not one the owner placed), and a show's on
+    /// the show (scanning.md#needs-a-match).
+    #[tokio::test]
+    async fn a_servers_close_calls_from_before_go_to_their_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_616_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let id = |n: u8| {
+            let mut id = vec![0u8; 16];
+            id[15] = n;
+            id
+        };
+        let mut tx = db.write().await.unwrap();
+        for (work, kind) in [(1u8, "movie"), (2, "show"), (3, "movie")] {
+            sqlx::query(
+                "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+                 VALUES (?1, ?2, ?1, 'en', 'W', 'w', 'provider', 0)",
+            )
+            .bind(id(work))
+            .bind(kind)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen, asked_title, revisit)
+                 VALUES (?1, ?2, 'tmdb', 'votes', '{}', 'W', 1)",
+            )
+            .bind(id(work))
+            .bind(i64::from(work))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        // The movie's copies: two, and one the owner placed; the other movie has none.
+        for (copy, by_owner) in [(10u8, 0), (11, 0), (12, 1)] {
+            sqlx::query(
+                "INSERT INTO copies (id, work_id, origin, work_by_owner, added, seq) VALUES (?1, ?2, 'scanned', ?3, 0, 0)",
+            )
+            .bind(id(copy))
+            .bind(id(1))
+            .bind(by_owner)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        // Each id's last byte, as the ids above are made: the close call,
+        // its copy or work, when it was decided, and whether it's revisited.
+        type Row = (i64, Option<i64>, Option<i64>, i64, bool);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT unicode(substr(id, 16)), unicode(substr(copy_id, 16)), unicode(substr(work_id, 16)), decided, revisit
+             FROM match_close_calls ORDER BY id",
+        )
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+        assert_eq!(rows, [(2, None, Some(2), 2, true), (10, Some(10), None, 1, true), (11, Some(11), None, 1, true)]);
+
+        // A copy that goes to another work leaves its close call behind.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE copies SET work_id = ?1 WHERE id = ?2")
+            .bind(id(3))
+            .bind(id(10))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let left: Vec<i64> = sqlx::query_scalar("SELECT unicode(substr(id, 16)) FROM match_close_calls ORDER BY id")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+        assert_eq!(left, [2, 11]);
+        db.close().await;
+    }
+
     #[tokio::test]
     async fn a_copy_is_checked_and_holds_what_was_committed() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM works w WHERE w.id = ?1 AND w.revision = ?2\n               AND EXISTS (SELECT 1 FROM match_close_calls c JOIN copies p ON p.id = c.copy_id\n                           WHERE p.work_id = w.id AND c.revisit = 1)\n               AND w.kind = 'movie' AND w.origin = 'provider'\n               AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)\n               AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL\n                               AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id AND x.revisit = 1))) AS \"x!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bb867a3985f680308caa643e189532d54a6e49eb0758377cd8859fedf48d6bd"
+}
