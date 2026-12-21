@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles SET date_moved = 1 WHERE run_id = ?1 AND rating_key IN (SELECT value FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0ccf0783f244845cb4864a3e59f983bbed0268451f577dafe8a82302d357504e"
+}

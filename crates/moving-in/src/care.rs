@@ -140,7 +140,8 @@ impl<'a> RatingsTold<'a> {
     }
 
     /// A rating, a field beside it, its country or a label was written.
-    fn writing(&self) {
+    fn writing(&self, work: Uuid) {
+        self.moving_in.inner.works_written.send(work);
         self.written.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -1527,7 +1528,7 @@ impl MovingIn {
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
                         && catalog.set_rating_country(work, country).await?
                     {
-                        told.writing();
+                        told.writing(work);
                     }
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
@@ -1552,14 +1553,15 @@ impl MovingIn {
             }
             match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
                 Ok(Some(_)) => {
-                    told.writing();
+                    told.writing(work);
                     // A rating Plex gives with its country (`gb/15`) is read
                     // by that country's table.
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                        && catalog.set_rating_country(work, country).await?
                     {
-                        // Told already, by the edit.
-                        catalog.set_rating_country(work, country).await?;
+                        // A page may have refreshed since the field was written.
+                        told.writing(work);
                     }
                     run.progress.care.edits.fields += 1;
                     any = true;
@@ -1633,7 +1635,7 @@ impl MovingIn {
             }
             match catalog.set_work_labels(work, &all).await {
                 Ok(Some(_)) => {
-                    told.writing();
+                    told.writing(work);
                     self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
                     labeled.push(work);
                 }
@@ -1780,6 +1782,7 @@ impl MovingIn {
         if !catalog.bring_picture(work, kind, &hash, width, height).await? {
             return Ok(PictureBrought::Unreadable);
         }
+        self.inner.works_written.send(work);
         self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&value)).await?;
         Ok(PictureBrought::Brought)
     }
@@ -1795,6 +1798,7 @@ impl MovingIn {
             Reached::Unreachable => return Ok(plex_down()),
         };
         let found = self.found_map(run).await?;
+        let mut previous = self.inner.store.written(run.id).await.map_err(failed)?;
         for here in sections(run) {
             let done = format!("markers:{}", here.section);
             if run.progress.care.done.contains(&done) {
@@ -1806,7 +1810,6 @@ impl MovingIn {
                 _ => None,
             };
             let before = run.progress.clone();
-            let mut copies = 0;
             if let Some(kind) = kind {
                 let items = halted!(
                     run,
@@ -1817,32 +1820,54 @@ impl MovingIn {
                 // Dates added, read with the markers: a work's moves
                 // earlier, to when Plex had it.
                 // Several of Plex's items may be one work: the earliest.
-                let mut dates: HashMap<Uuid, i64> = HashMap::new();
-                for (work, at) in
-                    items.iter().filter_map(|i| Some((found.work(&i.rating_key)?, i.added_at?.checked_mul(1000)?)))
-                {
-                    dates.entry(work).and_modify(|e| *e = (*e).min(at)).or_insert(at);
+                let mut written = previous.remove(&here.section).unwrap_or_default();
+                let mut dates: HashMap<Uuid, (i64, &str)> = HashMap::new();
+                for item in &items {
+                    let Some(work) = found.work(&item.rating_key) else { continue };
+                    let Some(at) = item.added_at.and_then(|a| a.checked_mul(1000)) else { continue };
+                    let date = (at, item.rating_key.as_str());
+                    dates.entry(work).and_modify(|d| *d = (*d).min(date)).or_insert(date);
                 }
-                let dates: Vec<(Uuid, i64)> = dates.into_iter().collect();
-                run.progress.care.dates_added +=
-                    self.inner.catalog.bring_dates_added(here.library, &dates).await.map_err(failed)?;
+                let batch: Vec<_> = dates.iter().map(|(&work, &(at, _))| (work, at)).collect();
+                for chunk in batch.chunks(500) {
+                    let mut tx = self.inner.store.db().write().await.map_err(failed)?;
+                    let changed =
+                        self.inner.catalog.bring_dates_added(&mut tx, here.library, chunk).await.map_err(failed)?;
+                    if !changed.is_empty() {
+                        let keys: Vec<_> = changed.iter().map(|work| dates[work].1).collect();
+                        store::Store::record_dates(&mut tx, run.id, &keys).await.map_err(failed)?;
+                    }
+                    tx.commit().await.map_err(failed)?;
+                    for work in changed {
+                        self.inner.works_written.send(work);
+                        written.dates.insert(work);
+                    }
+                }
+                run.progress.care.dates_added += written.dates.len() as u64;
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };
+                    if written.markers.contains(copy) {
+                        continue;
+                    }
                     let markers: Vec<(String, i64, i64)> =
                         item.markers.iter().map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset)).collect();
-                    match self.inner.catalog.bring_markers(*copy, &markers).await.map_err(failed)? {
+                    let mut tx = self.inner.store.db().write().await.map_err(failed)?;
+                    match catalog::Catalog::bring_markers(&mut tx, *copy, &markers).await.map_err(failed)? {
                         Markers::Written => {
-                            run.progress.care.markers.copies += 1;
-                            copies += 1;
+                            store::Store::record_markers(&mut tx, run.id, &item.rating_key).await.map_err(failed)?;
+                            tx.commit().await.map_err(failed)?;
+                            written.markers.insert(*copy);
                         }
                         Markers::HasOwn => run.progress.care.markers.had_own += 1,
                         Markers::Parts => run.progress.care.markers.parts += 1,
                         Markers::Nothing => {}
                     }
                 }
-            }
-            if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
-                l.markers += copies;
+                let copies = written.markers.len() as u64;
+                run.progress.care.markers.copies += copies;
+                if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
+                    l.markers += copies;
+                }
             }
             run.progress.care.done.push(done);
             self.save(run).await?;

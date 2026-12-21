@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT section, CASE WHEN date_moved THEN work_id END AS \"work?: Uuid\",\n                      CASE WHEN markers_written THEN copy_id END AS \"copy?: Uuid\"\n               FROM moving_in_titles WHERE run_id = ?1 AND (date_moved OR markers_written)",
+  "describe": {
+    "columns": [
+      {
+        "name": "section",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "work?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": "Expression"
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "17045b41f6b12dc75ae2e917d559671e18682859ed958dadb3e101c8ea9c1fa0"
+}

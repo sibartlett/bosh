@@ -1219,6 +1219,7 @@ async fn a_move_brings_the_librarys_care_once() {
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     let mut ratings_written = s.moving_in.ratings_written();
+    let mut changes = s.moving_in.works_written();
     let request = StartRequest {
         people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
         ..StartRequest::default()
@@ -1332,6 +1333,9 @@ async fn a_move_brings_the_librarys_care_once() {
         .unwrap();
     assert!(s.catalog.owner_picture(season, "backdrop").await.unwrap().flatten().is_some());
     assert_eq!(report["care"]["artwork"]["pictures"], 3);
+    let changed: Vec<_> = std::iter::from_fn(|| changes.try_recv().ok()).collect();
+    assert!(changed.contains(&show) && changed.contains(&season), "pictures");
+    assert!(changed.iter().filter(|w| **w == s.arrival).count() >= 5, "fields, rating country, labels and poster");
 
     // Markers: intros and credits, not commercials.
     assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 3);
@@ -1600,12 +1604,14 @@ async fn a_move_again_that_changes_no_rating_tells_no_library() {
     s.until(MoveStateName::Finished).await;
 
     let mut ratings_written = s.moving_in.ratings_written();
+    let mut changes = s.moving_in.works_written();
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, request()).await.unwrap();
     s.until(MoveStateName::Finished).await;
     let told: Vec<Uuid> = std::iter::from_fn(|| ratings_written.try_recv().ok()).collect();
     assert!(told.is_empty(), "nothing changed: {told:?}");
+    assert!(changes.try_recv().is_err());
 }
 
 /// A move halted between making a collection or playlist and keeping what
@@ -2579,4 +2585,51 @@ async fn dates_added_only_move_earlier() {
     for work in [episode, season, show] {
         assert_eq!(s.added("TV", work).await, (HERE - 300 * DAY, HERE - 300 * DAY), "{work}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retry_counts_the_dates_and_markers_already_written() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra(
+        "101",
+        serde_json::json!({
+            "addedAt": 1_700_000_000,
+            "Marker": [{ "type": "intro", "startTimeOffset": 0, "endTimeOffset": 30000 }]
+        }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    // Both writes commit, but saving the section's totals fails.
+    s.execute(
+        "CREATE TRIGGER refuse_totals BEFORE UPDATE OF progress ON moving_in_runs
+         WHEN NEW.step = 'markers' AND EXISTS (SELECT 1 FROM moving_in_titles WHERE markers_written)
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    let mut changed = s.moving_in.works_written();
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    let failed = "SELECT COUNT(*) FROM jobs WHERE kind = 'moving_in.plex' AND last_error LIKE '%refused%'";
+    for _ in 0..400 {
+        if s.count(failed).await == 1 {
+            break;
+        }
+        s.clock.advance(Duration::from_secs(1));
+        s.jobs.wake();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(s.count(failed).await, 1, "the queue will retry the section");
+    assert_eq!(changed.try_recv().unwrap(), s.arrival);
+    assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 1);
+
+    fake.set_extra("101", serde_json::json!({}));
+    s.execute("DROP TRIGGER refuse_totals").await;
+    s.until(MoveStateName::Finished).await;
+    assert!(changed.try_recv().is_err(), "no change on replay");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["dates_added"], 1);
+    assert_eq!(report["care"]["markers"]["copies"], 1);
+    let films = report["libraries"].as_array().unwrap().iter().find(|l| l["section"] == "1").unwrap();
+    assert_eq!(films["markers"], 1);
 }
