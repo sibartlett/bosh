@@ -13,6 +13,10 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
    [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md), and the mockup in `mockups/web`.
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 
+Use the [code map](docs/code-map.md) to find the implementation and tests for a spec. Before editing an area,
+read its local instructions too: [web client](web/AGENTS.md), [public site](site/AGENTS.md) or
+[transcoder](crates/transcoder/AGENTS.md).
+
 ## Who does what
 
 - **A batch agent** builds one batch, from branch to an open pull request ([A batch](#a-batch-end-to-end)). It
