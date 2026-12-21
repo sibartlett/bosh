@@ -218,6 +218,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   Only the owner sees the prompt to trust a [reverse proxy](remote.md#named-proxies).
   The bell takes over that pending indicator item from Network below.
   Omit the section when empty.
+- **Notifications**: on desktop the bell previews three tasks and five
+  stories at most, with links to all tasks when truncated, **View all
+  notifications** and Account → Notifications. Keep the footer reachable
+  even in short windows. On phones and TV the bell opens the full
+  [history](notifications.md#notification-history) directly. Keep it
+  out of the sidebar. Show collapsible tasks above All and Unread,
+  group stories by date and offer per-story read and unread actions.
+  Both surfaces can mark the entire history read and open notification
+  settings. See the [page design](../DESIGN.md#notifications-page).
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.

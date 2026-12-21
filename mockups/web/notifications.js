@@ -11,6 +11,7 @@
     `<a href="?channels=on&push=on#account/notifications">All channels and quiet hours</a>
     <a href="?channels=admins#settings/notifications">Administrators only</a>
     <a href="?channels=available#account/notifications">Set up ntfy and Discord</a>
+    <a href="#notifications">Notification history</a>
     <a href="?notices=attention#home">Needs attention only</a>
     <a href="?notices=empty#home">Empty bell</a>
     <a href="?notices=read#home">All read</a>
@@ -56,6 +57,8 @@
     button.textContent = testLabel();
     button.nextElementSibling.textContent = "";
   }
+  // The mock's timestamps are sample labels. The client groups by local date.
+  const dayOf = ([, , time]) => (time === "Yesterday" ? time : time.endsWith("days ago") ? "Earlier" : "Today");
   function current() {
     const id = mock.profile.id;
     if (!profiles.has(id)) {
@@ -96,11 +99,12 @@
             "file",
             "admin",
           ]);
+        news.push(["Download ready", "Open Downloads to watch on this device.", "3 days ago", "#downloads", "check"]);
       }
       profiles.set(id, {
         news,
         failedStory: sample === "failed" ? news[0] : null,
-        read: new Set(news.filter((n) => sample === "read" || n[2] === "Yesterday")),
+        read: new Set(news.filter((n) => sample === "read" || dayOf(n) !== "Today")),
         targets: new Set(sampleTargets),
         choices: new Map(),
         emailFailed: sample === "failed",
@@ -114,10 +118,74 @@
   }
   // Recheck the active role even when the profile already has stories.
   const visibleNews = () => current().news.filter((story) => story[5] !== "admin" || admin());
+  const phone = matchMedia("(max-width: 680px)");
+  const direct = () => phone.matches || document.documentElement.classList.contains("tv");
+  const historyLink = "#notifications";
+  const settingsLink = `<a class="nt-settings" href="#account/notifications" aria-label="Notification settings" title="Notification settings">${A.svg("manage")}</a>`;
+  const markAll = (count) =>
+    count ? `<button data-read>Mark all ${count > 5 ? count + " " : ""}as read</button>` : "";
+
+  function attention(tasks, compact) {
+    if (!tasks.length) return "";
+    const links = (compact ? tasks.slice(0, 3) : tasks)
+      .map(
+        ({ kind, icon, text, sub, href }) =>
+          `<a class="attn-${kind}" href="${href}">${A.svg(icon)}<span>${text}<small>${sub}</small></span></a>`,
+      )
+      .join("");
+    if (compact)
+      return `<section class="nt-attention">
+      <div class="nt-head"><h2>Needs attention</h2>${tasks.length > 3 ? `<a href="${historyLink}" class="nt-more">All ${tasks.length} tasks</a>` : ""}</div>${links}</section>`;
+    const collapsed = current().collapsed ?? (tasks.length > 3 && visibleNews().length > 0);
+    return `<details class="nt-attention"${collapsed ? "" : " open"}><summary>Needs attention <span>${tasks.length}</span></summary>${links}</details>`;
+  }
+  function storyLink(story, index, group) {
+    const [title, body, time, link, icon] = story;
+    const { read, failedStory } = current();
+    const isRead = read.has(story);
+    return `<a href="${link}" data-news="${index}" class="nt-item${isRead ? "" : " nt-new"}">
+      ${icon.includes("/") ? `<img alt="" src="${icon}">` : A.svg(icon)}
+      <span><strong>${isRead ? "" : '<span class="adm-sr">Unread. </span>'}${title}</strong>
+      <span>${body}</span>${group === time ? "" : `<small>${time}${icon === "lock" ? " · Review sessions" : ""}</small>`}
+      ${story === failedStory ? '<span class="nt-fail">Couldn’t send by email</span>' : ""}</span></a>`;
+  }
+  function historyPage(page, tasks, news, n) {
+    const unreadOnly = location.hash === "#notifications/unread";
+    const groups = { Today: [], Yesterday: [], Earlier: [] };
+    news.forEach((story, index) => {
+      const isRead = current().read.has(story);
+      if (unreadOnly && isRead) return;
+      const day = dayOf(story);
+      const label = isRead ? "Mark as unread" : "Mark as read";
+      groups[day].push(
+        `<div class="nt-story-row">${storyLink(story, index, day)}<button data-toggle-news="${index}" aria-label="${label}, ${story[0]}">${label}</button></div>`,
+      );
+    });
+    const rows = Object.entries(groups)
+      .map(([day, items]) =>
+        items.length ? `<section class="nt-story-day"><h2>${day}</h2>${items.join("")}</section>` : "",
+      )
+      .join("");
+    page.innerHTML = `<header class="nt-head"><h1 tabindex="-1">Notifications</h1>${settingsLink}</header>
+      ${attention(tasks, false)}
+      <div class="nt-head"><nav class="section-links" aria-label="Show notifications">
+      <a href="#notifications"${unreadOnly ? "" : ' aria-current="page"'}>All</a>
+      <a href="#notifications/unread"${unreadOnly ? ' aria-current="page"' : ""}>Unread${n ? ` (${n})` : ""}</a></nav>
+      ${markAll(n)}</div>
+      ${rows || `<p class="nt-empty">${unreadOnly ? "No unread notifications." : "No notifications yet."}</p>`}`;
+    const details = page.querySelector("details");
+    if (details)
+      details.ontoggle = () => {
+        if (details.isConnected) current().collapsed = !details.open;
+      };
+  }
   function paint() {
-    const { read, failedStory } = current(),
-      news = visibleNews(),
-      n = news.filter((story) => !read.has(story)).length;
+    const { read } = current(),
+      news = visibleNews();
+    const unread = [],
+      seen = [];
+    news.forEach((story, i) => (read.has(story) ? seen : unread).push(i));
+    const n = unread.length;
     bell.querySelector("span").hidden = !n;
     bell.querySelector("span").textContent = n;
     const tasks = admin() && sample !== "empty" ? A.attention() : [];
@@ -131,57 +199,90 @@
       .join(", ");
     bell.setAttribute("aria-label", label);
     bell.title = label;
-    const attention = tasks.length
-      ? `<section class="nt-attention" aria-labelledby="nt-pending-title">
-        <h2 id="nt-pending-title">Needs attention</h2>
-        ${tasks.map(({ kind, icon, text, sub, href }) => `<a class="attn-${kind}" href="${href}">${A.svg(icon)}<span>${text}<small>${sub}</small></span></a>`).join("")}
-      </section>`
-      : "";
-    const unread = [],
-      seen = [];
-    news.forEach((story, i) => {
-      const [title, body, time, link, icon] = story;
-      const isRead = read.has(story);
-      (isRead ? seen : unread).push(`<a href="${link}" data-news="${i}" class="nt-item${isRead ? "" : " nt-new"}">
-      ${icon.includes("/") ? `<img alt="" src="${icon}">` : A.svg(icon)}
-      <span><strong>${isRead ? "" : '<span class="adm-sr">Unread. </span>'}${title}</strong>
-      <span>${body}</span><small>${time}${icon === "lock" ? " · Review sessions" : ""}</small>
-      ${story === failedStory ? '<span class="nt-fail">Couldn’t send by email</span>' : ""}</span></a>`);
-    });
-    panel.innerHTML = `${attention}<div class="nt-head"><h2>Notifications</h2>${n ? "<button data-read>Mark all as read</button>" : ""}</div>
-      ${news.length ? unread.concat(seen).join("") : "<p>No notifications yet.</p>"}
-      <a class="nt-settings" href="#account/notifications">Notification settings ${A.svg("right")}</a>`;
-  }
-  // Artwork is optional in a fresh checkout.
-  panel.addEventListener(
-    "error",
-    (e) => {
-      if (e.target.matches("img")) e.target.outerHTML = A.svg("tv");
-    },
-    true,
-  );
-  renderHooks.push(paint);
-  panel.addEventListener("toggle", () => {
-    if (panel.matches(":popover-open")) {
-      panel.scrollTop = 0;
-      panel.querySelector("a").focus({ preventScroll: true });
+    const page = document.querySelector(".nt-history");
+    if (page) historyPage(page, tasks, news, n);
+    if (direct()) {
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      bell.removeAttribute("popovertarget");
+      panel.replaceChildren();
+      return;
     }
-  });
-  panel.addEventListener("click", (e) => {
+    bell.setAttribute("popovertarget", panel.id);
+    const preview = unread
+      .concat(seen)
+      .slice(0, 5)
+      .map((i) => storyLink(news[i], i))
+      .join("");
+    panel.innerHTML = `<div class="nt-preview">${attention(tasks, true)}
+      <div class="nt-head"><h2>Notifications</h2>${markAll(n)}</div>
+      ${preview || "<p>No notifications yet.</p>"}</div>
+      <footer class="nt-head"><a href="#notifications">View all notifications ${A.svg("right")}</a>${settingsLink}</footer>`;
+  }
+  function interact(e) {
+    const root = e.currentTarget;
     const { read } = current(),
       news = visibleNews();
-    if (e.target.closest("[data-read]")) {
-      news.forEach((n) => read.add(n));
+    const toggle = e.target.closest("[data-toggle-news]");
+    const position = toggle ? [...root.querySelectorAll("[data-toggle-news]")].indexOf(toggle) : -1;
+    if (toggle || e.target.closest("[data-read]")) {
+      let message = "All notifications read.";
+      if (toggle) {
+        const story = news[toggle.dataset.toggleNews];
+        if (read.delete(story)) message = "Marked as unread.";
+        else {
+          read.add(story);
+          message = "Marked as read.";
+        }
+      } else news.forEach((story) => read.add(story));
       paint();
-      panel.querySelector("[data-news]").focus();
-      A.say("All notifications read.");
+      const buttons = root.querySelectorAll("[data-toggle-news]");
+      const next = toggle && buttons[Math.min(position, buttons.length - 1)];
+      (next || root.querySelector("[data-news]") || root.querySelector(".section-links [aria-current]")).focus();
+      A.say(message);
       return;
     }
     const a = e.target.closest("a");
     if (!a) return;
-    if (a.hasAttribute("data-news")) read.add(news[a.dataset.news]);
-    panel.hidePopover();
-    paint();
+    if (root === panel) panel.hidePopover();
+    if (a.matches(".nt-more")) {
+      current().collapsed = false;
+      if (location.hash === historyLink) {
+        paint();
+        view.querySelector(".nt-attention summary").focus();
+      }
+    }
+    if (a.hasAttribute("data-news")) {
+      read.add(news[a.dataset.news]);
+      paint();
+    }
+  }
+  function artworkError(e) {
+    if (e.target.matches("img")) e.target.outerHTML = A.svg("tv");
+  }
+  extraPages.notifications = {
+    title: () => "Notifications",
+    render: () => {
+      view.innerHTML = '<div class="nt-history"></div>';
+      const page = view.firstElementChild;
+      page.addEventListener("click", interact);
+      page.addEventListener("error", artworkError, true);
+    },
+  };
+  renderHooks.push(paint);
+  phone.addEventListener("change", paint);
+  bell.addEventListener("click", (e) => {
+    if (!direct()) return;
+    e.preventDefault();
+    if (location.hash === historyLink) view.querySelector("h1").focus();
+    else location.hash = historyLink;
+  });
+  panel.addEventListener("error", artworkError, true);
+  panel.addEventListener("click", interact);
+  panel.addEventListener("toggle", () => {
+    if (panel.matches(":popover-open")) {
+      panel.querySelector(".nt-preview").scrollTop = 0;
+      panel.querySelector(".nt-attention a:not(.nt-more),[data-news],footer a").focus({ preventScroll: true });
+    }
   });
 
   const everyday = ["New episodes of shows you follow", "Available in My List", "Downloads"];

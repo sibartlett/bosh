@@ -2494,25 +2494,46 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 
 ### Notifications
 
-One bell before Cast opens a single scrolling list within the screen edges.
-The bell stays visible even when the list is empty. It replaces the
-administrator's separate warning triangle.
+One bell before Cast replaces the administrator's separate warning
+triangle. Keep it visible with no unread stories. Give it a solid
+`caution` fill while [Needs attention](#needs-attention) has items.
+Its badge counts unread stories only and disappears at zero. Give both
+counts separately in its accessible name and tooltip when present.
 
-- **[Needs attention](#needs-attention)** comes first for administrators
-  with outstanding work. Give the bell a solid `caution` fill while this
-  section exists. Its accessible name and tooltip give the unread and
-  outstanding counts separately. The primary-colored badge always counts
-  unread notifications alone and disappears at zero.
-- **Notifications** follows, with **Mark all as read** beside its heading
-  when there are unread stories. Reading a story leaves its underlying
-  problem in place. Opening the list changes neither section. Focus starts
-  on the first task, otherwise the first story or Notification settings.
-  Escape or Back returns to the bell.
-- **Unread first**, newest first within each group. A dot, a stronger
-  title and an accessible unread label mark each new row. Opening it
-  marks it read and takes you to its subject. **Mark all as read** leaves
-  the list open and focuses the first story. An empty list says “No notifications yet.” and keeps the
-  settings link. The server keeps up to 500 from the last 30 days.
+#### Desktop preview
+
+Open in place. Show up to three tasks for eligible administrators.
+**All 5 tasks**, for example, opens the full page with every task
+expanded when there are more than three. Below, show up to five stories,
+unread first and newest first within each group. A dot, stronger title
+and accessible unread label identify new stories. Keep **View all
+notifications** and the Notification settings icon in a fixed footer
+while the content scrolls on shorter displays. Focus the first task,
+otherwise the first story or the link to history. Escape returns to the bell.
+
+#### Notifications page
+
+`index.html#notifications` opens directly from the bell on phones and TVs
+and from **View all notifications** on desktop. No sidebar entry. Put the
+Notification settings icon beside the heading. It opens Account → Notifications.
+
+- Keep **Needs attention** above the filters with a count and disclosure
+  control. Start collapsed with more than three tasks when there are
+  stories, so the first screen still shows notifications. Remember a
+  profile's choice while browsing. The tasks link always expands it.
+- **All** and **Unread** (`#notifications/unread`) show the profile's
+  history newest first, grouped under **Today**, **Yesterday** and
+  **Earlier**. Omit empty groups. Show “No notifications yet.” or
+  “No unread notifications.” as appropriate. Keep settings available.
+- Opening either surface leaves stories unread. Opening a story marks
+  it read and follows its link. Each page row offers **Mark as read**
+  or **Mark as unread** without navigating. Retain focus on the action
+  or move to the next available row when an item leaves Unread.
+- **Mark all as read** on either surface covers the whole history.
+  When more than five are unread, include the total in the preview
+  action. Keep the current surface open. Focus the first story or the
+  selected filter if there are none. Read state never clears a task.
+
 - **Together**. One poster, one count and the episode range for a season
   arriving together. The server waits for ten minutes without another
   episode. Other events about the same subject group as

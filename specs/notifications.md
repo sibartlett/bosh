@@ -119,16 +119,32 @@ separately in the accessible name and tooltip when present.
   read. Keep the task until the condition clears, independent of read
   state, notification retention, delivery preferences and quiet hours.
   Resolution removes the task without deleting or reading the story.
-- Under **Notifications**, put unread stories first and order each group
-  newest first. Opening the bell leaves stories unread. Opening a story
-  marks it read. **Mark all as read** affects only stories and keeps the
-  list open with focus on the first story. Keep Notification settings available even with no stories.
+- On desktop, preview up to three tasks and five stories. Offer a link
+  to all tasks when there are more than three. Put unread stories first,
+  newest first within each group. Keep links to history and notification
+  settings visible. Phones and TVs open history directly.
+
+### Notification history
+
+Keep the latest 30 days, at most 500 per profile. Offer All and Unread,
+newest first by creation time, grouped by the viewer's local date into
+Today, Yesterday and Earlier. Apply the filter before paging. Keep all
+current tasks above the history in a collapsible section regardless of
+filter. Neither tasks nor their counts consume the history limit.
+
+Opening the bell or history leaves read state alone. Opening a story
+marks it read. The page also lets a person mark a single story read or
+unread without following it. Marking it unread preserves its original
+date and never repeats delivery. Update the badge, preview and filters
+together. **Mark all as read** covers the profile's whole history through
+the action's cutoff, including stories outside the preview or loaded page.
+Later arrivals stay unread. Leave the current surface open.
 
 ## Channels
 
 | Channel | What | Phase |
 |---|---|---|
-| **The web client** | A bell with the list, unread first, kept 30 days; always on | 1d |
+| **The web client** | A bell with a preview and [history](#notification-history), always on | 1d |
 | **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
 | **Email** | Off by default. Uses the mail server and the account's verified address when available to this profile | 1d |
 | **ntfy**, **Discord** | Off by default. Each has its own audience and optional shared administrator destination | 1d |
@@ -392,8 +408,8 @@ pub trait Notifier: Send + Sync {
 
 | Method | Path | What |
 |---|---|---|
-| `GET` | `/api/v1/notifications` | The profile's notifications, newest first, keyset pages; `unread` counts |
-| `POST` | `/api/v1/notifications/read` | Marks ones (or all before a time) read |
+| `GET` | `/api/v1/notifications` | The profile's notifications, newest first, keyset pages. Optional `unread=true` filter. Return the profile's unread count. |
+| `POST` | `/api/v1/notifications/read` | Set selected stories read or unread. Mark all read through a cutoff. Only the active profile’s stories. |
 | `GET`, `PUT` | `/api/v1/notifications/settings` | The profile's kinds by channels, quiet hours, summary time |
 | `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device (built) |
 | `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices (built) |
