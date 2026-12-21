@@ -84,7 +84,9 @@ jobs:
           export DATABASE_URL="sqlite:$RUNNER_TEMP/bosh.db"
           cargo sqlx database create
           cargo sqlx migrate run --source crates/db/migrations
-          cargo sqlx prepare --workspace --check
+          # SQLx runs plain cargo check. It must be able to rewrite
+          # metadata that mbx can leave read-only in Clippy's target.
+          CARGO_TARGET_DIR="$RUNNER_TEMP/sqlx-target" cargo sqlx prepare --workspace --check
       # The action's default arguments (--all-features) would override
       # deny.toml's graph, so CI checks what a local `cargo deny check` does.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
