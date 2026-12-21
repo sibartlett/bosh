@@ -458,8 +458,8 @@ so every rule that reads it compares ages.
   invitation.
 - The person opens it, chooses a sign-in name and password, and lands in
   their main profile.
-- Invitations can be listed and withdrawn. They aren't sent by email: the
-  administrator passes the link on however they like. An administrator's
+- Invitations can be listed and withdrawn. An administrator can share
+  the link directly or send it by [email](#email-invitations). An administrator's
   invitation is withdrawn only by the owner, who alone makes them; the
   list offers no Withdraw on one to anyone else.
 - An administrator can also make an account directly, with a password the
@@ -486,6 +486,51 @@ so every rule that reads it compares ages.
   are listed as unreadable (`limits_unreadable`), never as limits that
   look real; such an invitation can be withdrawn, and accepting it is
   refused (`invitation_unreadable`).
+
+### Email invitations
+
+- **Optional delivery** (TE2). Only a confirmed administrator creating an
+  invitation can request email. Check the same permissions, role and
+  limits as for a copied link. Only the owner can invite an administrator.
+  With no [mail server](integrations.md#mail-server), keep the existing
+  link flow. With one, accept one optional recipient. Leaving it blank
+  creates the link without sending. Notification preferences, channel
+  availability and quiet hours have no effect on invitations.
+- Store the original recipient privately while the invitation is waiting.
+  Show it only to confirmed administrators authorized to manage that
+  invitation. Delete it on use, withdrawal or expiry. Never disclose the
+  final account address to the inviter. Keep addresses and raw links
+  out of logs, traces, analytics and audit details.
+- On the emailed invitation link, prefill the optional [account email](#account-email)
+  for password, provider and Tailscale joins. Let the recipient edit or
+  clear it. Use a separate opaque reference for the email prefill, bound
+  to this invitation and its lifetime. A copied invitation alone must not
+  retrieve the recipient. Both paths consume the same single-use invitation.
+  A forwarded email may expose its original recipient. Never put the address
+  in a URL. Only the submitted value becomes pending. Verify it separately.
+  An invitation grants no proof of mailbox ownership or right to recovery.
+- Create the invitation once, then attempt delivery. Preserve the link
+  on failure, including when the server was disconnected in the meantime.
+  Report mail server acceptance, refusal or a send limit separately from
+  waiting, used, expired or withdrawn. Acceptance says nothing about
+  delivery to the inbox. Where acceptance is uncertain, say so and
+  offer Copy. Never retry automatically.
+- On a definite failure, **Try again** uses the same recipient and link
+  from the still-open page without extending expiry. Recheck the caller,
+  original invitation and code, its waiting state and send limits on
+  every attempt. Never accept an arbitrary link or email body from the
+  client. On leaving the result, discard the raw link and the form draft. If another
+  link is needed, withdraw the old invitation and create one.
+- Use [Bosh's address](remote.md#one-address) for the link. For a home-only
+  address, tell the administrator before sending that the recipient must
+  be connected to the administrator's home network to accept the invitation.
+  For private Tailscale addresses, explain the Tailscale requirement instead.
+  Include the applicable access instructions in the email, addressed to
+  the recipient. Omit both warnings for public addresses.
+  Use the same destination in HTML and plain text. Include
+  the server, inviter, expiry and single-use warning. Omit the private
+  label, access limits and tracking. Following the link shows the existing
+  join screen. Only completing account creation consumes it.
 
 ## Passwords
 

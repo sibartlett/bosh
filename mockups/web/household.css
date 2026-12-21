@@ -1083,6 +1083,9 @@ a.prof-row:hover .nav-go {
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
+.inv-recipient {
+  overflow-wrap: anywhere;
+}
 .inv-state {
   grid-area: state;
   display: grid;
@@ -1176,6 +1179,7 @@ a.prof-row:hover .nav-go {
   max-width: 640px;
 }
 .inv-made,
+.inv-made .notice > div,
 .inv-made .facts dd,
 .pb-section .mail-from {
   overflow-wrap: anywhere;

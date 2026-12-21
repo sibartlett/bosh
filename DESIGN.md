@@ -3278,6 +3278,35 @@ out, is there from the first account, so 3 accounts and 30 read the same
 way (the mock's **30 accounts** switch).
 Tabs: Accounts, Invitations (with its count), Home network.
 
+**Email invitations** (TE1, mock menu → Email invitations).
+
+- **Users → Invitations → Invite someone** (`?mail=on#settings/users/invitations/new`).
+  With the [shared mail server](specs/integrations.md#mail-server) connected, the optional email address comes just before the action.
+  Entering it changes Make the invitation to Send invitation. The
+  administrator's private label stays separate. For a home-only address, say
+  “The recipient must be connected to your home network to accept this
+  invitation.” Keep the separate Tailscale hint for private Tailscale
+  addresses. Without SMTP keep the link flow.
+- **Invitation made** shows the link once with Copy. **Invitation sent**
+  means the mail server accepted it. On failure (`?mail=failed`) offer
+  Try again on that same invitation. At the send limit (`?mail=limited`)
+  keep Copy available. If acceptance is uncertain (`?mail=unknown`),
+  suggest checking with the recipient before sharing the link again.
+  In the list keep send status separate from the
+  invitation's state. Give an unlabeled invitation a stable number on
+  the result, list and withdrawal confirmation. Never use the recipient
+  as the label. Show the original recipient separately on waiting
+  invitations to administrators who can manage them. Hide it on use,
+  withdrawal or expiry.
+- **Join from email** (`signin.html?mail=invite#invite`) prefills the
+  optional address on each sign-in path. A copied link leaves it blank.
+  Let the person edit or clear it and verify separately through AE1.
+- **Invitation email** (`mockups/web/invitation.html`). A short letter
+  with the library and inviter first, a single Accept invitation action,
+  expiry and a visible fallback link. Use system type and inline styles
+  without external assets. The sample opens the mock join screen. See
+  [email invitations](specs/accounts.md#email-invitations) for delivery.
+
 **Account or profile** is said where people choose. Above the list, two
 short lines: an account is a person who signs in (invite them); a profile
 is someone watching on an account, like a child on a parent's, who doesn't
