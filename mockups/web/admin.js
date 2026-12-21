@@ -2903,7 +2903,7 @@
     <a href="#settings/libraries/problems">Files with problems</a>
     <a href="#settings/playback">Playback</a>
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
-    <a href="#settings/connections">Connections: TMDB</a>
+    <a href="#settings/connections">Connections</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
     <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>

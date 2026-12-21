@@ -19,12 +19,12 @@
       <p class="area-sub mail-from">${saved ? esc(saved.from) : "Connect an SMTP server for outgoing email."}</p>
       <div class="row-actions"><a class="btn secondary" href="${smtp}">${saved ? "Manage mail server" : "Set up email"}</a></div></section>`;
   }
-  function page() {
+  function page(origin = [hub, "Connections"]) {
     const edit = location.hash === smtp + "/edit";
     const head = A.areaHead("connections", {
       title: edit && saved ? "Replace mail server" : "Mail server",
       guide: null,
-      back: [edit && saved ? smtp : hub, edit && saved ? "Mail server" : "Connections"],
+      back: edit && saved ? [smtp, "Mail server"] : origin,
     });
     if (saved && !edit)
       return (
@@ -47,7 +47,7 @@
       <div class="field"><label for="mail-from">From address</label><input required id="mail-from" type="email" value="${esc(m.from)}" placeholder="library@example.com"></div>
       <div class="field mail-login"><label for="mail-user">Username</label><input required id="mail-user" autocapitalize="none" spellcheck="false"></div>
       <div class="field"><label for="mail-pass">Password</label><div class="control"><input class="has-toggle" required id="mail-pass" type="password" autocomplete="new-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="mail-pass">Show</button></div></div>
-      ${status}<div class="form-actions"><button class="btn primary">Test and save</button><a href="${saved ? smtp : hub}" class="btn quiet">Cancel</a></div></form>`
+      ${status}<div class="form-actions"><button class="btn primary">Test and save</button><a href="${saved ? smtp : origin[0]}" class="btn quiet">Cancel</a></div></form>`
     );
   }
   function test() {
