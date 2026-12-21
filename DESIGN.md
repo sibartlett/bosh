@@ -3512,7 +3512,7 @@ else signed in as you."). Sessions' rows, grouped, at the list's measure
   "App password for Home Assistant", the password in mono with **Copy**
   (beneath it on phones), then where to type it: "In Home Assistant, sign
   in to Bosh as a Jellyfin server with the name `simon` and this as the
-  password. It signs in as Simon, and only in Jellyfin apps.", "**You
+  password. It signs in as Simon.", "**You
   won't see it again.** If it's lost, end it below and make another.",
   and **Done**. The field has focus with the password selected. Leaving
   the page forgets it.

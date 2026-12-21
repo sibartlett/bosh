@@ -262,7 +262,7 @@
     "copy": "Copy",
     "copied": "Copied.",
     "copyByHand": "Select the password and copy it.",
-    "shownWhere": "In {{app}}, sign in to Bosh as a Jellyfin server with the name <name>{{name}}</name> and this as the password. It signs in as {{profile}}, and only in Jellyfin apps.",
+    "shownWhere": "In {{app}}, sign in to Bosh as a Jellyfin server with the name <name>{{name}}</name> and this as the password. It signs in as {{profile}}.",
     "shownOnce": "You won't see it again.",
     "shownLost": "If it's lost, end it below and make another.",
     "done": "Done"

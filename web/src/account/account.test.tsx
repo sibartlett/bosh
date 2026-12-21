@@ -943,6 +943,7 @@ test("a new app password is named, shown once with where to type it, and forgott
 
   const shown = await screen.findByRole("region", { name: "App password for Home Assistant" });
   const field = within(shown).getByLabelText<HTMLInputElement>("The app password");
+  expect(shown.textContent).not.toContain("only in Jellyfin apps");
   expect(field.value).toBe("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs");
   expect(document.activeElement).toBe(field);
   expect(shown.textContent).toContain(

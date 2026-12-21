@@ -499,7 +499,7 @@
     return `<div class="np-shown" role="region" aria-labelledby="np-h"><h2 id="np-h">${svg("key")}App password for ${esc(n.name)}</h2>
       <div class="copy-row"><input id="np-value" class="mono np-value" readonly value="${n.value}" aria-label="The app password"><button type="button" class="btn secondary" data-copy-np>${svg("copy")}Copy</button></div>
       <p class="copy-said" id="np-said" role="status"></p>
-      <p>In ${esc(n.name)}, sign in to Bosh as a Jellyfin server with the name <span class="mono">${esc(myAccount().sign)}</span> and this as the password. It signs in as ${esc(me().name)}, and only in Jellyfin apps.</p>
+      <p>In ${esc(n.name)}, sign in to Bosh as a Jellyfin server with the name <span class="mono">${esc(myAccount().sign)}</span> and this as the password. It signs in as ${esc(me().name)}.</p>
       <p class="np-once"><strong>You won't see it again.</strong> If it's lost, end it below and make another.</p>
       <button type="button" class="btn primary" data-np-done>Done</button></div>`;
   }
