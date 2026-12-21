@@ -356,9 +356,11 @@ What building phase 7's requests settled, beyond the above:
   their libraries; a profile's request meeting its own of the other work
   joins it. One that meets a request sent through another connection is
   undone through its own instead, as a request that went with its profile
-  would be, so its title there isn't left asked for: what it asked for
-  there (its wants, seasons and episodes) goes with it, and the other
-  keeps what it asked for.
+  would be. For a film the other request already covers it. For a show
+  the surviving request takes on its wants and seasons. At the next
+  read of its Sonarr, Bosh asks it to monitor and search for the extra
+  parts. If unreachable, they're tried again at a later read. Removing
+  the request cancels anything still to send.
 - **Events**: removing a request tells its profile each of its wants is
   `removed`, and the others who asked of the want as it is now.
 - **At scale**: the requests list is paged and reads its works in one
@@ -437,7 +439,10 @@ whom:
 - **A request** for a title that isn't here (`{ "tmdb", "kind" }`) is
   refused (`forbidden`) to a profile not shown them before anything is
   matched against works; one that's here answers `already_here` with its
-  work. Otherwise it makes the work from the reference, in the library it
+  work. A work left in no library and with no request counts as absent
+  again, including in search and on the title's page. Asking again uses
+  that same work and keeps its My List entries. Otherwise it makes the
+  work from the reference, in the library it
   goes to (or takes on a work there of its title and year without an
   id), matches it to the TMDB id at once, so a show's seasons and
   episodes are there to ask for, and its pictures follow, and requests it

@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id!: i64\", r.work_id AS \"work!: Uuid\", r.title_id, p.episodes, p.seasons\n               FROM requests_to_send p JOIN requests r ON r.id = p.request_id\n               WHERE r.connection_id = ?1 ORDER BY p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests_to_send",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "title_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "title_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_to_send",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_to_send",
+            "name": "seasons"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "511bb2e59891183da940dc4b059a402d02978056c0d566e5ccc86dc18550abf6"
+}

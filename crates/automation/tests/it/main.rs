@@ -231,7 +231,11 @@ async fn in_library(
 /// connection.
 pub(crate) async fn second_radarr(setup: &Setup) -> (FakeServarr, Uuid) {
     let fake = FakeServarr::radarr(KEY, setup.now, vec![heat()]).await;
-    let integration = setup.connections.registry().get("radarr").unwrap().clone();
+    second_service(setup, fake, "radarr").await
+}
+
+async fn second_service(setup: &Setup, fake: FakeServarr, kind: &str) -> (FakeServarr, Uuid) {
+    let integration = setup.connections.registry().get(kind).unwrap().clone();
     let settings = json!({ "address": fake.address().as_str(), "api_key": KEY });
     let connection = setup
         .connections

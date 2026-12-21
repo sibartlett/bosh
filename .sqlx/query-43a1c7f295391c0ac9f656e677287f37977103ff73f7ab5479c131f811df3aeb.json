@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM my_list_titles WHERE profile_id = ?1 AND kind = ?2 AND tmdb = ?3\n               UNION ALL SELECT 1 FROM work_states s JOIN work_ids i ON i.work_id = s.work_id\n               WHERE s.profile_id = ?1 AND s.listed IS NOT NULL AND i.provider = 'tmdb' AND i.kind = ?2 AND i.value = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "43a1c7f295391c0ac9f656e677287f37977103ff73f7ab5479c131f811df3aeb"
+}

@@ -492,6 +492,15 @@ async fn a_title_that_isnt_here_is_requested_by_its_tmdb_id() {
     let page = s.send("owner", Method::GET, "/api/v1/not-here/movie/501", None).await;
     assert_eq!(page.status(), StatusCode::CONFLICT, "here now");
 
+    let remove = format!("/api/v1/requests/{}", made["id"].as_str().unwrap());
+    assert_eq!(s.send("owner", Method::DELETE, &remove, None).await.status(), StatusCode::NO_CONTENT);
+    let page = s.ok("owner", Method::GET, "/api/v1/not-here/movie/501", None).await;
+    assert_eq!(page["my_list"], true);
+    let (status, again) = code(request("owner", json!({ "tmdb": "501", "kind": "movie" })).await).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    assert_eq!(again["work"], json!(work));
+    assert_eq!(radarr.movies().len(), 1);
+
     // A request that fails takes back the work it made: Tron, which Radarr
     // doesn't know, goes back to being a title in My List.
     s.ok("owner", Method::GET, "/api/v1/not-here/movie/502", None).await;

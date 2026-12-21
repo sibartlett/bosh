@@ -104,7 +104,7 @@ impl Automation {
         let target = self.target(asker, ask).await?;
         let _held = self.hold(target.work.id).await;
         let (library, import) = self.library_for(asker, &target, ask.library).await?;
-        let today = self.today();
+        let today = self.inner.context.today();
         let wants = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
@@ -418,13 +418,50 @@ impl Automation {
         crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
             .await
             .map_err(|e| touched(e.into()))?;
-        for part in &parts {
-            self.monitor(connection, fulfiller, title.id, part).await.map_err(touched)?;
-        }
-        for part in &parts {
-            self.there(connection, fulfiller.search(title.id, part).await).await.map_err(touched)?;
-        }
+        self.monitor_and_search(connection, fulfiller, title.id, &parts).await.map_err(touched)?;
         Ok((title.id, false))
+    }
+
+    async fn monitor_and_search(
+        &self,
+        connection: Uuid,
+        fulfiller: &dyn Fulfiller,
+        title: TitleId,
+        parts: &[Part],
+    ) -> Result<(), RequestError> {
+        for part in parts {
+            self.monitor(connection, fulfiller, title, part).await?;
+        }
+        for part in parts {
+            self.there(connection, fulfiller.search(title, part).await).await?;
+        }
+        Ok(())
+    }
+
+    /// Send what a merge added while holding the connection, as removing
+    /// a request does. Don't put back a show taken out of Sonarr.
+    pub(crate) async fn send_merged(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), RequestError> {
+        let catalog = &self.inner.catalog;
+        if catalog.requests_to_send(connection).await?.is_empty() {
+            return Ok(());
+        }
+        // Read again under the lock in case another read or removal won.
+        let _sending = self.hold(connection).await;
+        let pending = catalog.requests_to_send(connection).await?;
+        let ids: Vec<_> = pending.iter().map(|(_, work, _, _)| *work).collect();
+        let works = catalog.requestables(&ids).await?;
+        for (id, work, kept, asked) in pending {
+            let Some(work) = works.get(&work) else { continue };
+            let title = self.there(connection, fulfiller.title(&title_ids(work)).await).await?;
+            if let Some(title) = title.filter(|t| kept.is_none_or(|k| k == t.id))
+                && let Err(err) = self.monitor_and_search(connection, fulfiller, title.id, &parts_of(&asked)).await
+            {
+                tracing::info!(%connection, "a merged request can't be sent yet: {err}");
+                continue;
+            }
+            catalog.sent_request_parts(id).await?;
+        }
+        Ok(())
     }
 
     /// After a request failed part-way: with no other request for the
@@ -773,11 +810,6 @@ impl Automation {
                 profiles: want.by,
             });
         }
-    }
-
-    /// Today, in the server's time zone: `2026-12-17`.
-    pub(crate) fn today(&self) -> String {
-        self.inner.context.zone().date_at(self.inner.context.now_ms()).to_string()
     }
 }
 
