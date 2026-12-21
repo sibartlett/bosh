@@ -187,8 +187,9 @@ impl Accounts {
             None => (MadeBy::Password, 0),
         };
         let id = self.inner.context.new_id();
-        let (token, ended) =
-            self.insert_jellyfin_token(&mut tx, id, account.id, profile.id, app, device.address, made).await?;
+        let (token, ended) = self
+            .insert_jellyfin_token(&mut tx, id, account.id, profile.id, app, device.address, device.path_home, made)
+            .await?;
         tx.commit().await?;
         // The device's earlier sign-in with an app password ended, or the
         // profile's least recently used past the most it holds.
@@ -233,6 +234,7 @@ impl Accounts {
         profile: Uuid,
         app: &AppDevice,
         address: Option<IpAddr>,
+        path_home: Option<bool>,
         made: MadeBy,
     ) -> Result<(JellyfinToken, u64), AccountsError> {
         let bytes: [u8; TOKEN_LEN] = self.random();
@@ -263,8 +265,8 @@ impl Accounts {
         .rows_affected();
         sqlx::query!(
             "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
-                 created, last_used, address, made_by, approved_by, app_password_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)",
+                 created, last_used, address, made_by, approved_by, app_password_id, path_home)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14)",
             id,
             hash,
             account,
@@ -277,7 +279,8 @@ impl Accounts {
             address,
             made_by,
             approved_by,
-            app_password
+            app_password,
+            path_home
         )
         .execute(&mut **tx)
         .await?;

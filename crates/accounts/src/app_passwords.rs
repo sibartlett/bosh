@@ -104,6 +104,7 @@ pub struct JellyfinApp {
     pub signed_in_by: SignedInBy,
     /// Where it signed in from.
     pub address: String,
+    pub path_home: Option<bool>,
     pub created: i64,
     pub last_used: i64,
 }
@@ -205,7 +206,7 @@ impl Accounts {
             r#"SELECT t.id AS "id: Uuid", t.app, t.device, t.version, t.profile_id AS "profile: Uuid",
                       p.name AS profile_name, t.made_by, t.approved_by AS "approved_by?: Uuid",
                       ap.name AS "approver_name?: String", t.app_password_id AS "app_password?: Uuid",
-                      w.name AS "app_password_name?: String", t.address, t.created, t.last_used
+                      w.name AS "app_password_name?: String", t.path_home AS "path_home: bool", t.address, t.created, t.last_used
                FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id
                     LEFT JOIN profiles ap ON ap.id = t.approved_by
                     LEFT JOIN app_passwords w ON w.id = t.app_password_id
@@ -236,6 +237,7 @@ impl Accounts {
                     profile_name: row.profile_name,
                     signed_in_by,
                     address: row.address,
+                    path_home: row.path_home,
                     created: row.created,
                     last_used: row.last_used,
                 }

@@ -385,6 +385,7 @@ pub(crate) struct Inner {
     /// The local `tailscaled`'s LocalAPI, for signing in on the tailnet:
     /// set by [`Api::with_tailscale`], off otherwise.
     pub(crate) tailscale: OnceLock<::tailscale::LocalApi>,
+    pub(crate) peer_paths: tailscale::PeerPaths,
     /// Bosh's address and its checks: set by [`Api::with_away`].
     pub(crate) away: OnceLock<::away::Away>,
     /// Whether discovery answers Jellyfin apps: set by
@@ -500,6 +501,7 @@ impl Api {
             front: OnceLock::new(),
             proxies: OnceLock::new(),
             tailscale: OnceLock::new(),
+            peer_paths: tailscale::PeerPaths::default(),
             away: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.id AS \"id: Uuid\", s.profile_id AS \"profile: Uuid\", p.name AS profile_name, s.user_agent,\n                      s.address, s.created, s.last_used\n               FROM sessions s JOIN profiles p ON p.id = s.profile_id\n               WHERE s.account_id = ?1 AND s.last_used >= ?2 AND s.created >= ?3\n               ORDER BY s.last_used DESC, s.id",
+  "query": "SELECT s.id AS \"id: Uuid\", s.profile_id AS \"profile: Uuid\", p.name AS profile_name, s.user_agent,\n                      s.path_home AS \"path_home: bool\", s.address, s.created, s.last_used\n               FROM sessions s JOIN profiles p ON p.id = s.profile_id\n               WHERE s.account_id = ?1 AND s.last_used >= ?2 AND s.created >= ?3\n               ORDER BY s.last_used DESC, s.id",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "address",
+        "name": "path_home: bool",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "path_home"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "created",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "last_used",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -89,10 +100,11 @@
       false,
       false,
       false,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "10924fa7d147e19f505804acabafaa3d087971cc7060e8cc955f16d47fbdc6d0"
+  "hash": "26e7aabe763b015d217f17af40d5a07d8d9a56555b3fd2aa75d64c1b88f0a328"
 }

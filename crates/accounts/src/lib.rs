@@ -129,6 +129,9 @@ pub struct Device {
     /// (a proxy the owner hasn't named, a container's bridge, a router's
     /// hairpin, a subnet router) would hold everyone there.
     pub address_outside: bool,
+    /// Whether the connection path decides home or away at sign-in.
+    /// Otherwise the address decides. Never used for authentication.
+    pub path_home: Option<bool>,
 }
 
 /// A session's token: 256 random bits, as hex. Given to the client once,
@@ -1189,8 +1192,8 @@ impl Accounts {
         let (hint_nonce, hint_sealed) = hint.map(|h| (h.nonce, h.sealed)).unzip();
         sqlx::query!(
             "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,
-                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed, path_home)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             id,
             hash,
             account,
@@ -1202,7 +1205,7 @@ impl Accounts {
             start.link,
             start.confirmed_by_link,
             hint_nonce,
-            hint_sealed
+            hint_sealed, device.path_home
         )
         .execute(&mut **tx)
         .await?;

@@ -481,6 +481,7 @@ impl Socket {
                         limits: self.limits.clone(),
                         app_device: self.jellyfin.app_device(&self.token),
                         // Read only: nothing plays.
+                        path_home: None,
                         address: None,
                     };
                     match crate::items::item_user_data(&self.jellyfin, &caller, work).await {

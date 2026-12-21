@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.app, r.device, r.device_id, r.version, r.address,\n                      r.account_id AS \"account!: Uuid\", r.profile_id AS \"profile!: Uuid\",\n                      r.approved_by AS \"approved_by!: Uuid\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\"\n               FROM quick_connect_requests r JOIN accounts a ON a.id = r.account_id\n               WHERE r.secret_hash = ?1 AND r.expires > ?2 AND r.approved IS NOT NULL",
+  "query": "SELECT r.id AS \"id: Uuid\", r.app, r.device, r.device_id, r.version, r.address, r.path_home AS \"path_home: bool\",\n                      r.account_id AS \"account!: Uuid\", r.profile_id AS \"profile!: Uuid\",\n                      r.approved_by AS \"approved_by!: Uuid\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\"\n               FROM quick_connect_requests r JOIN accounts a ON a.id = r.account_id\n               WHERE r.secret_hash = ?1 AND r.expires > ?2 AND r.approved IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -70,8 +70,19 @@
         }
       },
       {
-        "name": "account!: Uuid",
+        "name": "path_home: bool",
         "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "path_home"
+          }
+        }
+      },
+      {
+        "name": "account!: Uuid",
+        "ordinal": 7,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "profile!: Uuid",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "approved_by!: Uuid",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "disabled: bool",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "password_change_needed: bool",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -138,9 +149,10 @@
       true,
       true,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "d79f26e5c80613496887cc28d1bb23f2b3573bacdc579d33c5a7651a7a803471"
+  "hash": "17fe98670abc0d55013f21ae91e76c15aa800914dd57e9e434552eba898e591a"
 }

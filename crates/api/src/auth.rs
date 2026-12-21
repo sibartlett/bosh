@@ -284,20 +284,25 @@ impl Unchecked {
 /// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
 /// Beside it, whether it's a client's own on the internet
 /// ([`proxies::Client::address_outside`]).
-pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>, pub(crate) bool);
+#[derive(Clone, Copy)]
+pub(crate) struct PeerAddress {
+    pub(crate) ip: Option<IpAddr>,
+    outside: bool,
+    pub(crate) path_home: Option<bool>,
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
-        Ok(Self(client.address, client.address_outside))
+        Ok(Self { ip: client.address, outside: client.address_outside, path_home: client.path_home })
     }
 }
 
 pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    Device { user_agent, address: address.0, address_outside: address.1 }
+    Device { user_agent, address: address.ip, address_outside: address.outside, path_home: address.path_home }
 }
 
 /// The cookies that hold `token`: `__Host-` and `Secure` when the page is
@@ -489,7 +494,7 @@ const SERVER_FACTS_WAIT: Duration = Duration::from_secs(2);
 
 /// Who is signed in, as an answer says it, with the server as they see
 /// it from `address`, the request's.
-pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -> MeInfo {
+pub(crate) async fn me_info(state: &AppState, me: Me, address: PeerAddress) -> MeInfo {
     // Left out when they can't be read in time: who is signed in still
     // answers, and a sign-in, switch or invitation already done says so.
     let owner = async {
@@ -586,7 +591,9 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             country,
             // No address known (no connection's peer): at home, as traffic counts it.
             // At home as playback tells it (`places::network::at_home`).
-            home: address.is_none_or(|ip| places::network::at_home(ip, &crate::places::home(state))),
+            home: address.path_home.unwrap_or_else(|| {
+                address.ip.is_none_or(|ip| places::network::at_home(ip, &crate::places::home(state)))
+            }),
             language,
             address: crate::address::address_url(state),
             local: crate::address::local_address(state),
@@ -843,7 +850,7 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
 pub(crate) async fn signed_in(
     state: &AppState,
     headers: &HeaderMap,
-    address: Option<IpAddr>,
+    address: PeerAddress,
     signed_in: SignedIn,
 ) -> Response {
     let cookies = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
@@ -920,7 +927,7 @@ pub(crate) async fn setup(
         .setup(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&state, &headers, device.address, done).await,
+        Ok(done) => signed_in(&state, &headers, address, done).await,
         Err(err) => error(err),
     }
 }
@@ -960,7 +967,7 @@ pub(crate) async fn sign_in(
     let device = device(&headers, address);
     let home = crate::two_step::at_home(&state, &headers, &client);
     match state.accounts.sign_in_from(&request.name, &request.password, &device, home).await {
-        Ok(done) => signed_in(&state, &headers, device.address, done).await,
+        Ok(done) => signed_in(&state, &headers, address, done).await,
         Err(AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
         Err(err) => error(err),
     }
@@ -1051,7 +1058,7 @@ pub(crate) async fn me(State(state): State<AppState>, address: PeerAddress, head
         return ApiError::unauthorized().into_response();
     };
     match state.accounts.me(viewer.account, viewer.profile).await {
-        Ok(Some(me)) => Json(me_info(&state, me, address.0).await).into_response(),
+        Ok(Some(me)) => Json(me_info(&state, me, address).await).into_response(),
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => error(err),
     }
@@ -1170,7 +1177,7 @@ pub(crate) async fn switch(
             if let (Some(device), Some(tuning)) = (request.device, state.tuning.get()) {
                 tuning.leave_device(viewer.profile, device);
             }
-            Json(me_info(&state, me, address.0).await).into_response()
+            Json(me_info(&state, me, address).await).into_response()
         }
         Err(err) => error(err),
     }

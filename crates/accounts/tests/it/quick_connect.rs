@@ -55,7 +55,7 @@ async fn approve(
 
 async fn owner(s: &Setup) -> SessionViewer {
     let code = s.accounts.setup_code().await.unwrap().unwrap();
-    let device = Device { user_agent: "Firefox".into(), address: address(), address_outside: true };
+    let device = Device { user_agent: "Firefox".into(), address: address(), path_home: None, address_outside: true };
     let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device).await.unwrap();
     s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
 }
@@ -64,7 +64,7 @@ async fn owner(s: &Setup) -> SessionViewer {
 async fn an_approved_code_signs_its_device_in_once() {
     let s = setup().await;
     let sam = owner(&s).await;
-    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let started = s.accounts.start_quick_connect_from(&app(), address(), Some(false)).await.unwrap();
     assert_eq!(started.code.len(), 6);
     let secret = started.secret.expose().to_owned();
     let state = s.accounts.quick_connect_state(&secret).await.unwrap().unwrap();
@@ -73,6 +73,7 @@ async fn an_approved_code_signs_its_device_in_once() {
 
     let waiting = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap();
     assert_eq!((waiting.app.as_str(), waiting.device.as_str()), ("Swiftfin", "Living room"));
+    assert_eq!(waiting.path_home, Some(false));
     assert_eq!(waiting.address, "192.168.1.40");
     let early = s.accounts.quick_connect_sign_in(&secret, "atv-1").await;
     assert!(matches!(early, Err(AccountsError::NotFound)), "not approved yet: {early:?}");
@@ -90,12 +91,13 @@ async fn an_approved_code_signs_its_device_in_once() {
     assert_eq!(signed_in.me.profile, sam.profile);
     let token = s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap().unwrap();
     assert_eq!((token.profile, token.device_id.as_str()), (sam.profile, "atv-1"));
-    let (made_by, approved_by): (String, Option<uuid::Uuid>) =
-        sqlx::query_as("SELECT made_by, approved_by FROM jellyfin_tokens WHERE id = ?1")
+    let (made_by, approved_by, path_home): (String, Option<uuid::Uuid>, Option<bool>) =
+        sqlx::query_as("SELECT made_by, approved_by, path_home FROM jellyfin_tokens WHERE id = ?1")
             .bind(signed_in.id)
             .fetch_one(s.db.read())
             .await
             .unwrap();
+    assert_eq!(path_home, Some(false));
     assert_eq!((made_by.as_str(), approved_by), ("quick_connect", Some(sam.profile)));
 
     let used = s.accounts.quick_connect_sign_in(&secret, "atv-1").await;

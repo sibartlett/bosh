@@ -1570,7 +1570,7 @@ async fn open(
         },
         channel,
         device,
-        client: jellyfin.client_of(token.id),
+        client: jellyfin.client_of(token.id, caller.path_home),
         address: caller.address,
         small: false,
         plays,

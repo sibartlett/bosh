@@ -583,7 +583,7 @@ pub(crate) async fn join(
     let binding = flow_binding(&headers);
     match state.accounts.sso_join(binding, &request.name, request.profile_name.as_deref(), &device).await {
         Ok(done) => {
-            let mut response = crate::auth::signed_in(&state, &headers, device.address, done).await;
+            let mut response = crate::auth::signed_in(&state, &headers, address, done).await;
             flow_cookies_again(&headers, false, response.headers_mut());
             response
         }

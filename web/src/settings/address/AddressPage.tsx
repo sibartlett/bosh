@@ -15,7 +15,7 @@ import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
 import { AreaHead, asError, fieldError, SavedMark, Section, useSay } from "../common";
 import { areaName } from "../areas";
-import { proxiesQuery } from "../ProxiesSection";
+import { proxiesChanged, proxiesQuery } from "../proxies";
 import {
   AskFirst,
   Badge,
@@ -976,7 +976,7 @@ function HomeSection({ view }: { view: AddressView }) {
   const trust = useMutation({
     mutationFn: (proxy: string) => call(api.POST("/api/v1/network/proxies", { body: { add: proxy, internet: false } })),
     onSuccess: (answer, proxy) => {
-      client.setQueryData(proxiesQuery.queryKey, answer);
+      proxiesChanged(client, answer);
       say(t("address.home.fix.trustedSaid", { proxy }));
       run.mutate();
     },

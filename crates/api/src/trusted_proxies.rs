@@ -104,6 +104,8 @@ pub(crate) struct ProxiedRequest {
     client: ProxyAddress,
     /// The trusted proxy it came through, if it did.
     through: Option<ProxyAddress>,
+    /// Forwarded by a peer the owner has not named. Its clients count as away.
+    untrusted: bool,
 }
 
 /// The reverse proxies.
@@ -211,12 +213,11 @@ fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
 /// public, as its global IPv6 prefix is), not named and sent forwarded headers (the owner's own
 /// proxy, surely); else the one noticed this run, which only a nearby one
 /// may be: a stranger sharing a hosting provider's /64 mustn't take it.
-fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap, home: &[Network], owner: bool) -> Option<IpAddr> {
+fn suggested(proxies: &Proxies, client: &Client, home: &[Network], owner: bool) -> Option<IpAddr> {
     let own = client
         .address
         .filter(|ip| {
-            client.via.is_none()
-                && proxies::forwards(headers)
+            client.forwarded_unnamed()
                 && (proxies::nearby(*ip) || (owner && home.iter().any(|network| network.contains(*ip))))
         })
         .filter(|ip| !proxies.trusted().contains(*ip));
@@ -224,8 +225,8 @@ fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap, home: &[Ne
 }
 
 /// The list as `owner` (whether the one asking is the owner) sees it, for
-/// a request with `headers` from `client`.
-async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client, headers: &HeaderMap) -> Response {
+/// a request from `client`.
+async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client) -> Response {
     let home = home_networks(&crate::places::home(state));
     let owner_name = state.accounts.owner_name().await.unwrap_or_else(|err| {
         tracing::warn!("the owner's name couldn't be read: {err}");
@@ -257,15 +258,17 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client,
         });
     }
     let set_by = proxies.set_by().map(ProxiesSetBy::from);
-    let you = client
-        .address
-        .map(|ip| ProxiedRequest { client: address(ip, &home), through: client.via.map(|via| address(via, &home)) });
+    let you = client.address.map(|ip| ProxiedRequest {
+        untrusted: client.forwarded_unnamed(),
+        client: address(ip, &home),
+        through: client.via.map(|via| address(via, &home)),
+    });
     Json(TrustedProxies {
         set_by,
         changes: owner && set_by.is_none(),
         owner: owner_name,
         proxies: listed,
-        suggested: suggested(proxies, client, headers, &home, owner).map(|ip| address(ip, &home)),
+        suggested: suggested(proxies, client, &home, owner).map(|ip| address(ip, &home)),
         you,
     })
     .into_response()
@@ -289,7 +292,7 @@ pub(crate) async fn get_proxies(State(state): State<AppState>, headers: HeaderMa
     let viewer = take!(admin(&state, &headers).await);
     let proxies = take!(proxies_of(&state));
     let owner = take!(owners(&state, &viewer).await);
-    view(&state, &proxies, owner, &client, &headers).await
+    view(&state, &proxies, owner, &client).await
 }
 
 /// Trusts more reverse proxies, for the owner alone. Refused, with the
@@ -331,7 +334,7 @@ pub(crate) async fn add_proxies(
             changed(&viewer, &client, "added", &added, &proxies);
             // Seen again as the list now names proxies.
             let client = proxies.client_again(client.peer(), &headers);
-            view(&state, &proxies, true, &client, &headers).await
+            view(&state, &proxies, true, &client).await
         }
         Err(err) => proxies_error(err),
     }
@@ -368,7 +371,7 @@ pub(crate) async fn remove_proxy(
         Ok(removed) => {
             changed(&viewer, &client, "removed", &[removed], &proxies);
             let client = proxies.client_again(client.peer(), &headers);
-            view(&state, &proxies, true, &client, &headers).await
+            view(&state, &proxies, true, &client).await
         }
         Err(err) => proxies_error(err),
     }

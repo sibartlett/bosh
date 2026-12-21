@@ -897,11 +897,16 @@ Against the Synology unless the results say otherwise.
   on another user's device. Then try the tagged, shared-in and exit-node
   devices, the server's own browser, Bosh through Caddy, through Tailscale
   Serve, and through Funnel, and at its LAN address.
+- Check Settings → Network → Address from the phone on the same Wi-Fi,
+  with Serve trusted and a direct endpoint on the home network. Expect
+  Passed. Switch to mobile data, wait five seconds and check again.
+  Expect Over Tailscale. Repeat on Wi-Fi over a relay and expect the
+  same caution. Neither path grants a sign-in through Serve.
 - Pass: the linked user's devices offer "Continue as" and sign in with
   one click, never confirming administration; the joined account has a
   password and the link; tagged, shared-in and exit-node devices are told
   why and sign in no other way; Caddy, Serve, Funnel and the LAN address
-  never offer Tailscale, and Bosh's log shows no `whois` for them.
+  never offer Tailscale sign-in.
   Settings shows the tailnet and the server's address on it; with
   `tailscaled` stopped, it says it can't reach it.
 - Covers: [accounts.md: Tailscale](accounts.md#tailscale),

@@ -404,6 +404,7 @@ impl Casting {
             device: device.name.clone(),
             app: None,
             user_agent: None,
+            path_home: None,
             cast_by: Some(caster.profile),
         };
         let watch = Watch {

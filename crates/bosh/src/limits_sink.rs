@@ -126,7 +126,7 @@ mod tests {
         let accounts = Accounts::new(context.clone(), db.clone());
         let seer = Seer::new(ProfileLimits::new(context, db.clone()), Arc::new(accounts.clone()));
         let accounts = accounts.with_limits(Arc::new(LimitsSink(seer.clone())));
-        let device = Device { user_agent: "Firefox".into(), address: None, address_outside: false };
+        let device = Device { user_agent: "Firefox".into(), address: None, path_home: None, address_outside: false };
         let password = "correct horse battery";
 
         let code = accounts.setup_code().await.unwrap().unwrap();

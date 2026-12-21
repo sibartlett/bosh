@@ -45,8 +45,7 @@ pub(crate) struct QuickConnectRequestView {
     device: String,
     /// The address it asked from; empty when unknown.
     address: String,
-    /// It asked from a local network's address. A request through a proxy
-    /// the owner hasn't named looks local too.
+    /// Whether the device counted as home when it asked for the code.
     home_network: bool,
     /// Where its address is (ops.md#places-for-addresses); none when the
     /// address is unknown.
@@ -91,8 +90,8 @@ pub(crate) async fn look_up(
     match state.accounts.look_up_quick_connect(&viewer, &request.code).await {
         Ok(waiting) => Json(QuickConnectRequestView {
             id: waiting.id,
-            home_network: on_home_network(&crate::places::home(&state), &waiting.address),
-            place: place_of(&state, &waiting.address),
+            home_network: on_home_network(&crate::places::home(&state), &waiting.address, waiting.path_home),
+            place: crate::places::path_place(waiting.path_home).or_else(|| place_of(&state, &waiting.address)),
             app: waiting.app,
             version: waiting.version,
             device: waiting.device,

@@ -11,7 +11,7 @@
 //! computer; one through a reverse proxy carries its headers or comes from
 //! a named proxy; one through a proxy on an untagged tailnet device
 //! carries another site's `Origin`. Each is refused before `tailscaled`
-//! is asked who it is. Only `POST`s, which browsers send their `Origin`
+//! is asked for a sign-in identity. The separate path lookup below never signs in. Only `POST`s, which browsers send their `Origin`
 //! with, and the web client's header ([`crate::layers::from_this_site`]).
 
 use std::net::{IpAddr, SocketAddr};
@@ -33,16 +33,48 @@ use crate::auth::{PeerAddress, device, error, session_token};
 use crate::error::{ApiError, ErrorCode};
 use crate::serving::LocalAddress;
 
-/// Headers a proxy adds, any of which means a request came through one.
-const PROXY_HEADERS: [&str; 3] = ["forwarded", "x-real-ip", "via"];
+/// Reuse a path across a page's requests and a stream's segments. Cache
+/// failures too, so a missing socket doesn't stall every request.
+#[derive(Default)]
+pub(crate) struct PeerPaths(std::sync::Mutex<std::collections::HashMap<IpAddr, PathEntry>>);
 
-/// Whether a request came through a proxy, by the headers it adds.
-pub(crate) fn proxied(headers: &HeaderMap) -> bool {
-    headers.keys().any(|name| {
-        let name = name.as_str();
-        name.starts_with("x-forwarded-") || PROXY_HEADERS.contains(&name)
-    })
+struct PathEntry {
+    until: std::time::Duration,
+    endpoint: std::sync::Arc<tokio::sync::OnceCell<Option<IpAddr>>>,
 }
+
+impl PeerPaths {
+    pub(crate) async fn direct(
+        &self,
+        context: &context::Context,
+        local: &tailscale::LocalApi,
+        ip: IpAddr,
+    ) -> Option<IpAddr> {
+        use std::time::Duration;
+        let endpoint = {
+            let mut paths = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = context.clock().elapsed();
+            if paths.get(&ip).is_none_or(|entry| now >= entry.until) {
+                paths.retain(|_, entry| now < entry.until);
+                if paths.len() >= 256 {
+                    return None;
+                }
+            }
+            paths
+                .entry(ip)
+                .or_insert_with(|| PathEntry { until: now + Duration::from_secs(5), endpoint: Default::default() })
+                .endpoint
+                .clone()
+        };
+        *endpoint
+            .get_or_init(|| async {
+                tokio::time::timeout(Duration::from_millis(300), local.direct_endpoint(ip)).await.ok().flatten()
+            })
+            .await
+    }
+}
+
+pub(crate) use proxies::forwards as proxied;
 
 /// The connection a request came on: its peer, the address it arrived at,
 /// and the named proxy it came through, if any.
@@ -426,7 +458,7 @@ pub(crate) async fn sign_in(
     let (provider, user) = take!(person(&state, &connection, &headers).await);
     let device = device(&headers, address);
     match state.accounts.direct_sign_in(provider, identity(&user), &device).await {
-        Ok(Ok(done)) => crate::auth::signed_in(&state, &headers, device.address, done).await,
+        Ok(Ok(done)) => crate::auth::signed_in(&state, &headers, address, done).await,
         Err(accounts::AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
         Ok(Err(Refusal::Disabled)) => error(accounts::AccountsError::Conflict(accounts::Clash::Disabled)),
         // Turned off since it was read.

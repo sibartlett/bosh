@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", app, version, device, address, created, expires\n                   FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+  "query": "SELECT id AS \"id: Uuid\", app, version, device, path_home AS \"path_home: bool\", address, created, expires\n                   FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "address",
+        "name": "path_home: bool",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "path_home"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "created",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "expires",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -89,10 +100,11 @@
       false,
       false,
       false,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "5f1d5defccdc96a9964cd22605fa75a0eeb80ddc7a4eb5b61ceb3d73d866e7e4"
+  "hash": "9f88b0695352090e29c7f04dc1e1a0496fd6ca120013740c33f2dadcf269ea44"
 }

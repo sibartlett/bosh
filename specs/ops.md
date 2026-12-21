@@ -1044,7 +1044,10 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     network or no place). Playback's home is the same rule widened to
     every private address but Tailscale's
     ([playback.md](playback.md#automatic)), so what places call home
-    playback counts home too. Quick Connect's bound on codes takes the
+    playback counts home too. When the connection path decides, a
+    [tailnet peer directly at home](remote.md#from-home) gets Home and
+    a [proxy nobody named](remote.md#named-proxies) gets no place, with
+    the peer address still shown. Quick Connect's bound on codes takes the
     same local rule (the `addresses` crate) without the server's own
     networks, Tailscale's addresses away on both families
     ([jellyfin.md](jellyfin.md)).

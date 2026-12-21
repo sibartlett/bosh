@@ -79,6 +79,32 @@ impl LocalApi {
         self.endpoint().describe()
     }
 
+    /// The current direct endpoint of the peer at this tailnet address.
+    /// A relay or a list of candidate endpoints says nothing about where
+    /// the device is. Check the stable id too, in case the address moved.
+    pub async fn direct_endpoint(&self, ip: std::net::IpAddr) -> Option<std::net::IpAddr> {
+        let (endpoint, node) = {
+            let (code, body) = self.get("/localapi/v0/status").await.ok()?;
+            if code != 200 {
+                return None;
+            }
+            let status: serde_json::Value = serde_json::from_slice(&body).ok()?;
+            if status["BackendState"] != "Running" {
+                return None;
+            }
+            let peer = status["Peer"].as_object()?.values().find(|p| {
+                p["TailscaleIPs"]
+                    .as_array()
+                    .is_some_and(|ips| ips.iter().any(|a| a.as_str().and_then(|a| a.parse().ok()) == Some(ip)))
+            })?;
+            let endpoint = peer["CurAddr"].as_str()?.parse::<SocketAddr>().ok()?;
+            let node = peer["ID"].as_str().filter(|id| !id.is_empty())?;
+            (endpoint, node.to_owned())
+        };
+        let who = self.whois(SocketAddr::new(ip, 0)).await.ok()??;
+        (who.node == node).then(|| endpoint.ip().to_canonical())
+    }
+
     /// This server's own node.
     pub async fn status(&self) -> Result<Status, TailscaleError> {
         let (code, body) = self.get("/localapi/v0/status?peers=false").await?;

@@ -261,6 +261,7 @@ pub struct Session {
     pub user_agent: String,
     /// Where it signed in from.
     pub address: String,
+    pub path_home: Option<bool>,
     pub created: i64,
     pub last_used: i64,
 }
@@ -1208,7 +1209,7 @@ impl Accounts {
         let (idle_since, began_after) = (self.now() - ms(crate::SESSION_IDLE), self.now() - ms(crate::SESSION_AT_MOST));
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.profile_id AS "profile: Uuid", p.name AS profile_name, s.user_agent,
-                      s.address, s.created, s.last_used
+                      s.path_home AS "path_home: bool", s.address, s.created, s.last_used
                FROM sessions s JOIN profiles p ON p.id = s.profile_id
                WHERE s.account_id = ?1 AND s.last_used >= ?2 AND s.created >= ?3
                ORDER BY s.last_used DESC, s.id"#,
@@ -1226,6 +1227,7 @@ impl Accounts {
                 profile_name: row.profile_name,
                 user_agent: row.user_agent,
                 address: row.address,
+                path_home: row.path_home,
                 created: row.created,
                 last_used: row.last_used,
             })

@@ -214,7 +214,7 @@ async fn server() -> Server {
         .unwrap();
     connections.open(info.id).await.unwrap();
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
     accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
@@ -1572,8 +1572,9 @@ async fn what_swiftfin_is_sent_counts_for_its_profile_and_device() {
     let traffic = playback::Traffic::new();
     let home: std::net::IpAddr = "192.168.1.30".parse().unwrap();
 
-    let (views, counter) =
-        traffic.open(Some(home), s.send(Method::GET, &format!("/UserViews?userId={user}"), None, Some(&token))).await;
+    let (views, counter) = traffic
+        .open(Some(home), None, s.send(Method::GET, &format!("/UserViews?userId={user}"), None, Some(&token)))
+        .await;
     assert_eq!(views.status(), StatusCode::OK);
     counter.add(100);
     let clients = traffic.clients(&HashMap::new());
@@ -1589,7 +1590,7 @@ async fn what_swiftfin_is_sent_counts_for_its_profile_and_device() {
     let source = info["MediaSources"][0]["Id"].as_str().unwrap();
     let play = info["PlaySessionId"].as_str().unwrap();
     let stream = format!("/Videos/{}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}", hex(episode));
-    let (stream, counter) = traffic.open(Some(home), s.send(Method::GET, &stream, None, None)).await;
+    let (stream, counter) = traffic.open(Some(home), None, s.send(Method::GET, &stream, None, None)).await;
     assert_eq!(stream.status(), StatusCode::OK);
     counter.add(5);
     // The session's profile and device, with no token: the app's line.

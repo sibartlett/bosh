@@ -24,7 +24,7 @@ the owner runs.
 Contents: [Terms](#terms) · [One address](#one-address) · [The ways](#the-ways) ·
 [Setting it up](#setting-it-up) · [The check](#the-check) ·
 [The away relay](#the-away-relay) · [Being on the internet](#being-on-the-internet) ·
-[Testing](#testing) · [Open questions](#open-questions)
+[Testing](#testing)
 
 ## Terms
 
@@ -161,12 +161,10 @@ from away, everyone uses that one HTTPS address, at home as well as away.
     does, so it was dropped (decided in SEC5). It comes back only if a
     way that forwards raw TCP is added.
 
-  While Bosh's address is set, a connection from the server's own
-  computer counts as local only when it comes from no named proxy, or
-  from a named one whose forwarded address is local. A named proxy that
-  gives no address makes its clients outside ones, sharing one address
-  for limits, and the guide's check says so. (Until Bosh's address is
-  built, this holds whenever a proxy is named.)
+  On the server's own computer, direct connections count as local.
+  Forwarded requests count as away unless a named proxy gives a home
+  address. A named proxy that gives no address makes its clients
+  outside ones, sharing one address for limits.
 - **Before going on the internet**, the guide shows what changes
   ([Being on the internet](#being-on-the-internet)), as saving the
   address does.
@@ -265,11 +263,11 @@ One helper reads who each request is from, for every route of both APIs:
   `trusted_proxies`.
 - **A peer that isn't named but sends forwarded headers** is taken for a
   proxy: its clients count as away, at the peer's address for limits,
-  however near the peer is (decided 2026-12-20, N3; not built yet). A
+  however near the peer is. A
   proxy is how outside players reach a server that looks local, so
   counting them as home would give the internet the original quality and
   Jellyfin's public profile list. Settings' suggestion and the
-  bell's Needs attention section ask the owner to trust it, and Settings →
+  administrator's indicator ask the owner to trust it, and Settings →
   Network says the owner's own request counts as away until it is.
 - **On the server's own computer**, with loopback named for a proxy
   there, a browser opening Bosh at `localhost` reaches it from a named
@@ -391,9 +389,14 @@ the home's, came the long way.
   answer at Bosh's address itself and the server says how it arrived:
   directly (from the home network, or through a named proxy passing on a
   home address), the long way, or through a proxy Bosh doesn't trust.
-  Over Tailscale (100.64.0.0/10) it's a caution: a tailnet device counts
-  as away ([playback.md](playback.md)), and Bosh can't yet tell one at
-  home from one away (see [Open questions](#open-questions)). A browser away from home is told to run it from
+  Over Tailscale, Bosh checks the peer's current direct endpoint with
+  the local service. The address must be one of the peer's Tailscale
+  addresses in `status`, the node id must match `whois`, and `CurAddr`
+  must be on the home's own network, outside container bridges. The
+  answer lasts five seconds. A relay, a missing answer or an endpoint
+  elsewhere counts as away and the check says "Over Tailscale".
+  This check grants no sign-in rights.
+  A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as
   the long way.
 - **Every device, all the time**: the server notes requests at Bosh's
@@ -453,17 +456,3 @@ internet. That is what accounts.md is built for, and the setup says so:
   [considered/away-relay.md](considered/away-relay.md#testing).
 - **On devices**: Swiftfin and Infuse on an iPhone on a mobile network,
   through Tailscale Funnel, as part of phase 1d's done-when.
-
-## Open questions
-
-- **Tailscale devices at home.** With Tailscale as Bosh's address, a
-  device on the sofa reaches it over the tailnet, from 100.64.0.0/10, so
-  it counts as away, and once away limits apply it's limited at home.
-  Options: ask Tailscale's local API about the peer (its whois and
-  current endpoint) and count one whose direct endpoint is on the home
-  network as home; or count every device of the owner's own tailnet as
-  home, which is simpler but lets a phone on mobile data play as if at
-  home. Recommended: the first, with the endpoint read again as it
-  changes; until it's built the check from home says it as a caution
-  ("Over Tailscale").
-

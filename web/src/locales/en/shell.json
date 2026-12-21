@@ -162,6 +162,8 @@
     "title": "Needs an administrator",
     "label_one": "{{count, number}} thing needs an administrator",
     "label_other": "{{count, number}} things need an administrator",
+    "proxy": "Requests come through a proxy Bosh doesn’t trust",
+    "fromProxy": "From {{address}}, so everyone through it counts as away",
     "couldntGet": "Couldn’t get {{title}}"
   }
 }

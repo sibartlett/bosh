@@ -534,9 +534,10 @@ pub(crate) struct Caller {
     pub(crate) limits: limits::Effective,
     /// The app's device, among the account's devices.
     pub(crate) app_device: uuid::Uuid,
-    /// Where it asks from ([`users::Peer`]): its plays are home or away by
+    /// Where it asks from ([`proxies::Client`]): its plays are home or away by
     /// it.
     pub(crate) address: Option<std::net::IpAddr>,
+    pub(crate) path_home: Option<bool>,
 }
 
 impl Caller {
@@ -612,11 +613,13 @@ impl FromRequestParts<Jellyfin> for Caller {
         let token = jellyfin.inner.accounts.jellyfin_token(&token).await?.ok_or(JfError::Unauthorized)?;
         let limits = jellyfin.limits_of(&token).await?;
         // What's sent counts for its profile and app (Activity's network).
-        playback::traffic::name(token.profile, || Some(playback::traffic::Device::from(&jellyfin.client_of(token.id))));
+        playback::traffic::name(token.profile, || {
+            Some(playback::traffic::Device::from(&jellyfin.client_of(token.id, None)))
+        });
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
-        let address = proxies::Client::of_request(&parts.extensions).address;
-        Ok(Self { token, limits, app_device, address })
+        let client = proxies::Client::of_request(&parts.extensions);
+        Ok(Self { token, limits, app_device, address: client.address, path_home: client.path_home })
     }
 }
 

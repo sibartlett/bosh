@@ -71,6 +71,7 @@ pub struct Client {
     pub device: Option<Device>,
     /// Where the request came from.
     pub address: Option<IpAddr>,
+    pub path_home: Option<bool>,
 }
 
 /// Who a request signed in as, once its sign-in is read: opened for each
@@ -204,17 +205,24 @@ impl Traffic {
     /// Runs `answer` with a slot of its own open, and returns what it
     /// answers with the slot's [`Counter`]: the sign-in it read, or else
     /// `address` alone.
-    pub async fn open<T>(&self, address: Option<IpAddr>, answer: impl Future<Output = T>) -> (T, Counter) {
+    pub async fn open<T>(
+        &self,
+        address: Option<IpAddr>,
+        path_home: Option<bool>,
+        answer: impl Future<Output = T>,
+    ) -> (T, Counter) {
         let slot = Arc::new(Slot::default());
         let answered = SLOT.scope(slot.clone(), answer).await;
         let (profile, device) = slot.named().unzip();
-        (answered, self.counter(Client { profile, device: device.flatten(), address }))
+        (answered, self.counter(Client { profile, device: device.flatten(), address, path_home }))
     }
 
     /// The counter of `client`'s answers.
     pub fn counter(&self, client: Client) -> Counter {
         // An answer with no address (a test's) counts as at home.
-        let home = client.address.is_none_or(|ip| crate::network::home(self.places.get(), ip));
+        let home = client
+            .path_home
+            .unwrap_or_else(|| client.address.is_none_or(|ip| crate::network::home(self.places.get(), ip)));
         let total = if home { self.home.clone() } else { self.away.clone() };
         let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         // Clients with no sign-in take half the room at most, so that a
@@ -295,11 +303,12 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
             // own requests from one device join: no one else's are known
             // to be its, and its devices may be on different networks.
             let joins = client.address.and_then(|address| {
-                let shared = crate::network::shared(address);
+                let shared = client.path_home == Some(false) || crate::network::shared(address);
                 listed.iter().position(|(c, _)| {
                     let one_device = c.device.is_none() || client.device.is_none() || c.device == client.device;
                     c.profile.is_some()
                         && c.address == Some(address)
+                        && c.path_home == client.path_home
                         && if shared {
                             signed_in && c.profile == client.profile && one_device
                         } else {
@@ -355,19 +364,23 @@ mod tests {
         let traffic = Traffic::new();
         let ana = Uuid::from_u128(1);
         let (_, counter) = traffic
-            .open(at("192.168.1.20"), async {
+            .open(at("192.168.1.20"), None, async {
                 name(ana, || Some(Device::browser(Some("Firefox"))));
                 name(Uuid::from_u128(2), || unreachable!("the first sign-in names it"));
             })
             .await;
         counter.add(1000);
-        let (_, stranger) = traffic.open(at("203.0.113.5"), async {}).await;
+        let (_, stranger) = traffic.open(at("203.0.113.5"), None, async {}).await;
         stranger.add(5);
         assert_eq!(traffic.sent(), (1000, 5));
 
-        let named =
-            Client { profile: Some(ana), device: Some(Device::browser(Some("Firefox"))), address: at("192.168.1.20") };
-        let bare = Client { profile: None, device: None, address: at("203.0.113.5") };
+        let named = Client {
+            path_home: None,
+            profile: Some(ana),
+            device: Some(Device::browser(Some("Firefox"))),
+            address: at("192.168.1.20"),
+        };
+        let bare = Client { path_home: None, profile: None, device: None, address: at("203.0.113.5") };
         let clients = traffic.clients(&HashMap::new());
         assert_eq!(clients, HashMap::from([(named.clone(), 1000), (bare.clone(), 5)]));
 
@@ -377,6 +390,18 @@ mod tests {
         assert_eq!(traffic.clients(&clients), HashMap::from([(bare, 5)]));
         drop(stranger);
         assert!(traffic.clients(&clients).is_empty());
+    }
+
+    #[test]
+    fn the_path_can_override_the_address_without_losing_it() {
+        let traffic = Traffic::new();
+        let proxy = Client { address: at("127.0.0.1"), path_home: Some(false), ..Client::default() };
+        let direct = Client { path_home: None, ..proxy.clone() };
+        let tailnet = Client { address: at("100.101.7.20"), path_home: Some(true), ..Client::default() };
+        traffic.counter(proxy).add(10);
+        traffic.counter(direct).add(5);
+        traffic.counter(tailnet).add(2);
+        assert_eq!(traffic.sent(), (7, 10));
     }
 
     #[tokio::test]
@@ -430,7 +455,12 @@ mod tests {
         assert_eq!(traffic.clients(&HashMap::new()).len(), MAX_CLIENTS / 2 + 1);
         // The signed in still get counts of their own, to the most.
         counters.extend((0..MAX_CLIENTS).map(|i| {
-            traffic.counter(Client { profile: Some(Uuid::from_u128(i as u128)), address: address(i), device: None })
+            traffic.counter(Client {
+                path_home: None,
+                profile: Some(Uuid::from_u128(i as u128)),
+                address: address(i),
+                device: None,
+            })
         }));
         let clients = traffic.clients(&HashMap::new());
         assert_eq!(clients.len(), MAX_CLIENTS);
@@ -464,6 +494,7 @@ mod tests {
     #[test]
     fn rates_join_a_bare_address_to_its_sign_in() {
         let client = |profile: Option<u128>, device: Option<Device>, ip: &str| Client {
+            path_home: None,
             profile: profile.map(Uuid::from_u128),
             device,
             address: at(ip),
@@ -503,6 +534,7 @@ mod tests {
     #[test]
     fn at_an_address_many_share_only_a_profiles_own_requests_join() {
         let client = |profile: Option<u128>, device: Option<Device>| Client {
+            path_home: None,
             profile: profile.map(Uuid::from_u128),
             device,
             address: at("100::"),

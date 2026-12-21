@@ -177,7 +177,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
     let limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let code = accounts.setup_code().await.unwrap().unwrap();
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let me = accounts.setup(&code, "Alex", "a strong password for alex", None, &device).await.unwrap().me;
 
     // Films is here already, with Arrival in it.

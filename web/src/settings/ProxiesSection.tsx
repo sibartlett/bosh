@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
+import { proxiesChanged, proxiesQuery } from "./proxies";
 import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
@@ -19,11 +20,6 @@ type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
 type Place = components["schemas"]["ProxyPlace"];
 type Address = components["schemas"]["ProxyAddress"];
-
-export const proxiesQuery = {
-  queryKey: ["settings", "network", "proxies"],
-  queryFn: () => call(api.GET("/api/v1/network/proxies")),
-};
 
 /** The config file's key and name, and the environment variable and flag: the same in every language. */
 const KEY = "trusted_proxies";
@@ -107,7 +103,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
     onSuccess: (answer, sent) => {
       const before = new Set(proxies.proxies.map((p) => p.network));
       const added = answer.proxies.map((p) => p.network).filter((n) => !before.has(n));
-      client.setQueryData(proxiesQuery.queryKey, answer);
+      proxiesChanged(client, answer);
       setAsking(null);
       setSaved(true);
       if (sent.from === "field") setTyped("");
@@ -129,7 +125,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
       call(api.DELETE("/api/v1/network/proxies", { params: { query: { network: proxy.network } } })),
     onMutate: () => setSaved(false),
     onSuccess: (answer, proxy) => {
-      client.setQueryData(proxiesQuery.queryKey, answer);
+      proxiesChanged(client, answer);
       setStopping(null);
       setSaved(true);
       say(t("network.proxies.removed", { network: proxy.network }));
@@ -320,7 +316,7 @@ function You({ you }: { you: NonNullable<Proxies["you"]> }) {
       ) : (
         <Trans
           t={t}
-          i18nKey="network.proxies.you"
+          i18nKey={you.untrusted ? "network.proxies.youUntrusted" : "network.proxies.you"}
           values={{ place: placeIn(you.client.place) }}
           components={{ address }}
         />

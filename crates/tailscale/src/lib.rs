@@ -1,4 +1,5 @@
-//! What the local `tailscaled` says of a connection, for signing in on the
+//! What the local `tailscaled` says of a connection, for finding a direct
+//! path at home and for signing in on the
 //! server's tailnet ([accounts.md](../../../specs/accounts.md#tailscale)):
 //! its LocalAPI's `status` (this server's own node: its tailnet, its name
 //! and its addresses) and `whois` (who a peer's address belongs to).

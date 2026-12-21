@@ -208,9 +208,16 @@ async fn home_or_away_is_the_clients_behind_a_named_proxy_and_never_a_header_fro
     assert!(!home(&api, &sam, PROXY, None).await, "a proxy that gives no address: an outside client");
     // From a computer the owner hasn't named, its header isn't believed:
     // from outside, claiming home, it's away; on the local network,
-    // claiming outside, it's home.
+    // claiming outside, the forwarding peer also counts as away.
     assert!(!home(&api, &sam, "203.0.113.50", Some("192.168.1.5")).await);
-    assert!(home(&api, &sam, "192.168.1.30", Some("203.0.113.9")).await);
+    assert!(!home(&api, &sam, "192.168.1.30", Some("203.0.113.9")).await);
+    assert!(home(&api, &sam, "192.168.1.30", None).await);
+    let forwarded = json(sign_in(&api, "127.0.0.2", Some("192.168.1.20"), PASSWORD).await).await;
+    assert_eq!(forwarded["server"]["home"], false);
+    assert_eq!(sign_in(&api, "127.0.0.2", None, PASSWORD).await.status(), StatusCode::OK);
+    let seen = sessions(&api, &sam).await;
+    assert!(seen.contains(&("127.0.0.2".into(), false)));
+    assert!(seen.contains(&("127.0.0.2".into(), true)));
 }
 
 /// The server's networks, as places read them: its local network, its
@@ -271,4 +278,19 @@ async fn the_servers_own_networks_are_home_its_global_ipv6_prefix_and_its_own_ta
     let seen = sessions(&api, &sam).await;
     let seen: Vec<_> = seen.iter().map(|(a, h)| (a.as_str(), *h)).collect();
     assert_eq!(seen, [("100.64.0.9", false), ("192.168.1.20", true), ("2001:db8:1::77", true)]);
+}
+
+#[tokio::test]
+async fn a_named_proxy_can_forward_a_tailnet_device_at_home() {
+    let (dir, api, accounts) = api().await;
+    let stub = tailscale::stub::Stub::start().await;
+    let ip = "fd7a:115c:a1e0::3";
+    stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
+    stub.path(ip, "n42", "[2001:db8:1::12]:41641");
+    let api = api_with_places(&dir, api).await.with_tailscale(stub.api());
+    let sam = set_up(&api, &accounts).await;
+    assert!(home(&api, &sam, PROXY, Some(ip)).await);
+    assert!(home(&api, &sam, ip, None).await);
+    assert!(!home(&api, &sam, ip, Some("192.168.1.5")).await);
+    assert_eq!(stub.asked().iter().filter(|p| p.contains("whois")).count(), 1);
 }

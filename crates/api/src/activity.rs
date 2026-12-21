@@ -257,7 +257,7 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     let items = items
         .into_iter()
         .map(|(_, mut item)| {
-            item.place = item.address.as_deref().and_then(|a| place_of(&state, a));
+            item.place = item.place.or_else(|| item.address.as_deref().and_then(|a| place_of(&state, a)));
             item
         })
         .collect();
@@ -341,7 +341,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
             let shared = s.client == playback::traffic::Client::default();
             Some(SendingTo {
                 profile,
-                home: s.client.address.map(|ip| places::network::at_home(ip, &home)),
+                home: s.client.path_home.or_else(|| s.client.address.map(|ip| places::network::at_home(ip, &home))),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
                     name: Some(d.name).filter(|n| !n.is_empty()),
@@ -349,7 +349,8 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                     user_agent: d.user_agent,
                     cast_by: None,
                 }),
-                place: s.client.address.map(|a| place_of_ip(&state, a.to_canonical())),
+                place: crate::places::path_place(s.client.path_home)
+                    .or_else(|| s.client.address.map(|a| place_of_ip(&state, a.to_canonical()))),
                 address: s.client.address.map(|a| a.to_canonical().to_string()),
                 // Up: a client sent anything is never at 0.
                 kbps: s.rate.saturating_mul(8).div_ceil(1000),
@@ -581,7 +582,7 @@ fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {
         }
         let kbps = u64::from(s.kbps.unwrap_or(0));
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !places::network::at_home(a, home)) {
+        if s.address.is_some_and(|a| !s.client.path_home.unwrap_or_else(|| places::network::at_home(a, home))) {
             t.away_kbps += kbps;
         }
         if s.method.is_stream() {
@@ -602,7 +603,7 @@ fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession], home: &plac
         }
         let kbps = if s.state == PlayState::Paused { 0 } else { u64::from(s.kbps.unwrap_or(0)) };
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !places::network::at_home(a, home)) {
+        if s.address.is_some_and(|a| !s.client.path_home.unwrap_or_else(|| places::network::at_home(a, home))) {
             t.away_kbps += kbps;
         }
         if s.delivery == Delivery::Hls {
@@ -654,9 +655,9 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>, home: &places::H
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: s.address.map(|a| places::network::at_home(a, home)),
+        home: client.path_home.or_else(|| s.address.map(|a| places::network::at_home(a, home))),
         address: s.address.map(|a| a.to_string()),
-        place: None,
+        place: crate::places::path_place(client.path_home),
         method: match s.delivery {
             Delivery::Ts => PlayMethod::Direct,
             Delivery::Hls => PlayMethod::Remux,
@@ -720,9 +721,9 @@ fn view(
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: s.address.map(|a| places::network::at_home(a, home)),
+        home: client.path_home.or_else(|| s.address.map(|a| places::network::at_home(a, home))),
         address: s.address.map(|a| a.to_string()),
-        place: None,
+        place: crate::places::path_place(client.path_home),
         method: PlayMethod::of(s.method),
         reasons: s.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
         output: s.output.as_ref().map(OutputAnswer::from),

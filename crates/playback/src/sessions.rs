@@ -1225,8 +1225,14 @@ impl Playback {
     /// `device`, kbit/s, as Automatic would start a title there
     /// (playback.md#automatic): `None` at home, where it isn't read, and
     /// where it isn't known. For Live TV's choice of feed (live.md#tuning).
-    pub fn network_carries(&self, profile: Uuid, device: Uuid, address: IpAddr) -> Option<u32> {
-        if self.at_home(address) {
+    pub fn network_carries(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        address: IpAddr,
+        path_home: Option<bool>,
+    ) -> Option<u32> {
+        if path_home.unwrap_or_else(|| self.at_home(address)) {
             return None;
         }
         let now = self.now();
@@ -1892,7 +1898,8 @@ impl Playback {
         // the server or the device falling behind more than the network.
         // Told before the state is locked, as the server's networks may be
         // read again.
-        let home = request.address.is_some_and(|address| self.at_home(address));
+        let home =
+            request.client.path_home.unwrap_or_else(|| request.address.is_some_and(|address| self.at_home(address)));
         let state = self.state();
         let replaced = request.replaces.and_then(|id| state.sessions.get(&id)).filter(|s| s.profile == who.profile);
         // A session kept while another gets ready gave its Automatic to

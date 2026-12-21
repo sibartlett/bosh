@@ -41,7 +41,7 @@ async fn server() -> Server {
         dir.path().join("cache/connections"),
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
     accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
@@ -140,4 +140,30 @@ async fn the_public_profile_list_shows_no_one_outside() {
     assert_eq!(listed.status(), StatusCode::OK);
     let body = listed.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!([]));
+}
+
+#[tokio::test]
+async fn an_apps_quality_uses_the_current_requests_network() {
+    let s = server().await;
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let signed = s.send(PROXY, "192.168.1.5", Method::POST, "/Users/AuthenticateByName", Some(body)).await;
+    let answer: Value = serde_json::from_slice(&signed.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let token = answer["AccessToken"].as_str().unwrap();
+    for (peer, forwarded, home) in
+        [(PROXY, "192.168.1.5", true), (PROXY, "203.0.113.9", false), ("127.0.0.2", "192.168.1.5", false)]
+    {
+        let mut request = Request::builder()
+            .uri("/System/Endpoint")
+            .header("authorization", APP)
+            .header("x-emby-token", token)
+            .header("x-forwarded-for", forwarded)
+            .body(Body::empty())
+            .unwrap();
+        let peer: std::net::SocketAddr = (peer.parse::<std::net::IpAddr>().unwrap(), 50000).into();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+        let response = s.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let info: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(info["IsInNetwork"], home);
+    }
 }

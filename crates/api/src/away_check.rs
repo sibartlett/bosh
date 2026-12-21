@@ -86,7 +86,7 @@ pub(crate) async fn signed(
         Ok(Query(ask)) if away::sign::nonce_ok(&ask.nonce) => {
             if allowed(&state, &client, Limited::Answer) {
                 // A check from home names its request by its nonce.
-                away.arrived(&ask.nonce, arrival(&state, &client, &headers));
+                away.arrived(&ask.nonce, arrival(&state, &client));
                 let asked = host_asked(&client, &headers).unwrap_or_default().to_ascii_lowercase();
                 // Bosh's address as it's kept, when that's what was asked, so a
                 // proxy that drops the port still answers for the name with one.
@@ -191,9 +191,11 @@ pub(crate) async fn start(
         };
     }
     let Some(ip) = client.address else { return refused(PhoneRefused::Unknown) };
-    let at = if on_lan(&state, ip) {
+    let at = if client.forwarded_unnamed() {
+        PhoneAt::Away
+    } else if on_lan(&state, ip) {
         PhoneAt::Lan
-    } else if places::network::at_home(ip, &crate::places::home(&state)) {
+    } else if client.path_home == Some(true) || places::network::at_home(ip, &crate::places::home(&state)) {
         PhoneAt::CountsHome
     } else {
         PhoneAt::Away

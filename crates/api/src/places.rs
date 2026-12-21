@@ -90,6 +90,15 @@ pub(crate) fn home(state: &AppState) -> Arc<places::Home> {
     }
 }
 
+/// A shared proxy address says nothing about its clients' places.
+pub(crate) fn path_place(path_home: Option<bool>) -> Option<PlaceView> {
+    match path_home {
+        Some(true) => Some(Place::Home.into()),
+        Some(false) => Some(Place::None.into()),
+        None => None,
+    }
+}
+
 /// The place of `ip`.
 pub(crate) fn place_of_ip(state: &AppState, ip: IpAddr) -> PlaceView {
     match state.places.get() {

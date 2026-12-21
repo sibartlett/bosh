@@ -342,7 +342,7 @@
         [
           "warn",
           "This browser came over Tailscale",
-          `From ${mono("100.101.7.20")}. Bosh can’t yet tell a Tailscale device at home from one away, so it counts as away`,
+          `From ${mono("100.101.7.20")}. Bosh couldn’t confirm a direct connection on your home network`,
         ],
         ["ok", "Devices at home this week", "None came the long way"],
       ];
@@ -360,7 +360,7 @@
         [
           "warn",
           "This browser came over Tailscale",
-          `From ${mono("100.101.7.20")}. Bosh can’t yet tell a Tailscale device at home from one away, so it counts as away`,
+          `From ${mono("100.101.7.20")}. Bosh couldn’t confirm a direct connection on your home network`,
         ],
         [
           "bad",
@@ -389,7 +389,7 @@
     return [];
   }
 
-  // Tailscale's ways: devices at home arrive over the tailnet, and count as away for now.
+  // This scene shows a tailnet connection without a known direct endpoint at home.
   const overTailscale = () => ["tailscale", "funnel"].includes(AD.way);
 
   const guide = (anchor, label = "How to do it") =>
@@ -423,7 +423,7 @@
       return `<div role="status">${steps(homeSteps("running"), "The check from home, so far")}</div>`;
     const ok = r === "pass";
     const report = ok
-      ? `<p class="ad-status">${overTailscale() ? "Devices at home reach Bosh over Tailscale, and count as away for now." : "Devices at home reach Bosh directly."}</p><details class="ad-more"><summary>What was checked</summary>${steps(homeSteps(r), "The check from home")}</details>`
+      ? `<p class="ad-status">${overTailscale() ? "Bosh couldn’t confirm a direct connection over Tailscale at home, so this browser counts as away." : "Devices at home reach Bosh directly."}</p><details class="ad-more"><summary>What was checked</summary>${steps(homeSteps(r), "The check from home")}</details>`
       : steps(homeSteps(r), "The check from home");
     return `${report}
       ${homeFix(r)}
@@ -661,7 +661,7 @@
       redraw();
       A.say(
         overTailscale()
-          ? "The check from home is done. Devices at home reach Bosh over Tailscale, and count as away for now."
+          ? "The check from home is done. Bosh couldn’t confirm a direct connection over Tailscale at home, so this browser counts as away."
           : "The check from home passed. Devices at home reach Bosh directly.",
       );
     });

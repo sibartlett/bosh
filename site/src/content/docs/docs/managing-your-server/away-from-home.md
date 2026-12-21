@@ -107,8 +107,9 @@ and you can skip it.
 
 Keep Tailscale on when you’re at home. Tailscale usually connects
 devices on the same Wi-Fi directly. If it can’t, it uses a relay.
-Bosh can’t yet tell a device on your tailnet at home from one away, so
-it counts it as away, and the check from home shows **Over Tailscale**.
+Bosh counts your device as home when Tailscale on the server confirms
+a direct connection on your home network. If the connection uses a relay,
+or Bosh can’t reach Tailscale to check, your device counts as away.
 
 ## Tailscale Funnel
 
@@ -352,10 +353,9 @@ your home can reach the server.
 
 Tailscale Serve, Funnel and each proxy above pass Bosh the address of
 every viewer. Bosh uses it only from a proxy you trust. Until you trust
-it, every viewer looks like the proxy: viewers from anywhere count as
-at home, and they all share one limit on wrong passwords. A proxy on a
-computer elsewhere on the internet also makes them share one limit on
-open connections.
+it, everyone coming through it counts as away and shares the proxy’s
+address for sign-in limits. A proxy elsewhere on the internet also makes
+them share one limit on open connections.
 
 If you use the [Docker sidecar](/docs/managing-your-server/https/#run-tailscale-in-docker),
 [allow only port 443](#allow-only-port-443) before trusting the proxy.
@@ -371,7 +371,9 @@ its own address. Give it a fixed address and trust only that address.
 
 1. Open Bosh through its new address. As the owner, go to
    **Settings → Network → Reverse proxies**.
-2. Bosh suggests the proxy’s address once a request comes through it.
+2. Bosh suggests a nearby proxy’s address once a request comes through
+   it. You can also open the alert in the top bar to find the suggestion.
+   Only trust an address you recognize as your proxy’s.
    For Tailscale Serve, Funnel or a proxy on the same computer as Bosh,
    expect `127.0.0.1` and choose **Trust 127.0.0.1**. If Bosh suggests
    `::1` instead (a proxy that connects over IPv6), trust that.
@@ -439,8 +441,9 @@ checks that devices at home reach it directly, not out to the internet
 and back. It also lists devices that reached Bosh the long way this week,
 such as a TV. For your own domain, Bosh shows how to [set up access from
 home](#at-home-with-your-domain); for Funnel, it suggests Tailscale on
-the TV or the address **On this network**. With Tailscale, the result is
-**Over Tailscale**, as Bosh counts tailnet devices as away for now.
+the TV or the address **On this network**. If you see **Over Tailscale**,
+Bosh couldn’t confirm a [direct connection at home](#at-home-with-tailscale).
+Check that the device is on your home Wi-Fi and try again.
 
 If a proxy Bosh doesn’t trust passed the request on, choose **Trust**
 followed by the proxy’s address, and Bosh checks again.
@@ -457,8 +460,9 @@ or [home Wi-Fi](/docs/troubleshooting/connections/#bosh-works-away-but-not-at-ho
 Everyone watching away from home shares your home’s upload speed. With
 20 Mbps of upload, two people can watch at 1080p and 8 Mbps at once.
 
-On **Automatic**, Bosh starts at the original quality and lowers it when
-playback struggles. Someone on a slow connection can also choose a lower
+On **Automatic**, Bosh starts at the original quality at home. Away from
+home, it can start lower if the same device recently struggled on that
+network. Someone on a slow connection can also choose a lower
 quality in the player’s **Settings → Quality**, as
 [Adjust playback quality](/docs/using-bosh/playback/#adjust-playback-quality)
 explains. To watch without relying on the connection,
