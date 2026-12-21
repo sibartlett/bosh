@@ -1,133 +1,37 @@
 # Bosh's web client: design
 
-The visual design of the web client, written from the clickable mockup in
-[`mockups/web/`](mockups/web/) as it stands at the end of phase 0. Phase 1a
-builds the real client from it. What the client does is in
-[specs/web.md](specs/web.md); who it's for and why is in
-[PRODUCT.md](PRODUCT.md). This document says how it looks and behaves.
+Start with the [product principles](PRODUCT.md#product-principles) and the [client principles](#principles).
+For the screen you’re changing, read the relevant sections below alongside the [mockup](#web-client-mockup).
+The [web spec](specs/web.md) describes behavior and tracks what’s built.
 
-The [public website homepage](site/src/pages/index.astro) uses Figtree, green
-and dark surfaces, a scroll tour, and a footer dedication.
-The hero introduces the library and household profiles. Its primary action
-opens the live demo, with the scroll tour as a secondary link. A development
-note links to GitHub below both actions. The tour
-ends with a link to Features, which links to the checklist at both ends.
-All three pages close with a demo invitation and shared footer navigation
-above Billy’s dedication. The tour covers
-Offline, Live TV, and Devices. On phones, Offline shows a season in
-offline Downloads. On wider screens it pairs that view with the laptop’s
-Other devices list. The tour’s sticky screenshots start at 900px wide
-when the viewport is at least 660px tall.
-After the tour, Your library, your rules covers hosting, local accounts,
-telemetry, and the open source license in three columns that stack on phones.
-Why I’m building Bosh follows with a first-person note about the
-household experience. Five design principles follow it. They cover the web
-app, family use, compatibility with Jellyfin apps, low resource use, and
-thoughtful defaults.
-The headings sit beside the text on wide screens and above it on phones.
-The public [Features page](site/src/pages/features.astro) keeps that palette
-and type. Its chapter links sit beside the lede on wide screens and below
-it on phones, with a Profiles and age limits link to the household section.
-Demo screenshots show the Open Movies collection, a movie queued for an iPad,
-the Live TV guide with a recording marked, and Maya’s birthday-based age limit.
-The Plex migration section has its own green
-band. The homepage's Take the tour stays on the homepage. The header's Features
-link opens the full overview.
-The Plex migration guide connects three steps horizontally on wide screens
-and vertically on phones. It explains that Plex keeps working during the move.
-The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
-Its [social preview](site/public/assets/social-checklist.jpg) and green introduction identify the two statuses.
-The road to 1.0 sets out the single-server household goals above the tables
-and explains that public releases start at 0.1. On small screens a link skips
-straight to the checklist. The filter counts every
-status and stays with the index beside the tables, or above them on phones.
-All and Implemented group rows by topic. Planned groups the remaining work
-under Next, Later, and On the horizon, independently of internal phases.
-On phones the sticky menu switches between Topics and Roadmap. Without JavaScript the full list and its
-topic links still work.
-The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
-and screenshot refresh.
+| Working on | Read |
+|---|---|
+| Shared styles and branding | [Tokens](#tokens), [themes](#themes), [type and spacing](#type-and-spacing), [icons and the brand](#icons-and-the-brand) |
+| Navigation and responsive layout | [Shell](#the-shell), [breakpoints](#breakpoints), [focus and keyboard](#focus-and-keyboard), [motion](#motion) |
+| Controls and forms | [Components](#components), [buttons](#buttons), [menus and dialogs](#menus-and-dialogs), [fields and errors](#form-fields-and-errors), [folder picker](#folder-picker) |
+| Feedback and recovery | [Patterns](#patterns), [empty and offline states](#empty-loading-error-and-offline), [confirmation](#confirming-before-what-cant-be-undone), [saving](#saving-in-a-dialog), [live regions](#notices-and-live-regions) |
+| Browsing and title pages | [Posters](#poster), [shelves and grids](#shelf-and-grid), [hero and banner](#hero-and-banner), [title logos](#title-logos), [below the hero](#below-the-hero), [people](#person-page), [episodes](#a-shows-seasons-and-episodes) |
+| Lists and discovery | [Collections and playlists](#collections-and-playlists), [box sets](#box-sets), [requests](#requests) |
+| Watching | [Player layout](#the-player), [controls](#the-players-controls), [queue](#the-queue), [downloads](#downloads), [Live TV](#live-tv) |
+| Accounts and access | [Account list](#the-account-list), [email](#account-email), [limits](#the-limits-editor), [limited profiles](#what-a-limited-profile-sees), [apps and devices](#apps-and-devices) |
+| Sign-in | [Quick Connect](#quick-connect), [single sign-on](#single-sign-on), [signing in safely](#signing-in-safely), [one-time codes](#a-one-time-code-field), [device approval](#approving-another-device) |
+| Preferences and messages | [Appearance](#appearance), [languages](#languages), [library language and country](#a-librarys-language-and-country), [notifications](#notifications), [mail server](#settings--connections--mail-server) |
+| Server administration | [Activity](#activity), [background work](#background-work), [moving in](#moving-in), [Live TV settings](#settings--live-tv), [logs](#settings--logs) |
+| Network and remote access | [Network](#the-network), [places](#places-for-addresses), [reverse proxies](#reverse-proxies), [Bosh’s address](#boshs-address) |
+| Implementation and decisions | [Mapping to the stack](#mapping-to-the-stack), [settled with the owner](#settled-with-the-owner), [open questions](#open-questions) |
+| Public website | [Homepage](site/DESIGN.md#homepage), [features](site/DESIGN.md#features), [checklist](site/DESIGN.md#feature-checklist), [guides](site/DESIGN.md#public-documentation) |
 
-### Public documentation
+## Public documentation
 
-The [documentation](specs/user-documentation.md) shares the website’s
-Figtree, ticket logo and green header.
-Docs sits between Features and Try Bosh and stays underlined throughout.
-Start from the device theme. The moon button switches between warm paper
-and the site's dark green without changing the header or the reading position.
+The [website design guide](site/DESIGN.md#public-documentation) covers guide layout, navigation and search.
 
-**Home.** Put search under Documentation. Give Watching Bosh and Running
-Bosh equal width and a short list of task links separated by fine rules.
-On phones, align the heading and search to the left and put watching first.
-Keep guide titles and order in sync with the sidebar.
+## Web client mockup
 
-**Guide.** Keep the text near 65 characters wide. Show the current guide
-underlined in the left navigation and section links on the right. Number
-procedures. Caption screenshots with what to look for, especially where
-a queued action still needs a step on another device. Below 72 rem
-move On this page into a disclosure after the opening sentence. Below 50 rem
-replace the guide list with a Guides button opening a scrollable
-menu. Keep search and the theme switch beside it on guides.
-Install the Bosh web app groups instructions by platform. Keep all four
-tabs visible on phones in two rows. Watch offline links to installation
-and explains the secure address requirement before the download steps.
-Choose media folders uses tabs for Docker and local paths with a Compose example.
-Running Bosh starts with Install the Bosh server, Set up your first library
-and Move from Plex. Installation uses linked platform headings so people
-can bookmark the steps for their server. The first library guide branches
-at the same choice as setup. The Plex guide separates preview from import
-and explains what Undo restores before someone uses it.
-
-Watching Bosh follows the tasks in order. Find something to watch leads
-to search and browsing. Control playback and subtitles covers the player.
-Use My List, playlists and collections separates saving a title, playing
-in order and browsing shared titles. Watch on a TV gives casting, phone
-controls and TV mode separate headings. Watch and record live TV follows
-a program from the guide to the finished recording.
-
-Under Running Bosh, Invite someone or add a profile, Choose libraries and
-age limits and Choose who can download use the same sample household.
-Readers can check what Maya sees and which device she can use in the demo.
-Name simulated actions beside their links. The index lists each guide once
-and leaves section links on the guide itself.
-
-**Managing your server.** Below the two starting paths, list the server
-guides in two columns, reading across each row. Use one column on phones.
-Choose media folders shows how to name movies and episodes. Manage libraries
-and metadata covers matching titles. Use hardware acceleration starts with
-what Bosh detected. Set up HTTPS covers installing Caddy or Tailscale Serve.
-Watch away from home covers choosing an access method, setting Bosh’s
-address and checking the connection at home and away. Set up single sign-on distinguishes connecting from signing in.
-Set up live TV follows a channel from provider to recording. Back up and
-restore Bosh and Update Bosh put recovery steps before disruptive changes.
-
-**Troubleshooting and Reference.** Pair the two lists below Managing
-your server. Stack troubleshooting first on phones. Fix playback problems,
-Find missing or mismatched titles and Fix connection problems start with
-what a viewer can check. Check playback details and logs separates player
-details from the administrator’s logs. Server configuration, Media formats
-and Device compatibility put examples beside lookup tables. Keyboard
-shortcuts separates browsing, movies and live TV because the same keys
-can do different things.
-
-**Search.** The search button or slash opens a focused search field.
-Show suggested tasks before typing, then matching links. Enter takes the
-first match. Offer a shorter search or browsing if nothing matches.
-Both dialogs have a visible Close button and return focus on Escape.
-
-### Web client mockup
-
-To open the mockup, serve the folder (`python3 -m http.server 8765` in
+Serve the [mockup](mockups/web/) (`python3 -m http.server 8765` in
 `mockups/web`) and open `index.html` or `signin.html`. Artwork isn't in git;
 without it, posters and stills show their placeholders. Every state below
 is linked from the **Mockup states** button at the bottom right. Routes are
 given as `index.html#route`, and sample states as `?state=…`.
-
-Contents: [Principles](#principles) · [Tokens](#tokens) ·
-[Type and spacing](#type-and-spacing) · [Layout](#layout) ·
-[Components](#components) · [Patterns](#patterns) · [Motion](#motion) ·
-[Focus and keyboard](#focus-and-keyboard) · [Icons and the brand](#icons-and-the-brand) ·
-[Mapping to the stack](#mapping-to-the-stack) · [Settled with the owner](#settled-with-the-owner) · [Open questions](#open-questions)
 
 ## Principles
 
@@ -148,6 +52,9 @@ the design they come out as:
   a picture) stay dark in both themes.
 - **Say what happened and what to do.** Every empty, waiting or failed
   state names the cause in a sentence and offers the one useful action.
+- **Web client copy.** Give a page one short opening sentence or none. Avoid listing the fields below it.
+  Leave out hints and notices that repeat what the interface already shows. Explain the decision the person
+  makes. Leave implementation details out.
 - **Other apps by name only when it's needed.** Interface text and
   messages name no particular tool or app when a general word will do:
   they say "a tool", "a Jellyfin app", "your identity provider", or use

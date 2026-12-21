@@ -1,6 +1,6 @@
 # User documentation
 
-DOC1 defines the [design](../DESIGN.md#public-documentation).
+DOC1 defines the [design](../site/DESIGN.md#public-documentation).
 DOC2 builds the index, search, web app installation, offline viewing and media folder guides.
 DOC3 covers development builds on Docker, Synology and Linux, first setup,
 playing a movie and moving from Plex.
