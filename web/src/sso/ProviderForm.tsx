@@ -118,6 +118,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       : `${t("signIn.form.issuerHint")} ${t("signIn.form.issuerChangeHint", { count: linked })}${
           without.length ? t("signIn.form.issuerChangeStuck", { names: andList(without), count: without.length }) : ""
         }.`;
+  const shownName = draft.name.trim() || t("signIn.form.yourProvider");
   const reasonShown =
     save.error && reasonOf(save.error) !== "issuer_change" && !aboutFields(save.error) ? asError(save.error) : null;
   return (
@@ -207,10 +208,8 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             hint={
               <span className="inline-flex flex-wrap items-center gap-2">
                 {t("signIn.form.nameHint")}
-                <ButtonPicture name={draft.name.trim() || t("signIn.form.yourProvider")} dashed />
-                <span className="sr-only">
-                  {t("signin:sso.signInWith", { name: draft.name.trim() || t("signIn.form.yourProvider") })}
-                </span>
+                <ButtonPicture name={shownName} dashed />
+                <span className="sr-only">{t("signin:sso.signInWith", { name: shownName })}</span>
               </span>
             }
             onChange={(event) => set({ name: event.target.value })}

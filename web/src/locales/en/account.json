@@ -250,7 +250,7 @@
     "endedSaid": "{{name}} is signed out.",
     "new": "New app password…",
     "newTitle": "New app password",
-    "newLine": "For a Jellyfin app that asks only for a name and password. It works only in Jellyfin apps, as {{name}}, and stands in for your password and two-step code.",
+    "newLine": "For Jellyfin apps that ask only for a name and password: it stands in for your password and two-step code, as {{name}}, and works nowhere else.",
     "newName": "What's it for?",
     "newNameHint": "So you know which to end later.",
     "nameNeeded": "Name it for the app it's for.",

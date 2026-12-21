@@ -1037,7 +1037,7 @@
     }
     if (t.closest("[data-app-new]")) {
       A.openDialog(
-        `<h2 id="adm-dialog-title">New app password</h2><div class="dialog-lede"><p>For a Jellyfin app that asks only for a name and password. It works only in Jellyfin apps, as ${esc(me().name)}, and stands in for your password and two-step code.</p></div>
+        `<h2 id="adm-dialog-title">New app password</h2><div class="dialog-lede"><p>For Jellyfin apps that ask only for a name and password: it stands in for your password and two-step code, as ${esc(me().name)}, and works nowhere else.</p></div>
         <form id="np-form" class="dialog-form" novalidate><div class="field"><label for="np-name">What's it for?</label><input id="np-name" autocomplete="off" aria-describedby="np-name-hint"><p class="hint" id="np-name-hint">So you know which to end later.</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the password</button></div></form>`,
         false,
