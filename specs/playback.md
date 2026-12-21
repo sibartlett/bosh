@@ -57,6 +57,9 @@ background, in the play answer and by `previews_ready`; intro and
 credits markers from named chapters and from Plex, and the copy's
 chapters, in the play answer, with Skip intro, and watched and Up next
 at the credits ([Progress and markers](#progress-and-markers)).
+[Downloads](#downloads) include original files through the Jellyfin-compatible API
+and converted copies for offline playback in the web client.
+
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
 picture subtitles fetched
@@ -71,7 +74,7 @@ players that go black between streams (Automatic takes no steps on them
 yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
 the server (the web client's hls.js keeps it to the player), watching
-together, downloads, music, copies on other servers and at
+together, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
@@ -154,9 +157,9 @@ Where profiles come from:
 | A Jellyfin app | Its `DeviceProfile`, translated ([jellyfin.md](jellyfin.md#playing)) |
 | A native app, later | Its platform's decoders, as Pley's Android and Apple apps report them |
 
-- A player sends its profile with each play request, or once per device
-  (`PUT /api/v1/devices/{id}/profile`) and then refers to it; casting and
-  remote control use the stored one.
+- The web player sends its profile with each play request. Storing a profile
+  once per device through `PUT /api/v1/devices/{id}/profile` for reuse by
+  casting and remote control is planned.
 - A profile is bounded (64 entries per list, known names only; unknown
   names are dropped, not refused) and kept as sent, so the decision can be
   explained later.
@@ -697,10 +700,10 @@ every client steps alike and a new client gets Automatic by reporting.
   interfaces count. Away from
   home, at the network's memory (below) where it knows this network and
   it's slower than the copy, saying so (`started_network` among the
-  reasons, in place of `lowered_network`, until Automatic steps); on a
-  network it doesn't know, the decision asks for a speed test first (2
-  seconds of data at most, `GET /api/v1/playback/speedtest`) and starts
-  at 70 % of it. The server's own network is never tested.
+  reasons, in place of `lowered_network`, until Automatic steps); on an
+  unknown network it starts at Original. The planned speed test
+  (`GET /api/v1/playback/speedtest`) would use at most two seconds of data
+  and start at 70% of the measured speed, skipping the server's own network.
 - **Stepping down**, **up** and **settling** follow Pley's numbers: play
   issues as QUALITY.md defines them (at the Original played as it is, only
   a stopped picture the network caused); down to the playing bitrate ×
@@ -1373,7 +1376,7 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   (the others still play, pause and seek), and a title is added only if
   every profile in the group can see it: otherwise it's refused
   (`not_found`), named to no one.
-- **Keeping together**: the server holds the group's clock. Each player
+- **Keeping together (planned)**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
   at server time T", with T far enough ahead (at least 500 ms, more where a
@@ -1493,9 +1496,8 @@ allow both downloads and conversion ([accounts.md](accounts.md#limits)).
 A download is asked for on one device, for itself or for another of the
 account's where the profile may start downloads from another device, and collected by the one
 it's for, which keeps and manages it until it's removed, with progress made
-offline sent back. The server half is built, for the web client first
-(its half: [web.md](web.md#offline-downloads)), then
-the native apps. Jellyfin's apps only download files as they are
+offline sent back. The server and [web client](web.md#offline-downloads)
+support converted downloads. Native apps are planned. Jellyfin's apps only download files as they are
 ([jellyfin.md](jellyfin.md#not-offered)).
 
 - **What it makes**: an MP4 of H.264 and stereo AAC, which every device

@@ -59,7 +59,9 @@ profile's own rating. [Collections and
 playlists](#collections-and-playlists), their smart rules and pinned
 rows, and [box sets](#box-sets) apart from them: each section says what's
 built. A copy's intro and credits markers and chapters, from named
-chapters and from Plex.
+chapters and from Plex. The server composes [Home](#home-and-rows) and
+[Requests](#requests-rows) separately. Requests shows titles outside the library
+to profiles allowed to see them.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 

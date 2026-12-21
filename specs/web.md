@@ -8,10 +8,7 @@ list, Skip for now, Finish setup later and resuming); the foundations
 from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
-menu with profile switching and Sign out, Settings (Libraries and Playback
-whole, of Network casting's part (on or off, devices added by address,
-AirPlay pairings), and of Server and Connections what setup lets you skip;
-only the areas that are built are listed), Skip to content, `/` to search and the server bar; Home's rows from
+menu with profile switching and Sign out, [Settings](#administration), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (a manual carousel of the newest playable arrivals across
 visible libraries, Continue Watching with a × and Undo for each work,
 and each library's Recently Added), unknown row kinds skipped, and filling while
@@ -116,6 +113,14 @@ for films, Box sets; a collection's, box set's and playlist's pages;
 Playlists; the rule builder; pinned rows on Home and a library's home;
 moving in from Plex, in Settings; Settings → Logs; Background work and
 quiet hours; and places beside addresses.
+
+The client also supports [offline downloads](#offline-downloads), [two-step sign-in,
+passkeys and single sign-on](#signing-in), and [address checks](remote.md#the-check).
+[Requests](#requests-and-the-calendar) includes Search everywhere, titles outside the
+library, request rows and lists. The administrator’s indicator in the top bar links to
+other people’s failed requests. The [notification bell](notifications.md#the-bell),
+account email, email invitations, request approvals and the calendar are planned.
+
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`); why a session ended, but for an administrator's Stop; a
@@ -130,8 +135,7 @@ another order than by title, the other filters (year, resolution, dynamic range,
 description), saved views and the alphabet bar;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
-under a work's Play saying where it plays now; the administrator's
-indicator; the player's Play on… and the
+under a work's Play saying where it plays now; the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
 counts files, so Home says how many files are ready); Not matched on
@@ -208,9 +212,10 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
 - **The top bar** holds search, the casting and remote control menu immediately to
-  the left of the user menu (always at the top right), and a single
-  [notifications bell](notifications.md#the-bell) before casting. The bell
-  replaces the administrator's separate indicator. Pin **Needs attention**
+  the left of the user menu (always at the top right), and the administrator's
+  indicator for other people's failed requests. The planned
+  [notifications bell](notifications.md#the-bell) replaces that indicator
+  before casting. Pin **Needs attention**
   above Notifications for administrators with work outstanding. Each item
   links to its source. Include offline locations or connections, copies
   waiting for a match, file problems, a blocked move, settings awaiting
@@ -218,7 +223,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   Only the owner sees the prompt to trust a [reverse proxy](remote.md#named-proxies).
   The bell takes over that pending indicator item from Network below.
   Omit the section when empty.
-- **Notifications**: on desktop the bell previews three tasks and five
+- **Notifications (planned)**: on desktop the bell previews three tasks and five
   stories at most, with links to all tasks when truncated, **View all
   notifications** and Account → Notifications. Keep the footer reachable
   even in short windows. On phones and TV the bell opens the full
@@ -773,9 +778,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
-Built as below, but for Playback's
-question about casting (it comes with casting), and the first scan's
-time left on the end's status.
+Setup does not yet include the casting question, the optional account
+email field or the first scan’s time estimate.
 
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Below Continue, **Where to
@@ -903,7 +907,9 @@ time left on the end's status.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
-  show **Getting ready** until the first playable feature appears.
+  the current strip links administrators to Libraries with **Details**.
+  The planned first-scan layout shows **Getting ready** until the first
+  playable feature appears.
   Then a slim strip below the feature names the library being scanned,
   with files ready and time left once known. Administrators can
   **See the scan** in Settings. Lead with the scan with the most left
@@ -1002,7 +1008,7 @@ and its `logo_tone`.
   ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
   ones are in the address, so a filtered view can be bookmarked. Saved
   views per profile.
-- **Alphabet bar** for title sorts, from the letters' counts; a date bar
+- **Alphabet bar (planned)** for title sorts, from the letters' counts; a date bar
   of years for date sorts. Follow the filtered listing and its direction.
   On desktop the alphabet stays fixed on the right and marks the current
   letter as the grid scrolls. On smaller screens and TV it sits above the
@@ -1055,7 +1061,7 @@ and its `logo_tone`.
 
 What it shows and in what order comes with the work from the server:
 
-- **Labels** end the facts below the hero. Only administrators and main
+- **Labels (planned on the title page)** end the facts below the hero. Only administrators and main
   profiles see them. Only administrators can add or remove labels, with
   changes applied on Save. Respect the limits and access rules in
   [Accounts](accounts.md#limits). Show only this work's own labels.
@@ -1938,7 +1944,7 @@ Under the profile's picture → Account:
   where that is elsewhere ("Passkeys need Bosh's address" and a link to
   this page there, at the address on this network). Turning two-step on offers the account's
   passkeys in place of an app.
-- **Email**: a separate page under Your account, between Sign-in and
+- **Email (planned)**: a separate page under Your account, between Sign-in and
   Sessions, for the main profile only. Show the optional
   [account email](accounts.md#account-email) with verified and pending
   addresses clearly labeled. Offer add, change, resend, cancel a pending
@@ -2053,8 +2059,9 @@ See [notifier settings](notifications.md#the-notifier-role).
   Of Server it has the name, language and
   country, the time zone (any IANA zone, or the computer's, named, to
   follow it), how long History is kept and background work's quiet hours;
-  of Connections, TMDB's key alone (whether one is built in, yours with
-  its last four characters, or none, with what's missing without it).
+  Connections shows the TMDB key (built in, yours with its last four
+  characters, or missing) and offers to add the first Radarr or Sonarr
+  connection. Once one exists, it links to Automation to manage them.
   Changing the language or country says what's fetched again in the
   background. Network and Other apps have what their rows say is built.
   An area shows only what's built: no note of what comes later, no
