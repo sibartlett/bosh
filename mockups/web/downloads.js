@@ -1104,6 +1104,7 @@
     const b = e.target.closest("[data-push]");
     if (!b) return;
     setPush(b.dataset.push === "allow");
+    if (push === "on") window.boshNotifications.setDownloads(true);
     delete menu().dataset.asking;
     const key = menu().dataset.key;
     menu().hidePopover();
