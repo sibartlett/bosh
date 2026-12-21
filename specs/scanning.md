@@ -718,17 +718,30 @@ their posters, years and why they scored as they did:
   (the rest of a show's episodes).
 - Copies waiting are browsable, marked, and play like any other.
 - **Close calls** are listed quietly under the works waiting ("Matched,
-  worth a look"), not counted in the tab's badge: each work matched
+  worth a look"), not counted in the tab's badge: each match taken
   without a clear lead, with what settled it (a score only a little
   ahead, the runtime, votes, popularity or the provider's order; taken
   by the title alone, how far off its year is, and that it was the only
   one with the title or the nearest year), the candidate taken and the
-  runners-up. The work plays and browses as
+  runners-up. A movie's are kept per copy, for the copies it matched,
+  each listed with its own file: one that went into a work matched
+  already (by an id it shares) is kept and listed too, while the work's
+  other copies' match stays settled. A show is matched whole, so its
+  close call is the show's (and one that went into a show matched
+  already isn't kept). The work plays and browses as
   matched. From the list the owner opens the work and uses Fix the match
   ([web.md](web.md#a-works-page)), chooses a runner-up in place, or says
   it's right; each takes it off the list, and makes the match the owner's
-  (`copies.work_by_owner`), never second-guessed after. A close call that matched a work into one already matched
-  (by an id it shares) isn't listed: that work's match was settled.
+  (`copies.work_by_owner`), never second-guessed after. Choosing in place
+  and saying it's right reach the copy the close call matched alone (a
+  show, the show): chosen, the copy leaves a work with other copies for
+  a work of its own (or the work already the one chosen), and the work
+  keeps its other copies and what people have of it; the work's only
+  copy takes the work with it, matched again. Fix the match is of the
+  whole work, and settles all its copies' close calls.
+- **Waiting for a provider**: while no metadata provider is set up
+  (Settings → Connections), nothing looks the works waiting up, and the
+  list says so of each (`waiting_for: provider`).
 - **Tried again**: a work waiting with candidates is tried again after a
   week, with the rules as they are then; an upgrade that changes them
   (as the close calls' did) has the works waiting tried again at once. A work the provider found nothing for (no candidates at all, or an
@@ -787,10 +800,14 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   doesn't stop it.
 - **Mark as the owner's own** keeps the name from the path, likewise
   marked as the owner's.
-- The close calls are `/libraries/close-calls`, and `…/{work}/right`
-  says one is right; they're kept apart from the attempts
-  (`match_close_calls`), and Fix the match's write of a match chosen by
-  hand clears the work's. Each candidate also keeps its vote count, and
+- The close calls are `/libraries/close-calls`, each by its own id
+  (`call`), and `…/{call}/right` says one is right and `…/{call}/match`
+  chooses another for it, a runner-up or any by its id, written as a
+  match chosen by hand of its copy alone (`write_copy_metadata`); they're
+  kept apart from the attempts (`match_close_calls`, a movie's by copy,
+  a show's by the show), and Fix the match's write of a match chosen by
+  hand clears the work's and its copies'. A copy a scan moves to another
+  work, by its name or its NFO's ids, loses its close call. Each candidate also keeps its vote count, and
   its runtime where it was asked for, with whether it agreed with the
   copy's (`runtime_agrees`), and whether the runtime ruled it out
   (`ruled_out`: its runtime is off, and it was among those the runtime
@@ -801,7 +818,9 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   the work was searched for as, to be decided again; one kept before
   that was, takes it at start: its title and its year each from its
   NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
-  popularity or order. Decided again, the movie it's matched to has its
+  popularity or order. A work is decided again only while every copy of
+  it is a close call's: one that went into a work matched already is left
+  for the owner to check, as the work's other copies say what it is. Decided again, the movie it's matched to has its
   runtime asked for whenever it's tied, however many are, and is taken
   over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on

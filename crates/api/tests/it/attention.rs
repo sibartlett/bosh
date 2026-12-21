@@ -177,6 +177,7 @@ async fn members_are_refused_all_but_the_scan() {
         (format!("/api/v1/works/{beast}/match"), Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))),
         (format!("/api/v1/libraries/needs-match/{beast}/own"), None),
         (format!("/api/v1/libraries/close-calls/{beast}/right"), None),
+        (format!("/api/v1/libraries/close-calls/{beast}/match"), Some(json!({ "provider": "tmdb", "id": "1094473" }))),
         (format!("/api/v1/libraries/problems/{file}/retry"), None),
         (format!("/api/v1/libraries/{library}/locations/{location}/forget"), None),
         (format!("/api/v1/libraries/{library}/locations/{location}/scan"), None),
@@ -244,6 +245,12 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     assert_eq!(only["total"], 1);
     let other = s.get(&format!("/api/v1/libraries/needs-match?library={}", Uuid::from_u128(77))).await;
     assert_eq!(other["total"], 0);
+
+    // Nothing waits for a provider while there's one.
+    assert!(item.get("waiting_for").is_none(), "{item}");
+    s.connections.close_all().await;
+    let list = s.get("/api/v1/libraries/needs-match").await;
+    assert_eq!(list["items"][0]["waiting_for"], "provider", "{list}");
 }
 
 #[tokio::test]
@@ -283,12 +290,148 @@ async fn a_close_call_is_listed_with_what_settled_it_until_its_said_right() {
     let other = s.get(&format!("/api/v1/libraries/close-calls?library={}", Uuid::from_u128(77))).await;
     assert_eq!(other["total"], 0);
 
-    let uri = format!("/api/v1/libraries/close-calls/{wish}/right");
+    let call = item["call"].as_str().unwrap().to_owned();
+    let uri = format!("/api/v1/libraries/close-calls/{call}/right");
     assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0);
     let again = s.send(Method::POST, &uri, None).await;
     assert_eq!(again.status(), StatusCode::NOT_FOUND);
     assert_eq!(s.origin(wish).await, "provider", "still matched");
+}
+
+/// Wish (2023) twice: a copy whose name gives Disney's TMDB id, matched
+/// for sure, and another matched by a close call into the same work. The
+/// work, the copy named by its id, and the one the close call matched.
+async fn wish_twice(s: &Server) -> (Uuid, Uuid, Uuid) {
+    let add = async |path: &str, n: u8, ids: Vec<(&'static str, String)>| {
+        let part = NewPart {
+            file: FileFacts {
+                path: path.into(),
+                size: 20,
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![n; 8]),
+            },
+            position: 0,
+        };
+        let guess = Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids, edition: None, episode: None };
+        s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap()
+    };
+    let work = add("Wish (2023) {tmdb-1022796}/Wish.mkv", 2, vec![("tmdb", "1022796".to_owned())]).await;
+    s.write("UPDATE files SET probe_tries = 1 WHERE path LIKE 'Wish%'").await;
+    assert_eq!(s.matcher.match_library(s.library, || false).await.unwrap().matched, 1);
+    let other = add("Wish (2023)/Wish (2023) Remux-1080p.mkv", 3, Vec::new()).await;
+    s.write("UPDATE files SET probe_tries = 1 WHERE path LIKE 'Wish%'").await;
+    assert_eq!(s.matcher.match_library(s.library, || false).await.unwrap().merged, 1);
+    assert_eq!(s.copies_of(other).await, [], "the work it was made for went");
+    let copies = s.copies_of(work).await;
+    assert_eq!(copies.len(), 2, "{copies:?}");
+    let copy = |at: &str| copies.iter().find(|c| c.1.starts_with(at)).unwrap().0;
+    (work, copy("Wish (2023) {"), copy("Wish (2023)/"))
+}
+
+impl Server {
+    /// `work`'s copies: id, first file's path, and whether the owner placed it.
+    async fn copies_of(&self, work: Uuid) -> Vec<(Uuid, String, bool)> {
+        sqlx::query_as(
+            "SELECT c.id, f.path, c.work_by_owner FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+             JOIN files f ON f.id = p.file_id WHERE c.work_id = ?1 ORDER BY f.path",
+        )
+        .bind(work)
+        .fetch_all(self.db.read())
+        .await
+        .unwrap()
+    }
+
+    async fn work_of(&self, copy: Uuid) -> Uuid {
+        sqlx::query_scalar("SELECT work_id FROM copies WHERE id = ?1")
+            .bind(copy)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_close_call_into_a_work_matched_already_is_listed_and_said_right_for_its_copy_alone() {
+    let s = server(OWNER).await;
+    let (work, sure, close) = wish_twice(&s).await;
+    let list = s.get("/api/v1/libraries/close-calls").await;
+    assert_eq!(list["total"], 1, "{list}");
+    let item = &list["items"][0];
+    assert_eq!(item["id"], work.to_string());
+    assert_eq!(item["path"], "/movies/Wish (2023)/Wish (2023) Remux-1080p.mkv", "the copy it matched");
+    assert_eq!(item["settled"], "votes");
+
+    let call = item["call"].as_str().unwrap();
+    let uri = format!("/api/v1/libraries/close-calls/{call}/right");
+    assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0);
+    let placed: Vec<(Uuid, bool)> = s.copies_of(work).await.into_iter().map(|c| (c.0, c.2)).collect();
+    assert!(placed.contains(&(close, true)), "{placed:?}");
+    assert!(placed.contains(&(sure, false)), "only the copy matched is pinned: {placed:?}");
+}
+
+#[tokio::test]
+async fn choosing_another_for_a_close_call_moves_its_copy_alone() {
+    let s = server(OWNER).await;
+    let (work, sure, close) = wish_twice(&s).await;
+    let list = s.get("/api/v1/libraries/close-calls").await;
+    let call = list["items"][0]["call"].as_str().unwrap().to_owned();
+    let uri = format!("/api/v1/libraries/close-calls/{call}/match");
+
+    let refused = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "nine" }))).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let none = format!("/api/v1/libraries/close-calls/{}/match", Uuid::from_u128(77));
+    let none = s.send(Method::POST, &none, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
+    assert_eq!(none.status(), StatusCode::NOT_FOUND);
+
+    let chosen = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
+    assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0);
+    // The copy matched sure stays, with the work and what it has.
+    assert_eq!(s.work_of(sure).await, work);
+    let facts = s.catalog.work_facts(&[work]).await.unwrap().remove(&work).unwrap();
+    assert!(facts.ids.contains(&("tmdb".to_owned(), "1022796".to_owned())), "{:?}", facts.ids);
+    assert_eq!(s.copies_of(work).await.len(), 1);
+    // The other went to a work of its own, the one chosen, as the owner's.
+    let moved = s.work_of(close).await;
+    assert_ne!(moved, work);
+    let facts = s.catalog.work_facts(&[moved]).await.unwrap().remove(&moved).unwrap();
+    assert!(facts.ids.contains(&("tmdb".to_owned(), "1136496".to_owned())), "{:?}", facts.ids);
+    assert!(s.copies_of(moved).await[0].2, "the owner's choice");
+    // Asked again, it's gone.
+    let again = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn choosing_another_for_a_works_only_copy_matches_the_work_again() {
+    let s = server(OWNER).await;
+    let part = NewPart {
+        file: FileFacts {
+            path: "Wish (2023)/Wish.mkv".into(),
+            size: 20,
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![2; 8]),
+        },
+        position: 0,
+    };
+    let guess =
+        Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids: Vec::new(), edition: None, episode: None };
+    let wish = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+    s.write("UPDATE files SET probe_tries = 1 WHERE path LIKE 'Wish%'").await;
+    assert_eq!(s.matcher.match_library(s.library, || false).await.unwrap().matched, 1);
+    let list = s.get("/api/v1/libraries/close-calls").await;
+    let call = list["items"][0]["call"].as_str().unwrap().to_owned();
+    let uri = format!("/api/v1/libraries/close-calls/{call}/match");
+    let chosen = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
+    assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
+    let facts = s.catalog.work_facts(&[wish]).await.unwrap().remove(&wish).unwrap();
+    assert_eq!(facts.ids, [("tmdb".to_owned(), "1136496".to_owned())], "the same work, matched again");
+    assert!(s.copies_of(wish).await[0].2);
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0);
 }
 
 #[tokio::test]
@@ -797,8 +940,9 @@ async fn the_lists_needing_attention_page_as_they_change() {
         let work: Uuid = id.parse().unwrap();
         s.on("UPDATE works SET origin = 'provider' WHERE id = ?1", work, 0).await;
         s.on(
-            "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen)
-             VALUES (?1, ?2, 'tmdb', 'votes', '{\"id\": \"1\", \"title\": \"Something\"}')",
+            "INSERT INTO match_close_calls (id, copy_id, decided, provider, settled, chosen)
+             SELECT ?1, id, ?2, 'tmdb', 'votes', '{\"id\": \"1\", \"title\": \"Something\"}'
+             FROM copies WHERE work_id = ?1",
             work,
             1_795_000_000_000 + i64::try_from(n.min(2)).unwrap(),
         )
@@ -814,7 +958,7 @@ async fn the_lists_needing_attention_page_as_they_change() {
         assert_eq!(s.ids(uri, limit, None, 5).await, whole, "by {limit}");
     }
     let (seen, next) = s.first(uri, 2).await;
-    s.on("DELETE FROM match_close_calls WHERE work_id = ?1", seen[1].parse().unwrap(), 0).await;
+    s.on("DELETE FROM match_close_calls WHERE id = ?1", seen[1].parse().unwrap(), 0).await;
     let mut all = seen.clone();
     all.extend(s.ids(uri, 2, Some(next), 4).await);
     each_once(&all, &whole);

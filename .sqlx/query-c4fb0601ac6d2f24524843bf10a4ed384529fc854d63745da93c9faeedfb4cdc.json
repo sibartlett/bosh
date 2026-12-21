@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM match_close_calls WHERE copy_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c4fb0601ac6d2f24524843bf10a4ed384529fc854d63745da93c9faeedfb4cdc"
+}

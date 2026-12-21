@@ -575,6 +575,10 @@ impl Catalog {
                                 sqlx::query!("UPDATE copies SET work_id = ?2 WHERE id = ?1", c.id, work)
                                     .execute(&mut *tx)
                                     .await?;
+                                // Its name says it's another: what matched it is no more.
+                                sqlx::query!("DELETE FROM match_close_calls WHERE copy_id = ?1", c.id)
+                                    .execute(&mut *tx)
+                                    .await?;
                             }
                             (c.id, work, false)
                         }

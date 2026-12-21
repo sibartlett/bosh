@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.chosen, c.runners_up FROM match_close_calls c JOIN copies p ON p.id = c.copy_id\n           WHERE p.work_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "chosen",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "runners_up",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "runners_up"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3f406d22462688d9aa9e4b8315c323d8f834d141f8af53831d6299ccb679bd69"
+}

@@ -263,7 +263,7 @@ pub async fn rematch_telling<T: Send>(
     let mut told = None;
     let tell = || told = Some(about_to_write());
     let fixed = async {
-        let (fixed, found) = rematch_one(catalog, connections, work, provider_name, id, tell).await?;
+        let (fixed, found) = rematch_one(catalog, connections, work, None, provider_name, id, tell).await?;
         let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
             return Ok((fixed, 0));
         };
@@ -281,12 +281,34 @@ pub async fn rematch_telling<T: Send>(
     (fixed, told)
 }
 
-/// What became of `work`, and, when it became the movie, the provider's
-/// name and what it wrote, for the works alike.
+/// As [`rematch_telling`], for the movie `copy` in `work` alone, matched by
+/// a close call (scanning.md#needs-a-match): the only copy of its work, the
+/// work is matched; else it leaves the work for one of its own, which is
+/// matched, and the work's other copies stay as they are
+/// ([`Catalog::write_copy_metadata`]).
+pub async fn rematch_copy_telling<T: Send>(
+    catalog: &Catalog,
+    connections: &Connections,
+    work: Uuid,
+    copy: Uuid,
+    provider_name: &str,
+    id: &str,
+    about_to_write: impl FnOnce() -> T + Send,
+) -> (Result<Fixed, FixError>, Option<T>) {
+    let mut told = None;
+    let tell = || told = Some(about_to_write());
+    let fixed = rematch_one(catalog, connections, work, Some(copy), provider_name, id, tell).await.map(|(f, _)| f);
+    (fixed, told)
+}
+
+/// What became of `work` (of its movie `copy` alone, when given), and,
+/// when it became the one chosen, the provider's name and what it wrote,
+/// for the works alike.
 async fn rematch_one(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
+    copy: Option<Uuid>,
     provider_name: &str,
     id: &str,
     about_to_write: impl FnOnce() + Send,
@@ -332,12 +354,13 @@ async fn rematch_one(
     let found = catalog::Metadata { language: Some(language.clone()), ..found };
     about_to_write();
     // A show with its seasons, in one write.
-    let written = match &show {
-        Some(show) => {
+    let written = match (&show, copy) {
+        (Some(show), _) => {
             let (facts, seasons) = crate::shows::to_write(show, &language);
             catalog.rematch_show(work, revision, provider.provider(), &found, &facts, &seasons).await?
         }
-        None => catalog.write_metadata(work, revision, provider.provider(), &found, true).await?,
+        (None, Some(copy)) => catalog.write_copy_metadata(work, revision, copy, provider.provider(), &found).await?,
+        (None, None) => catalog.write_metadata(work, revision, provider.provider(), &found, true).await?,
     };
     let fixed = match written {
         Written::Matched => Fixed::Matched,

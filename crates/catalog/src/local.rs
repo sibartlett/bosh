@@ -540,6 +540,8 @@ impl Catalog {
         let copies = sqlx::query_scalar!(r#"SELECT count(*) AS "n!: i64" FROM copies WHERE work_id = ?1"#, work)
             .fetch_one(&mut **tx)
             .await?;
+        // The NFO's ids say which work the copy is: what matched it is no more.
+        sqlx::query!("DELETE FROM match_close_calls WHERE copy_id = ?1", at.copy).execute(&mut **tx).await?;
         if copies == 1 && !differs {
             // The same work by the ids: what people have of it goes along.
             merge(tx, work, into, seq, now).await?;

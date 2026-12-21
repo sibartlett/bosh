@@ -79,7 +79,10 @@ title's files that can't play (`/api/v1/works/{id}/unplayable`, `/forget`;
 a copy and a file say why they can't play, `unavailable`: `missing` or
 `offline`), the works waiting for a match
 and owning one (`/api/v1/libraries/needs-match`, `/{work}/own`; searching,
-looking up and choosing are the shared routes above), and the files with problems
+looking up and choosing are the shared routes above; each says when it
+waits for a metadata provider, `waiting_for`), the close calls, each a
+movie's copy or a show (`/api/v1/libraries/close-calls`, `/{call}/right`,
+`/{call}/match`), and the files with problems
 (`/api/v1/libraries/problems`, `/{file}/retry`), the server's name, language
 and country (`/api/v1/server/settings`, saved together or not at all), how
 it plays (`/api/v1/playback/settings`), the integrations

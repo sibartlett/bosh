@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE match_close_calls SET settled = ?2, chosen = ?3, runners_up = ?4, revisit = 0\n                     WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "96af59247021c17cd322361739d20e52ee5a862d3fce91031e7999e86889d01c"
+}

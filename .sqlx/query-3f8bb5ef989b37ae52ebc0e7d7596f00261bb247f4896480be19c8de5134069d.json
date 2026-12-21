@@ -1,27 +1,27 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT chosen, runners_up FROM match_close_calls WHERE work_id = ?1",
+  "query": "DELETE FROM match_close_calls WHERE id = ?1\n               RETURNING copy_id AS \"copy?: Uuid\", work_id AS \"work?: Uuid\"",
   "describe": {
     "columns": [
       {
-        "name": "chosen",
+        "name": "copy?: Uuid",
         "ordinal": 0,
-        "type_info": "Text",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "match_close_calls",
-            "name": "chosen"
+            "name": "copy_id"
           }
         }
       },
       {
-        "name": "runners_up",
+        "name": "work?: Uuid",
         "ordinal": 1,
-        "type_info": "Text",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "match_close_calls",
-            "name": "runners_up"
+            "name": "work_id"
           }
         }
       }
@@ -30,9 +30,9 @@
       "Right": 1
     },
     "nullable": [
-      false,
-      false
+      true,
+      true
     ]
   },
-  "hash": "7ec0e1fbbea4a387f8260130312aba2ff158054efc5733ba1f75ca8e2f65fc82"
+  "hash": "3f8bb5ef989b37ae52ebc0e7d7596f00261bb247f4896480be19c8de5134069d"
 }

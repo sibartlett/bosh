@@ -10521,7 +10521,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The works matched by a close call, in every library or one, the latest\nfirst, a page at a time: matched, and listed for the owner to check.",
+        "summary": "The close calls, in every library or one, the latest first, a page at a\ntime: matched, and listed for the owner to check. A movie's are each\ncopy's, in the library of its file.",
         "operationId": "list_close_calls",
         "parameters": [
           {
@@ -10599,18 +10599,125 @@
         "x-access": "session"
       }
     },
-    "/api/v1/libraries/close-calls/{work}/right": {
+    "/api/v1/libraries/close-calls/{call}/match": {
       "post": {
         "tags": [
           "libraries"
         ],
-        "summary": "Says a close call is right: it leaves the list, and the work keeps its\nmatch as the owner's, never second-guessed by a scan or a match after.\nFixing the match from the work's page takes it off too.",
+        "summary": "Chooses another match for a close call (a runner-up, or any by its id):\nthe copy it matched alone becomes that movie, as the owner's, and the\nclose call is settled. The only copy of its work, the work is matched\nagain; else the copy leaves it, and the work's other copies (and what\npeople have of it) stay as they are. A show's is the show's, matched\nagain whole, as Fix the match does. Another work that's already the one\nnamed takes the copy.",
+        "operationId": "close_call_match",
+        "parameters": [
+          {
+            "name": "call",
+            "in": "path",
+            "description": "The close call",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCallChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Matched, and off the list"
+          },
+          "400": {
+            "description": "The body isn't a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such close call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The work changed meanwhile, or is kept apart from the one named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provider has no work with that id; `details.fields` says so",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/close-calls/{call}/right": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Says a close call is right: it leaves the list, and the copy it matched\n(a show, matched whole) keeps its match as the owner's, never\nsecond-guessed by a scan or a match after; the work's other copies are\nas they were. Fixing the match from the work's page takes it off too.",
         "operationId": "close_call_right",
         "parameters": [
           {
-            "name": "work",
+            "name": "call",
             "in": "path",
-            "description": "The work matched by a close call",
+            "description": "The close call",
             "required": true,
             "schema": {
               "type": "string",
@@ -10643,7 +10750,7 @@
             }
           },
           "404": {
-            "description": "The work has no close call",
+            "description": "There's no such close call",
             "content": {
               "application/json": {
                 "schema": {
@@ -32751,10 +32858,29 @@
           "idle"
         ]
       },
+      "CloseCallChoice": {
+        "type": "object",
+        "description": "Another match for a close call: the movie or show a provider's id\nnames.",
+        "required": [
+          "provider",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider's id: `949`, or `tt0113277`."
+          },
+          "provider": {
+            "type": "string",
+            "description": "`tmdb`, or `imdb` (looked up on TMDB), or for a show `tvdb` too."
+          }
+        }
+      },
       "CloseCallInfo": {
         "type": "object",
-        "description": "A work matched by a close call (scanning.md#needs-a-match).",
+        "description": "A match taken by a close call (scanning.md#needs-a-match): a movie's\ncopy, or a show.",
         "required": [
+          "call",
           "id",
           "library",
           "title",
@@ -32764,6 +32890,11 @@
           "runners_up"
         ],
         "properties": {
+          "call": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The close call's id: what `…/close-calls/{call}/right` and\n`…/close-calls/{call}/match` take."
+          },
           "chosen": {
             "$ref": "#/components/schemas/CandidateInfo",
             "description": "The candidate taken."
@@ -32796,7 +32927,7 @@
               "string",
               "null"
             ],
-            "description": "Its first file, by its whole path, when it has one."
+            "description": "The copy's first file (a show's first), by its whole path, when it\nhas one."
           },
           "runners_up": {
             "type": "array",
@@ -51091,6 +51222,13 @@
           "tried": {
             "type": "string",
             "description": "When the provider was last asked."
+          },
+          "waiting_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it waits for besides the owner's choice: `provider` while no\nmetadata provider is set up (Settings → Connections), so nothing\nlooks it up. More may come."
           },
           "year": {
             "type": [

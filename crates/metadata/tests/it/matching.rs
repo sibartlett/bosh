@@ -283,9 +283,12 @@ async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call()
     assert_eq!(runners_up, ["1136496", "1257708"]);
     assert_eq!(call.path.as_deref(), Some("Wish 1.mkv"));
 
+    assert!(call.copy.is_some(), "a movie's is its copy's");
+    assert_eq!(s.catalog.close_call_of(call.id).await.unwrap().map(|of| of.work), Some(wish));
+
     // The owner says it's right: it's off the list, and stays matched.
-    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), Some(vec![s.library]));
-    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), None);
+    assert_eq!(s.catalog.close_call_right(call.id).await.unwrap(), Some(vec![s.library]));
+    assert_eq!(s.catalog.close_call_right(call.id).await.unwrap(), None);
     let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
         .bind(wish)
         .fetch_all(s.db.read())
@@ -426,6 +429,37 @@ async fn a_close_call_settled_by_votes_is_decided_again_once_the_runtime_comes()
 }
 
 #[tokio::test]
+async fn a_close_call_into_a_work_matched_already_is_kept_for_its_copy_and_left_to_the_owner() {
+    let s = setup().await;
+    let disneys = s.add("Wish", Some(2023), &[("tmdb", "1022796")]).await;
+    assert_eq!(s.run().await.matched, 1, "by the id in its name");
+    let other = s.add("Wish", Some(2023), &[]).await;
+    assert_ne!(other, disneys);
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.merged, 1, "the same movie by votes, for now");
+    let copy: Uuid = sqlx::query_scalar(
+        "SELECT p.copy_id FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE f.path = 'Wish 2.mkv'",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!(calls.total, 1, "kept, though it went into a work matched already");
+    let call = &calls.items[0];
+    assert_eq!((call.work, call.copy, call.path.as_deref()), (disneys, Some(copy), Some("Wish 2.mkv")));
+    assert_eq!(call.call.settled, "votes");
+
+    // Its runtime is the short film's, but the work's other copy is
+    // Disney's for sure: it's not decided again, and waits for the owner.
+    probed(&s, disneys, 13).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (0, 0), "{matched:?}");
+    assert_eq!(tmdb_of(&s, disneys).await.as_deref(), Some("1022796"));
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 1);
+}
+
+#[tokio::test]
 async fn a_close_call_the_runtime_agrees_with_stays_and_says_so() {
     let s = setup().await;
     let wish = s.add("Wish", Some(2023), &[]).await;
@@ -445,7 +479,8 @@ async fn a_close_call_the_runtime_agrees_with_stays_and_says_so() {
     s.clock.advance(metadata::WAIT_FOR_PROBE);
     assert_eq!(s.run().await.matched, 1);
     assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1180221"));
-    assert!(s.catalog.close_call_right(other).await.unwrap().is_some());
+    let call = s.catalog.close_calls(None).await.unwrap().items.into_iter().find(|c| c.work == other).unwrap();
+    assert!(s.catalog.close_call_right(call.id).await.unwrap().is_some());
     probed(&s, other, 146).await;
     assert_eq!(s.run().await, Matched::default());
     assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1180221"), "the owner's say stays");

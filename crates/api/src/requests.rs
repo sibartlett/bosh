@@ -408,7 +408,7 @@ async fn request_title(
             tracing::warn!(%work, "a work made for a request that failed can't be taken back: {err}");
         }
     };
-    let matched = crate::manage::fix_and_tell(state, work, &[], "tmdb", &title.tmdb, vec![library]).await;
+    let matched = crate::manage::fix_and_tell(state, work, None, &[], "tmdb", &title.tmdb, vec![library]).await;
     let work = match matched.map(|(fixed, _)| fixed) {
         Ok(metadata::fix::Fixed::Merged { into }) => into,
         Ok(metadata::fix::Fixed::NotFound) => {

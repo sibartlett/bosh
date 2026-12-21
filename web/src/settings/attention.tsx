@@ -375,9 +375,10 @@ function CloseCalls() {
   const heading = useId();
   // Settled here, it stays where it was, said, after the list is read again.
   const [settled, setSettled] = useState<Record<string, { item: CloseCall; at: number; settled: Settled }>>({});
-  const items = pagesItems(list.data, (item) => item.id);
+  const items = pagesItems(list.data, (item) => item.call);
   for (const kept of Object.values(settled).sort((a, b) => a.at - b.at)) {
-    if (!items.some((item) => item.id === kept.item.id)) items.splice(Math.min(kept.at, items.length), 0, kept.item);
+    if (!items.some((item) => item.call === kept.item.call))
+      items.splice(Math.min(kept.at, items.length), 0, kept.item);
   }
   if (list.isPending) return null;
   if (list.error && !list.isFetchNextPageError) return <Problem error={list.error} retry={() => void list.refetch()} />;
@@ -395,10 +396,10 @@ function CloseCalls() {
       <ul aria-labelledby={heading} className="flex flex-col divide-y divide-line rounded-lg border border-line">
         {items.map((item, n) => (
           <CloseCallRow
-            key={item.id}
+            key={item.call}
             item={item}
-            settled={settled[item.id]?.settled}
-            onSettled={(how) => setSettled((was) => ({ ...was, [item.id]: { item, at: n, settled: how } }))}
+            settled={settled[item.call]?.settled}
+            onSettled={(how) => setSettled((was) => ({ ...was, [item.call]: { item, at: n, settled: how } }))}
           />
         ))}
       </ul>
@@ -434,20 +435,20 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
   const done = () => void client.invalidateQueries({ queryKey: closeCallsQuery.queryKey });
   const ok = useMutation({
     mutationFn: () =>
-      call(api.POST("/api/v1/libraries/close-calls/{work}/right", { params: { path: { work: item.id } } })),
+      call(api.POST("/api/v1/libraries/close-calls/{call}/right", { params: { path: { call: item.call } } })),
     onSuccess: () => {
       props.onSettled({ kind: "kept" });
       say(t("attention.close.keptSaid", { name }));
       done();
     },
   });
-  // The same match a work page's Fix the match makes: it settles the close call too.
+  // A match chosen by hand for the copy the close call matched alone: it settles the close call too.
   const choose = useMutation({
     mutationFn: (candidate: Candidate) =>
       call(
-        api.POST("/api/v1/works/{id}/match", {
-          params: { path: { id: item.id } },
-          body: { provider: candidate.provider, id: candidate.id, alike: false },
+        api.POST("/api/v1/libraries/close-calls/{call}/match", {
+          params: { path: { call: item.call } },
+          body: { provider: candidate.provider, id: candidate.id },
         }),
       ),
     onSuccess: (_, candidate) => {
