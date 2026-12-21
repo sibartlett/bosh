@@ -361,15 +361,14 @@
     limited: "Email not sent",
     unknown: "Email status unknown",
   };
-  // Only a waiting invitation retains the original delivery address.
-  let recipient = "";
+  const canManageInvite = (invite) => invite.state === "waiting" && (invite.role !== "admin" || viewerIsOwner());
   function invitationsPage() {
     const waiting = U.invites.filter((i) => i.state === "waiting"),
       done = U.invites.filter((i) => i.state !== "waiting");
     const row = (i) => `<li class="inv-row is-${i.state}" id="${i.id}">
-      <div class="inv-main"><strong>${i.for ? esc(i.for) : `Invitation #${i.number}`}</strong>${i.state === "waiting" && i.recipient && (i.role !== "admin" || viewerIsOwner()) ? `<small class="inv-recipient">${esc(i.recipient)}</small>` : ""}<small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ""}${i.home ? " · Home" : ""}</small></div>
+      <div class="inv-main"><strong>${i.for ? esc(i.for) : `Invitation #${i.number}`}</strong>${canManageInvite(i) && i.recipient ? `<small class="inv-recipient">${esc(i.recipient)}</small>` : ""}<small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ""}${i.home ? " · Home" : ""}</small></div>
       <div class="inv-state">${i.state === "waiting" ? `<span class="pill ok">Waiting</span><small>Until ${A.when(i.expires + "T23:59")}</small>` : i.state === "used" ? `<span class="pill">Used</span><small>By <span class="mono">${esc(i.usedBy)}</span>, ${A.when(i.used)}</small>` : i.state === "withdrawn" ? `<span class="pill">Withdrawn</span><small>${A.when(i.withdrawn)}</small>` : `<span class="pill">Expired</span><small>${A.when(i.expires + "T23:59")}</small>`}${i.delivery ? `<small>${sentStatus[i.delivery]}</small>` : ""}</div>
-      <div class="inv-act">${i.state === "waiting" && (i.role !== "admin" || viewerIsOwner()) ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ""}</div>
+      <div class="inv-act">${canManageInvite(i) ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ""}</div>
       <p class="inv-by">Made by ${esc(i.by)} ${A.when(i.made)}</p></li>`;
     return `${A.areaHead("users", { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg("plus")}Invite someone</a>` })}${flash()}${tabs("invitations")}
       <p class="area-sub inv-lede">Each invitation lets one person make an account.</p>
@@ -379,6 +378,7 @@
   }
   const draft = () =>
     (U.draft ||= {
+      recipient: "",
       for: "",
       role: "member",
       libraries: "all",
@@ -462,24 +462,24 @@
         ${
           mail.connected()
             ? `<div class="field"><label for="inv-email">Email address <span class="optional">(optional)</span></label>
-        <input type="email" id="inv-email" autocomplete="off" value="${esc(recipient)}" aria-describedby="inv-email-help">
+        <input type="email" id="inv-email" autocomplete="off" value="${esc(d.recipient)}" aria-describedby="inv-email-help">
         <p class="hint" id="inv-email-help">Leave blank to share the link yourself.${["home", "lan"].includes(AA().AD.way) ? " The recipient must be connected to your home network to accept this invitation." : AA().AD.way === "tailscale" ? " This link requires access to your Tailscale network." : ""}</p></div>`
             : ""
         }
-        <div class="form-actions"><button class="btn primary" id="inv-create">${mail.connected() && recipient ? "Send invitation" : "Make the invitation"}</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
+        <div class="form-actions"><button class="btn primary" id="inv-create">${mail.connected() && d.recipient ? "Send invitation" : "Make the invitation"}</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
       </form>`;
   }
   function deliveryResult(i) {
     if (!i.delivery) return `<p class="lede">Share this link before ${A.when(i.expires + "T23:59")}.</p>`;
     if (i.delivery === "sent")
-      return `<p class="lede">The mail server accepted the invitation for <strong>${esc(recipient)}</strong>.</p>`;
+      return `<p class="lede">The mail server accepted the invitation for <strong>${esc(i.recipient)}</strong>.</p>`;
     if (i.delivery === "unknown")
       return `<div class="notice trouble">${svg("alert")}<p><strong>The mail server didn’t confirm the send.</strong> Check with the recipient before sharing the link yourself.</p></div>`;
     return `<div class="notice trouble">${svg("alert")}<div><p><strong>Email not sent.</strong></p>
     ${
       i.delivery === "limited"
         ? "<p>You’ve reached the email limit. Copy the link to share it yourself.</p>"
-        : `<p>Try sending to ${esc(recipient)} again or copy the link below.</p>
+        : `<p>Try sending to ${esc(i.recipient)} again or copy the link below.</p>
     <button class="btn secondary" type="button" id="inv-retry">Try again</button>`
     }</div></div>`;
   }
@@ -561,8 +561,8 @@
   };
   document.addEventListener("input", (e) => {
     if (e.target.id === "inv-email") {
-      recipient = e.target.value;
-      document.getElementById("inv-create").textContent = recipient ? "Send invitation" : "Make the invitation";
+      draft().recipient = e.target.value;
+      document.getElementById("inv-create").textContent = e.target.value ? "Send invitation" : "Make the invitation";
     }
     if (e.target.id === "acct-q") {
       U.query = e.target.value;
@@ -645,10 +645,10 @@
     if (e.target.id !== "inv-form") return;
     e.preventDefault();
     const d = draft();
-    const email = document.getElementById("inv-email");
+    const email = e.target.elements.namedItem("inv-email");
     if (email && !email.reportValidity()) return;
     if (d.role === "admin" && !viewerIsOwner()) return A.say("Only the owner can invite an administrator.");
-    recipient = email?.value || "";
+    const recipient = email?.value || "";
     if (d.role === "member" && d.libraries !== "all" && !d.libs.length) {
       A.say("Choose at least one library.");
       return;
@@ -717,7 +717,7 @@
     const wd = t.closest("[data-withdraw]");
     if (wd) {
       const i = U.invites.find((x) => x.id === wd.dataset.withdraw);
-      if (!i || (i.role === "admin" && !viewerIsOwner())) return;
+      if (!i || !canManageInvite(i)) return;
       return A.askFirst({
         title: i.for ? `Withdraw the invitation for ${esc(i.for)}?` : `Withdraw invitation #${i.number}?`,
         confirm: "Withdraw it",
@@ -1006,7 +1006,6 @@
   group.querySelector("#mock-not-owner").onchange = (e) => {
     U.owner = !e.target.checked;
     U.made = U.draft = null;
-    recipient = "";
     route();
   };
   group.querySelector("#mock-many-accounts").onchange = (e) => {
@@ -1028,7 +1027,7 @@
   renderHooks.push(() => {
     if (!document.querySelector("#inv-form, #inv-link")) {
       U.made = null;
-      recipient = "";
+      if (U.draft) U.draft.recipient = "";
     }
   });
   window.boshUsers = { U };
