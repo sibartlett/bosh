@@ -82,7 +82,7 @@ name:
 | `tools/` | Measuring on real machines: first-impression timings, iroh's bench |
 | `bench-results/` | Results of runs on real machines, hand checks among them |
 | `specs/` | These specs |
-| `docs/` | Docs for people who work on it (the transcoder's, so far) |
+| `docs/` | [Code map](../docs/code-map.md) and [transcoder protocol](../docs/TRANSCODER.md) |
 
 Not there yet: native apps (from phase 6, each with its own version),
 and packaging for Windows and Unraid.
