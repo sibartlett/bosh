@@ -243,41 +243,54 @@ async fn episodes(db: &db::Db) -> Vec<Uuid> {
     sqlx::query_scalar(r#"SELECT id FROM works WHERE kind = 'episode' ORDER BY id"#).fetch_all(db.read()).await.unwrap()
 }
 
-/// What a reader with `access` would read for `profile` is what's worked
-/// out from nothing kept; and the filter keeps each show by that.
-async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, what: &str) -> usize {
-    let kept = catalog.kept_watch_states(access, profile).await.unwrap();
-    let worked_out = catalog.worked_out_watch_states(access, profile).await.unwrap();
-    for (show, state) in &kept {
-        let expected = worked_out.get(show).copied().unwrap_or_default();
-        assert_eq!(*state, expected, "step {step} ({what}): show {show} kept for {profile} as {access:?}");
+/// At a fixed step and access, the plain listings are the same for
+/// both profiles. Compare each profile's watch sorts and filters with
+/// those listings before making the next change.
+async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> usize {
+    let shows = SHOWS.map(show_id);
+    let mut compared = 0;
+    let mut states = Vec::new();
+    for profile in PROFILES {
+        let kept = catalog.kept_watch_states(access, profile).await.unwrap();
+        let worked_out = catalog.worked_out_watch_states(access, profile).await.unwrap();
+        for (show, state) in &kept {
+            let expected = worked_out.get(show).copied().unwrap_or_default();
+            assert_eq!(*state, expected, "step {step} ({what}): show {show} kept for {profile} as {access:?}");
+        }
+        let read = catalog.show_watch(access, profile, &shows).await.unwrap();
+        assert_eq!(read, worked_out, "step {step} ({what}): read for {profile} as {access:?}");
+        // The counts are the same state's.
+        let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
+        let expected: HashMap<_, _> = worked_out.iter().map(|(s, w)| (*s, w.counts())).collect();
+        assert_eq!(counts, expected, "step {step} ({what}): counts for {profile} as {access:?}");
+        compared += kept.values().filter(|w| w.episodes > 0).count();
+        states.push((profile, worked_out));
     }
-    let shows: Vec<Uuid> = SHOWS.iter().map(|s| show_id(*s)).collect();
-    let read = catalog.show_watch(access, profile, &shows).await.unwrap();
-    assert_eq!(read, worked_out, "step {step} ({what}): read for {profile} as {access:?}");
-    // The counts are the same state's.
-    let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
-    let expected: HashMap<_, _> = worked_out.iter().map(|(s, w)| (*s, w.counts())).collect();
-    assert_eq!(counts, expected, "step {step} ({what}): counts for {profile} as {access:?}");
     // The sorts are by the same state, in a library or not, and leave out
     // no show the plain sort lists.
     for scope in [None, Some(vec![L1]), Some(vec![L2])] {
-        let listed = catalog.sort_keys(access, profile, &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
-        for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
-            let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
-            let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
-            sorted.sort();
-            let mut plain: Vec<Uuid> = listed.keys().copied().collect();
-            plain.sort();
-            assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
-            for (show, place) in keys {
-                let w = worked_out.get(&show).copied().unwrap_or_default();
-                let expected = match sort {
-                    WorksSort::TimesWatched => SortKey::Int(w.times_watched),
-                    WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
-                    _ => SortKey::Int(i64::from(w.watched())),
-                };
-                assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
+        let listed =
+            catalog.sort_keys(access, PROFILES[0], &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
+        let mut plain: Vec<Uuid> = listed.keys().copied().collect();
+        plain.sort();
+        for &(profile, ref worked_out) in &states {
+            for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
+                let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
+                let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
+                sorted.sort();
+                assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
+                for (show, place) in keys {
+                    let w = worked_out.get(&show).copied().unwrap_or_default();
+                    let expected = match sort {
+                        WorksSort::TimesWatched => SortKey::Int(w.times_watched),
+                        WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
+                        _ => SortKey::Int(i64::from(w.watched())),
+                    };
+                    assert_eq!(
+                        place.key, expected,
+                        "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}"
+                    );
+                }
             }
         }
     }
@@ -294,27 +307,32 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
             .iter()
             .map(|w| w.id)
             .collect();
-        for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
-            let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
-            let page = catalog.library_works_filtered(access, library, None, 100, &filter).await.unwrap();
-            let mut found: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
-            found.sort();
-            let mut expected: Vec<Uuid> = shows
-                .iter()
-                .copied()
-                .filter(|s| worked_out.get(s).copied().unwrap_or_default().status() == status)
-                .collect();
-            expected.retain(|s| listed.contains(s));
-            expected.sort();
-            assert_eq!(found, expected, "step {step} ({what}): {status:?} in {library} for {profile} as {access:?}");
-            assert_eq!(
-                page.total,
-                i64::try_from(expected.len()).unwrap(),
-                "step {step} ({what}): {status:?} total in {library} for {profile} as {access:?}"
-            );
+        for &(profile, ref worked_out) in &states {
+            for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
+                let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
+                let page = catalog.library_works_filtered(access, library, None, 100, &filter).await.unwrap();
+                let mut found: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
+                found.sort();
+                let mut expected: Vec<Uuid> = shows
+                    .iter()
+                    .copied()
+                    .filter(|s| worked_out.get(s).copied().unwrap_or_default().status() == status)
+                    .collect();
+                expected.retain(|s| listed.contains(s));
+                expected.sort();
+                assert_eq!(
+                    found, expected,
+                    "step {step} ({what}): {status:?} in {library} for {profile} as {access:?}"
+                );
+                assert_eq!(
+                    page.total,
+                    i64::try_from(expected.len()).unwrap(),
+                    "step {step} ({what}): {status:?} total in {library} for {profile} as {access:?}"
+                );
+            }
         }
     }
-    kept.values().filter(|w| w.episodes > 0).count()
+    compared
 }
 
 #[tokio::test]
@@ -521,10 +539,8 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "kept again"
             }
         };
-        for p in PROFILES {
-            for access in &accesses {
-                compared += check(&catalog, p, access, step, what).await;
-            }
+        for access in &accesses {
+            compared += check(&catalog, access, step, what).await;
         }
     }
     // Kept states were read and compared along the way, not only none.

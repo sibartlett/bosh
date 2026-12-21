@@ -76,17 +76,6 @@ jobs:
           cache-generation: v1-lint
       - run: cargo fmt --all --check
       - run: mbx clippy --workspace --all-targets --locked -- -D warnings
-      # The saved query data (.sqlx/) still matches the schema the migrations
-      # make: building reads only .sqlx/, so a stale file builds and passes.
-      - name: Saved queries match the schema
-        run: |
-          cargo install sqlx-cli --version 0.9.0 --no-default-features --features sqlite --locked
-          export DATABASE_URL="sqlite:$RUNNER_TEMP/bosh.db"
-          cargo sqlx database create
-          cargo sqlx migrate run --source crates/db/migrations
-          # SQLx runs plain cargo check. It must be able to rewrite
-          # metadata that mbx can leave read-only in Clippy's target.
-          CARGO_TARGET_DIR="$RUNNER_TEMP/sqlx-target" cargo sqlx prepare --workspace --check
       # The action's default arguments (--all-features) would override
       # deny.toml's graph, so CI checks what a local `cargo deny check` does.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
@@ -98,6 +87,37 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun scripts/check-boundaries.mjs
+
+  # SQLx invokes plain Cargo, which needs a writable target independent
+  # of Clippy's read-only mbx outputs. Run the two checks in parallel.
+  sqlx:
+    name: Saved queries match the schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SQLX_CLI_VERSION: 0.9.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - run: rustup toolchain install
+      # Keep the CLI and its install records with Cargo's dependencies.
+      # Workspace crates must build again against the freshly migrated DB.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: sqlx-cli-${{ env.SQLX_CLI_VERSION }}-sqlite
+          cache-bin: true
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - run: cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --no-default-features --features sqlite --locked
+      - name: Check .sqlx against the migrations
+        run: |
+          export DATABASE_URL="sqlite:$RUNNER_TEMP/bosh.db"
+          cargo sqlx database create
+          cargo sqlx migrate run --source crates/db/migrations
+          cargo sqlx prepare --workspace --check
 
   test:
     name: Tests (${{ matrix.name }})
@@ -111,9 +131,6 @@ jobs:
           - { name: windows-arm64, os: windows-11-arm }
           - { name: macos-arm64, os: macos-latest, timeout: 30 }
     runs-on: ${{ matrix.os }}
-    # With nextest (#455): Windows takes 16 to 18 minutes on a warm cache
-    # and 19 to 22 on a cold one, about half of it building; macOS 11
-    # warm and 17 cold, Linux 9 to 13.
     timeout-minutes: ${{ matrix.timeout || 45 }}
     env:
       # Backtraces keep file and line, without the rest of the debug info:
@@ -135,16 +152,17 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
-      # On Windows the build and the tests' temporary files go to a Dev
-      # Drive (ReFS, trusted, so the virus scanner doesn't hold up each file
-      # written), mounted beside the checkout.
+      # The mbx store, its import and export bundles and Cargo's build
+      # share a trusted Dev Drive so restores need no cross-volume copy.
+      # Leave room for the bundle and the unpacked build together.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
-          drive-size: 40GB
+          drive-size: 60GB
           mount-path: ../dev-drive
           trusted-dev-drive: true
           env-mapping: |
+            MBX_CACHE_DIR,{{ DEV_DRIVE }}/mbx
             CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
             TMP,{{ DEV_DRIVE }}/tmp
             TEMP,{{ DEV_DRIVE }}/tmp
@@ -179,7 +197,6 @@ jobs:
         with:
           version: 2.4.0
           github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
-          isolate-objects-cache: ${{ runner.os == 'Windows' }}
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
       # release it doesn't list fails the job rather than being fetched
@@ -193,9 +210,11 @@ jobs:
       # runs in a process of its own, tests from every program side by side;
       # one still running after 10 minutes is ended and named, rather than
       # holding the job to its limit. Built in a step of its own, so the doc
-      # tests know the build passed.
-      - id: build
-        run: mbx nextest run --profile ci --locked --no-run
+      # tests know the build passed. Nextest runs those exact binaries
+      # without asking Cargo to rebuild them.
+      - name: Build test binaries
+        id: build
+        run: mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
       # The test programs on ARM64 Linux were linked with rust-lld, not GNU
       # ld (the doc tests aren't checked).
       - name: Linked with rust-lld
@@ -212,7 +231,8 @@ jobs:
               exit 1
             fi
           done
-      - run: mbx nextest run --profile ci --locked
+      - name: Run test binaries
+        run: mbx nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
       - run: mbx test --doc --locked --no-fail-fast

@@ -259,7 +259,8 @@ Checked by hand, in two tiers:
   and line; errors capture no backtrace. Windows (`.cargo/config.toml`,
   for every build there) and Linux link with rust-lld: on Linux, the
   toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
-  Windows's test jobs build and keep their temporary files on a Dev
+  Nextest runs the binaries listed by the build step without rebuilding
+  them. Windows keeps the mbx store, builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
 - Clippy, the server tests on every platform and the sign-in provider
@@ -268,6 +269,10 @@ Checked by hand, in two tiers:
   cache. Windows caches compiler outputs so the build stays on the Dev
   Drive. Linux and macOS cache Cargo's `target/` and registry. Release
   archives still build from scratch.
+- SQLx checks the saved queries in parallel with Clippy. Its own
+  `rust-cache` keeps the SQLx CLI with SQLite support and compiled
+  dependencies. The job always migrates a new database and checks the
+  workspace against it.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
