@@ -38,6 +38,11 @@ Bosh keeps the sign-in details encrypted and hides them after saving.
 **Test connection** checks sign-in again. Neither test sends a message
 or checks whether the provider accepts the sender address.
 
+To [verify an account email address](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address),
+the owner must also set Bosh’s HTTPS address in **Settings → Network**.
+People who saved an address before setup can then request a link in
+**Account → Email**.
+
 If the test fails, check the host name, port and encryption together.
 Bosh requires a valid certificate for that name. For a refused sign-in,
 check whether your provider allows SMTP and requires an app password.

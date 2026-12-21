@@ -34,6 +34,42 @@ the person you invite must join through your sign-in provider.
 If the link expires, make a new invitation.
 If you lose the link, withdraw the old invitation first.
 
+## Make an account with a password
+
+With password sign-in on, an administrator can open **Settings → Users →
+Make an account with a password**. Choose a sign-in name. In development
+builds you can also enter the person’s email address. Only they can
+verify it. Choose **Make the account** and give them the sign-in name
+and temporary password privately. They’ll choose a new password when
+they sign in.
+
+## Verify your email address
+
+In development builds, open **Account → Email** on your main profile.
+Email doesn’t let you sign in or recover a password. If an address is
+already pending, skip to step 3. If you have the message, go to step 4.
+
+1. Choose **Add email address** or **Change address** and enter the address.
+2. Choose **Send verification link** or, if Bosh can’t send mail yet,
+   **Save address**. Confirm the change with your password or sign-in
+   provider. If you return from your provider, repeat the change within
+   two minutes. Complete the second step if asked.
+3. If you saved an address without sending a link, wait until the owner
+   has set [Bosh’s HTTPS address](/docs/managing-your-server/https/) and
+   an administrator has connected a [mail server](/docs/reference/configuration/#mail-server).
+   Return to **Account → Email** and choose **Send verification link**.
+4. Open the newest message, sign in to the same account if asked and
+   choose **Verify email**. Look for **Verified** beside the address.
+
+A link works once and expires after 24 hours. If it expires or doesn’t
+arrive, check the address and your spam folder, then choose **Send
+another link**. If sending failed, wait a minute and choose **Try again**.
+
+Your verified address stays active until you verify its replacement.
+**Discard pending address** keeps the old one. **Remove both addresses**
+stops email and invalidates the pending link. With just one address,
+choose **Remove address**.
+
 ## Add a profile to your account
 
 1. From your account’s main profile, select your profile picture and

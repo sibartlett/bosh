@@ -948,7 +948,12 @@ Against the Synology unless the results say otherwise.
   again. Replace it with TLS on 465 where supported, then disconnect.
 - Pass when both secure modes sign in, a refused replacement leaves the
   original working, no test sends mail and disconnection clears the sender.
-- Covers [the mail server](integrations.md#mail-server).
+- With Bosh’s HTTPS address set and mail connected, add a test address
+  in Account → Email. Open the message in HTML and plain text. Check
+  both links reach that server and ask before verifying. Verify once,
+  then check that opening the link again shows no address.
+- Covers [the mail server](integrations.md#mail-server) and
+  [account email](accounts.md#account-email).
 
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
