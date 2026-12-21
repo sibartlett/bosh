@@ -359,7 +359,7 @@ async fn show(
         original_title: facts.original_title,
         summary: facts.summary,
         genres: facts.genres,
-        page: page.into(),
+        page: PageFactsInfo::new(page, library.as_ref()),
         labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),

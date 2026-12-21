@@ -516,7 +516,8 @@ A work's original language (`details.original_language`, for "The
 original language" audio and which tracks are the original where a file
 marks none, [playback.md](playback.md#audio), and a page's facts) is
 written with its other details, and left out when the provider
-has none.
+has none. For a page in a Bokmål library the server gives Norwegian
+(`no`) as Bokmål (`nb`), so it isn't listed as a different language.
 
 ### Where to watch
 

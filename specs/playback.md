@@ -545,12 +545,14 @@ Without a track asked for, the server chooses, as Pley does:
   alone, with the meant language with nothing after it (`cmn`) as close as
   the code alone (`zh`): `cmn-HK` and `yue-HK` tie, as do `pes-AF` and
   `prs-AF`. Wanting one of the group's (`yue`, `yue-HK`, `nn`, `prs`)
-  is lookup alone (`yue-HK`, then `yue`, then `zh`, then any other track
-  of the group, Mandarin's among them): the language a group's code means
-  is looked up as the code only for one who wants the code. Another of
-  the group's is any language named after the group's code: by its own
+  puts tracks in that language ahead of an unspecified group. For
+  `yue-HK`, that means `yue-HK`, then `yue`, then other Cantonese tracks,
+  then `zh`. A named different language such as Mandarin lets the next
+  preference take its turn. The group's code counts as the language it
+  means with the same script or region (`zh-Hans` for `cmn-Hans`).
+  Another of the group's is any language named after the group's code: by its own
   code (`yue`, `nno`, `prs`), after it (`zh-yue`, `no-nn`), or as an
-  extended language or variant (`zh-min-nan`, `zh-hakka`).
+  extended language or variant (`zh-min-nan` for `nan`, `zh-hakka` for `hak`).
 - Subtitles read beside the stream reuse the copy's `Locator::Url` and
   its expiry. A source whose addresses expire (none yet) must renew it,
   or the subtitles stop mid-play.

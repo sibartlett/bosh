@@ -505,3 +505,14 @@ async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
     let kinds: Vec<&str> = other["rows"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();
     assert!(!kinds.contains(&"because_you_watched") && !kinds.contains(&"coming_soon"), "{kinds:?}");
 }
+
+#[tokio::test]
+async fn a_bokmal_library_reads_norwegian_as_its_own_language() {
+    let s = server().await;
+    s.exec("UPDATE works SET details = json_set(details, '$.original_language', 'no') WHERE id = ?1", &[s.heat]).await;
+    s.exec("UPDATE libraries SET language = 'nb-NO'", &[]).await;
+    let page = format!("/api/v1/works/{}", s.heat);
+    assert_eq!(s.json(SAM, &page).await["original_language"], "nb");
+    s.exec("UPDATE libraries SET language = 'nn'", &[]).await;
+    assert_eq!(s.json(SAM, &page).await["original_language"], "no");
+}
