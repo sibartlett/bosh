@@ -2033,7 +2033,7 @@ request sees its Request.
     each, with Request.
   - *My List* (`#my-list`): a title that isn't here keeps its card, marked
     and with Request, until it arrives and becomes the work.
-  - *Search*: [below](#search-everywhere).
+  - *Search*: see **Search everywhere** below.
   - *Requests' rows*: [below](#requests).
   Plain posters mean here; "Not here" and Request mark the rest. Cards
   that aren't here open the title's page, never a library's.

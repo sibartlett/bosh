@@ -13,6 +13,7 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
    [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md), and the mockup in `mockups/web`.
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 
+For specs, comments and developer docs, follow the [writing guidance](specs/practices.md#docs).
 Use the [code map](docs/code-map.md) to find the implementation and tests for a spec. Before editing an area,
 read its local instructions too: [web client](web/AGENTS.md), [public site](site/AGENTS.md) or
 [transcoder](crates/transcoder/AGENTS.md).
@@ -29,7 +30,8 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 ## A batch, end to end
 
 - **Branch** from an up-to-date `origin/main`, named `<kind>/<topic>` (`fix`, `feature`, `design`, `docs`,
-  `optimization`, `experiment`, `deployment`), the name #426 gives. One batch, one branch, one pull request.
+  `optimization`, `experiment`, `deployment`), using the name #426 gives for a scheduled batch.
+  Avoid tool-generated names. One batch, one branch, one pull request.
 - **Migrations** take the number the orchestrator gave the batch, or else the next after the newest in
   `crates/db/migrations/`. Two branches in flight must not pick the same one.
 - **Specs** change in the same pull request as the behavior they describe.
@@ -43,27 +45,24 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 - **After a rebase**, with no conflicts, push: CI runs everything again. With conflicts, run `cargo fmt`, clippy and the
   tests of the crates whose files conflicted, and regenerate `openapi.json` and run `cd web && bun run check` if API
   files did. CI also checks `.sqlx/` against the migrations.
-- **Simplify** a batch that adds code: `/simplify` once, before the first review, so the review sees what it changed.
-  Skip it for a change that mostly deletes or rewords.
-- **Review** in rounds, as practices.md § Review says: `/code-review xhigh` on the whole change, then `high` on each
-  round's fixes, at most three rounds. Then `/security-review` once. The security review is not the last step: push and
-  open the pull request after it. Its instructions end with the report, which reads as the end of the task, so run it
-  in a subagent and carry on when the report comes back.
-- **The pull request** fills in [the template](.github/pull_request_template.md): what each review round found and
+- **Review** before opening the pull request. Follow the [review sequence and stopping rules](specs/practices.md#review).
+- **The pull request** fills in [the template](.github/pull_request_template.md) with a short description, what each review round found and
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
 - **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for a
   visible web client change and `design-first` for work starting with a design pull request or mockup change.
-- **Commits and pull requests** carry no `Co-Authored-By`, "Generated with" or other tool trailers, whatever a tool's
-  own defaults say. Subjects start with the area (`server: …`, `web: …`, `docs: …`).
+- **Commits** contain one logical change each. Start commit subjects and pull request titles with the area
+  (`server: …`, `web: …`, `docs: …`) and say what changed for the reader. Give the reason in a short commit body.
+  Keep tool attribution and trailers such as `Co-Authored-By` and "Generated with" out of commits, pull requests
+  and comments.
 - **Stop** once the pull request is open, and report its address and head commit, and the paths of any screenshots
   waiting for the owner.
 
 ## Screenshots
 
 A change visible in the web client or the mockup needs screenshots for the owner's approval
-([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with the change
-marked. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
+([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with a red box and caption
+marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
 in your worktree; a change to its copy alone doesn't. The owner sees them first: report their paths. Once they're approved, the orchestrator (or the owner) says
 so in the pull request; images go in it only if the owner adds them, as `gh` can't upload them.
 
@@ -103,11 +102,11 @@ so in the pull request; images go in it only if the owner adds them, as `gh` can
   point them at `main` first: deleting the branch below closes them, for good.
 - **Except for Repository rules, checks are filtered by path** (`.github/workflows/`), so a web-only change runs
   no Rust tests. Wait for every check listed on the head; fewer than usual is not a missing run.
-- **When `main` has moved** in the same area since a pull request's checks ran, check the two together, and look for
-  shared pieces both built.
+- **When `main` has moved** in the same area since a pull request's checks ran, bring the branch up to date,
+  look for shared pieces both built and wait for checks on the new head.
 - **A flaky check** in code the change doesn't touch is rerun once. A CI fix goes on the same branch, not a separate
   pull request.
-- **Hand checks** don't block a merge; keep a list of those waiting on the owner.
+- **[Hand checks](specs/hand-checks.md)** don't block a merge; keep a list of those waiting on the owner.
 - **After merging:** tick the lines it finished in each issue and in #426, file what it left as new checklist issues
   (or lines in existing ones) and slot each into a batch in #426. Delete the worktree's `target/`; build folders have
   filled the disk before.

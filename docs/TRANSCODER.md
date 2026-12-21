@@ -1422,8 +1422,7 @@ available tone mapper:
   in transcodes, seek previews and frame grabs.
   `tonemap_opencl` as FFmpeg releases it measures the peak frame by frame,
   which can't be turned off, so its brightness can jump between processes;
-  pley-ffmpeg's
-  ([deploy/ffmpeg](../deploy/ffmpeg/README.md)) goes by the stream's
+  pley-ffmpeg's goes by the stream's
   metadata, and applies Dolby Vision's reshaping. Where it lists BT.2390
   (`opencl_bt2390`, also jellyfin-ffmpeg's), OpenCL tone maps with
   `tonemap=bt2390:tonemap_mode=max`: Hable came out a fifth too dark
@@ -1514,8 +1513,7 @@ video plan):
 
 #### On NVIDIA's GPU and the Mac's
 
-NVIDIA's GPU and a Mac's have tone mappers of their own in pley-ffmpeg
-([deploy/ffmpeg](../deploy/ffmpeg/README.md)) and jellyfin-ffmpeg:
+NVIDIA's GPU and a Mac's have tone mappers of their own in pley-ffmpeg and jellyfin-ffmpeg:
 `tonemap_cuda` and `tonemap_videotoolbox`, which runs in Metal. Where its
 start-up test passed (`cuda_tonemap`, `vt_tonemap`: a 10-bit HEVC clip
 tagged HDR10, from the GPU's decoder through it into its H.264 encoder;
@@ -1667,8 +1665,7 @@ Several jobs tone mapping with libplacebo share the GPU (`src/share.rs`):
   profile 5 to tone map, takes no HDR10 without metadata of its
   brightness, and whose picture is further from libplacebo's (above).
   Where:
-  - its start-up test passed (`qsv_opencl_dovi`): Windows, with pley-ffmpeg
-    ([deploy/ffmpeg](../deploy/ffmpeg/README.md)) or jellyfin-ffmpeg. The
+  - its start-up test passed (`qsv_opencl_dovi`): Windows, with pley-ffmpeg or jellyfin-ffmpeg. The
     test's clip has a Dolby Vision RPU on every frame, which the transcoder
     writes there itself, and no color tags, as profile 5 has none:
     `tonemap_opencl` refuses such frames without the metadata, so the test

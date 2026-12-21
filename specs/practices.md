@@ -8,8 +8,7 @@ How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in
 Pley](https://github.com/pley-media-server/pley/blob/master/AGENTS.md),
 [RELEASING.md](https://github.com/pley-media-server/pley/blob/master/docs/RELEASING.md))
-as they are, and says here only what's different or new. The repository's
-`AGENTS.md` covers how work moves and points here; at the public release
+as a starting point. [AGENTS.md](../AGENTS.md) covers how work moves. At the public release
 this page also gives `CONTRIBUTING.md`, `SECURITY.md` and
 `docs/RELEASING.md`.
 
@@ -22,26 +21,16 @@ questions](#open-questions)
 
 ## From Pley
 
-Taken unchanged, with Pley's names replaced:
+For branch names, commits, pull request titles and labels, follow the
+[batch instructions](../AGENTS.md#a-batch-end-to-end). See [Screenshots](../AGENTS.md#screenshots)
+for what to capture and who approves it.
 
-- **Commits**: one logical change each, a subject that starts with the
-  area and says what changed as a user sees it (`server: …`, `web: …`,
-  `docs: …`), a short body saying why. Never attributed to an agent or a
-  tool: no trailers of any kind (`Co-Authored-By`, `Signed-off-by` added
-  by a tool, or others) and no "Generated with …" line, in commits, pull
-  requests or comments.
-- **Branches** `<kind>/<topic>` (`fix`, `feature`, `optimization`,
-  `experiment`, `deployment`), never a name a tool made up.
-- **Pull requests**: a title like a commit subject, a short plain
-  description, screenshots before and after for what people see, marked
-  with a red box and a caption, and shown to whoever asked before they're
-  posted; labels for the kind and every area.
 - **Writing**: American English is the default language for everything:
   code (names of types, functions, fields, routes, settings, files),
   comments, docs, commit messages and the interface's English words
   (color, favorite, center, license, canceled, catalog, -ize). Only a name
   from outside keeps its own spelling (XMLTV's `<programme>`, an outside
-  API's field). Docs are plain and in the present tense; comments say why.
+  API's field). See [Docs](#docs) for writing guidance.
   A spelling check runs in CI.
 - **Languages**: every word people read goes in the English catalogs,
   never the code, from the first commit (the server's in
@@ -260,6 +249,9 @@ Checked by hand, in two tiers:
     the site build and guide checks. CI also exercises navigation and assembles the demo on web changes.
 - **Repository rules** run on every pull request, including description edits. They check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
+  They also check local Markdown and MDX links and images against repository paths, including heading links
+  in Markdown files. The site build checks published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
+  containing only `@AGENTS.md`, including at the root.
   The local command checks commits too. Only CI has the pull request description. The English catalog check
   flags known product examples and placeholders. Reviewers still check whether a name is needed, including
   in the mockup. Web lint rejects download attributes and device save pickers.
@@ -303,8 +295,8 @@ Checked by hand, in two tiers:
 - **When checks run**: on pull requests and on pushes to `main`, each
   workflow for the paths it covers, macOS included, except for the pull request rules above. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
-  are never canceled. A branch is brought up to date with `main` before
-  it merges when `main` has moved since its checks ran. Pull requests
+  are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
+  Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a
   read-only token and no secrets.
 - **Until the release workflow** (phase 1d): the Packages workflow builds
@@ -383,18 +375,22 @@ transcoder and the web app it embeds:
 
 ## Docs
 
-- **Specs become docs**: when a part is built, its spec moves to `docs/`
-  and describes what is, not what's planned; questions left go to an
-  ignored file.
+- **Write for the next person changing the code.** Use plain [American English](#from-pley) and the present
+  tense. Use the same term for the same thing across the spec, interface and code. Define unfamiliar terms on
+  first use. Cut stock introductions and claims such as “handles errors gracefully.”
+- **Specs** describe what someone can observe. Name the actor, trigger, result and important failure cases.
+  For example, “If the token expires, the server returns 401 and the client asks the user to sign in again.”
+  Separate current behavior from plans and open decisions. When a part is built, move its spec to `docs/`,
+  describe the shipped behavior and keep remaining questions in ignored notes.
+- **Comments** explain a constraint, tradeoff or surprising choice. If a reader can see what a loop does,
+  explain why its order matters or leave the comment out.
+- **Developer docs** give prerequisites, commands from a named directory and a way to tell whether they worked.
+  Link to the rule where it lives. The [code map](../docs/code-map.md) connects specs to code and tests.
 - **User docs** in [the website collection](../site/src/content/docs/docs/), for people who run the server and watch
   on it, in English and, from version 1, the languages chosen for it,
   updated in the same change as what they describe. Use Markdown by
   default and MDX for components. Follow the [writing and verification
   rules](user-documentation.md#writing-and-checking).
-- **`AGENTS.md`** gives coding agents what Pley's does: the docs to read
-  for each part, the checks for each change, and the rules that must
-  hold.
-
 ## Review
 
 - Every change goes through a pull request, with CI passing.
@@ -415,9 +411,9 @@ transcoder and the web app it embeds:
   fixes are made, each with a test where it can have one, and the pull
   request says they weren't reviewed again; findings that point at the
   design (the same part breaking case after case) stop the change until
-  it's decided. The security review comes once, at the end. The pull
-  request says what each round found and fixed, or why a finding was
-  left.
+  it's decided. Record each round's findings and fixes in the pull request, including why anything was left.
+- **Security review** runs once after the code review rounds. Run `/security-review` in a subagent so its
+  final report returns control to the batch agent. Address the findings, then push and open the pull request.
 - **Hand checks**: a pull request that changes what CI can't exercise on
   real hardware (watching, file systems and shares, a platform's paths,
   services, real clients) lists the checks it needs by their names in
@@ -427,7 +423,7 @@ transcoder and the web app it embeds:
 - While one person works on it, they may merge their own pull requests;
   a second person's review is asked for on security, the database's
   schema, and the protocols once there is someone to ask.
-- Squash or rebase, never a merge commit on `main`.
+- Follow [Merging](../AGENTS.md#merging) for approval, checks and the merge command.
 
 ## Open questions
 
