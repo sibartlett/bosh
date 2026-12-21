@@ -86,6 +86,8 @@
       location.reload();
       return;
     }
+    switchLists(mock.profile.id, id);
+    window.boshPush.switchProfile(mock.profile.id, id);
     mock.profile = p;
     mock.admin = p.admin;
     // The page takes the new profile's theme and fonts.

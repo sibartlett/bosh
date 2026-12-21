@@ -300,6 +300,16 @@ most five: one from https to plain http fails, and one to another origin
 goes without the headers the call set (an API key in a header stays with
 its own service).
 
+For [notification destinations](notifications.md#security), only a
+confirmed administrator can grant reach through the configured ntfy
+origin. A profile supplies a topic and optional token. Discord uses
+only its official webhook endpoint with public reach. Neither service
+follows redirects, even for a test. For ntfy, Discord and email
+notifications enforce the [service audience](notifications.md#the-notifier-role)
+at setup, test and send time. SMTP stays in Settings → Connections
+independently of notification availability. Connections starts ntfy
+and Discord setup. Notifications owns their configuration afterward.
+
 Integrations that don't speak HTTP (`local`, `smb`, HDHomeRun discovery)
 use their own I/O, with the same bounds.
 

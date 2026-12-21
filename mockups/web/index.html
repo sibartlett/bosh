@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="queue.css" />
   <link rel="stylesheet" href="library-form.css" />
   <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="notifications.css" />
   <link rel="stylesheet" href="household.css" />
   <link rel="stylesheet" href="sign-on.css" />
   <link rel="stylesheet" href="sign-in-safety.css" />
@@ -4207,6 +4208,12 @@
           >/</kbd
         >
       </form>
+      <button class="nt-bell" popovertarget="nt-list" aria-label="Notifications" title="Notifications">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0 M12 3v2" />
+        </svg>
+        <span class="adm-alert-count" hidden></span>
+      </button>
       <button
         class="device-trigger"
         popovertarget="device-picker"
@@ -4220,6 +4227,7 @@
       </button>
       <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
     </div>
+    <div class="flyout" id="nt-list" popover aria-label="Notifications"></div>
     <div class="flyout user-menu" id="user-panel" popover aria-label="User menu">
       <div class="um-me" aria-current="true">
         <span class="sw-avatar um-avatar tone-1" aria-hidden="true">S</span
@@ -8915,7 +8923,7 @@
       return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
  ${window.queueMenuItems?.(queue) || ""}${window.playlistMenuItems?.(id, what) || ""}<button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched ? "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8" : "M5 12.5l4.5 4.5L19 7.5"}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
- ${what === "show" ? `<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows ? " M4 4l16 16" : ""}"/></svg><span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>` : ""}
+ ${what === "show" ? `<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows ? " M4 4l16 16" : ""}"/></svg><span>${followLabel(follows)}</span></button>` : ""}
  </div>`;
     }
     function filmDetails(film) {
@@ -8996,10 +9004,57 @@
     // A show is followed (an alert for its new episodes; the calendar when it has a page) once
     // it's in My List or recently watched, or by hand from More; stopping by
     // hand wins until the profile follows again (specs/automation.md#following).
-    const following = new Set(["show-slow-horses", "show-stick", "show-ted-lasso", "show-dark-matter"]),
-      unfollowed = new Set();
-    // Shows followed only because they joined My List: leaving it ends that follow.
-    const followedForList = new Set();
+    const followSamples = ["show-slow-horses", "show-stick", "show-ted-lasso", "show-dark-matter"];
+    const following = new Set(followSamples),
+      unfollowed = new Set(),
+      followedForList = new Set();
+    const listSamples = [...myList],
+      profileLists = new Map();
+    function switchLists(from, to) {
+      const sets = [myList, following, unfollowed, followedForList];
+      profileLists.set(
+        from,
+        sets.map((set) => [...set]),
+      );
+      const next = profileLists.get(to) || [listSamples, followSamples, [], []];
+      sets.forEach((set, i) => {
+        set.clear();
+        next[i].forEach((id) => set.add(id));
+      });
+    }
+    function followLabel(on) {
+      if (on) return "Stop following<small>No more alerts for its new episodes</small>";
+      return window.boshNotifications?.episodes() === false
+        ? "Follow<small>New episode notifications are off</small>"
+        : "Follow<small>An alert when new episodes arrive</small>";
+    }
+    // The card and page share the same Follow, including its source for Undo.
+    function changeFollow(id, on) {
+      const sets = [following, unfollowed, followedForList];
+      const before = sets.map((set) => set.has(id));
+      following[on ? "add" : "delete"](id);
+      unfollowed[on ? "delete" : "add"](id);
+      followedForList.delete(id);
+      return () => sets.forEach((set, i) => set[before[i] ? "add" : "delete"](id));
+    }
+    function followMessage(on) {
+      if (!on) return "Stopped following.";
+      return window.boshNotifications?.episodes() === false
+        ? "Following. New episode notifications are off in Account."
+        : "Following. Bosh will tell you when new episodes arrive.";
+    }
+    function toggleList(id) {
+      if (myList.delete(id)) {
+        if (!followedForList.delete(id)) return;
+        following.delete(id);
+        return "Removed from My List. Stopped following.";
+      }
+      myList.add(id);
+      if (!id.startsWith("show-") || following.has(id) || unfollowed.has(id)) return;
+      following.add(id);
+      followedForList.add(id);
+      return "Added to My List. " + followMessage(true);
+    }
     shows.forEach((s) => {
       if (s.backdrop?.src) providerBackdrops[s.id] = s.backdrop;
     });
@@ -10223,30 +10278,8 @@
       const follow = e.target.closest("[data-follow]");
       if (follow) {
         const id = follow.dataset.follow,
-          on = follow.dataset.following !== "true",
-          was = unfollowed.has(id);
-        if (on) {
-          following.add(id);
-          unfollowed.delete(id);
-        } else {
-          following.delete(id);
-          unfollowed.add(id);
-        }
-        rerenderWork(
-          on
-            ? "Following: Bosh will tell you when new episodes arrive."
-            : "Stopped following. No alerts for its new episodes.",
-          ".sheet-more",
-          () => {
-            if (on) {
-              following.delete(id);
-              if (was) unfollowed.add(id);
-            } else {
-              following.add(id);
-              unfollowed.delete(id);
-            }
-          },
-        );
+          on = follow.dataset.following !== "true";
+        rerenderWork(followMessage(on), ".sheet-more", changeFollow(id, on));
         return;
       }
       // Change, in the ▾: the setting itself, in Casting at the top, opened from its own button.
@@ -10361,24 +10394,9 @@
       const save = e.target.closest("[data-save-film]");
       if (save) {
         const id = save.dataset.saveFilm;
-        if (myList.has(id)) myList.delete(id);
-        else myList.add(id);
-        if (!myList.has(id) && followedForList.delete(id)) {
-          following.delete(id);
-          rerenderWork("Removed from My List. Bosh won’t tell you about its new episodes.", "[data-save-film]");
-          return;
-        }
-        // A show added to My List is followed too, unless the profile stopped by hand: said under the actions.
-        if (id.startsWith("show-") && myList.has(id) && !following.has(id) && !unfollowed.has(id)) {
-          following.add(id);
-          followedForList.add(id);
-          rerenderWork("Added to My List. Bosh will tell you when new episodes arrive.", "[data-save-film]");
-          view
-            .querySelector(".sheet-actions")
-            .insertAdjacentHTML(
-              "beforeend",
-              '<p class="work-note">Added to My List. Bosh will tell you when new episodes arrive (stop in More).</p>',
-            );
+        const note = toggleList(id);
+        if (note) {
+          rerenderWork(note, "[data-save-film]");
           return;
         }
         save.setAttribute("aria-pressed", String(myList.has(id)));
@@ -10719,6 +10737,7 @@
   <script src="box-sets.js"></script>
   <script src="moving-in.js"></script>
   <script src="downloads.js"></script>
+  <script src="notifications.js"></script>
   <script src="logos.js"></script>
   <script src="title-body.js"></script>
   <script src="requests.js"></script>

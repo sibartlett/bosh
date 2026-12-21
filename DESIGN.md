@@ -531,13 +531,12 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users), This server (Server,
-  Network, Connections, Other apps), Upkeep (Backups, Logs). An
+  Network, Connections, Other apps), Upkeep (Backups, Logs, and Notifications during or after setup). An
   area joins the list when it's built, not before: Sharing (People),
-  Servers (This server), Automation (Media, after Live TV) and
-  Notifications (Upkeep) come with their phases. People holds Users alone until Sharing joins it; a group
+  Servers (This server), and Automation (Media, after Live TV) come with their phases. People holds Users alone until Sharing joins it; a group
   of one still reads as a heading over its area, and keeps Users where
-  it will stay. Account's side list is the same: Notifications and Your
-  data join it when they're built. An area's title is `heading` size. A quiet
+  it will stay. Account's side list is the same: Notifications sits under You. Your
+  data joins it when built. An area's title is `heading` size. A quiet
   **Guide** link with an external-link icon follows the title and wraps
   below it if needed. Keep the primary action separate. A
   count is shown once: Libraries' tabs carry the match and problem counts,
@@ -2494,6 +2493,118 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   Watching's × does, the row tinted; the grip is gone, as nothing drags.
   Play next and Add to queue are in More, as elsewhere.
 
+### Notifications
+
+The bell belongs to the profile. The triangle beside it belongs to
+administrators and keeps showing what still needs attention, even after
+the person has read the news. Reading a backup failure can't fix it.
+
+- **The bell** sits before the triangle and Cast. Its count uses the
+  theme's primary color and disappears at zero. It opens a scrolling
+  list in place, within the phone's edges too. Focus starts on the first
+  story, or Notification settings on an empty list. Escape or Back
+  returns to the bell. Opening the list leaves everything unread.
+- **Unread first**, newest first within each group. A dot, a stronger
+  title and an accessible unread label mark each new row. Opening it
+  marks it read and takes you to its subject. **Mark all as read** leaves
+  the list open. An empty list says “No notifications yet.” and keeps the
+  settings link. The server keeps up to 500 from the last 30 days.
+- **Together**. One poster, one count and the episode range for a season
+  arriving together. The server waits for ten minutes without another
+  episode. Other events about the same subject group as
+  [notifications.md](specs/notifications.md#grouping) describes. A
+  failed delivery says which channel failed under the story.
+- **Security**. A new sign-in names the browser, place and time and
+  opens Sessions. Only the main profile sees account notices. They go
+  immediately to Bosh and subscribed web push, and to verified email
+  only where email notifications are available to the main profile.
+  There are no switches for security notices.
+  Never put account notices or viewing in a shared channel.
+
+#### Account → Notifications
+
+`index.html#account/notifications`, under You. Each profile chooses for
+itself. The first switch is for this browser. A block or an unavailable
+device disables it and says why. Underneath, Email shows the verified account address
+only for an eligible main profile. Link to Account → Sign-in to add,
+verify, change or remove the address. Keep the current address while a
+change is pending. Secondary profiles never see the email channel. Offer setup only for allowed services. Name the fixed ntfy
+server above Topic and optional Access token. Discord takes an official
+webhook URL. Warn that anyone reading the topic or channel can see
+notifications. A saved destination offers Test, Replace and Disconnect without
+showing its secrets. Confirm disconnection. **Send a test** tries every
+connected channel. When only the bell is available, **Test in Bosh**
+adds a test there. The mockup simulates verification and delivery locally.
+
+- **Your library** has one row per kind and one column per channel.
+  Bosh and Push start ticked. Extra columns appear as destinations join.
+  Column headings stay in view. At narrow widths put the channel names
+  with their boxes below each kind, up to three across. Changes save in
+  place. Downloads' switch controls just its Push box and can also turn
+  on this browser's subscription.
+- **Timing**. Quiet hours start off. Turning them on reveals From and
+  Until in the profile's time zone. The list keeps filling. Held messages
+  go together at the end. Administrators can change the daily summary
+  time (09:00 initially) for scan problems and invitations used.
+- **Server** follows Timing for administrators' main profiles. Backup
+  failures and low disk space stay ticked in Bosh. After two days they
+  also pass through quiet hours. Both, playback failures and unhealthy
+  connections start on for verified email too.
+- **Follow** stays in More on a show and on its card (on TV open the
+  show). Watching in the last 60 days or adding to My List follows it.
+  Removing from My List ends only a follow that came from the list alone.
+  Stop following holds until Follow. A show can still be followed with
+  all new episode channels off. More then says so.
+
+#### Settings → Connections
+
+On `index.html#settings/connections`, **Add ntfy** and **Add Discord**
+open the first setup in Notifications, as Radarr and Sonarr open in
+Automation. Once one is added, Connections names the configured services
+and links to Notifications. Add the other one there.
+
+When the [shared mail server](specs/integrations.md#mail-server)
+is connected, **Email notifications** opens the audience setting.
+The mail server page also links back to **Notification settings**.
+Cancel or Back from first setup opened here returns to the email audience.
+
+#### Settings → Notifications
+
+`index.html#settings/notifications` in Upkeep. List the area while
+adding a service or when one is configured, including SMTP. Keep it
+listed if an email audience still needs a mail server. Cancel or Back
+from the first setup leaves the list as it was.
+
+- **Add ntfy** (`#settings/notifications/new/ntfy`) asks who can use it
+  and for the HTTPS server address. **Add Discord**
+  (`#settings/notifications/new/discord`) asks only who can use it.
+  No shared topic or webhook is required. Add saves and opens Notifications
+  with focus on the new service’s audience.
+- **Available to** starts at **Off** independently for ntfy, Discord
+  and email notifications. **Administrators only** includes the owner
+  and every administrator. **Everyone** includes all profiles. The
+  active profile's role decides which services appear in Account.
+- In either enabled mode a confirmed administrator can set up a
+  shared topic or webhook for server alerts. Test before saving.
+  Confirm changing the ntfy server before removing everyone's saved
+  topics and tokens.
+- With email notifications enabled and no SMTP connection, **Set up
+  email** goes straight to Mail server in Connections. Once connected,
+  **Manage mail server** returns there. Changing the audience leaves
+  SMTP settings alone.
+
+When availability or a role changes, a profile that loses access sees
+its saved destination as Paused with Disconnect as the only action.
+Restoring access resumes future deliveries. Off pauses shared alerts too.
+
+NT1 covers the design. Which services ship in 0.1 is question 67 in #492.
+
+Mockup states → Notifications links the full set (`?channels=on&push=on`),
+empty, read and failed delivery (`?notices=empty`, `read` or `failed`),
+personal setup (`?channels=available`), administrators only
+(`?channels=admins`), server setup and a followed show.
+The download push samples work here too.
+
 ### Downloads
 
 Offline downloads ([web.md](specs/web.md#offline-downloads)): a
@@ -3036,8 +3147,8 @@ which collects.
   away and the browser's own progress notification takes over:
   "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
 - **Turning it off**: one switch in the storage panel, "Notify me when
-  downloads are ready", where the downloads it's about are, rather than
-  in Account's Notifications, which isn't there yet. Where the
+  downloads are ready", also in Account → Notifications as
+  Downloads' Push box. Turning it off leaves other kinds alone. Where the
   browser's settings block it (`?push=blocked`), the switch can't be
   turned on and says "Blocked in this browser’s settings."
 - **Refused by the server** (`?push=refused&refuse=full`,

@@ -237,6 +237,19 @@
   // A nudge can reach this device: a browser that keeps downloads can take
   // web push (on iPhone and iPad, only the Home Screen app, iOS 16.4 on).
   const pushPossible = () => canKeep() && !offline;
+  const subscriptions = new Map();
+  window.boshPush = {
+    switchProfile(from, to) {
+      subscriptions.set(from, push);
+      push = subscriptions.get(to) || params.get("push") || "unasked";
+    },
+    available: pushPossible,
+    state: () => push,
+    reason: () => refusedWhy[refuse],
+    set: (on) => {
+      if (push !== "blocked") push = on ? (refuse ? "refused" : "on") : "off";
+    },
+  };
   // A profile with a rating limit or a PIN can have an offline limit, set
   // with its limits: past it, its downloads here play again once Bosh is
   // reached. Shown only offline (?offline=1&dl=limit|locked), for a profile
@@ -1612,7 +1625,7 @@
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()
-              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
+              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" && window.boshNotifications?.downloads() !== false ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
               : ""
           }${
             offline
@@ -1690,8 +1703,9 @@
       document.getElementById("dl-push")?.focus();
       return;
     }
-    push = e.target.checked ? "on" : "off";
-    redraw(push === "on" ? "Notifications on." : "Notifications off.");
+    if (e.target.checked) push = "on";
+    window.boshNotifications.setDownloads(e.target.checked);
+    redraw(e.target.checked ? "Download notifications on." : "Download notifications off.");
     document.getElementById("dl-push")?.focus();
   });
 

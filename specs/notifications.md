@@ -51,8 +51,13 @@ Each profile turns these on or off for itself:
 
 ## Security notifications
 
-Sent to the account's main profile, always on, never held by quiet hours,
-by every channel the person has set up:
+The main profile always receives these notices in Bosh, even during
+quiet hours. Outside Bosh, use only that profile's web push subscriptions
+and, if email notifications are available to this profile, the account's
+verified email address. Never include these events in other channels,
+shared destinations, summaries or retries to another destination.
+
+The following events trigger a notice.
 
 - signed in on a new device or browser (one not seen in 90 days), with
   where and when;
@@ -105,8 +110,8 @@ themselves, except where marked:
 |---|---|---|
 | **The web client** | A bell with the list, unread first, kept 30 days; always on | 1d |
 | **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
-| **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1d |
-| **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1d |
+| **Email** | Off by default. Uses the mail server and the account's verified address when available to this profile | 1d |
+| **ntfy**, **Discord** | Off by default. Each has its own audience and optional shared administrator destination | 1d |
 | Telegram, Pushover, Gotify, webhooks | Notifier connections | With extensions (under consideration) |
 
 - **Jellyfin's apps** show no server notifications, so people who use
@@ -165,8 +170,9 @@ themselves, except where marked:
   - members: their kinds on, in the web client and by web push;
   - administrators: the same, plus their kinds, with `backup_failed`,
     `disk_low`, `transcoder_down` and `connection_unhealthy` by email too
-    where email is set up;
-  - security: every channel the person has, always.
+    where email is available and verified;
+  - security: always in Bosh, plus subscribed web push and verified email
+    where available. A profile cannot opt out of these notices.
 - A profile without an email or a push subscription simply doesn't get
   those channels; nothing is lost, the web client keeps everything.
 - An account's other profiles (children's) get their own everyday kinds;
@@ -303,15 +309,64 @@ pub trait Notifier: Send + Sync {
 - A connection with the role ([integrations.md](integrations.md#roles)),
   so settings, secrets, the "Test" button, health and budgets come from the
   shared layer. `smtp`, `ntfy` and `discord` in phase 1d.
-- **Targets** belong to a person (their ntfy topic, their Discord
-  webhook) or to administrators as a group (the household's Discord
-  channel). A person's target is set by them under Account →
-  Notifications, and is a secret.
+- **First setup** starts in Settings → Connections. Add ntfy or Add
+  Discord opens setup in Notifications. Save the ntfy HTTPS origin and
+  audience, or just Discord's audience. Discord has no server-wide
+  credentials. Cancel or Back leaves the configuration unchanged.
+  Once added, manage these services and add the other in Notifications.
+  Setting a service to Off preserves its configuration.
+- **Availability** is set separately for ntfy, Discord and email
+  notifications in Settings → Notifications by a confirmed administrator.
+  Each starts **Off**. **Administrators only** allows the owner and every
+  profile with the administrator role. Other profiles on their accounts
+  do not inherit that access. **Everyone** allows every profile. There
+  are no individual exceptions. Bosh and web push keep their own rules.
+- **Shared destinations**. In either enabled mode, a confirmed
+  administrator can set a shared ntfy topic or Discord webhook for
+  server alerts. Even with **Everyone** selected, only administrators
+  can manage or receive server alerts. Personal choices leave shared
+  delivery unchanged.
+  Never include personal security notices, viewing or individual sign-in
+  details in a server alert. Only a confirmed administrator sets the
+  ntfy server or the mail server.
+- **[Shared mail server](integrations.md#mail-server)**. Saving
+  the server in Settings → Connections does not enable email notifications. Disconnecting it
+  stops verification links and email deliveries. Keep the audience
+  and verified addresses. When an enabled audience lacks SMTP,
+  Notifications links to the mail server setup in Connections.
+- **Email notifications** require configured SMTP and a verified
+  [account address](accounts.md#account-email). Only the main profile
+  can use this channel. Hide it from other profiles, including tests.
+  Link to Account → Sign-in to manage the address. Keep sending to the
+  verified address during a replacement. Recheck eligibility and the
+  active verified address before sending. Availability covers every notification by email,
+  including account security notices. Changing it leaves SMTP and
+  address verification intact. Verification links are independent of
+  notification preferences. Transactional email such as invitations or password recovery
+  is outside this batch. Existing account recovery rules still apply.
+- **Personal destinations** belong to a profile. In Account →
+  Notifications, a profile can set its topic and optional access token
+  for the configured ntfy server, or its own Discord webhook. Each is
+  a secret. Show the ntfy origin before asking for credentials. Warn
+  that other readers of the topic or channel can see the message.
+- **Losing access**. When the audience narrows or a role changes,
+  immediately stop setup, tests, delivery and retries for profiles
+  that no longer qualify. Drop their queued sends. Keep saved
+  destinations paused and removable, with their choices intact. A
+  return to eligibility resumes future sends only. Off also pauses
+  shared targets. Switching between the two enabled modes keeps them
+  active. Do not remove an account's verified address when pausing
+  or disconnecting its notification delivery.
+- **Changing the ntfy origin** requires confirmation. Invalidate every
+  personal and shared topic, token and pending send bound to the old
+  origin. Require fresh setup. Never forward a saved credential to a
+  different server. Reject stale edits against the previous connection.
 - A notifier that keeps failing goes offline
   ([integrations.md](integrations.md#health)), and its notifications stay in
   the web client.
 - Extensions, if taken on, add notifiers as WebAssembly components, and
-  webhooks carry every notification as JSON for anything else.
+  webhooks may carry eligible events as JSON. The same security
+  exclusions apply.
 
 ## The API
 
@@ -322,13 +377,27 @@ pub trait Notifier: Send + Sync {
 | `GET`, `PUT` | `/api/v1/notifications/settings` | The profile's kinds by channels, quiet hours, summary time |
 | `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device (built) |
 | `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices (built) |
-| `POST` | `/api/v1/notifications/test` | Sends a test to each of the profile's channels |
+| `POST` | `/api/v1/notifications/test` | Sends a fixed test to the profile's enabled, connected channels |
 
 - A new notification is also an event, `notification`, on the profile's
   event stream ([api.md](api.md#events)), so the bell updates at once.
 - Scope: a profile's own notifications need only a session, or any `/api/v1`
   token of that profile whatever its scopes; settings, push and test the web
   client's own session.
+
+Tests can also select one saved destination or validate a draft with
+the same field restrictions. Use a fixed, non-sensitive message. Never
+include a real notification in a test.
+
+Settings return the services available to the active profile, including
+the ntfy origin only for an eligible profile. Return only a paused
+status and a way to remove a previously saved, unavailable destination.
+Check the current role and service audience on every write, test,
+delivery and retry, including queued work and stale sessions. Profile
+writes accept only the profile's choices and destination fields. Reject attempts to change service policy or set an
+ntfy origin here. Only a confirmed administrator can change policy,
+configure the server or send a shared test. Apply these checks on the
+server even if a client omits the corresponding controls.
 
 ## Phases
 
@@ -364,6 +433,7 @@ pub trait Notifier: Send + Sync {
 | Sent outside per profile | 20 an hour; past that, held into one "and 14 more" |
 | Push subscriptions | 10 per profile, one a device |
 | Download nudges | One every 3 hours a device ([Downloads by web push](#downloads-by-web-push)) |
+| Test sends, including draft and shared tests | 5 per profile per 10 minutes, 30 per server per 10 minutes. A test of all channels counts once against both limits |
 | Notifier targets | 5 per profile |
 | Email to one address | 50 a day |
 
@@ -376,9 +446,30 @@ pub trait Notifier: Send + Sync {
   speak of the server, never of a person's viewing.
 - Email addresses, push subscriptions and notifier targets are secrets of
   the profile: never in answers to tokens, logs or support bundles.
-- Notifiers reach outside services through the outside client, with its
-  rules on addresses and redirects
-  ([integrations.md](integrations.md#outside-requests)).
+- Enforce the same authorization, destination validation and outbound
+  policy for drafts, tests, delivery and retries. Check again immediately
+  before sending. For ntfy and Discord use
+  [OutsideClient](integrations.md#outside-requests) without redirects. Never accept arbitrary message text for tests.
+- **ntfy** uses one administrator-selected HTTPS origin, with no user
+  information, path beyond `/`, query or fragment. Only that connection
+  can grant local reach. Treat a topic as a single component of 1–64
+  ASCII letters, digits, underscores or hyphens. Build the request at
+  the configured origin. Neither field can change the host,
+  path prefix or port, or add arbitrary headers. Send the optional token only as the
+  credential for that origin.
+- **Discord** accepts only `https://discord.com/api/webhooks/{id}/{token}`
+  or its `/api/v{version}/webhooks/…` form. Require decimal ID and
+  version, a nonempty URL-safe token (ASCII letters, digits, hyphens
+  and underscores), standard HTTPS port, no credentials in the authority,
+  query, fragment or additional path. Use public reach only. Keep the
+  entire webhook URL out of diagnostics. Disable mentions in messages.
+- Enforce test limits before making requests. Return `429` with
+  `Retry-After` when exhausted. Tests have a separate budget so they
+  cannot use up real alerts. Apply the external delivery limit above
+  to personal destinations and the same limit per shared destination.
+  All attempts, including tests and retries, use the connection's
+  request budget. A retry cannot bypass a disabled service or send
+  security notices to another channel.
 
 ## Open questions
 

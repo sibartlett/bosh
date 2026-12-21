@@ -1,7 +1,7 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
 // row. Profile and Quick Connect for every profile; the account's profiles,
-// sign-in, email, sessions and apps for its main profile. Notifications and Your
-// data join the side list when they're built, not before.
+// sign-in, email, sessions and apps for its main profile.
+// Notifications are personal to each profile.
 // Loaded after household.js and users.js.
 (() => {
   const A = window.boshAdmin,
@@ -149,6 +149,7 @@
       [
         ["profile", "Profile", "Name, picture, languages and PIN."],
         ["profile/appearance", "Appearance", "Light or dark, theme, fonts and text size."],
+        ["notifications", "Notifications", "What reaches you and when."],
         ["quick-connect", "Quick Connect", "Sign a Jellyfin app in with a code."],
         [...appsItem, "others"],
       ],
@@ -166,7 +167,9 @@
   ];
   // A profile that isn't the main one has only its own pages.
   const allowed = (s) =>
-    s[3] === "others" ? !isMain() : isMain() || ["profile", "profile/appearance", "quick-connect"].includes(s[0]);
+    s[3] === "others"
+      ? !isMain()
+      : isMain() || ["profile", "profile/appearance", "notifications", "quick-connect"].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections
       .map(([g, items], i) => {
@@ -668,6 +671,7 @@
         email: emailPage,
         sessions: sessionsPage,
         apps: appsPage,
+        notifications: () => head("Notifications") + (window.boshNotifications?.account() || ""),
         "quick-connect": () => quickConnectPage(sub, parts[3]),
       }[sec]();
     view.innerHTML = `<div class="settings-page account-page${sec ? "" : " at-index"}">${nav(sec === "profile" && sub === "appearance" ? "profile/appearance" : sec)}<div class="settings-body">${body}</div></div>`;

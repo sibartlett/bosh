@@ -571,6 +571,7 @@
       history.replaceState(null, "", "#settings/libraries");
       return renderSettings(["settings", "libraries"]);
     }
+    window.boshNotifications?.listArea(parts);
     let body;
     if (!area)
       body = `<header class="area-head"><h1 tabindex="-1">Settings</h1><p class="area-line">For administrators: the whole server's settings.</p></header>`;
@@ -588,7 +589,12 @@
     else if (area === "playback") body = playbackPage();
     else if (area === "server") body = serverPage();
     else if (area === "connections")
-      body = sub === "smtp" ? window.boshMail.page() : connectionsPage() + window.boshMail.section();
+      body =
+        sub === "smtp"
+          ? window.boshMail.page(
+              parts[3] === "notifications" ? ["#settings/notifications", "Notifications"] : undefined,
+            )
+          : connectionsPage() + window.boshNotifications.connections() + window.boshMail.section();
     // Areas other scripts draw (users.js, backups.js): boshAreas[id] = { page(parts), mount(parts) }.
     else if (window.boshAreas?.[area]) body = window.boshAreas[area].page(parts);
     else body = areaHead(area);
