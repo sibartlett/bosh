@@ -460,6 +460,32 @@ async fn a_close_call_into_a_work_matched_already_is_kept_for_its_copy_and_left_
 }
 
 #[tokio::test]
+async fn a_close_call_waiting_for_the_runtime_isnt_decided_again_once_another_goes_into_its_work() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1, "by votes, to decide again");
+    let other = s.add("Wish", Some(2023), &[]).await;
+    assert_ne!(other, wish);
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.merged, 1);
+    assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 2, "one for each copy");
+
+    // Its runtime is the short film's, but the work isn't its copy's alone.
+    probed(&s, wish, 13).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (0, 0), "{matched:?}");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"), "left for the owner");
+    let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM match_close_calls WHERE revisit = 1")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(waiting, 0, "none waits to be decided again");
+}
+
+#[tokio::test]
 async fn a_close_call_the_runtime_agrees_with_stays_and_says_so() {
     let s = setup().await;
     let wish = s.add("Wish", Some(2023), &[]).await;

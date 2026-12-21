@@ -159,8 +159,8 @@ impl Catalog {
         Ok(CloseCallList { items, total, next })
     }
 
-    /// What the close call `id` matched, if the list has it: of a work
-    /// matched, its copy not counting as none.
+    /// What the close call `id` matched, if it's of a work matched and its
+    /// copy doesn't count as none.
     pub async fn close_call_of(&self, id: Uuid) -> Result<Option<CloseCallOf>, CatalogError> {
         Ok(sqlx::query!(
             r#"SELECT w.id AS "work!: Uuid", c.copy_id AS "copy?: Uuid"
@@ -181,11 +181,12 @@ impl Catalog {
     /// match second-guesses it. The work's other copies are as they were.
     /// The libraries its work is in; `None` if there's no such close call.
     pub async fn close_call_right(&self, id: Uuid) -> Result<Option<Vec<Uuid>>, CatalogError> {
-        let mut tx = self.db.write().await?;
-        // Only one the list has.
+        // Only one of a work matched whose copy counts, as the list has
+        // them: asked before the writer's taken, which the delete then needs.
         if self.close_call_of(id).await?.is_none() {
             return Ok(None);
         }
+        let mut tx = self.db.write().await?;
         let Some(gone) = sqlx::query!(
             r#"DELETE FROM match_close_calls WHERE id = ?1
                RETURNING copy_id AS "copy?: Uuid", work_id AS "work?: Uuid""#,

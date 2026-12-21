@@ -737,8 +737,11 @@ their posters, years and why they scored as they did:
   show, the show): chosen, the copy leaves a work with other copies for
   a work of its own (or the work already the one chosen), and the work
   keeps its other copies and what people have of it; the work's only
-  copy takes the work with it, matched again. Fix the match is of the
-  whole work, and settles all its copies' close calls.
+  copy takes the work with it, matched again. A copy missing for now
+  counts among the work's other copies (it may come back as what it
+  was), so what people have of the work stays with it then too. Fix the
+  match is of the whole work, and settles all its copies' close calls.
+  A close call whose copy counts as none isn't listed, nor answered.
 - **Waiting for a provider**: while no metadata provider is set up
   (Settings → Connections), nothing looks the works waiting up, and the
   list says so of each (`waiting_for: provider`).
@@ -821,7 +824,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
   popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
-  made for a request): it's left for the owner to check. A work is
+  made for a request), nor then are the work's own: they're left for the
+  owner to check. A work is
   decided again only while every copy of it has a close call waiting so. Decided again, the movie it's matched to has its
   runtime asked for whenever it's tied, however many are, and is taken
   over by another whenever the runtime rules it out.

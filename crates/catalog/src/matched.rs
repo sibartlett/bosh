@@ -484,6 +484,14 @@ impl Catalog {
                     let close = CloseCall { revisit: false, ..close.clone() };
                     let asked = (work.title.as_str(), work.year);
                     crate::close_calls::record(&mut tx, &self.context, &of, provider, &close, asked, now).await?;
+                    // Nor are those of the work's own copies: it's no longer
+                    // theirs alone (they wait for the owner).
+                    sqlx::query!(
+                        "UPDATE match_close_calls SET revisit = 0 WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?1)",
+                        into
+                    )
+                    .execute(&mut *tx)
+                    .await?;
                 }
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
