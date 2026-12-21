@@ -354,7 +354,8 @@ A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
 (12 of 24 episodes). Built for shows: a season's and a show's row for a
 library count their episodes with a copy there and those reachable, and
-were added when their newest episode was; a show's page counts each
+were added when their newest episode was. When two episodes merge across
+seasons, both seasons count their episodes again. A show's page counts each
 season's episodes, those aired, those here in the libraries the profile
 sees, those aired with no copy there (missing), those that play now
 and those it has watched; a season's episodes are each here (a copy in

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM works WHERE id = ?1\n           RETURNING CASE WHEN kind = 'episode' AND parent_id <> root_id THEN parent_id END AS \"season?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "season?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "39b7da7d318da48d378edf9db890acf770f452f8fc99c7dba35dbfec019c6700"
+}

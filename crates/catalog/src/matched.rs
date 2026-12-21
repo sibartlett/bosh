@@ -1050,10 +1050,26 @@ pub(crate) async fn merge(
     )
     .execute(&mut **tx)
     .await?;
-    sqlx::query!("DELETE FROM works WHERE id = ?1", from).execute(&mut **tx).await?;
-    sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", into, seq)
-        .execute(&mut **tx)
-        .await?;
+    // Availability below follows the surviving episode. Its old season
+    // may have lost its newest episode, or its last one in a library.
+    let old_season = sqlx::query_scalar!(
+        r#"DELETE FROM works WHERE id = ?1
+           RETURNING CASE WHEN kind = 'episode' AND parent_id <> root_id THEN parent_id END AS "season?: Uuid""#,
+        from
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let parent = sqlx::query_scalar!(
+        r#"UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1 RETURNING parent_id AS "parent?: Uuid""#,
+        into,
+        seq
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if let Some(season) = old_season.filter(|s| Some(*s) != parent) {
+        crate::shows::tree_availability(tx, season, now).await?;
+        sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", season, seq).execute(&mut **tx).await?;
+    }
     availability(tx, into, now).await?;
     let mut earlier = None;
     for row in added {
@@ -1726,6 +1742,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_episode_merged_with_an_earlier_date_takes_its_season_and_show_with_it() {
+        merge_episode(false).await;
+    }
+
+    #[tokio::test]
+    async fn a_merge_updates_the_season_the_episode_left() {
+        merge_episode(true).await;
+    }
+
+    async fn merge_episode(across_seasons: bool) {
         let dir = tempfile::tempdir().unwrap();
         let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
         db.migrate().await.unwrap();
@@ -1760,8 +1785,29 @@ mod tests {
         ] {
             run(sql).execute(&mut *tx).await.unwrap();
         }
+        let old = Uuid::from_u128(12);
+        if across_seasons {
+            let other = Uuid::from_u128(21);
+            for sql in [
+                "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq, added)
+                 VALUES (?7, 'season', ?3, ?3, 'en', 'Season 2', 'season 2', 'provider', 0, 50),
+                        (?8, 'episode', ?7, ?3, 'en', 'Other', 'other', 'provider', 0, 50)",
+                "UPDATE works SET parent_id = ?7 WHERE id = ?5",
+                "UPDATE library_works SET parent_id = ?7 WHERE work_id = ?5",
+                "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+                 VALUES (?1, ?7, ?3, ?3, 'season', 2, 2, 100), (?1, ?8, ?7, ?3, 'episode', 1, 1, 50)",
+            ] {
+                run(sql).bind(old).bind(other).execute(&mut *tx).await.unwrap();
+            }
+        }
         merge(&mut tx, from, into, 1, 600).await.unwrap();
         tx.commit().await.unwrap();
+        if across_seasons {
+            let row: (i64, i64, i64) = sqlx::query_as(
+                "SELECT lw.copies, lw.added, w.seq FROM library_works lw JOIN works w ON w.id = lw.work_id WHERE w.id = ?1"
+            ).bind(old).fetch_one(db.read()).await.unwrap();
+            assert_eq!(row, (1, 50, 1), "only the older episode remains");
+        }
         for (work, what) in [(into, "the episode"), (season, "its season"), (show, "its show")] {
             let added: i64 = sqlx::query_scalar("SELECT added FROM library_works WHERE work_id = ?1")
                 .bind(work)
