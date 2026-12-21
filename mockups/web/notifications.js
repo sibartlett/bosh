@@ -5,7 +5,8 @@
   const query = new URLSearchParams(location.search),
     sample = query.get("notices");
   const bell = document.querySelector(".nt-bell"),
-    panel = document.querySelector("#nt-list");
+    panel = document.querySelector("#nt-list"),
+    badge = bell.querySelector(".nt-count");
   addMock(
     "Notifications",
     `<a href="?channels=on&push=on#account/notifications">All channels and quiet hours</a>
@@ -117,17 +118,19 @@
     return profiles.get(id);
   }
   // Recheck the active role even when the profile already has stories.
-  const visibleNews = () => current().news.filter((story) => story[5] !== "admin" || admin());
+  const visibleNews = ({ news }) => (admin() ? news : news.filter((story) => story[5] !== "admin"));
   const phone = matchMedia("(max-width: 680px)");
   const direct = () => phone.matches || document.documentElement.classList.contains("tv");
   const historyLink = "#notifications";
   const settingsLink = `<a class="nt-settings" href="#account/notifications" aria-label="Notification settings" title="Notification settings">${A.svg("manage")}</a>`;
+  const taskLimit = 3,
+    storyLimit = 5;
   const markAll = (count) =>
-    count ? `<button data-read>Mark all ${count > 5 ? count + " " : ""}as read</button>` : "";
+    count ? `<button data-read>Mark all ${count > storyLimit ? count + " " : ""}as read</button>` : "";
 
-  function attention(tasks, compact) {
+  function attention(tasks, compact, collapsed = false) {
     if (!tasks.length) return "";
-    const links = (compact ? tasks.slice(0, 3) : tasks)
+    const links = (compact ? tasks.slice(0, taskLimit) : tasks)
       .map(
         ({ kind, icon, text, sub, href }) =>
           `<a class="attn-${kind}" href="${href}">${A.svg(icon)}<span>${text}<small>${sub}</small></span></a>`,
@@ -135,13 +138,11 @@
       .join("");
     if (compact)
       return `<section class="nt-attention">
-      <div class="nt-head"><h2>Needs attention</h2>${tasks.length > 3 ? `<a href="${historyLink}" class="nt-more">All ${tasks.length} tasks</a>` : ""}</div>${links}</section>`;
-    const collapsed = current().collapsed ?? (tasks.length > 3 && visibleNews().length > 0);
+      <div class="nt-head"><h2>Needs attention</h2>${tasks.length > taskLimit ? `<a href="${historyLink}" class="nt-more">All ${tasks.length} tasks</a>` : ""}</div>${links}</section>`;
     return `<details class="nt-attention"${collapsed ? "" : " open"}><summary>Needs attention <span>${tasks.length}</span></summary>${links}</details>`;
   }
-  function storyLink(story, index, group) {
+  function storyLink(story, index, { read, failedStory }, group) {
     const [title, body, time, link, icon] = story;
-    const { read, failedStory } = current();
     const isRead = read.has(story);
     return `<a href="${link}" data-news="${index}" class="nt-item${isRead ? "" : " nt-new"}">
       ${icon.includes("/") ? `<img alt="" src="${icon}">` : A.svg(icon)}
@@ -149,16 +150,16 @@
       <span>${body}</span>${group === time ? "" : `<small>${time}${icon === "lock" ? " · Review sessions" : ""}</small>`}
       ${story === failedStory ? '<span class="nt-fail">Couldn’t send by email</span>' : ""}</span></a>`;
   }
-  function historyPage(page, tasks, news, n) {
+  function historyPage(page, tasks, news, n, state) {
     const unreadOnly = location.hash === "#notifications/unread";
     const groups = { Today: [], Yesterday: [], Earlier: [] };
     news.forEach((story, index) => {
-      const isRead = current().read.has(story);
+      const isRead = state.read.has(story);
       if (unreadOnly && isRead) return;
       const day = dayOf(story);
       const label = isRead ? "Mark as unread" : "Mark as read";
       groups[day].push(
-        `<div class="nt-story-row">${storyLink(story, index, day)}<button data-toggle-news="${index}" aria-label="${label}, ${story[0]}">${label}</button></div>`,
+        `<div class="nt-story-row">${storyLink(story, index, state, day)}<button data-toggle-news="${index}" aria-label="${label}, ${story[0]}">${label}</button></div>`,
       );
     });
     const rows = Object.entries(groups)
@@ -167,7 +168,7 @@
       )
       .join("");
     page.innerHTML = `<header class="nt-head"><h1 tabindex="-1">Notifications</h1>${settingsLink}</header>
-      ${attention(tasks, false)}
+      ${attention(tasks, false, state.collapsed ?? (tasks.length > taskLimit && news.length > 0))}
       <div class="nt-head"><nav class="section-links" aria-label="Show notifications">
       <a href="#notifications"${unreadOnly ? "" : ' aria-current="page"'}>All</a>
       <a href="#notifications/unread"${unreadOnly ? ' aria-current="page"' : ""}>Unread${n ? ` (${n})` : ""}</a></nav>
@@ -176,18 +177,18 @@
     const details = page.querySelector("details");
     if (details)
       details.ontoggle = () => {
-        if (details.isConnected) current().collapsed = !details.open;
+        if (details.isConnected) state.collapsed = !details.open;
       };
   }
   function paint() {
-    const { read } = current(),
-      news = visibleNews();
+    const state = current(),
+      news = visibleNews(state);
     const unread = [],
       seen = [];
-    news.forEach((story, i) => (read.has(story) ? seen : unread).push(i));
+    news.forEach((story, i) => (state.read.has(story) ? seen : unread).push(i));
     const n = unread.length;
-    bell.querySelector("span").hidden = !n;
-    bell.querySelector("span").textContent = n;
+    badge.hidden = !n;
+    badge.textContent = n;
     const tasks = admin() && sample !== "empty" ? A.attention() : [];
     bell.classList.toggle("nt-pending", tasks.length > 0);
     const label = [
@@ -200,7 +201,7 @@
     bell.setAttribute("aria-label", label);
     bell.title = label;
     const page = document.querySelector(".nt-history");
-    if (page) historyPage(page, tasks, news, n);
+    if (page) historyPage(page, tasks, news, n, state);
     if (direct()) {
       if (panel.matches(":popover-open")) panel.hidePopover();
       bell.removeAttribute("popovertarget");
@@ -210,8 +211,8 @@
     bell.setAttribute("popovertarget", panel.id);
     const preview = unread
       .concat(seen)
-      .slice(0, 5)
-      .map((i) => storyLink(news[i], i))
+      .slice(0, storyLimit)
+      .map((i) => storyLink(news[i], i, state))
       .join("");
     panel.innerHTML = `<div class="nt-preview">${attention(tasks, true)}
       <div class="nt-head"><h2>Notifications</h2>${markAll(n)}</div>
@@ -220,11 +221,12 @@
   }
   function interact(e) {
     const root = e.currentTarget;
-    const { read } = current(),
-      news = visibleNews();
     const toggle = e.target.closest("[data-toggle-news]");
     const position = toggle ? [...root.querySelectorAll("[data-toggle-news]")].indexOf(toggle) : -1;
     if (toggle || e.target.closest("[data-read]")) {
+      const state = current(),
+        news = visibleNews(state),
+        { read } = state;
       let message = "All notifications read.";
       if (toggle) {
         const story = news[toggle.dataset.toggleNews];
@@ -252,7 +254,8 @@
       }
     }
     if (a.hasAttribute("data-news")) {
-      read.add(news[a.dataset.news]);
+      const state = current();
+      state.read.add(visibleNews(state)[a.dataset.news]);
       paint();
     }
   }
@@ -327,10 +330,10 @@
   }
   const fields = {
     ntfy: [
-      ["Topic", "password"],
-      ["Access token (optional)", "password"],
+      ["Topic", true],
+      ["Access token (optional)", false],
     ],
-    Discord: [["Webhook address", "password"]],
+    Discord: [["Webhook address", true]],
   };
   function emailDelivery() {
     if (!allowed("Email")) return "";
@@ -356,8 +359,8 @@
       <div class="row-actions"><button class="btn secondary" data-retest>Test</button>
       <button class="btn quiet" data-replace>Replace…</button><button class="btn quiet" data-remove-target>Disconnect</button></div><p class="hint" role="status"></p></div>`
         : `<form data-target="${name}" ${group ? "data-group" : ""} autocomplete="off">
-    ${name === "ntfy" ? `<p class="hint">Posts to ${escapeText(ntfyOrigin)}. Anyone who can read the topic can see these notifications.</p>` : name === "Discord" ? '<p class="hint">Everyone in the Discord channel can read these notifications.</p>' : ""}
-    ${fields[name].map(([label, type = "text"], i) => `<div class="field"><label for="nt-${name}-${i}">${label}</label><input id="nt-${name}-${i}" type="${type}" ${type === "number" ? 'min="1" max="65535" value="587"' : ""} ${label.includes("optional") ? "" : "required"} autocomplete="${type === "password" ? "new-password" : "off"}"></div>`).join("")}
+    ${name === "ntfy" ? `<p class="hint">Posts to ${escapeText(ntfyOrigin)}. Anyone who can read the topic can see these notifications.</p>` : '<p class="hint">Everyone in the Discord channel can read these notifications.</p>'}
+    ${fields[name].map(([label, required], i) => `<div class="field"><label for="nt-${name}-${i}">${label}</label><input id="nt-${name}-${i}" type="password" ${required ? "required" : ""} autocomplete="new-password"></div>`).join("")}
     <div class="row-actions"><button class="btn primary">Save</button>
     <button class="btn secondary" value="test">Test</button>
     ${configured ? '<button type="button" class="btn quiet" data-replace>Cancel</button>' : ""}</div>
@@ -492,7 +495,10 @@
     A.say("Saved.");
   }
   window.boshAreas.notifications = {
-    title: (parts) => (adding(parts) ? "Add " + adding(parts) : "Notifications"),
+    title: (parts) => {
+      const name = adding(parts);
+      return name ? "Add " + name : "Notifications";
+    },
     page(parts) {
       const name = adding(parts);
       if (name) return addPage(name);
@@ -520,7 +526,6 @@
       else A.say("Saved.");
       return;
     }
-    const s = current();
     if (t.id === "nt-push") {
       if (push.available()) push.set(t.checked);
       resetTest();
@@ -529,12 +534,13 @@
       return;
     }
     if (t.id === "nt-quiet") {
-      s.quiet = t.checked;
-      document.querySelector("#nt-hours").hidden = !s.quiet;
+      current().quiet = t.checked;
+      document.querySelector("#nt-hours").hidden = !t.checked;
     } else if (t.dataset.time) {
+      const s = current();
       if (!t.value) t.value = s[t.dataset.time];
       s[t.dataset.time] = t.value;
-    } else if (t.dataset.kind) s.choices.set(t.dataset.kind + "-" + t.dataset.channel, t.checked);
+    } else if (t.dataset.kind) current().choices.set(t.dataset.kind + "-" + t.dataset.channel, t.checked);
     else return;
     A.say("Saved.");
   });

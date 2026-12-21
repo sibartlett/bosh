@@ -238,6 +238,9 @@
   // web push (on iPhone and iPad, only the Home Screen app, iOS 16.4 on).
   const pushPossible = () => canKeep() && !offline;
   const subscriptions = new Map();
+  function setPush(on) {
+    if (push !== "blocked") push = on ? (refuse ? "refused" : "on") : "off";
+  }
   window.boshPush = {
     switchProfile(from, to) {
       subscriptions.set(from, push);
@@ -246,9 +249,7 @@
     available: pushPossible,
     state: () => push,
     reason: () => refusedWhy[refuse],
-    set: (on) => {
-      if (push !== "blocked") push = on ? (refuse ? "refused" : "on") : "off";
-    },
+    set: setPush,
   };
   // A profile with a rating limit or a PIN can have an offline limit, set
   // with its limits: past it, its downloads here play again once Bosh is
@@ -1102,7 +1103,7 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-push]");
     if (!b) return;
-    push = b.dataset.push === "allow" ? (refuse ? "refused" : "on") : "off";
+    setPush(b.dataset.push === "allow");
     delete menu().dataset.asking;
     const key = menu().dataset.key;
     menu().hidePopover();
@@ -1697,13 +1698,12 @@
       return;
     }
     // Refused by the server, it turns back off and says why under it.
-    if (e.target.checked && refuse) {
-      push = "refused";
+    if (e.target.checked) setPush(true);
+    if (e.target.checked && push === "refused") {
       redraw(refusedWhy[refuse]);
       document.getElementById("dl-push")?.focus();
       return;
     }
-    if (e.target.checked) push = "on";
     window.boshNotifications.setDownloads(e.target.checked);
     redraw(e.target.checked ? "Download notifications on." : "Download notifications off.");
     document.getElementById("dl-push")?.focus();
