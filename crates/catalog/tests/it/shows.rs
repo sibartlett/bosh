@@ -238,3 +238,33 @@ async fn imported_progress_recovers_duration_only_from_the_saved_copy() {
     let removed = catalog.progress(SAM, other, "").await.unwrap().unwrap();
     assert_eq!((removed.position, removed.copy, removed.duration), (90_000, None, None));
 }
+
+#[tokio::test]
+async fn shows_to_fill_uses_only_the_newest_copy_in_the_library_asked_for() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (episode, _) = show(&mut tx, 1).await;
+    let other = Uuid::from_u128(3);
+    for sql in [
+        "UPDATE works SET refreshed = 100 WHERE kind = 'show'",
+        "UPDATE works SET origin = 'unidentified' WHERE id = ?1",
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?3, 'Other', 'shows', 1, 'en', 'US', 0, 0)",
+        "INSERT INTO locations (id, library_id, connection_id, root, position)
+         VALUES (?2, ?2, ?2, '/tv', 0), (?3, ?3, ?3, '/other', 0)",
+        "INSERT INTO files (id, location_id, path, size, change_seq, added)
+         VALUES (?1, ?2, 'a.mkv', 1, 0, 0), (?3, ?3, 'b.mkv', 1, 0, 200)",
+        "INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?3, ?1, 'scanned', 200, 0)",
+        "INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 1, ?1), (?3, 1, ?3)",
+        // Moving in set the episode's date earlier than the refresh.
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, added)
+         SELECT ?3, id, parent_id, root_id, kind, 1, 50 FROM works WHERE id = ?1",
+    ] {
+        sqlx::query(sql).bind(episode).bind(LIBRARY).bind(other).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert!(catalog.shows_to_fill(LIBRARY, None, 10).await.unwrap().is_empty());
+    let shows = catalog.shows_to_fill(other, None, 10).await.unwrap();
+    assert_eq!(shows.len(), 1);
+    assert_eq!(shows[0].id, Uuid::from_u128(1000));
+}

@@ -417,6 +417,9 @@ finds Plex's shows and seasons through their episodes found.
   Posters a tool drew overlays on (its `Overlay` label) are left behind,
   so the work shows its own poster until the tool draws its overlays
   again, never one on top of another.
+- **Open pages** refresh as the move writes edits, labels, pictures and
+  earlier dates, including Recently added on Home
+  ([`works_changed`](api.md#events)).
 - **Markers** (always): Plex's intro and credits markers go on the copies
   they were found for, where a copy's file has none from its chapters or
   its owner, for "Skip intro", Up next and watched at the credits
@@ -433,7 +436,9 @@ finds Plex's shows and seasons through their episodes found.
   into another (matched again, or an episode placed by its absolute
   number) gives it its date where earlier. Filling in a show's
   episodes goes by when their files came, not by these dates. The move
-  counts the works moved.
+  counts the works moved. If a section has to start again, the report
+  counts each date moved and each copy given markers once, including
+  those written before the interruption.
 - **Matches** aren't built yet: a movie or show Plex matched to another
   entry keeps this server's match.
 

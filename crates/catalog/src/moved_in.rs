@@ -13,9 +13,6 @@ use uuid::Uuid;
 use crate::ids_json;
 use crate::{Catalog, CatalogError, next_seq};
 
-/// How many dates added [`Catalog::bring_dates_added`] writes at once.
-const DATES_AT_ONCE: usize = 500;
-
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
 pub const MARKER_KINDS: &[&str] = &["intro", "credits"];
 
@@ -166,79 +163,75 @@ impl Catalog {
     /// never later, so moving in again changes nothing. An episode's season
     /// and show follow, as their date is their newest episode's. A scan
     /// after keeps it: a work's date in a library only moves earlier as its
-    /// copies come. How many moved.
-    pub async fn bring_dates_added(&self, library: Uuid, dates: &[(Uuid, i64)]) -> Result<u64, CatalogError> {
+    /// copies come. Returns the works moved so the caller can record them
+    /// in the same transaction as this batch.
+    pub async fn bring_dates_added(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        library: Uuid,
+        dates: &[(Uuid, i64)],
+    ) -> Result<Vec<Uuid>, CatalogError> {
         let now = self.context.now_ms();
-        let mut moved = 0;
-        for chunk in dates.chunks(DATES_AT_ONCE) {
-            let mut tx = self.db.write().await?;
-            let mut changed = Vec::new();
-            // Each season and show of an episode moved, with the earliest
-            // date among them: written once.
-            let mut trees: HashMap<Uuid, i64> = HashMap::new();
-            for &(work, at) in chunk.iter().filter(|(_, at)| (1..=now).contains(at)) {
-                let Some(row) = sqlx::query!(
-                    r#"UPDATE library_works SET added = ?3
+        let mut changed = Vec::new();
+        // Each season and show of an episode moved, with the earliest
+        // date among them: written once.
+        let mut trees: HashMap<Uuid, i64> = HashMap::new();
+        for &(work, at) in dates.iter().filter(|(_, at)| (1..=now).contains(at)) {
+            let Some(row) = sqlx::query!(
+                r#"UPDATE library_works SET added = ?3
                        WHERE library_id = ?1 AND work_id = ?2 AND kind IN ('movie', 'episode') AND copies > 0
                          AND (added IS NULL OR added > ?3)
                        RETURNING parent_id AS "parent?: Uuid", root_id AS "root!: Uuid""#,
-                    library,
-                    work,
-                    at
-                )
-                .fetch_optional(&mut *tx)
-                .await?
-                else {
-                    continue;
-                };
-                changed.push((work, at));
-                for tree in row.parent.into_iter().chain([row.root]).filter(|w| *w != work) {
-                    let earliest = trees.entry(tree).or_insert(at);
-                    *earliest = (*earliest).min(at);
-                }
+                library,
+                work,
+                at
+            )
+            .fetch_optional(&mut **tx)
+            .await?
+            else {
+                continue;
+            };
+            changed.push((work, at));
+            for tree in row.parent.into_iter().chain([row.root]).filter(|w| *w != work) {
+                let earliest = trees.entry(tree).or_insert(at);
+                *earliest = (*earliest).min(at);
             }
-            moved += changed.len() as u64;
-            // When each first had a copy here; a season's and a show's
-            // date in the library is their newest episode's.
-            for (work, at) in changed.iter().copied().chain(trees.iter().map(|(w, at)| (*w, *at))) {
-                sqlx::query!("UPDATE works SET added = min(coalesce(added, ?2), ?2) WHERE id = ?1", work, at)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            for tree in trees.keys() {
-                crate::shows::tree_availability(&mut tx, *tree, now).await?;
-            }
-            if !changed.is_empty() {
-                let ids: Vec<Uuid> = changed.iter().map(|(w, _)| *w).chain(trees.into_keys()).collect();
-                let ids = ids_json(&ids);
-                let seq = next_seq(&mut tx).await?;
-                sqlx::query!(
-                    "UPDATE works SET seq = ?2 WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
-                    ids,
-                    seq
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            tx.commit().await?;
         }
-        Ok(moved)
+
+        // When each first had a copy here; a season's and a show's
+        // date in the library is their newest episode's.
+        for (work, at) in changed.iter().copied().chain(trees.iter().map(|(w, at)| (*w, *at))) {
+            sqlx::query!("UPDATE works SET added = min(coalesce(added, ?2), ?2) WHERE id = ?1", work, at)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for tree in trees.keys() {
+            crate::shows::tree_availability(tx, *tree, now).await?;
+        }
+        if !changed.is_empty() {
+            let ids: Vec<Uuid> = changed.iter().map(|(w, _)| *w).chain(trees.into_keys()).collect();
+            let ids = ids_json(&ids);
+            let seq = next_seq(tx).await?;
+            sqlx::query!("UPDATE works SET seq = ?2 WHERE id IN (SELECT unhex(value) FROM json_each(?1))", ids, seq)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(changed.into_iter().map(|(work, _)| work).collect())
     }
 
     /// Puts Plex's markers (kind, start and end in milliseconds) on
     /// `copy`'s file, in place of those an earlier move put there, unless
     /// the file has markers of its own (from its chapters or its owner).
     pub async fn bring_markers(
-        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         copy: Uuid,
         markers: &[(String, i64, i64)],
     ) -> Result<MarkersBrought, CatalogError> {
-        let mut tx = self.db.write().await?;
         let parts = sqlx::query!(
             r#"SELECT file_id AS "f!: Uuid", start FROM copy_parts WHERE copy_id = ?1 ORDER BY position"#,
             copy
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
         // A copy sharing its file with another (a double episode's part of
         // it) is as one of several: its positions aren't the file's.
@@ -252,7 +245,7 @@ impl Catalog {
                               AND kind IN ('intro', 'credits')) AS "o!: bool""#,
             file
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if own {
             return Ok(MarkersBrought::HasOwn);
@@ -264,7 +257,7 @@ impl Catalog {
         if kept.is_empty() {
             return Ok(MarkersBrought::Nothing);
         }
-        sqlx::query!("DELETE FROM markers WHERE file_id = ?1 AND source = 'plex'", file).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM markers WHERE file_id = ?1 AND source = 'plex'", file).execute(&mut **tx).await?;
         for (kind, start, end) in kept {
             sqlx::query!(
                 r#"INSERT INTO markers (file_id, kind, start, "end", source) VALUES (?1, ?2, ?3, ?4, 'plex')
@@ -274,10 +267,9 @@ impl Catalog {
                 start,
                 end
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        tx.commit().await?;
         Ok(MarkersBrought::Written)
     }
 }

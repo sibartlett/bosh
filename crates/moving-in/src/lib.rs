@@ -238,6 +238,7 @@ struct Inner {
     /// Told of each library whose works' ratings and labels the move wrote
     /// ([`MovingIn::ratings_written`]).
     ratings_written: scan::Listeners<Uuid>,
+    works_written: scan::Listeners<Uuid>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
     bases: Option<Vec<PathBuf>>,
@@ -307,6 +308,7 @@ impl MovingIn {
                 unended: Mutex::new(None),
                 changes,
                 ratings_written: scan::Listeners::default(),
+                works_written: scan::Listeners::default(),
                 bases: None,
                 blobs: OnceLock::new(),
                 recordings: OnceLock::new(),
@@ -359,6 +361,12 @@ impl MovingIn {
     /// Each change to the move from now on.
     pub fn changes(&self) -> broadcast::Receiver<Change> {
         self.inner.changes.subscribe()
+    }
+
+    /// Works whose fields, labels, pictures or dates added changed, for
+    /// the event stream. A work may be in more than one library.
+    pub fn works_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<Uuid> {
+        self.inner.works_written.listen()
     }
 
     /// Each library whose works' ratings or labels the move wrote from now

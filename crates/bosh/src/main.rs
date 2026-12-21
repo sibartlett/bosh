@@ -354,6 +354,7 @@ fn run_once(
         // country changes.
         let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
         let works_changes = (matcher.changes(), fetcher.changes(), refresher.changes());
+        let works_catalog = catalog.clone();
         // What can change works' ratings, and so who may see them, outside
         // the API: sessions playing what that keeps out end
         // (accounts.md#limits).
@@ -752,7 +753,13 @@ fn run_once(
         tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_rows_changes(rows_changes, api.hub().clone()));
-        tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
+        tokio::spawn(send_works_changes(
+            works_changes,
+            moving_in.works_written(),
+            works_catalog,
+            api.hub().clone(),
+            jellyfin.clone(),
+        ));
         tokio::spawn(tell_jellyfin_library_changes(api.hub().library_changes(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
@@ -1225,29 +1232,45 @@ async fn send_works_changes(
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
     ),
+    mut moved: tokio::sync::mpsc::UnboundedReceiver<uuid::Uuid>,
+    catalog: catalog::Catalog,
     hub: api::Hub,
     jellyfin: jellyfin::Jellyfin,
 ) {
     loop {
         let mut gathered = WorksChanges::default();
-        let first = tokio::select! {
-            Some(change) = matched.recv() => change,
-            Some(change) = fetched.recv() => change,
-            Some(change) = refreshed.recv() => change,
-            else => return,
+        let mut works = std::collections::BTreeSet::new();
+        let mut gather = async || {
+            tokio::select! {
+                Some(change) = matched.recv() => gathered.add(change),
+                Some(change) = fetched.recv() => gathered.add(change),
+                Some(change) = refreshed.recv() => gathered.add(change),
+                Some(work) = moved.recv() => { works.insert(work); },
+                else => return false,
+            }
+            true
         };
-        gathered.add(first);
+        if !gather().await {
+            return;
+        }
         let gathering = tokio::time::sleep(WORKS_CHANGES_GATHERED);
         tokio::pin!(gathering);
         loop {
-            let change = tokio::select! {
-                Some(change) = matched.recv() => change,
-                Some(change) = fetched.recv() => change,
-                Some(change) = refreshed.recv() => change,
-                // Told then, though every part has gone meanwhile.
+            tokio::select! {
+                more = gather() => if !more { break },
                 () = &mut gathering => break,
-            };
-            gathered.add(change);
+            }
+        }
+        // A move edits shared works. Resolve their libraries together,
+        // including those outside the move, before filtering by profile.
+        for chunk in Vec::from_iter(works).chunks(500) {
+            match catalog.libraries_holding(chunk).await {
+                Ok(holding) => {
+                    gathered.libraries.extend(holding.libraries);
+                    gathered.elsewhere |= holding.elsewhere;
+                }
+                Err(err) => tracing::warn!(%err, "couldn't find libraries changed by the move"),
+            }
         }
         for library in &gathered.matched {
             jellyfin.library_changed(*library);

@@ -673,7 +673,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `library_changed` with its `library`. When works change after their
   scan, as matching finds them, they're refreshed in their library's
   language ([scanning.md](scanning.md#refreshing)) or their pictures are
-  fetched, one `works_changed` names every library they're in,
+  fetched, or as a move brings edits, labels, pictures or dates added,
+  one `works_changed` names every library they're in,
   `libraries`: changes that come within a second of the first are told
   together, and a picture run tells of what it fetched every few seconds
   as it goes, so pages showing works ask again once for each, however

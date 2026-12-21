@@ -2,13 +2,20 @@
 //! read of Plex until it's brought, and who and where each Plex person and
 //! library went, for moving in again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use db::Db;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::types::{Becomes, Bring, PlanLimits, Progress};
+
+/// A section's works whose dates moved and copies given markers.
+#[derive(Default)]
+pub(crate) struct Written {
+    pub dates: HashSet<Uuid>,
+    pub markers: HashSet<Uuid>,
+}
 
 /// A Plex library brought, as the move keeps the choice.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -517,6 +524,50 @@ impl Store {
                 season_key: None,
             })
             .collect())
+    }
+
+    /// Dates and markers already committed, by Plex section.
+    pub async fn written(&self, run: Uuid) -> Result<HashMap<String, Written>, db::DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT section, CASE WHEN date_moved THEN work_id END AS "work?: Uuid",
+                      CASE WHEN markers_written THEN copy_id END AS "copy?: Uuid"
+               FROM moving_in_titles WHERE run_id = ?1 AND (date_moved OR markers_written)"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut sections = HashMap::<String, Written>::new();
+        for row in rows {
+            let written = sections.entry(row.section).or_default();
+            written.dates.extend(row.work);
+            written.markers.extend(row.copy);
+        }
+        Ok(sections)
+    }
+
+    /// Record the titles that supplied earlier dates in the same transaction.
+    pub async fn record_dates(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        run: Uuid,
+        keys: &[&str],
+    ) -> Result<(), db::DbError> {
+        let keys = json(&keys);
+        sqlx::query!(
+            "UPDATE moving_in_titles SET date_moved = 1 WHERE run_id = ?1 AND rating_key IN (SELECT value FROM json_each(?2))",
+            run, keys
+        ).execute(&mut **tx).await?;
+        Ok(())
+    }
+
+    pub async fn record_markers(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        run: Uuid,
+        key: &str,
+    ) -> Result<(), db::DbError> {
+        sqlx::query!("UPDATE moving_in_titles SET markers_written = 1 WHERE run_id = ?1 AND rating_key = ?2", run, key)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
     }
 
     /// Every title the run found, with its work and copy.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles SET markers_written = 1 WHERE run_id = ?1 AND rating_key = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bb6b04baf063bf6c8111ebcd710f0438a11dd9420c4475c3a508834a8aed0c25"
+}
