@@ -1129,6 +1129,16 @@ a.prof-row:hover .nav-go {
 .inv-form > .field {
   margin-top: 16px;
 }
+#mail-form > .area-sub {
+  margin-block: 0;
+}
+#mail-status:empty {
+  display: none;
+}
+.inv-form .mail-login {
+  border-top: 1px solid var(--color-line);
+  padding-top: 20px;
+}
 .inv-form .choice {
   margin-top: 20px;
 }
@@ -1148,6 +1158,12 @@ a.prof-row:hover .nav-go {
   display: grid;
   gap: 16px;
   max-width: 640px;
+}
+.inv-made,
+.inv-made .facts dd,
+.pb-section .mail-from {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .inv-made .lede {
   margin: 0;

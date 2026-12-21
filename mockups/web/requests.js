@@ -1999,7 +1999,7 @@
     if (r0 === "box-set" && id && !sub) boxSetMissing();
     if (r0 === "my-list") myListExtra();
     if (r0 === "search") searchEverywhere(parts);
-    if (r0 === "settings" && id === "connections") connectionsExtra();
+    if (r0 === "settings" && id === "connections" && !sub) connectionsExtra();
     // Leaving Automation's forms drops an unsaved draft, and a new connection
     // Test kept goes with it, as Cancel takes it; Settings' list is drawn
     // again without it (the first connection's Automation goes with it).

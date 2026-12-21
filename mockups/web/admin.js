@@ -395,7 +395,7 @@
     ["server", "Server", "Its name, language and country, time zone, how long history is kept, and quiet hours."],
     ["libraries", "Libraries", "Your libraries, the folders each one reads, their scans, and what needs a match."],
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
-    ["connections", "Connections", "TMDB, its key, and whether it's working."],
+    ["connections", "Connections", "Connect Bosh to other services."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "How media plays on each device, and what’s converted for it."],
     ["network", "Network", "Bosh’s address, the proxies in front of it, casting, and places for addresses."],
@@ -587,7 +587,8 @@
                 : librariesPage();
     else if (area === "playback") body = playbackPage();
     else if (area === "server") body = serverPage();
-    else if (area === "connections") body = connectionsPage();
+    else if (area === "connections")
+      body = sub === "smtp" ? window.boshMail.page() : connectionsPage() + window.boshMail.section();
     // Areas other scripts draw (users.js, backups.js): boshAreas[id] = { page(parts), mount(parts) }.
     else if (window.boshAreas?.[area]) body = window.boshAreas[area].page(parts);
     else body = areaHead(area);
@@ -1241,7 +1242,7 @@
       ${quietHoursSection()}`;
   }
 
-  /* Connections: phase 1a has only TMDB */
+  /* Connections: TMDB, followed by the sections from other integrations. */
 
   function connectionsPage() {
     const t = S.tmdb,
@@ -2858,6 +2859,7 @@
 
   extraPages.settings = {
     title: (parts) => {
+      if (parts[1] === "connections" && parts[2] === "smtp") return "Mail server · Connections · Settings";
       const a = areaOf(parts[1]);
       const own = window.boshAreas?.[parts[1]]?.title?.(parts);
       if (own) return own + " · Settings";
@@ -2901,7 +2903,7 @@
     <a href="#settings/libraries/problems">Files with problems</a>
     <a href="#settings/playback">Playback</a>
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
-    <a href="#settings/connections">Connections: TMDB</a>
+    <a href="#settings/connections">Connections</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
     <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>

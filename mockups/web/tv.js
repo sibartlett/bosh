@@ -664,7 +664,7 @@
     const here = document.activeElement;
     if (here && here !== document.body && !here.matches("main,h1") && shown(here)) return false;
     if (scope() !== document || playerOpen()) return false;
-    const task = document.querySelector("[data-mv-pick-open], .mv-pin-input, #mv-comes-h");
+    const task = document.querySelector("[data-mv-pick-open], .mv-pin-input, #mv-comes-h, #mail-host, #mail-test");
     if (task) {
       if (task.matches("h2")) task.tabIndex = -1;
       task.focus();
