@@ -338,6 +338,22 @@ impl Setup {
         panic!("never {state:?}, still {:?}", self.state_of(id).await);
     }
 
+    /// Waits until channel `id` is offline: every feed of it didn't play.
+    async fn until_offline(&self, id: Uuid) {
+        for _ in 0..300 {
+            let offline: i64 = sqlx::query_scalar("SELECT offline FROM live_channels WHERE id = ?1")
+                .bind(id)
+                .fetch_one(self.db.read())
+                .await
+                .unwrap();
+            if offline == 1 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never offline");
+    }
+
     fn asked(&self, key: &str) -> usize {
         self.served.asked.lock().unwrap().get(key).copied().unwrap_or(0)
     }
@@ -1185,4 +1201,140 @@ async fn the_program_on_air_is_held_a_while_and_read_again_when_a_guide_is() {
     // Past the guide, nothing is on.
     s.clock.advance(Duration::from_secs(30 * 60));
     assert_eq!(on().await, None);
+}
+
+#[tokio::test]
+async fn a_recordings_feed_that_stops_playing_leaves_later_airings_and_other_providers_scheduled() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.provider("b", &[("Films", "films.uk")], 1).await;
+    let episode = |n: u8| format!("<episode-num system=\"xmltv_ns\">0.{n}.</episode-num>");
+    s.guide(&[
+        P("news.uk", 10, 30, "Show", &episode(0)),
+        P("news.uk", 120, 30, "Show", &episode(1)),
+        P("films.uk", 20, 30, "Film", ""),
+    ])
+    .await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, news, 10, s.shows)).await.unwrap();
+    s.at(10).await;
+    let start_of = |r: &RecordingView| (r.program_start - T0) / MINUTE;
+    let id = s.schedule(&sam()).await.iter().find(|r| start_of(r) == 10).unwrap().id;
+    s.until_state(id, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Its one connection's feed stops playing: tried again, it isn't
+    // there, so the channel is offline.
+    s.served.failing.lock().unwrap().push("aNews".into());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    s.at(11).await;
+    s.until_offline(news).await;
+
+    // A recording on another provider meanwhile isn't kept from it, and
+    // the next episode, hours on, is still to be recorded: its feed is
+    // tried again then.
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Program, films, 20, s.shows)).await.unwrap();
+    let all = s.schedule(&owner()).await;
+    let film = all.iter().find(|r| r.title == "Film").unwrap();
+    assert_eq!((film.state, film.reason.as_deref()), (RecordingState::Scheduled, None));
+    let next = all.iter().find(|r| start_of(r) == 120).unwrap();
+    assert_eq!((next.state, next.reason.as_deref()), (RecordingState::Scheduled, None));
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_spent_one_program_rule_takes_up_a_repeat() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("news.uk", 10, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 300, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("news.uk", 400, 30, "Big Match", "<sub-title>Final</sub-title>"),
+    ])
+    .await;
+    let (news, two) = (s.channel("News").await, s.channel("Two").await);
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    // One recording for the program, whatever its airings.
+    let first = s.schedule(&sam()).await;
+    assert_eq!(first.len(), 1);
+    // A rule while it's still to record is refused.
+    let again = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await;
+    assert!(matches!(again, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{again:?}");
+    s.record_through(first[0].id).await;
+    assert!(s.schedule(&sam()).await.iter().all(|r| r.state != RecordingState::Scheduled), "spent");
+    assert!(s.recordings.spent(rule.id).await.unwrap());
+
+    // A rule brought from elsewhere doesn't take it up.
+    let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await;
+    assert!(matches!(brought, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{brought:?}");
+    // Asked for again from the repeat, the spent rule takes it up, as
+    // it's asked for.
+    let mut repeat = Setup::rule(RuleKind::Program, two, 300, s.shows);
+    repeat.priority = Some(Priority::High);
+    let picked = s.recordings.add_rule(&sam(), repeat).await.unwrap();
+    assert_eq!((picked.id, picked.priority), (rule.id, Priority::High));
+    assert!(!s.recordings.spent(rule.id).await.unwrap());
+    let to_come: Vec<_> =
+        s.schedule(&sam()).await.into_iter().filter(|r| r.state == RecordingState::Scheduled).collect();
+    assert_eq!(to_come.len(), 1, "one recording again, of the airing asked for");
+    assert_eq!((to_come[0].channel, to_come[0].program_start), (two, T0 + 300 * MINUTE));
+    // Recorded, it stays spent: the later airing isn't recorded as well.
+    s.record_through(to_come[0].id).await;
+    s.at(301 + 30).await;
+    assert!(s.schedule(&sam()).await.iter().all(|r| r.state != RecordingState::Scheduled));
+    // Another profile's rule is its own.
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Program, news, 400, s.shows)).await.unwrap();
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_spent_movie_rule_is_not_taken_up() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    let film = "<category>Movie</category><date>1995</date>";
+    s.guide(&[P("one.uk", 10, 30, "Film Night", film), P("one.uk", 300, 30, "Film Night", film)]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 10, s.movies)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.record_through(id).await;
+    // The library has it: a repeat isn't recorded again, so it's refused.
+    let again = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 300, s.movies)).await;
+    assert!(matches!(again, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{again:?}");
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_profile_has_at_most_so_many_rules_but_a_spent_one_is_still_taken_up() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    let final_ = "<sub-title>Final</sub-title>";
+    s.guide(&[
+        P("news.uk", 10, 30, "Big Match", final_),
+        P("news.uk", 300, 30, "Big Match", final_),
+        P("news.uk", 400, 30, "Quiz", ""),
+    ])
+    .await;
+    let news = s.channel("News").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    s.record_through(s.schedule(&sam()).await[0].id).await;
+    // Sam has as many as there can be.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+         INSERT INTO live_rules (id, profile_id, library_id, kind, title, rule_key, created)
+         SELECT randomblob(16), ?1, ?3, 'series', 'Show ' || i, 'show ' || i, 0 FROM n",
+    )
+    .bind(sam().profile)
+    .bind(i64::try_from(live::recordings::RULES_AT_MOST - 1).unwrap())
+    .bind(s.shows)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let more = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 400, s.shows)).await;
+    assert!(matches!(more, Err(live::LiveError::Invalid { why: "liveTv.invalid.tooManyRules", .. })), "{more:?}");
+    // Taking one up adds none.
+    let picked = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 300, s.shows)).await.unwrap();
+    assert_eq!(picked.id, rule.id);
+    s.recordings.pause_all().await;
 }

@@ -66,6 +66,7 @@ impl Live {
         let known = sqlx::query!(
             r#"SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,
                       header_guide_tried_address,
+                      (SELECT updated FROM connections WHERE id = ?1) AS "edited: i64",
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)
                           AS "had!: i64"
                FROM live_providers WHERE connection_id = ?1"#,
@@ -328,12 +329,20 @@ impl Live {
 
         if let Some(guide) = lineup.guide
             && known.header_guide_offered == 0
-            && (known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
+        {
+            // An Xtream-style guide's account is the playlist's: the
+            // playlist changed since it was tried (new credentials), it's
+            // tried at once, and counted afresh.
+            let edited = xtream_style(&guide)
+                && known.header_guide_tried.is_some_and(|tried| known.edited.is_some_and(|edited| edited > tried));
+            if edited
+                || known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
                 || known.header_guide_tried.is_none_or(|tried| {
                     tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
-                }))
-        {
-            self.add_header_guide(id, guide).await;
+                })
+            {
+                self.add_header_guide(id, guide, edited).await;
+            }
         }
         // A refresh is how a provider fixed is tried again: its logos too.
         self.0.logos_failed.forget();
@@ -346,22 +355,24 @@ impl Live {
     /// doesn't open is tried again at a later refresh, later each time
     /// ([`HEADER_GUIDE_AGAIN`] doubled, up to [`HEADER_GUIDE_AGAIN_AT_MOST`]),
     /// and one an administrator removes stays gone.
-    async fn add_header_guide(&self, provider: Uuid, guide: url::Url) {
+    async fn add_header_guide(&self, provider: Uuid, guide: url::Url, afresh: bool) {
         let address = address_key(&guide);
         if !self.add_header_guide_inner(provider, guide).await {
             let now = self.now();
             let counted = async {
                 let mut tx = self.0.db.write().await?;
-                // Counted for this address; another starts again at one.
+                // Counted for this address; another, or this one afresh,
+                // starts again at one.
                 sqlx::query!(
                     "UPDATE live_providers SET
-                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3
+                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3 AND NOT ?4
                              THEN header_guide_failures + 1 ELSE 1 END,
                          header_guide_tried = ?2, header_guide_tried_address = ?3
                      WHERE connection_id = ?1",
                     provider,
                     now,
-                    address
+                    address,
+                    afresh
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -457,6 +468,13 @@ fn address_key(address: &url::Url) -> String {
     sha2::Sha256::digest(kept.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether a guide address is Xtream-style: `xmltv.php`, with a `username`
+/// and `password` in its query.
+fn xtream_style(address: &url::Url) -> bool {
+    let has = |name: &str| address.query_pairs().any(|(k, _)| k == name);
+    address.path_segments().and_then(Iterator::last) == Some("xmltv.php") && has("username") && has("password")
+}
+
 fn state_name(state: SubscriptionState) -> &'static str {
     match state {
         SubscriptionState::Active => "active",
@@ -476,5 +494,19 @@ pub(crate) fn reason(err: &live_api::LiveError) -> &'static str {
         live_api::LiveError::Malformed(_) => "live.malformed",
         live_api::LiveError::TooLarge => "live.too_large",
         live_api::LiveError::Unsupported(_) => "live.unsupported",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_xtream_style_guide_is_xmltv_php_with_an_account() {
+        let style = |address: &str| xtream_style(&url::Url::parse(address).unwrap());
+        assert!(style("http://a.example:8080/xmltv.php?username=u&password=p"));
+        assert!(style("http://a.example/x/xmltv.php?password=p&username=u&type=1"));
+        assert!(!style("http://a.example/xmltv.php?token=1"));
+        assert!(!style("http://a.example/guide.xml?username=u&password=p"));
     }
 }

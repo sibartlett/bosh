@@ -691,6 +691,18 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     assert!(std::fs::metadata(&path).is_err());
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings", "BaseItemDto").await.is_empty());
     assert_eq!(s.status(SWIFTFIN, &token, Method::DELETE, &uri, None).await, StatusCode::FORBIDDEN);
+
+    // A timer on its repeat records it again: the rule that recorded it
+    // takes the repeat up.
+    let repeat = s.program(&token, &user, bbc, "EastEnders", 130).await;
+    let body = json!({
+        "ProgramId": id(&repeat), "ChannelId": bbc.simple().to_string(), "StartDate": repeat["StartDate"],
+        "EndDate": repeat["EndDate"], "Name": "EastEnders", "PrePaddingSeconds": 0, "PostPaddingSeconds": 0
+    });
+    assert_eq!(s.status(SWIFTFIN, &token, Method::POST, "/LiveTv/Timers", Some(body)).await, StatusCode::NO_CONTENT);
+    let timers = s.timers(SWIFTFIN, &token, "").await;
+    assert_eq!(timers.len(), 1, "{timers:?}");
+    assert_eq!((&timers[0]["StartDate"], &timers[0]["Status"]), (&repeat["StartDate"], &json!("New")));
 }
 
 #[tokio::test]

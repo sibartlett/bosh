@@ -280,18 +280,22 @@ impl Inner {
         let existing = self.existing(now).await?;
         let mut done: HashSet<(Uuid, String)> = HashSet::new();
         let mut done_works: HashSet<(Uuid, Uuid)> = HashSet::new();
+        // What a rule finished before it took up another airing doesn't
+        // count for it (`Recordings::add_rule_replacing`).
         let finished = sqlx::query!(
-            r#"SELECT rule_id AS "rule: Uuid", library_id AS "library: Uuid", program_key, work_id AS "work: Uuid",
-                      state
-               FROM live_recordings
-               WHERE state IN ('recorded', 'deleted', 'canceled') OR (state = 'recording' AND stop <= ?1)
-                  OR (state = 'failed' AND program_stop > ?1)"#,
+            r#"SELECT r.rule_id AS "rule: Uuid", r.library_id AS "library: Uuid", r.program_key,
+                      r.work_id AS "work: Uuid", r.state, r.created < COALESCE(l.picked_up, 0) AS "before!: bool"
+               FROM live_recordings r LEFT JOIN live_rules l ON l.id = r.rule_id
+               WHERE r.state IN ('recorded', 'deleted', 'canceled') OR (r.state = 'recording' AND r.stop <= ?1)
+                  OR (r.state = 'failed' AND r.program_stop > ?1)"#,
             now
         )
         .fetch_all(self.live.0.db.read())
         .await?;
         for f in finished {
-            if let Some(rule) = f.rule {
+            if let Some(rule) = f.rule
+                && !f.before
+            {
                 done.insert((rule, f.program_key));
             }
             if let Some(work) = f.work
@@ -599,14 +603,20 @@ impl Inner {
     }
 
     /// The providers each of `channels` can be recorded through, and their
-    /// connections.
+    /// connections. Where none of a channel's feeds plays, those that only
+    /// didn't play count, its channel doubtful: a recording tries them
+    /// again when its airing comes, as a tuner tries offline feeds last.
     async fn capacity(&self, channels: &HashSet<Uuid>) -> Result<Capacity, LiveError> {
         let mut capacity = Capacity::default();
         let mut set: HashMap<Uuid, Option<i64>> = HashMap::new();
         for &channel in channels {
             let feeds = self.live.feeds_of(channel).await?;
+            let doubtful = feeds.iter().all(|f| f.offline()) && feeds.iter().any(|f| !f.withdrawn);
+            if doubtful {
+                capacity.doubtful.insert(channel);
+            }
             let mut providers: Vec<Uuid> = Vec::new();
-            for feed in feeds.iter().filter(|f| !f.offline) {
+            for feed in feeds.iter().filter(|f| if doubtful { !f.withdrawn } else { !f.offline() }) {
                 if !providers.contains(&feed.provider) {
                     providers.push(feed.provider);
                 }

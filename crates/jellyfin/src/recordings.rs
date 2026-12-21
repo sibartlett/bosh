@@ -385,8 +385,10 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
 /// title, as the schedule matches them) on its channel or any, whether it
 /// schedules this airing or not (an episode the library has, a repeat).
 /// For one program or a movie, the one-program or movie rule for the same
-/// program, from any of its airings, unless its recording was taken off:
-/// then a new one replaces it, so the program records again.
+/// program, from any of its airings, unless its recording was taken off
+/// (then a new one replaces it, so the program records again) or it's a
+/// one-program rule with nothing else left to record (then it takes up
+/// this airing, a repeat).
 async fn has_rule(
     recorder: &Recorder,
     kind: RuleKind,
@@ -414,7 +416,12 @@ async fn has_rule(
     else {
         return Ok((false, Vec::new()));
     };
+    // One whose recording was taken off is replaced; a one-program rule
+    // that recorded the program already takes up this airing, a repeat.
     let taken_off = recorder.recordings.taken_off(&own, &[made]).await.map_err(failed)?;
+    if taken_off.is_empty() && recorder.recordings.spent(made).await.map_err(failed)? {
+        return Ok((false, Vec::new()));
+    }
     Ok((taken_off.is_empty(), taken_off))
 }
 

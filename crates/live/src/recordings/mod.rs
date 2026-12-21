@@ -703,11 +703,25 @@ impl Recordings {
         self.add_rule_replacing(asker, new, &[]).await
     }
 
+    /// [`Recordings::add_rule`], but a spent rule for the program isn't
+    /// taken up: refused as any rule the profile has. For rules brought
+    /// from elsewhere, which change none of the profile's own.
+    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Rule, LiveError> {
+        self.add(asker, new, &[], false).await
+    }
+
     /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
     /// profile for the same program, as [`Recordings::remove_rule`] does)
     /// in the same write: a new rule that's refused leaves them as they
-    /// were.
+    /// were. Where the profile has a one-program rule for the program with
+    /// nothing left to record ([`Recordings::spent`]), that rule takes up
+    /// this airing, a repeat, with the settings asked for, and is the one
+    /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
+        self.add(asker, new, replacing, true).await
+    }
+
+    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Rule, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
         let keep = new.keep.unwrap_or(Keep::All);
@@ -720,19 +734,6 @@ impl Recordings {
             _ => {}
         }
         inner.check_library(new.library, movie).await?;
-        // The profile's rules, but those this replaces.
-        let replaced = catalog::ids_json(replacing);
-        let count = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules
-               WHERE profile_id = ?1 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
-            asker.profile,
-            replaced
-        )
-        .fetch_one(inner.live.0.db.read())
-        .await?;
-        if usize::try_from(count).unwrap_or(usize::MAX) >= RULES_AT_MOST {
-            return Err(invalid("kind", "liveTv.invalid.tooManyRules"));
-        }
         let id = inner.live.0.context.new_id();
         let now = inner.live.now();
         let kind = new.kind.as_str();
@@ -746,8 +747,9 @@ impl Recordings {
         let keep_count = keep_latest.map(i64::from);
         let priority = new.priority.unwrap_or_default().value();
         // Not while the schedule is worked out, which may be making the
-        // replaced rules' recordings' wants.
-        let planning = if replacing.is_empty() { None } else { Some(inner.scheduling.lock().await) };
+        // replaced rules' recordings' wants, or the recording a rule taken
+        // up would otherwise be found without.
+        let planning = inner.scheduling.lock().await;
         let mut wants: Vec<Uuid> = Vec::new();
         let mut tx = inner.live.0.db.write().await?;
         // Read once the write is held, as remove_rule does.
@@ -813,10 +815,54 @@ impl Recordings {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        if made == 0 {
-            // Nothing replaced either: the write is dropped whole.
-            return Err(invalid("kind", RULE_EXISTS));
-        }
+        let id = if made > 0 {
+            // At most so many a profile, but those this replaced.
+            let count = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules WHERE profile_id = ?1"#,
+                asker.profile
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if usize::try_from(count).unwrap_or(usize::MAX) > RULES_AT_MOST {
+                return Err(invalid("kind", "liveTv.invalid.tooManyRules"));
+            }
+            id
+        } else {
+            // The profile's one-program rule with nothing left to record
+            // takes up this airing (a repeat), with the settings asked for:
+            // what it finished before no longer counts. As
+            // `Recordings::spent` asks, in the same write.
+            let picked = if pick_up && new.kind == RuleKind::Program {
+                sqlx::query_scalar!(
+                    r#"UPDATE live_rules SET channel_id = ?4, start = ?5, picked_up = ?6, title = ?7,
+                           library_id = ?8, padding_before = ?9, padding_after = ?10, keep = ?11,
+                           keep_count = ?12, priority = ?13
+                       WHERE profile_id = ?1 AND rule_key = ?2 AND only_channel IS ?3 AND kind = 'program'
+                         AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = live_rules.id
+                                         AND r.state IN ('scheduled', 'conflict', 'recording'))
+                       RETURNING id AS "id: Uuid""#,
+                    asker.profile,
+                    key,
+                    only,
+                    new.channel,
+                    new.start,
+                    now,
+                    airing.title,
+                    new.library,
+                    before,
+                    after,
+                    keep_s,
+                    keep_count,
+                    priority
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+            } else {
+                None
+            };
+            // Else, nothing replaced either: the write is dropped whole.
+            picked.ok_or_else(|| invalid("kind", RULE_EXISTS))?
+        };
         tx.commit().await?;
         drop(planning);
         for want in wants {
@@ -831,7 +877,8 @@ impl Recordings {
     /// The rule of `profile` for what a rule of `kind`, made from the
     /// airing at `start` on `channel`, would record (on that channel only,
     /// for a series with `only_this_channel`): the one that new rule would
-    /// be refused for. `None` when it has none, or the guide has no such
+    /// be refused for, or taken up by where it's spent
+    /// ([`Recordings::spent`]). `None` when it has none, or the guide has no such
     /// airing.
     pub async fn rule_like(
         &self,

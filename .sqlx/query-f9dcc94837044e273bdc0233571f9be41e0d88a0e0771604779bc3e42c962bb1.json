@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM live_rules\n               WHERE profile_id = ?1 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM live_rules WHERE profile_id = ?1",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "abbf9d44a1c738ae53d31b2b1513219be9997e2dd29367769db69aa61aed36bb"
+  "hash": "f9dcc94837044e273bdc0233571f9be41e0d88a0e0771604779bc3e42c962bb1"
 }

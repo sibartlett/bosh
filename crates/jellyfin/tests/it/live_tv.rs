@@ -956,6 +956,18 @@ async fn the_setting_lists_only_favorites_and_pinned_groups() {
     let bbc = s.channel("BBC One").await;
     assert_eq!(s.get(SWIFTFIN, &token, &format!("/LiveTv/Channels/{bbc}")).await["Name"], "BBC One");
     assert_eq!(s.live.provider(s.provider).await.unwrap().channels, 4);
+
+    // With no favorite, pin or start-here group, nothing's listed: no
+    // access, as there's no view, at sign-in and after.
+    assert_eq!(s.get(SWIFTFIN, &token, "/Users/Me").await["Policy"]["EnableLiveTvAccess"], true);
+    s.live.set_favorite(&seeing, news, false).await.unwrap();
+    s.live.set_pins(&seeing, &[]).await.unwrap();
+    assert!(s.items(SWIFTFIN, &token, "/LiveTv/Channels").await.is_empty());
+    let policy = &s.get(SWIFTFIN, &token, "/Users/Me").await["Policy"];
+    assert_eq!((&policy["EnableLiveTvAccess"], &policy["EnableLiveTvManagement"]), (&json!(false), &json!(false)));
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let answer = json_of(s.send(SWIFTFIN, None, Method::POST, "/Users/AuthenticateByName", Some(body)).await).await;
+    assert_eq!(answer["User"]["Policy"]["EnableLiveTvAccess"], false);
 }
 
 #[tokio::test]

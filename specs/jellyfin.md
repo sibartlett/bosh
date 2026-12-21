@@ -878,7 +878,9 @@ queries (`crates/live/src/apps.rs`):
 - Everything in the table. Recordings and timers are in
   `crates/jellyfin/src/recordings.rs` ([below](#recordings-and-timers-as-built)).
 - Live TV is a `livetv` view, and the user's `EnableLiveTvAccess`, where
-  the profile may watch Live TV (its limits). Where it
+  the profile may watch Live TV (its limits) and is listed a channel
+  (Channels in Jellyfin apps, below): an app isn't shown access with no
+  view. Where it
   can't, the view, the channels and the guide are empty, and a channel by
   id is not found. Channels and programs open as items (`/Items/{id}`),
   and are found by `/Items?Ids=` (with `IncludeItemTypes` `TvChannel` or
@@ -936,8 +938,9 @@ queries (`crates/live/src/apps.rs`):
 - **Channels in Jellyfin apps** is `live_settings.jellyfin_channels`
   (`all` or `favorites_and_pins`) in Settings → Live TV's API. A profile
   with no pinned groups gets its start-here groups instead. One with
-  neither, and no favorites, has no Live TV in the apps (no view, and
-  `/LiveTv/Info` off) until it stars a channel or pins a group in the web
+  neither, and no favorites, has no Live TV in the apps (no view,
+  `/LiveTv/Info` off, and `EnableLiveTvAccess` and
+  `EnableLiveTvManagement` false) until it stars a channel or pins a group in the web
   client: Jellyfin's apps can't star a channel here. Settings → Live TV
   sets it.
 
@@ -990,7 +993,10 @@ an administrator everyone's.
   program a one-program or movie rule made from the same airing still
   records, while one whose recording was taken off is replaced (removed
   and made again in one write, so a new rule that's refused leaves the
-  old one), so the program records again. Two taps at once
+  old one), so the program records again, and a one-program rule that has
+  nothing else left to record (it recorded the program) takes up this
+  airing, a repeat, with the timer's settings
+  ([live.md](live.md#as-built-recordings)). Two taps at once
   make one: the database keeps a profile's rules one a program or series
   ([live.md](live.md#as-built-recordings)), and the second tap, finding
   the first's rule, is answered as done.

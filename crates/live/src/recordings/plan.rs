@@ -3,7 +3,8 @@
 //!
 //! Each recording wanted has one or more airings, in the order they're
 //! tried. Recordings already under way keep theirs. The rest go by
-//! priority, highest first; on a tie, the one that starts first. Each takes
+//! priority, highest first, those only on channels whose feeds didn't
+//! play after all the others; on a tie, the one that starts first. Each takes
 //! the first airing whose connections can be had at every moment of it,
 //! alongside those placed before it; one that can have none is in
 //! conflict with those that took them. Recordings of one channel at once
@@ -46,6 +47,9 @@ pub struct Wanted {
 pub struct Capacity {
     pub providers: HashMap<Uuid, Vec<Uuid>>,
     pub limits: HashMap<Uuid, u32>,
+    /// Channels whose every feed didn't play when last tuned: their
+    /// recordings are tried at their airings, but placed after the rest.
+    pub doubtful: HashSet<Uuid>,
 }
 
 /// What became of each recording wanted.
@@ -68,7 +72,8 @@ pub fn place(wanted: &[Wanted], capacity: &Capacity) -> Vec<Placed> {
     order.sort_by_key(|&i| {
         let w = &wanted[i];
         let first = w.under_way.and_then(|a| w.airings.get(a)).or(w.airings.first()).map_or(i64::MAX, |a| a.start);
-        (w.under_way.is_none(), std::cmp::Reverse(w.priority), first, w.made, i)
+        let doubtful = w.airings.iter().all(|a| capacity.doubtful.contains(&a.channel));
+        (w.under_way.is_none(), doubtful, std::cmp::Reverse(w.priority), first, w.made, i)
     });
     let mut placed: Vec<Option<Placed>> = vec![None; wanted.len()];
     // What's placed: the recording and its airing.
@@ -121,11 +126,13 @@ fn shortage(airing: Airing, taken: &[(usize, Airing)], capacity: &Capacity) -> O
         let mut channels: Vec<_> = active().map(|(_, t)| t.channel).collect();
         channels.sort_unstable();
         channels.dedup();
+        // A channel recording already shares its tuner: nothing more.
+        if channels.contains(&airing.channel) {
+            continue;
+        }
         // Match the new channel last, so a failed augment identifies
         // exactly the connections it could reach, including reassignments.
-        if !channels.contains(&airing.channel) {
-            channels.push(airing.channel);
-        }
+        channels.push(airing.channel);
         if let Some((slots, blocked)) = bottleneck(&channels, capacity) {
             let mut blockers: Vec<_> =
                 active().filter(|(_, t)| blocked.contains(&t.channel)).map(|(i, _)| *i).collect();
@@ -136,8 +143,12 @@ fn shortage(airing: Airing, taken: &[(usize, Airing)], capacity: &Capacity) -> O
     None
 }
 
-/// Every reachable slot in a failed augment is occupied. The holders
-/// and the unmatched channel need one more slot than this set provides.
+/// Whether the last of `channels` (the airing placed) can have a
+/// connection alongside the rest. Every reachable slot in its failed
+/// augment is occupied: the holders and it need one more slot than this
+/// set provides. One of the rest that can't have one (recordings under way
+/// keep theirs, whatever the connections are now) is passed over: it
+/// holds none to take, so it never blocks another provider's airing.
 fn bottleneck(channels: &[Uuid], capacity: &Capacity) -> Option<(usize, HashSet<Uuid>)> {
     // Each provider's connections, as slots.
     let mut slots: Vec<Uuid> = Vec::new();
@@ -148,9 +159,10 @@ fn bottleneck(channels: &[Uuid], capacity: &Capacity) -> Option<(usize, HashSet<
         slots.extend(std::iter::repeat_n(*provider, usize::try_from(limit).unwrap_or(0)));
     }
     let mut holder: Vec<Option<usize>> = vec![None; slots.len()];
+    let last = channels.len().checked_sub(1)?;
     for c in 0..channels.len() {
         let mut seen = vec![false; slots.len()];
-        if !augment(c, channels, capacity, &slots, &mut holder, &mut seen) {
+        if !augment(c, channels, capacity, &slots, &mut holder, &mut seen) && c == last {
             let mut blocked = HashSet::from([channels[c]]);
             for (slot, visited) in seen.iter().enumerate() {
                 if *visited && let Some(other) = holder[slot] {
@@ -344,6 +356,38 @@ mod tests {
             &capacity,
         );
         assert_eq!(placed[2], Placed::Conflict { airing: 0, at: 0, slots: 2, blockers: vec![0, 1] });
+    }
+
+    #[test]
+    fn a_recording_under_way_with_no_connection_blocks_no_other_provider() {
+        // Two under way on provider 100's one connection (its limit fell),
+        // and one on a channel with no feed now: channel 3, on provider 200,
+        // still records.
+        let mut capacity = one_provider(2, 1);
+        capacity.providers.insert(id(3), vec![id(200)]);
+        capacity.limits.insert(id(200), 1);
+        let under_way = |channel| Wanted { under_way: Some(0), ..wanted(0, vec![at(channel, 0, 2)]) };
+        let placed = place(
+            &[under_way(1), under_way(2), under_way(7), wanted(0, vec![at(3, 1, 1)]), wanted(0, vec![at(1, 1, 1)])],
+            &capacity,
+        );
+        assert_eq!(placed[3], Placed::Records(0));
+        // One more on provider 100 shares channel 1's tuner.
+        assert_eq!(placed[4], Placed::Records(0));
+        // Another channel of provider 100 has none.
+        let placed = place(&[under_way(1), under_way(7), wanted(0, vec![at(2, 1, 1)])], &capacity);
+        assert_eq!(placed[2], Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![0] });
+    }
+
+    #[test]
+    fn a_channel_whose_feeds_didnt_play_comes_after_the_rest() {
+        let mut capacity = one_provider(2, 1);
+        capacity.doubtful.insert(id(1));
+        let placed = place(&[wanted(2, vec![at(1, 0, 1)]), wanted(0, vec![at(2, 0, 1)])], &capacity);
+        assert_eq!(
+            placed,
+            vec![Placed::Conflict { airing: 0, at: 0, slots: 1, blockers: vec![1] }, Placed::Records(0)]
+        );
     }
 
     #[test]

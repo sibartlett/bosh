@@ -168,7 +168,7 @@ impl MovingIn {
             keep_latest,
             priority: None,
         };
-        match recordings.add_rule(&asker, new).await {
+        match recordings.add_new_rule(&asker, new).await {
             Ok(made) => {
                 outcome.rule = Some(made.id);
                 outcome.made = true;

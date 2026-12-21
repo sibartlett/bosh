@@ -2375,7 +2375,7 @@ impl Inner {
         let mut order: Vec<usize> = (0..feeds.len()).filter(|i| decisions.contains_key(&feeds[*i].provider)).collect();
         order.sort_by_key(|i| {
             let f = &feeds[*i];
-            (f.offline, !free(f), quality_fit(f.quality, max_height), f.position, *i)
+            (f.offline(), !free(f), quality_fit(f.quality, max_height), f.position, *i)
         });
         if order.is_empty() {
             return Err(TuneError::Offline);
@@ -2797,7 +2797,7 @@ impl Inner {
             return false;
         }
         let mut order: Vec<usize> = (0..tuner.feeds.len())
-            .filter(|i| *i != current && tuner.feeds[*i].quality == Some(Quality::Fhd) && !tuner.feeds[*i].offline)
+            .filter(|i| *i != current && tuner.feeds[*i].quality == Some(Quality::Fhd) && !tuner.feeds[*i].offline())
             .collect();
         order.sort_by_key(|i| (tuner.feeds[*i].position, *i));
         let mut chosen = None;
@@ -2884,7 +2884,7 @@ impl Inner {
     pub(crate) async fn next_feed(self: &Arc<Self>, tuner: &Tuner) -> Option<()> {
         let tried = tuner.state().tried.clone();
         let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
-        order.sort_by_key(|i| (tuner.feeds[*i].offline, tuner.feeds[*i].position, *i));
+        order.sort_by_key(|i| (tuner.feeds[*i].offline(), tuner.feeds[*i].position, *i));
         for index in order {
             let feed = &tuner.feeds[index];
             let Some(provider) = self.provider(feed.provider) else { continue };
@@ -2978,8 +2978,8 @@ mod tests {
             feed: live_api::FeedId(name.into()),
             name: name.into(),
             quality: None,
-            offline: false,
             unplayable: false,
+            withdrawn: false,
             position: 0,
             limit: Some(1),
             reserve: 0,
