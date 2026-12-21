@@ -53,8 +53,8 @@ pub(crate) async fn fetch_box_sets(
                     let info = BoxSetInfo {
                         name: found.name,
                         summary: found.summary,
-                        poster: found.poster,
-                        backdrop: found.backdrop,
+                        posters: found.posters,
+                        backdrops: found.backdrops,
                         parts: found
                             .parts
                             .into_iter()

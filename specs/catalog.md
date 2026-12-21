@@ -647,6 +647,9 @@ the administrator turns it off.
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
   works' pictures when more are waiting, fetching those first.
+  Box sets keep the provider's alternatives too. A lasting failure moves
+  the picture behind the other candidates of its kind. A passing failure
+  leaves their order alone.
   Pictures are fetched continuously, sixteen at once and up to 40 a second
   (the picture server is a content delivery network), each started as
   another ends. A server that asks to slow down (429 or 503) is waited

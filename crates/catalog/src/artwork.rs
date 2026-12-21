@@ -384,6 +384,14 @@ impl Catalog {
         // of its kind (a logo's, of its tier, once it failed for good),
         // chosen in its place if it was chosen and not here.
         let mut shown_changed = false;
+        if !for_good {
+            // Passing failures never cross the threshold used for ranking.
+            tx.commit().await?;
+            return Ok(Later { tries, shown_changed });
+        }
+        if let ArtworkOwner::BoxSet(set) = picture.owner {
+            crate::box_sets::rank_set(&mut tx, set, &picture.kind, now).await?;
+        }
         if let ArtworkOwner::Work(work) = picture.owner {
             let chosen = || {
                 sqlx::query_as!(

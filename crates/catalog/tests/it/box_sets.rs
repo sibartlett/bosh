@@ -114,8 +114,8 @@ async fn fixture() -> (Fixture, [Uuid; 3]) {
     let info = BoxSetInfo {
         name: "The Collection".into(),
         summary: Some("All of it.".into()),
-        poster: None,
-        backdrop: None,
+        posters: vec![],
+        backdrops: vec![],
         // Out of order, as TMDB may list them.
         parts: vec![
             part("104", "Fourth", "2015-06-01"),
@@ -346,4 +346,19 @@ async fn a_set_marked_again_while_it_was_read_is_read_again() {
     tx.commit().await.unwrap();
     assert!(f.catalog.box_sets_to_fetch("tmdb", Some(SET), 10).await.unwrap().is_empty());
     assert!(f.catalog.box_sets_to_fetch("other", None, 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_box_sets_failed_poster_makes_way_for_the_next_one() {
+    let (f, _) = fixture().await;
+    let info = BoxSetInfo { posters: vec!["first".into(), "second".into()], ..Default::default() };
+    f.catalog.write_box_set_info(SET, 1, &info).await.unwrap();
+    let first = f.catalog.artwork_to_fetch(&[], 10).await.unwrap().remove(0);
+    assert_eq!(first.url, "first");
+    f.catalog.fetch_later(&first, "gone", true).await.unwrap();
+    let second = f.catalog.artwork_to_fetch(&[], 10).await.unwrap().remove(0);
+    assert_eq!(second.url, "second");
+    f.catalog.artwork_fetched(&second, &"b".repeat(64), Some(10), Some(20), None).await.unwrap();
+    f.catalog.write_box_set_info(SET, 1, &info).await.unwrap();
+    assert!(f.catalog.artwork_to_fetch(&[], 10).await.unwrap().is_empty());
 }

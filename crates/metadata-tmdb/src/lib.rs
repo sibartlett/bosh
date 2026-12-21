@@ -408,9 +408,18 @@ impl MetadataProvider for Client {
             if !is_id(id) {
                 return Ok(None);
             }
-            let found: Option<TmdbBoxSet> =
-                self.get_json_up_to(&["collection", id], &[("language", language)], MOVIE_AT_MOST).await?;
-            Ok(found.map(TmdbBoxSet::into_box_set))
+            let found: Option<TmdbBoxSet> = self
+                .get_json_up_to(
+                    &["collection", id],
+                    &[
+                        ("language", language),
+                        ("append_to_response", "images"),
+                        ("include_image_language", &picture_languages(primary_language(language))),
+                    ],
+                    MOVIE_AT_MOST,
+                )
+                .await?;
+            Ok(found.map(|set| set.into_box_set(primary_language(language))))
         })
     }
 
@@ -1047,6 +1056,8 @@ struct TmdbBoxSet {
     backdrop_path: Option<String>,
     #[serde(default)]
     parts: Vec<TmdbBoxSetPart>,
+    #[serde(default)]
+    images: Images,
 }
 
 /// One of a collection's films.
@@ -1062,16 +1073,16 @@ struct TmdbBoxSetPart {
 }
 
 impl TmdbBoxSet {
-    fn into_box_set(self) -> BoxSetFound {
-        let picture = |path: Option<String>, size: &str| {
-            path.filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{size}{p}"))
-        };
+    fn into_box_set(self, primary: &str) -> BoxSetFound {
+        let pictures =
+            work_pictures(self.poster_path.as_ref(), self.backdrop_path.as_ref(), self.images, primary, None);
+        let urls = |kind: &str| pictures.iter().filter(|p| p.kind == kind).map(|p| p.url.clone()).collect();
         BoxSetFound {
             // None given: empty, and the set keeps the name its films gave.
             name: self.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)).unwrap_or_default(),
             summary: self.overview.as_deref().and_then(|o| bounded(o, LONG_TEXT_AT_MOST)),
-            poster: picture(self.poster_path, "w780"),
-            backdrop: picture(self.backdrop_path, "w1280"),
+            posters: urls("poster"),
+            backdrops: urls("backdrop"),
             parts: self
                 .parts
                 .into_iter()
