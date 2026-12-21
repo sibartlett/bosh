@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM match_close_calls WHERE id = ?1\n               RETURNING copy_id AS \"copy?: Uuid\", work_id AS \"work?: Uuid\"",
+  "query": "DELETE FROM match_close_calls\n               WHERE id = ?1 AND EXISTS (SELECT 1 FROM works w LEFT JOIN copies p ON p.id = copy_id\n                                         WHERE w.id = coalesce(p.work_id, work_id) AND w.origin = 'provider')\n               RETURNING copy_id AS \"copy?: Uuid\", work_id AS \"work?: Uuid\"",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       true
     ]
   },
-  "hash": "3f8bb5ef989b37ae52ebc0e7d7596f00261bb247f4896480be19c8de5134069d"
+  "hash": "84ed60d8ac645015e1de0385121188ee880efe809a8677b364283781f04a50b1"
 }

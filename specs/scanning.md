@@ -819,9 +819,10 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   the work was searched for as, to be decided again; one kept before
   that was, takes it at start: its title and its year each from its
   NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
-  popularity or order. A work is decided again only while every copy of
-  it is a close call's: one that went into a work matched already is left
-  for the owner to check, as the work's other copies say what it is. Decided again, the movie it's matched to has its
+  popularity or order. One that went into a work matched already isn't
+  decided again (that work was matched without it, and may have been
+  made for a request): it's left for the owner to check. A work is
+  decided again only while every copy of it is a close call's. Decided again, the movie it's matched to has its
   runtime asked for whenever it's tied, however many are, and is taken
   over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on

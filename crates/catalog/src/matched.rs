@@ -478,9 +478,12 @@ impl Catalog {
                 };
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
+                // Not decided again: the work it went into was matched
+                // without it (scanning.md#needs-a-match).
                 if let Some(close) = close {
+                    let close = CloseCall { revisit: false, ..close.clone() };
                     let asked = (work.title.as_str(), work.year);
-                    crate::close_calls::record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
+                    crate::close_calls::record(&mut tx, &self.context, &of, provider, &close, asked, now).await?;
                 }
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched

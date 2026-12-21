@@ -406,6 +406,45 @@ async fn choosing_another_for_a_close_call_moves_its_copy_alone() {
 }
 
 #[tokio::test]
+async fn a_copy_that_counts_as_none_is_neither_listed_nor_left_behind() {
+    let s = server(OWNER).await;
+    let (work, sure, close) = wish_twice(&s).await;
+    let call = s.get("/api/v1/libraries/close-calls").await["items"][0]["call"].as_str().unwrap().to_owned();
+    // The copy matched sure has gone (its file missing, its folder not
+    // holding): the copy the close call matched is the work's only one, and
+    // takes the work with it.
+    s.write("UPDATE files SET missing_since = 1 WHERE path LIKE 'Wish (2023) {%'").await;
+    let uri = format!("/api/v1/libraries/close-calls/{call}/match");
+    let chosen = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
+    assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
+    assert_eq!((s.work_of(close).await, s.work_of(sure).await), (work, work), "nothing split off");
+    let facts = s.catalog.work_facts(&[work]).await.unwrap().remove(&work).unwrap();
+    assert_eq!(facts.ids, [("tmdb".to_owned(), "1136496".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_close_call_whose_copy_has_gone_isnt_listed_and_one_said_right_isnt_chosen_for() {
+    let s = server(OWNER).await;
+    let (_, _, close) = wish_twice(&s).await;
+    let call = s.get("/api/v1/libraries/close-calls").await["items"][0]["call"].as_str().unwrap().to_owned();
+    s.write("UPDATE files SET missing_since = 1 WHERE path LIKE 'Wish (2023)/%'").await;
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0, "its copy counts as none");
+    s.write("UPDATE files SET missing_since = NULL").await;
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 1, "back");
+
+    // Said right as a choice for it waits on the provider: the choice finds
+    // it settled, and leaves the copy where the owner said.
+    let right = format!("/api/v1/libraries/close-calls/{call}/right");
+    let of = s.catalog.close_call_of(call.parse().unwrap()).await.unwrap().unwrap();
+    assert_eq!(s.send(Method::POST, &right, None).await.status(), StatusCode::NO_CONTENT);
+    let revision = s.catalog.work_revision(of.work).await.unwrap().unwrap();
+    let found = catalog::Metadata { ids: vec![("tmdb".into(), "1136496".into())], ..Default::default() };
+    let written = s.catalog.write_copy_metadata(of.work, revision, close, "tmdb", &found).await.unwrap();
+    assert_eq!(written, catalog::Written::Stale);
+    assert_eq!(s.work_of(close).await, of.work);
+}
+
+#[tokio::test]
 async fn choosing_another_for_a_works_only_copy_matches_the_work_again() {
     let s = server(OWNER).await;
     let part = NewPart {

@@ -94,6 +94,7 @@ impl Catalog {
                     WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
                     ORDER BY x.name, x.id LIMIT 1))
                WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))
+                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
                ORDER BY c.decided DESC, c.id DESC LIMIT ?4"#,
             library,
             after_at,
@@ -105,7 +106,7 @@ impl Catalog {
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id
                JOIN works w ON w.id = coalesce(p.work_id, c.work_id)
-               WHERE w.origin = 'provider'
+               WHERE w.origin = 'provider' AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
                  AND (EXISTS (SELECT 1 FROM copy_parts cp JOIN files f ON f.id = cp.file_id
                               JOIN locations o ON o.id = f.location_id
                               WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1))
@@ -179,8 +180,11 @@ impl Catalog {
     /// The libraries its work is in; `None` if there's no such close call.
     pub async fn close_call_right(&self, id: Uuid) -> Result<Option<Vec<Uuid>>, CatalogError> {
         let mut tx = self.db.write().await?;
+        // Only one of a work matched, as the list has them.
         let Some(gone) = sqlx::query!(
-            r#"DELETE FROM match_close_calls WHERE id = ?1
+            r#"DELETE FROM match_close_calls
+               WHERE id = ?1 AND EXISTS (SELECT 1 FROM works w LEFT JOIN copies p ON p.id = copy_id
+                                         WHERE w.id = coalesce(p.work_id, work_id) AND w.origin = 'provider')
                RETURNING copy_id AS "copy?: Uuid", work_id AS "work?: Uuid""#,
             id
         )
@@ -350,10 +354,11 @@ impl Catalog {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let others = sqlx::query_scalar!(
-            r#"SELECT (SELECT COUNT(*) FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL AND o.id != ?3)
-                      AS "n!: i64"
+            r#"SELECT (SELECT COUNT(*) FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL AND o.id != ?3
+                         AND o.id NOT IN (SELECT copy_id FROM hidden_copies)) AS "n!: i64"
                FROM works w JOIN copies c ON c.work_id = w.id
-               WHERE w.id = ?1 AND w.revision = ?2 AND c.id = ?3"#,
+               WHERE w.id = ?1 AND w.revision = ?2 AND c.id = ?3
+                 AND EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = ?3)"#,
             work,
             revision,
             copy
@@ -431,6 +436,8 @@ impl Catalog {
                    WHERE p.work_id = w.id AND x.revisit = 1 AND x.asked_title IS NOT NULL
                    ORDER BY x.decided DESC, x.id LIMIT 1)
                WHERE lw.library_id = ?1 AND (?2 IS NULL OR lw.work_id > ?2)
+                 AND lw.work_id IN (SELECT p.work_id FROM match_close_calls x JOIN copies p ON p.id = x.copy_id
+                                    WHERE x.revisit = 1)
                  AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)
                  AND w.kind = 'movie' AND w.origin = 'provider'
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)

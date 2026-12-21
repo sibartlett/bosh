@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.revision, c.asked_title AS \"title!: String\", c.asked_year, c.provider,\n                      c.chosen\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               JOIN match_close_calls c ON c.id = (\n                   SELECT x.id FROM copies p CROSS JOIN match_close_calls x ON x.copy_id = p.id\n                   WHERE p.work_id = w.id AND x.revisit = 1 AND x.asked_title IS NOT NULL\n                   ORDER BY x.decided DESC, x.id LIMIT 1)\n               WHERE lw.library_id = ?1 AND (?2 IS NULL OR lw.work_id > ?2)\n                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)\n                 AND w.kind = 'movie' AND w.origin = 'provider'\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL\n                                 AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id))\n               ORDER BY lw.work_id LIMIT ?3",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.revision, c.asked_title AS \"title!: String\", c.asked_year, c.provider,\n                      c.chosen\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               JOIN match_close_calls c ON c.id = (\n                   SELECT x.id FROM copies p CROSS JOIN match_close_calls x ON x.copy_id = p.id\n                   WHERE p.work_id = w.id AND x.revisit = 1 AND x.asked_title IS NOT NULL\n                   ORDER BY x.decided DESC, x.id LIMIT 1)\n               WHERE lw.library_id = ?1 AND (?2 IS NULL OR lw.work_id > ?2)\n                 AND lw.work_id IN (SELECT p.work_id FROM match_close_calls x JOIN copies p ON p.id = x.copy_id\n                                    WHERE x.revisit = 1)\n                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)\n                 AND w.kind = 'movie' AND w.origin = 'provider'\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL\n                                 AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id))\n               ORDER BY lw.work_id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       false
     ]
   },
-  "hash": "0341a0545d25c56a590f0a06fd152b084d6a5f4418a8f9e5f636107626b49e52"
+  "hash": "0cf230d021278c812392ad4155460d2909bd241177562e20d499cf5cc3dcdd2f"
 }
