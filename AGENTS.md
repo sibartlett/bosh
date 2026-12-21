@@ -73,10 +73,11 @@ so in the pull request; images go in it only if the owner adds them, as `gh` can
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
-  aren't the server's. A change to the demo or the mockup is shot from it, built from your worktree.
+  aren't the server's. The demo and the mockup are shot from your worktree only where they changed; a change to the
+  client and the demo needs both.
 - **Scripting the client** (Playwright): calls that change something need the header `X-Requested-With: web`, and
-  setup must be finished first: `POST /api/v1/auth/setup` with the setup code from the server's log makes the
-  administrator and signs in, then `PUT /api/v1/server/setup` with every field
+  setup must be finished first: `POST /api/v1/auth/setup` with `code` (the setup code from the server's log), `name`
+  and `password` makes the administrator and signs in, then `PUT /api/v1/server/setup` with every field
   (`{"at": "playback", "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
   Background Fetch but never runs it, so a download stays at 0 bytes: abort the registration, then
   `ctx.addInitScript(() => delete ServiceWorkerRegistration.prototype.backgroundFetch)` so the page fetches the file
