@@ -112,8 +112,8 @@ and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV
 guide, watching, rules, the schedule and recordings,
 [live.md](live.md#as-built); a channel's `logo_plate`, `dark`, `light`,
 `panel` or `mid`, says which plate its logo sits on, [live.md](live.md#logos));
-and web push for downloads' kinds (`/api/v1/notifications/push`,
-[notifications.md](notifications.md#downloads-by-web-push), its messages
+and profile history, preferences and web push (`/api/v1/notifications`,
+[notifications.md](notifications.md#the-api), its messages
 [below](#web-push-messages)). The [automation routes](automation.md#the-api)
 cover requests, wants, titles outside the library and import targets.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
@@ -782,16 +782,19 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 
 See `EventType` in the [OpenAPI document](../crates/api/openapi.json)
 for the events the server sends, including `home_changed` for [Home’s rows](catalog.md#rows-and-changes)
-and `want_changed` for [requests](automation.md#the-api). [Calendar changes](automation.md#the-api),
-[request approvals](automation.md#phase-8-approvals) and the general
-[notification event](notifications.md#the-api) are planned.
+and `want_changed` for [requests](automation.md#the-api). [Calendar changes](automation.md#the-api)
+and [request approvals](automation.md#phase-8-approvals) are planned.
+The profile's [notification event](notifications.md#the-api) asks it to
+refresh history and unread counts after arrivals or changes to read state.
 
 ## Web push messages
 
 What the server pushes to a browser's subscription
 ([notifications.md](notifications.md#downloads-by-web-push)): JSON,
 encrypted for that browser alone, read by the web client's service worker
-in its `push` event. Built for downloads' kinds alone:
+in its `push` event. Stories carry `kind`, `title`, `body`, `link` (a client
+path), `profile` and `tag`. Held stories sent together open history.
+Download reminders also say what the device has waiting:
 
 ```json
 {
@@ -1215,7 +1218,7 @@ not served yet.
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |
-| Notifications | `/notifications/push`; the rest of `/notifications/…` *not built* | [notifications.md](notifications.md#the-api) |
+| Notifications | `/notifications`, `/notifications/…`, `/server/updates` | [notifications.md](notifications.md#the-api) |
 | Events, remote | `/events`, `/remote` | This page |
 | The OpenAPI document | `/openapi.json` | [This page](#the-openapi-document) |
 

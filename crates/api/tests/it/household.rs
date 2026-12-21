@@ -1554,3 +1554,56 @@ async fn chunk(body: &mut Body) -> String {
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
     String::from_utf8(frame.into_data().unwrap_or_default().to_vec()).unwrap()
 }
+
+#[tokio::test]
+async fn notification_preferences_tests_and_read_cutoffs_belong_to_one_profile() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, _) = join(&s, &sam, "Alex", "member").await;
+    let settings = "/api/v1/notifications/settings";
+    let history = "/api/v1/notifications";
+    let test = "/api/v1/notifications/test";
+    let read = "/api/v1/notifications/read";
+    assert_eq!(send(&s, Method::GET, history, None, None).await.status(), StatusCode::UNAUTHORIZED);
+    let (status, mut prefs) = call(&s, Method::GET, settings, Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(prefs["summary_at"], 540);
+    assert_eq!(prefs["kinds"]["disk_low"]["bosh"], true);
+    prefs["kinds"]["disk_low"]["bosh"] = json!(false);
+    assert_eq!(
+        send(&s, Method::PUT, settings, Some(&sam), Some(prefs.clone())).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    prefs["kinds"]["disk_low"]["bosh"] = json!(true);
+    prefs["quiet"] = json!({"from":1320,"until":420});
+    assert_eq!(call(&s, Method::PUT, settings, Some(&sam), Some(prefs.clone())).await.1, prefs);
+    assert_eq!(send(&s, Method::PUT, settings, Some(&alex), Some(prefs)).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&s, Method::POST, test, Some(&sam), Some(json!({"body":"custom"}))).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    for _ in 0..4 {
+        assert_eq!(send(&s, Method::POST, test, Some(&sam), None).await.status(), StatusCode::NO_CONTENT);
+    }
+    let page = call(&s, Method::GET, "/api/v1/notifications?limit=1", Some(&sam), None).await.1;
+    assert_eq!(page["unread"], 4);
+    assert_eq!(page["items"][0]["kind"], "test");
+    let next = format!("{history}?after={}", page["next"].as_str().unwrap());
+    assert_eq!(call(&s, Method::GET, &next, Some(&sam), None).await.1["items"].as_array().unwrap().len(), 3);
+    assert_eq!(send(&s, Method::POST, test, Some(&sam), None).await.status(), StatusCode::NO_CONTENT);
+    let limited = send(&s, Method::POST, test, Some(&sam), None).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.headers().contains_key("retry-after"));
+    let all = json!({"read":true,"through":page["cutoff"]});
+    assert_eq!(send(&s, Method::POST, read, Some(&sam), Some(all)).await.status(), StatusCode::NO_CONTENT);
+    let unread = call(&s, Method::GET, "/api/v1/notifications?unread=true", Some(&sam), None).await.1;
+    assert_eq!(unread["unread"], 1);
+    assert_eq!(unread["items"].as_array().unwrap().len(), 1);
+    let one = json!({"read":false,"ids":[page["items"][0]["id"]]});
+    assert_eq!(send(&s, Method::POST, read, Some(&sam), Some(one)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, history, Some(&sam), None).await.1["unread"], 2);
+    assert_eq!(call(&s, Method::GET, history, Some(&alex), None).await.1["unread"], 0);
+    s.clock.advance(Duration::from_secs(86400));
+    s.api.notify().await.unwrap();
+    assert_eq!(call(&s, Method::GET, history, Some(&sam), None).await.1["items"][0]["kind"], "summary");
+}

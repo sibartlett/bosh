@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO notification_push(story,profile,device,due)\n                SELECT ?1,profile_id,device_id,?3 FROM push_subscriptions WHERE profile_id=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f85d2f04f255288bb73ba91659c02fb7adb6888e7dd61b87fc8189376e580074"
+}

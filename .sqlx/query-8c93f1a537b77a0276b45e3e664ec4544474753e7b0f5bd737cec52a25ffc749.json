@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_updates SET enabled=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8c93f1a537b77a0276b45e3e664ec4544474753e7b0f5bd737cec52a25ffc749"
+}

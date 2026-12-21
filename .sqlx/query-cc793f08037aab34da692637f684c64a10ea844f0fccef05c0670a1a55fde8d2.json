@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_updates SET checked=?1 WHERE enabled AND (checked IS NULL OR checked<=?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "cc793f08037aab34da692637f684c64a10ea844f0fccef05c0670a1a55fde8d2"
+}

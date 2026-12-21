@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.main AS \"main!: bool\",p.role,a.disabled AS \"disabled!: bool\",s.choices AS \"choices?\"\n        FROM profiles p JOIN accounts a ON a.id=p.account_id LEFT JOIN notification_settings s ON s.profile=p.id WHERE p.id=?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "main!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "main"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "disabled!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "disabled"
+          }
+        }
+      },
+      {
+        "name": "choices?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "choices"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1b567a47900435b60e5cca6c66e9a007f867ae33787e3e62e4ce5d631beb59e2"
+}

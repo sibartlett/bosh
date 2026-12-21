@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_sends WHERE sent<=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f3264c4b6b0e7416e7b0a5d70b4f71d41e860a47a98bac51e02ecd94846ec033"
+}

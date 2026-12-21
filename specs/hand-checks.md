@@ -810,6 +810,11 @@ Against the Synology unless the results say otherwise.
   Background Fetch progress takes over, and the app can be closed). The
   phone left alone is reminded once, replacing the first. Note the
   phones, their systems and browsers.
+- Also set quiet hours around the current time through the notifications
+  API. Queue another download. Check the bell history through the API,
+  then change the account password without ending this session. The
+  security notice should arrive at once and open Sessions. The download
+  reminder should wait until quiet hours end.
 - Covers: [notifications.md: downloads by web push](notifications.md#downloads-by-web-push),
   [web.md: offline downloads](web.md#offline-downloads).
 

@@ -125,6 +125,8 @@ pub enum EventType {
     /// (catalog.md#changes). Home's Continue Watching may have changed
     /// with it.
     WorkChanged,
+    /// The active profile should refresh its history and badge.
+    Notification,
     /// Backups changed (administrators only): a backup reached a `stage`,
     /// made its `file`, or failed with an `error`; a restore reached a
     /// stage (`restore`); or their settings changed, with none of those.
@@ -225,6 +227,7 @@ impl EventType {
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
             Self::ScanQueued => "scan_queued",
+            Self::Notification => "notification",
             Self::WorkChanged => "work_changed",
             Self::BackupsChanged => "backups_changed",
             Self::MovingInChanged => "moving_in_changed",

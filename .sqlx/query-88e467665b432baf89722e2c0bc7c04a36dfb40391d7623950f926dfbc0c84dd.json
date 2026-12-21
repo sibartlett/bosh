@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_failures VALUES(?1,?2,?3,?4)\n              ON CONFLICT(kind,subject) DO UPDATE SET told=excluded.told",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "88e467665b432baf89722e2c0bc7c04a36dfb40391d7623950f926dfbc0c84dd"
+}

@@ -235,9 +235,8 @@ approval (decided by the owner, #642 and its follow-up):
   profile's own requests with their state (requested, which covers a
   title not yet out or not yet found; searching; downloading; importing;
   available; failed, with why), kept current by the event stream.
-  Administrators see everyone's there, and may remove any. Notifications
-  aren't needed for it: the `requests` kind's "ready to watch" follows
-  when notifications are built
+  Administrators see everyone's there, and may remove any. The `requests`
+  notification tells the profile when its request is ready to watch
   ([notifications.md](notifications.md#phases)).
 - **One want, several who asked**: a second profile requesting what's
   already requested into the same library joins that want (its `by` is

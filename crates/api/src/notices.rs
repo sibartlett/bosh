@@ -1,0 +1,412 @@
+//! Profile history, choices and fixed test messages (notifications.md).
+//! The stream carries only an invalidation: a replay after losing access
+//! must not reveal an old story.
+
+use axum::{
+    Json,
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use notifications::inbox::{self, Channels, Incoming, Preferences, Recipient, Story};
+use notifications::updates::{self, Updates};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::{
+    AppState, Audience, Event, EventType,
+    error::{ApiError, ErrorCode},
+    paging,
+};
+
+mod worker;
+
+fn failed(err: impl std::fmt::Display) -> Box<Response> {
+    Box::new(internal_error!("notifications.unreadable", "notifications can't be read or written: {err}"))
+}
+
+fn invalid() -> Response {
+    ApiError::new(ErrorCode::BadRequest, "notifications.invalid").into_response()
+}
+
+fn changed(state: &AppState, profile: Uuid) {
+    state.hub.publish(Event::new(EventType::Notification, Audience::Profile(profile), Default::default()));
+}
+
+async fn recipient(state: &AppState, profile: Uuid) -> Result<Recipient, Box<Response>> {
+    inbox::recipient(&state.db, profile)
+        .await
+        .map_err(failed)?
+        .filter(|r| !r.disabled)
+        .ok_or_else(|| Box::new(ApiError::unauthorized().into_response()))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in=Query)]
+pub(crate) struct HistoryQuery {
+    limit: Option<i64>,
+    after: Option<String>,
+    unread: Option<bool>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct Subject {
+    #[serde(rename = "type")]
+    category: &'static str,
+    id: Uuid,
+}
+
+#[derive(Serialize, ToSchema)]
+struct Notice {
+    id: i64,
+    kind: String,
+    created_at: String,
+    title: String,
+    body: String,
+    subject: Option<Subject>,
+    link: String,
+    read: bool,
+    count: i64,
+    push_failed: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Page {
+    items: Vec<Notice>,
+    next: Option<String>,
+    unread: usize,
+    /// Pass to /read as through, even when more pages follow.
+    cutoff: i64,
+}
+
+fn story_key(event: &str) -> &'static str {
+    match event {
+        "test" => "notifications.story.test",
+        "password_changed" => "notifications.story.password_changed",
+        "signed_out" => "notifications.story.signed_out",
+        "disabled" => "notifications.story.disabled",
+        "passkey_added" => "notifications.story.passkey_added",
+        "passkey_removed" => "notifications.story.passkey_removed",
+        "two_step_on" => "notifications.story.two_step_on",
+        "two_step_off" => "notifications.story.two_step_off",
+        "recovery_codes" => "notifications.story.recovery_codes",
+        "app_password" => "notifications.story.app_password",
+        "new_episodes" => "notifications.story.new_episodes",
+        "requests" => "notifications.story.requests",
+        "download_ready" => "notifications.story.download_ready",
+        "copy_gone" => "notifications.story.copy_gone",
+        "conversion" => "notifications.story.conversion",
+        "list_available" => "notifications.story.list_available",
+        "move_finished" => "notifications.story.move_finished",
+        "move_stopped" => "notifications.story.move_stopped",
+        "new_administrator" => "notifications.story.new_administrator",
+        "invitation_used" => "notifications.story.invitation_used",
+        "scan_problems" => "notifications.story.scan_problems",
+        "both" => "notifications.story.both",
+        "backup_failed" => "notifications.story.backup_failed",
+        "disk_low" => "notifications.story.disk_low",
+        "connection_unhealthy" => "notifications.story.connection_unhealthy",
+        "location_offline" => "notifications.story.location_offline",
+        "transcoder_down" => "notifications.story.transcoder_down",
+        "account_attacked" => "notifications.story.account_attacked",
+        "update_available" => "notifications.story.update_available",
+        "recovered" => "notifications.story.recovered",
+        _ => "notifications.pushTitle",
+    }
+}
+
+fn render(story: &Story, language: &str, work: Option<&str>) -> Notice {
+    let kind = story.kind.as_str();
+    let (category, path) = match kind {
+        "security" => ("account", "/account/sessions"),
+        "download_ready" => ("device", "/downloads"),
+        "move_finished" if story.detail == "finished" => ("move", "/settings/moving-in/report"),
+        "move_finished" => ("move", "/settings/moving-in"),
+        "connection_unhealthy" => ("connection", "/settings/connections"),
+        "backup_failed" => ("backup", "/settings/backups"),
+        "location_offline" | "scan_problems" => ("location", "/settings/libraries"),
+        "new_administrator" | "account_attacked" | "invitation_used" => ("profile", "/settings/accounts"),
+        "transcoder_down" => ("playback", "/settings/playback"),
+        "summary" | "test" => ("notifications", "/notifications"),
+        _ if story.work().is_some() => ("work", "/works"),
+        _ => ("server", "/settings/server"),
+    };
+    let key = match (kind, story.detail.as_str()) {
+        ("security" | "summary", detail) => detail,
+        ("move_finished", "stopped") => "move_stopped",
+        ("download_ready", "copy_gone" | "conversion") => &story.detail,
+        (_, "recovered") => "recovered",
+        _ => kind,
+    };
+    let title = i18n::t(language, story_key(key));
+    let body = if let Some(name) = work {
+        name.to_owned()
+    } else if kind == "update_available" {
+        story.detail.clone()
+    } else if story.amount > 1 {
+        i18n::t_count(language, "notifications.group", story.amount.unsigned_abs(), &[])
+    } else if key == "recovered" {
+        i18n::t(language, story_key(kind))
+    } else {
+        i18n::t(language, "notifications.details")
+    };
+    Notice {
+        id: story.id,
+        kind: story.kind.clone(),
+        created_at: context::time::rfc3339(story.created),
+        title,
+        body,
+        subject: story.subject.filter(|id| !id.is_nil()).map(|id| Subject { category, id }),
+        link: story.work().map_or_else(|| path.to_owned(), |id| format!("{path}/{id}")),
+        read: story.seen,
+        count: story.amount,
+        push_failed: story.failed,
+    }
+}
+
+// Requests belong to the library they were made into, even when a
+// different copy of the same work remains visible elsewhere.
+fn library_visible(access: &catalog::Access, kind: &str, detail: &str) -> bool {
+    kind != "requests" || Uuid::parse_str(detail).is_ok_and(|library| access.sees_library(library))
+}
+
+struct Visible {
+    items: Vec<Story>,
+    works: std::collections::HashMap<Uuid, catalog::WorkSummary>,
+}
+
+async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Response>> {
+    let who = recipient(state, profile).await?;
+    let stories = inbox::history(&state.db, profile, state.context.now_ms()).await.map_err(failed)?;
+    let ids: Vec<_> = stories.iter().filter_map(Story::work).collect();
+    let (access, works) = if ids.is_empty() {
+        (catalog::Access::nothing(), Default::default())
+    } else {
+        let limits = state.seer.effective(profile, who.admin).await.map_err(failed)?;
+        let works = state.catalog.work_summaries(&limits.access, &ids).await.map_err(failed)?;
+        (limits.access, works)
+    };
+    let items = stories
+        .into_iter()
+        .filter(|story| {
+            who.allows(&story.kind)
+                && library_visible(&access, &story.kind, &story.detail)
+                && story.work().is_none_or(|id| works.get(&id).is_some_and(|w| w.reachable > 0))
+        })
+        .collect();
+    Ok(Visible { items, works })
+}
+
+#[utoipa::path(
+    get,
+    path = "/notifications",
+    operation_id = "notifications",
+    tag = "notifications",
+    params(HistoryQuery),
+    responses(
+        (status = 200, description = "Visible stories and total unread", body = Page),
+        (status = 400, description = "Invalid page", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = take!(paging::limit(query.limit)) as usize;
+    let after = match query
+        .after
+        .as_deref()
+        .map(|s| {
+            let (created, id) = s.split_once('.').ok_or(())?;
+            Ok::<_, ()>((created.parse::<i64>().map_err(|_| ())?, id.parse::<i64>().map_err(|_| ())?))
+        })
+        .transpose()
+    {
+        Ok(value) => value,
+        Err(_) => return paging::bad_after(),
+    };
+    let Visible { mut items, works } = take!(visible(&state, viewer.profile).await);
+    let unread = items.iter().filter(|s| !s.seen).count();
+    let cutoff = items.iter().map(|s| s.id).max().unwrap_or_default();
+    items.retain(|s| (!query.unread.unwrap_or(false) || !s.seen) && after.is_none_or(|key| (s.created, s.id) < key));
+    let more = items.len() > limit;
+    items.truncate(limit);
+    let next = items.last().filter(|_| more).map(|s| format!("{}.{}", s.created, s.id));
+    let languages = take!(state.accounts.languages(viewer.profile).await.map_err(failed));
+    let language = crate::language::for_profile(&state, languages.as_ref(), None).await;
+    let items = items
+        .iter()
+        .map(|story| {
+            let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
+            render(story, language, name)
+        })
+        .collect();
+    Json(Page { items, next, unread, cutoff }).into_response()
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadChange {
+    ids: Option<Vec<i64>>,
+    through: Option<i64>,
+    read: bool,
+}
+
+#[utoipa::path(
+    post,
+    path = "/notifications/read",
+    operation_id = "read_notifications",
+    tag = "notifications",
+    request_body = ReadChange,
+    responses(
+        (status = 204, description = "Read state set"),
+        (status = 400, description = "Choose ids or a cutoff for marking all read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn mark(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<ReadChange>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
+    let Ok(Json(change)) = body else { return invalid() };
+    let items = take!(visible(&state, viewer.profile).await).items;
+    let ids: Vec<_> = match (change.ids, change.through) {
+        (Some(ids), None) if !ids.is_empty() && ids.len() <= 500 => {
+            items.iter().filter(|s| ids.contains(&s.id)).map(|s| s.id).collect()
+        }
+        (None, Some(end)) if change.read => items.iter().filter(|s| s.id <= end).map(|s| s.id).collect(),
+        _ => return invalid(),
+    };
+    take!(inbox::mark(&state.db, viewer.profile, &ids, change.read).await.map_err(failed));
+    changed(&state, viewer.profile);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[utoipa::path(
+    get,
+    path = "/notifications/settings",
+    operation_id = "notification_settings",
+    tag = "notifications",
+    responses(
+        (status = 200, description = "The profile's kinds and timing", body = Preferences),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = with_session!(state, headers);
+    Json(take!(recipient(&state, viewer.profile).await).preferences).into_response()
+}
+
+#[utoipa::path(
+    put,
+    path = "/notifications/settings",
+    operation_id = "set_notification_settings",
+    tag = "notifications",
+    request_body = Preferences,
+    responses(
+        (status = 200, description = "Choices saved", body = Preferences),
+        (status = 400, description = "Invalid settings", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Preferences>, JsonRejection>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let Ok(Json(prefs)) = body else { return invalid() };
+    if !prefs.valid(&take!(recipient(&state, viewer.profile).await).preferences) {
+        return invalid();
+    }
+    take!(inbox::save(&state.db, viewer.profile, &prefs).await.map_err(failed));
+    Json(prefs).into_response()
+}
+
+#[utoipa::path(
+    post,
+    path = "/notifications/test",
+    operation_id = "test_notifications",
+    tag = "notifications",
+    responses(
+        (status = 204, description = "Fixed test queued"),
+        (status = 400, description = "Unexpected body", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 429, description = "Too many tests", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let profile = with_session!(state, headers).profile;
+    if !body.is_empty()
+        && !matches!(serde_json::from_slice::<serde_json::Value>(&body),Ok(serde_json::Value::Object(map)) if map.is_empty())
+    {
+        return invalid();
+    }
+    let now = state.context.now_ms();
+    if !take!(inbox::reserve(&state.db, profile, now, true).await.map_err(failed)) {
+        return (
+            [(axum::http::header::RETRY_AFTER, "600")],
+            ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
+        )
+            .into_response();
+    }
+    let event =
+        Incoming { profile, seq: 0, kind: "test".into(), detail: String::new(), subject: None, since: now, amount: 1 };
+    take!(event.record(&state.db, now, Channels { bosh: true, push: true }).await.map_err(failed));
+    changed(&state, profile);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[utoipa::path(
+    get,
+    path = "/server/updates",
+    operation_id = "update_check",
+    tag = "notifications",
+    responses(
+        (status = 200, description = "Whether the daily check is on", body = Updates),
+        (status = 403, description = "Administration required", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn updates(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    Json(take!(updates::settings(&state.db).await.map_err(failed))).into_response()
+}
+
+#[utoipa::path(
+    put,
+    path = "/server/updates",
+    operation_id = "set_update_check",
+    tag = "notifications",
+    request_body = Updates,
+    responses(
+        (status = 204, description = "Daily check changed"),
+        (status = 403, description = "Administration required", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn set_updates(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Updates>, JsonRejection>,
+) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    let Ok(Json(settings)) = body else { return invalid() };
+    take!(updates::save(&state.db, settings).await.map_err(failed));
+    StatusCode::NO_CONTENT.into_response()
+}

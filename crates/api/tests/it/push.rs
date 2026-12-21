@@ -289,6 +289,9 @@ async fn a_subscription_the_push_service_refuses_is_dropped() {
     assert_eq!(answer.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.api.nudge().await, 0);
     assert!(fake.take().is_empty(), "still waiting");
+    for _ in 0..21 {
+        assert_eq!(s.api.nudge().await, 0, "waiting does not spend the hourly budget");
+    }
     fake.answer(LAPTOP, 201);
     s.clock.advance(21 * MINUTE);
     assert_eq!(s.api.nudge().await, 1);
@@ -518,4 +521,154 @@ async fn a_subscription_whose_sign_in_ended_holds_no_place() {
     }
     push.subscribe(crate::downloads::SAM.profile, *last, None, &devices, &subscription(rest.len())).await.unwrap();
     assert!(!push.subscribed(crate::downloads::SAM.profile, rest[0]).await.unwrap(), "the ended ones went");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_recheck_access_for_history_and_each_browser_retry() {
+    let (s, fake) = pushing().await;
+    let profile = crate::downloads::SAM.profile;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO notification_events(profile,kind,subject) VALUES(?1,'list_available',?2)")
+        .bind(profile)
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    fake.answer(PHONE, 503);
+    s.api.notify().await.unwrap();
+    let sent = fake.take();
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|p| p.message["kind"] == "list_available" && p.endpoint != TABLET));
+    let history = "/api/v1/notifications";
+    assert_eq!(json(s.send("sam", Method::GET, history, None, None).await).await["unread"], 1);
+    let hidden = limits::Limits { libraries: Some(vec![]), ..Default::default() };
+    s.api.seer().limits().set(profile, hidden).await.unwrap();
+    assert_eq!(json(s.send("sam", Method::GET, history, None, None).await).await["unread"], 0);
+    s.clock.advance(21 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert!(fake.take().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_during_quiet_hours_hold_push_except_account_security() {
+    let (s, fake) = pushing().await;
+    let profile = crate::downloads::SAM.profile;
+    let mut prefs = notifications::inbox::recipient(&s.db, profile).await.unwrap().unwrap().preferences;
+    prefs.quiet = Some(notifications::inbox::QuietHours { from: 0, until: 1439 });
+    notifications::inbox::save(&s.db, profile, &prefs).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET password_hash='changed' WHERE id=?1")
+        .bind(crate::downloads::SAM.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET role=2 WHERE id=?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.api.notify().await.unwrap();
+    let pushed = fake.take();
+    assert_eq!(pushed.len(), 2);
+    assert!(pushed.iter().all(|p| p.message["kind"] == "security"));
+    let history = "/api/v1/notifications";
+    assert_eq!(json(s.send("sam", Method::GET, history, None, None).await).await["unread"], 2);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role=3 WHERE id=?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    prefs.quiet = None;
+    notifications::inbox::save(&s.db, profile, &prefs).await.unwrap();
+    s.api.notify().await.unwrap();
+    assert!(fake.take().is_empty());
+    assert_eq!(json(s.send("sam", Method::GET, history, None, None).await).await["unread"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notification_incidents_repeat_daily_and_recover_once() {
+    let s = server().await;
+    let profile = crate::downloads::SAM.profile;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role=1 WHERE id=?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let board = integrations::HealthBoard::new();
+    let id = Uuid::from_u128(25);
+    let start = s.context.now_ms();
+    board.set(id, integrations::Health::offline(integrations::Reason::new("offline")), start);
+    for (minute, count) in [(9, 0), (10, 1), (11, 1), (1450, 2), (1451, 3), (1452, 3)] {
+        let now = start + minute * 60_000;
+        if minute == 1451 {
+            board.set(id, integrations::Health::Online, now);
+        }
+        notifications::alerts::check(&s.db, now, &board).await.unwrap();
+        s.clock.set(std::time::UNIX_EPOCH + Duration::from_millis(now.unsigned_abs()));
+        s.api.notify().await.unwrap();
+        let items = notifications::inbox::history(&s.db, profile, now).await.unwrap();
+        assert_eq!(items.iter().filter(|i| i.kind == "connection_unhealthy").count(), count);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notification_grouping_retention_and_budgets_are_independent() {
+    use notifications::inbox::{self, Channels, DAY, Incoming};
+    let s = server().await;
+    let profile = crate::downloads::SAM.profile;
+    let now = s.context.now_ms();
+    let event = Incoming {
+        seq: 0,
+        profile,
+        kind: "download_ready".into(),
+        detail: "ready".into(),
+        subject: Some(SAMS_PHONE),
+        since: now,
+        amount: 1,
+    };
+    let channels = Channels { bosh: true, push: false };
+    for at in [now, now + 59_000, now + 700_000] {
+        event.record(&s.db, at, channels).await.unwrap();
+    }
+    let items = inbox::history(&s.db, profile, now + 700_000).await.unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].amount, 2);
+    assert_eq!(inbox::history(&s.db, profile, now + 30 * DAY).await.unwrap().len(), 1);
+    for _ in 0..20 {
+        assert!(inbox::reserve(&s.db, profile, now, false).await.unwrap())
+    }
+    assert!(!inbox::reserve(&s.db, profile, now, false).await.unwrap());
+    assert!(inbox::reserve(&s.db, profile, now, true).await.unwrap());
+    assert!(inbox::reserve(&s.db, profile, now + 3_600_000, false).await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_held_for_even_one_poll_are_grouped_per_browser() {
+    let (s, fake) = pushing().await;
+    let profile = crate::downloads::SAM.profile;
+    let mut prefs = notifications::inbox::recipient(&s.db, profile).await.unwrap().unwrap().preferences;
+    prefs.quiet = Some(notifications::inbox::QuietHours { from: 0, until: 1439 });
+    notifications::inbox::save(&s.db, profile, &prefs).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role=2 WHERE id=?1").bind(profile).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO notification_events(profile,kind,subject) VALUES(?1,'list_available',?2)")
+        .bind(profile)
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.api.notify().await.unwrap();
+    assert!(fake.take().is_empty());
+    prefs.quiet = None;
+    notifications::inbox::save(&s.db, profile, &prefs).await.unwrap();
+    s.api.notify().await.unwrap();
+    let messages = fake.take();
+    assert_eq!(messages.len(), 2);
+    assert!(messages.iter().all(|p| p.message["link"] == "/notifications"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_session_cannot_replace_a_browser_subscription() {
+    let (s, fake) = pushing().await;
+    let ended = Uuid::from_u128(0x55);
+    sams_session(&s, ended, s.context.now_ms()).await;
+    end_session(&s, ended).await;
+    let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription(TABLET, 3), "downloads": false });
+    let answer = s.send_in(ended, Method::POST, "/api/v1/notifications/push", Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
 }

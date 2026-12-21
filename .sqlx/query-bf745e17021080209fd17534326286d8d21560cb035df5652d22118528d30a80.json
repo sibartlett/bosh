@@ -1,0 +1,78 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",detail AS \"detail!\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,detail,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
+  "describe": {
+    "columns": [
+      {
+        "name": "seq!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_events",
+            "name": "profile"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "subject?: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_events",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "detail!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_events",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "name": "since!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "amount!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "bf745e17021080209fd17534326286d8d21560cb035df5652d22118528d30a80"
+}

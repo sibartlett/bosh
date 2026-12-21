@@ -20,6 +20,7 @@ integrations.workspace = true
 # Web Push standard names; RustCrypto, as web-push-native's own is.
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 seal.workspace = true
+semver = "1.0.28"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -29,6 +30,7 @@ tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+utoipa.workspace = true
 # Web push's message encryption (RFC 8291, aes128gcm), in Rust on
 # RustCrypto: the maintained crate without OpenSSL (`web-push` needs it).
 # Its VAPID signing is left out: it reads the system's clock, and drops

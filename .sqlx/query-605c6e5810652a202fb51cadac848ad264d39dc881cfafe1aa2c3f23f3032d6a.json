@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE profile=?1 AND bell\n            ORDER BY created DESC,id DESC LIMIT -1 OFFSET 500)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "605c6e5810652a202fb51cadac848ad264d39dc881cfafe1aa2c3f23f3032d6a"
+}

@@ -63,6 +63,7 @@ const names: Record<EventName, true> = {
   scan_finished: true,
   scan_queued: true,
   work_changed: true,
+  notification: true,
   backups_changed: true,
   moving_in_changed: true,
   profile_changed: true,

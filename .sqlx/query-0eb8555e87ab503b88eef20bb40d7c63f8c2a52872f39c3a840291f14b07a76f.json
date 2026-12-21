@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_push SET held=1 WHERE story=?1 AND device=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0eb8555e87ab503b88eef20bb40d7c63f8c2a52872f39c3a840291f14b07a76f"
+}

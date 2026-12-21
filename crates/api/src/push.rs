@@ -1,4 +1,4 @@
-//! Web push, for the download kinds alone (notifications.md#downloads-by-web-push):
+//! Web push subscriptions and device-specific download reminders:
 //! a browser's subscription for one of the account's devices
 //! (`/notifications/push`), and the nudges sent to it when its downloads
 //! are ready, failed or stalled. The rules are `notifications::nudges`';
@@ -49,8 +49,10 @@ pub(crate) struct PushKeysBody {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PushBody {
-    /// The device it's for: this browser's own id, one of the account's
-    /// that keep downloads (`PUT /devices/{id}` first).
+    /// False for a browser subscribing without download reminders.
+    /// Omitted by the Downloads page, which always requests them.
+    downloads: Option<bool>,
+    /// This browser's device id on the account.
     device: Uuid,
     subscription: PushSubscriptionBody,
 }
@@ -98,25 +100,35 @@ fn failed(err: &PushError) -> Response {
     }
 }
 
-/// Whether `device` is one of the account's that keep downloads, for a
-/// profile whose limits allow converted downloads: the only devices
-/// pushed to, for now.
-async fn may_push_to(state: &AppState, viewer: &Viewer, device: Uuid) -> Result<Vec<Uuid>, Box<Response>> {
-    let effective = crate::profile_limits::effective(state, viewer).await?;
-    if !crate::downloads::makes(state, viewer.account, &effective).await? {
+/// Download reminders additionally require a browser that keeps
+/// downloads and a profile that may request them.
+async fn may_push_to(
+    state: &AppState,
+    viewer: &Viewer,
+    device: Uuid,
+    downloads: bool,
+) -> Result<Vec<Uuid>, Box<Response>> {
+    let push = push_of(state)?;
+    let browsers = push.browsers(viewer.account).await.map_err(|e| Box::new(failed(&e)))?;
+    if !browsers.contains(&device) {
         return Err(Box::new(ApiError::not_found().into_response()));
     }
-    let Some(downloads) = state.downloads.get() else {
-        return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "notifications.notYet").into_response()));
-    };
-    match downloads.devices(viewer.account).await {
-        // An app's device is never pushed to: its app is told by no browser.
-        Ok(devices) if devices.iter().any(|d| d.id == device && d.app.is_none()) => {
-            Ok(devices.into_iter().filter(|d| d.app.is_none()).map(|d| d.id).collect())
+    if downloads {
+        let effective = crate::profile_limits::effective(state, viewer).await?;
+        let Some(store) = state.downloads.get() else {
+            return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "notifications.notYet").into_response()));
+        };
+        if !crate::downloads::makes(state, viewer.account, &effective).await?
+            || !store
+                .device(viewer.account, device)
+                .await
+                .map_err(|e| Box::new(internal_error!("notifications.unreadable", "device cannot be read: {e}")))?
+                .is_some_and(|d| d.keeps)
+        {
+            return Err(Box::new(ApiError::not_found().into_response()));
         }
-        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
-        Err(err) => Err(Box::new(internal_error!("notifications.unreadable", "devices can't be read: {err}"))),
     }
+    Ok(browsers)
 }
 
 /// The server's public key to subscribe with, and whether the signed-in
@@ -156,9 +168,7 @@ pub(crate) async fn get(
 }
 
 /// Keeps this browser's push subscription for the signed-in profile on one
-/// of the account's devices that keep downloads, replacing the one before
-/// it there. It's told when downloads for that device are ready, failed,
-/// or stalled part-way; never anything about other devices.
+/// of the account's browsers, replacing the previous subscription there.
 #[utoipa::path(
     post,
     path = "/notifications/push",
@@ -186,7 +196,8 @@ pub(crate) async fn subscribe(
         return ApiError::new(ErrorCode::BadRequest, "notifications.notASubscription").into_response();
     };
     let push = take!(push_of(&state));
-    let devices = take!(may_push_to(&state, &viewer, body.device).await);
+    let downloads = body.downloads.unwrap_or(true);
+    let devices = take!(may_push_to(&state, &viewer, body.device, downloads).await);
     let subscription = Subscription {
         endpoint: body.subscription.endpoint,
         p256dh: body.subscription.keys.p256dh,
@@ -194,7 +205,10 @@ pub(crate) async fn subscribe(
     };
     // It ends with this sign-in (notifications.md#downloads-by-web-push).
     let session = state.auth.session(&headers).await;
-    match push.subscribe(viewer.profile, body.device, session, &devices, &subscription).await {
+    if session.is_none() && crate::auth::session_token(&headers).is_some() {
+        return ApiError::unauthorized().into_response();
+    }
+    match push.subscribe_browser(viewer.profile, body.device, session, &devices, &subscription, downloads).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
@@ -299,7 +313,7 @@ fn message(due: &Due, waiting: &playback::downloads::Waiting, language: &str) ->
 }
 
 impl crate::Api {
-    /// Web push for the download kinds (notifications.md#downloads-by-web-push):
+    /// Web push for the profile and its download reminders:
     /// without it, `/notifications/push` answers `unavailable` and no
     /// device is nudged.
     pub fn with_push(self, push: Push) -> Self {
@@ -312,6 +326,7 @@ impl crate::Api {
     /// the server stops.
     pub async fn send_nudges(self) {
         let mut stopping = self.state.stopping.subscribe();
+        let mut had_hardware = false;
         let mut every = tokio::time::interval(NUDGES_EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -319,7 +334,16 @@ impl crate::Api {
                 _ = every.tick() => {}
                 _ = stopping.wait_for(|stopping| *stopping) => return,
             }
+            if let Err(err) = self.check_alerts(&mut had_hardware).await {
+                tracing::warn!("server alerts could not be checked: {err}");
+            }
+            if let Err(err) = self.notify().await {
+                tracing::warn!("notifications could not be processed: {err}");
+            }
             self.nudge().await;
+            if let Err(err) = notifications::updates::check(&self.state.db, &self.state.context).await {
+                tracing::warn!("release check failed: {err}");
+            }
         }
     }
 
@@ -364,6 +388,15 @@ impl crate::Api {
                 push.settled(sub.profile, sub.device);
                 continue;
             };
+            let Ok(Some(who)) = notifications::inbox::recipient(&state.db, sub.profile).await else { continue };
+            if who.disabled
+                || push.waiting_to_retry(sub.profile, sub.device)
+                || !who.preferences.channels("download_ready").push
+                || who.preferences.quiet(now, state.context.zone())
+                || !matches!(notifications::inbox::reserve(&state.db, sub.profile, now, false).await, Ok(true))
+            {
+                continue;
+            }
             // Whoever is subscribed on the device is told, whether or not
             // it downloads itself: opening Bosh there collects the
             // device's downloads for every profile.
@@ -394,7 +427,7 @@ impl crate::Api {
 
     /// The language words for `profile` are written in, as a request of
     /// its would be without a device's languages.
-    async fn language_of(&self, profile: Uuid) -> &'static str {
+    pub(crate) async fn language_of(&self, profile: Uuid) -> &'static str {
         let languages = self.state.accounts.languages(profile).await.unwrap_or_else(|err| {
             tracing::warn!("a profile's languages can't be read, so the server's is used: {err}");
             None

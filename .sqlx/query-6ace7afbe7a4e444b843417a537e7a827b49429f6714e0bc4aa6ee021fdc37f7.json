@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_events SET since=?1 WHERE since IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "6ace7afbe7a4e444b843417a537e7a827b49429f6714e0bc4aa6ee021fdc37f7"
+}

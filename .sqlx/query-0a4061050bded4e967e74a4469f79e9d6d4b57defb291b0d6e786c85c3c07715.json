@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.profile_id AS \"profile!: Uuid\", p.device_id AS \"device!: Uuid\", p.seen,\n                      p.ready_told, p.failed_told, p.sent, p.nudged\n               FROM push_subscriptions p\n               WHERE p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id\n                   AND s.last_used >= ?1 AND s.created >= ?2)\n               ORDER BY p.profile_id, p.device_id",
+  "query": "SELECT p.profile_id AS \"profile!: Uuid\", p.device_id AS \"device!: Uuid\", p.seen,\n                      p.ready_told, p.failed_told, p.sent, p.nudged\n               FROM push_subscriptions p\n               WHERE p.downloads AND (p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id\n                   AND s.last_used >= ?1 AND s.created >= ?2))\n               ORDER BY p.profile_id, p.device_id",
   "describe": {
     "columns": [
       {
@@ -94,5 +94,5 @@
       false
     ]
   },
-  "hash": "476cba550cc8091e27f718f6ed8acf0530013ea02e44c6582d6af80a4c9071d8"
+  "hash": "0a4061050bded4e967e74a4469f79e9d6d4b57defb291b0d6e786c85c3c07715"
 }

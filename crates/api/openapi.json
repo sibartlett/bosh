@@ -19624,6 +19624,74 @@
         "x-access": "session"
       }
     },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notifications",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visible stories and total unread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/notifications/push": {
       "get": {
         "tags": [
@@ -19691,7 +19759,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "Keeps this browser's push subscription for the signed-in profile on one\nof the account's devices that keep downloads, replacing the one before\nit there. It's told when downloads for that device are ready, failed,\nor stalled part-way; never anything about other devices.",
+        "summary": "Keeps this browser's push subscription for the signed-in profile on one\nof the account's browsers, replacing the previous subscription there.",
         "operationId": "subscribe_push",
         "requestBody": {
           "content": {
@@ -19814,6 +19882,174 @@
           },
           "503": {
             "description": "Web push isn't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "read_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Read state set"
+          },
+          "400": {
+            "description": "Choose ids or a cutoff for marking all read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/notifications/settings": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notification_settings",
+        "responses": {
+          "200": {
+            "description": "The profile's kinds and timing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "set_notification_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Choices saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "test_notifications",
+        "responses": {
+          "204": {
+            "description": "Fixed test queued"
+          },
+          "400": {
+            "description": "Unexpected body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests",
             "content": {
               "application/json": {
                 "schema": {
@@ -25425,6 +25661,69 @@
           }
         },
         "x-access": "session"
+      }
+    },
+    "/api/v1/server/updates": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "update_check",
+        "responses": {
+          "200": {
+            "description": "Whether the daily check is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Updates"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "set_update_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Updates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Daily check changed"
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
       }
     },
     "/api/v1/shows/{id}": {
@@ -32500,6 +32799,22 @@
           }
         }
       },
+      "Channels": {
+        "type": "object",
+        "required": [
+          "bosh",
+          "push"
+        ],
+        "properties": {
+          "bosh": {
+            "type": "boolean"
+          },
+          "push": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ChapterAnswer": {
         "type": "object",
         "description": "A chapter.",
@@ -35661,6 +35976,7 @@
           "scan_finished",
           "scan_queued",
           "work_changed",
+          "notification",
           "backups_changed",
           "moving_in_changed",
           "profile_changed",
@@ -40170,6 +40486,61 @@
           }
         }
       },
+      "Notice": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "created_at",
+          "title",
+          "body",
+          "link",
+          "read",
+          "count",
+          "push_failed"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "push_failed": {
+            "type": "boolean"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Subject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "OfferedQuality": {
         "type": "object",
         "description": "A quality a copy offers.",
@@ -40691,6 +41062,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "Page": {
+        "type": "object",
+        "required": [
+          "items",
+          "unread",
+          "cutoff"
+        ],
+        "properties": {
+          "cutoff": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pass to /read as through, even when more pages follow."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "PageFactsInfo": {
         "type": "object",
@@ -43010,6 +43412,48 @@
         },
         "additionalProperties": false
       },
+      "Preferences": {
+        "type": "object",
+        "required": [
+          "kinds",
+          "summary_at"
+        ],
+        "properties": {
+          "kinds": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Channels"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "quiet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_at": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes after local midnight.",
+            "minimum": 0
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IANA name. Without one, follow the server."
+          }
+        },
+        "additionalProperties": false
+      },
       "PreviewsAnswer": {
         "type": "object",
         "description": "Seek previews: thumbnails tiled into JPEG sheets\n(playback.md#progress-and-markers). Thumbnail `k` shows `k ×\ninterval_ms`, left to right and top to bottom across the sheets in\norder: sheet `k ÷ (columns × rows)`, at column `k mod columns` and row\n`(k ÷ columns) mod rows` in it.",
@@ -44433,7 +44877,14 @@
           "device": {
             "type": "string",
             "format": "uuid",
-            "description": "The device it's for: this browser's own id, one of the account's\nthat keep downloads (`PUT /devices/{id}` first)."
+            "description": "This browser's device id on the account."
+          },
+          "downloads": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "False for a browser subscribing without download reminders.\nOmitted by the Downloads page, which always requests them."
           },
           "subscription": {
             "$ref": "#/components/schemas/PushSubscriptionBody"
@@ -44850,6 +45301,27 @@
         },
         "additionalProperties": false
       },
+      "QuietHours": {
+        "type": "object",
+        "required": [
+          "from",
+          "until"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes after local midnight.",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "QuietHoursRequest": {
         "type": "object",
         "description": "The server's quiet hours: learned, or from and to.",
@@ -45130,6 +45602,35 @@
             "format": "uuid"
           }
         }
+      },
+      "ReadChange": {
+        "type": "object",
+        "required": [
+          "read"
+        ],
+        "properties": {
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "through": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "Reason": {
         "type": "string",
@@ -49872,6 +50373,22 @@
           "asked"
         ]
       },
+      "Subject": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
       "SubjectView": {
         "type": "object",
         "description": "What a job is for.",
@@ -51001,6 +51518,18 @@
             "description": "Its copies with a file that plays now, which Forget leaves."
           }
         }
+      },
+      "Updates": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "Uploaded": {
         "type": "object",
@@ -52244,7 +52773,7 @@
     },
     {
       "name": "notifications",
-      "description": "Web push: this browser's subscription, for downloads' notifications alone for now"
+      "description": "Profile history, delivery preferences and web push"
     },
     {
       "name": "moving_in",
