@@ -316,6 +316,7 @@ pub struct Catalog {
     pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
     /// Each change to rows, for the event stream ([`Catalog::rows_changes`]).
     pub(crate) rows: tokio::sync::broadcast::Sender<Option<Uuid>>,
+    pub(crate) resume_hints: std::sync::Arc<profile_libraries::ResumeHints>,
     /// Each library's collections' cover works, kept a minute
     /// (catalog.md#a-collections-cover).
     pub(crate) cover_picks: std::sync::Arc<covers::Picks>,
@@ -325,7 +326,14 @@ impl Catalog {
     pub fn new(context: Context, db: Db) -> Self {
         let (changes, _) = tokio::sync::broadcast::channel(watched::CHANGES_KEPT);
         let (rows, _) = tokio::sync::broadcast::channel(collections::ROWS_KEPT);
-        Self { context, db, changes, rows, cover_picks: std::sync::Arc::default() }
+        Self {
+            context,
+            db,
+            changes,
+            rows,
+            resume_hints: std::sync::Arc::default(),
+            cover_picks: std::sync::Arc::default(),
+        }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,

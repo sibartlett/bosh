@@ -238,6 +238,7 @@ async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
 #[tokio::test]
 async fn a_watched_work_leaves_continue_watching() {
     let s = server().await;
+    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], true);
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
         .bind(s.heat)
         .fetch_one(s.db.read())
@@ -253,6 +254,7 @@ async fn a_watched_work_leaves_continue_watching() {
         credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
+    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     assert_eq!(home["rows"][0]["kind"], "recently_added", "{home}");
     let heat = home["rows"][0]["items"].as_array().unwrap().iter().find(|w| w["title"] == "Heat").unwrap();

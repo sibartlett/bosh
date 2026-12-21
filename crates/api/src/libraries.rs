@@ -437,22 +437,17 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
                 .into_response();
             }
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
-            // One bounded sample across all libraries. A slow hint mustn't hold up navigation.
+            // One cached sample across all libraries.
             let (works, hints) = tokio::join!(
                 work_counts(state, &effective.access, &ids),
-                tokio::time::timeout(
-                    std::time::Duration::from_millis(100),
-                    state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
-                )
+                state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
             );
             let hints = match hints {
-                Ok(Ok(hints)) => hints,
-                Ok(Err(err)) => {
+                Ok(hints) => hints,
+                Err(err) => {
                     tracing::warn!("the libraries' resume hints can't be read: {err}");
                     HashMap::new()
                 }
-                // Too slow this time: the client keeps the layout it last saw.
-                Err(_) => HashMap::new(),
             };
             let mut resume_layout = Some(false);
             let items = seen
