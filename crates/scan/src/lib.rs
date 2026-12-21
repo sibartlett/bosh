@@ -1871,6 +1871,11 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
     Ok(ReadNfo { sidecar, fields: Some(local) })
 }
 
+/// The filename fallback when an administrator forgets a file with an NFO.
+pub fn name_after_forget(kind: &str, path: &str, max_year: i32) -> Named {
+    named(if kind == "episode" { Kind::Shows } else { Kind::Movies }, path, max_year)
+}
+
 /// The title and year a file's name gives, for what its NFO leaves out.
 fn named(kind: Kind, path: &str, max_year: i32) -> Named {
     match kind.parse(path, max_year) {

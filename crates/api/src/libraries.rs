@@ -1312,7 +1312,7 @@ pub(crate) async fn forget_location(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_location(id, location).await {
+    match state.catalog.forget_location(id, location, scan::name_after_forget).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()
@@ -1363,7 +1363,7 @@ pub(crate) async fn forget_missing(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_missing(id, location).await {
+    match state.catalog.forget_missing(id, location, scan::name_after_forget).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()

@@ -160,6 +160,8 @@ pub struct LibraryCounts {
     pub fetched: i64,
 }
 
+type NameAfterForget = fn(&str, &str, i32) -> crate::Named;
+
 impl Catalog {
     /// The works waiting in Needs a match, in `library` or every library,
     /// newest first: those a search couldn't match on its own. The first
@@ -409,7 +411,12 @@ impl Catalog {
     /// and if it comes back its files are scanned as new. How many files
     /// went, or `None` if there's no such location; an error if it's
     /// online.
-    pub async fn forget_location(&self, library: Uuid, location: Uuid) -> Result<Option<u64>, CatalogError> {
+    pub async fn forget_location(
+        &self,
+        library: Uuid,
+        location: Uuid,
+        name: NameAfterForget,
+    ) -> Result<Option<u64>, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let reachable = sqlx::query_scalar!(
@@ -427,7 +434,7 @@ impl Catalog {
         let files = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM files WHERE location_id = ?1"#, location)
             .fetch_all(&mut *tx)
             .await?;
-        let forgotten = forget_files(&mut tx, &self.context, &files, now).await?;
+        let forgotten = forget_files(&mut tx, &self.context, name, &files, now).await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -441,7 +448,12 @@ impl Catalog {
     /// is there, as [`Catalog::remove_missing`] keeps it. Copies left with
     /// no file go, and their works as catalog.md#when-works-go says. How
     /// many files went, or `None` if there's no such location.
-    pub async fn forget_missing(&self, library: Uuid, location: Uuid) -> Result<Option<u64>, CatalogError> {
+    pub async fn forget_missing(
+        &self,
+        library: Uuid,
+        location: Uuid,
+        name: NameAfterForget,
+    ) -> Result<Option<u64>, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let found = sqlx::query_scalar!(
@@ -463,7 +475,7 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let forgotten = forget_files(&mut tx, &self.context, &files, now).await?;
+        let forgotten = forget_files(&mut tx, &self.context, name, &files, now).await?;
         // Nothing missing is held now: a disc kept beside its stack's
         // other parts is hidden with its copy, as a missing file is.
         crate::scanned::hold(&mut tx, location, false, now).await?;
@@ -517,6 +529,7 @@ impl Catalog {
         &self,
         access: &Access,
         work: Uuid,
+        name: NameAfterForget,
         busy: impl Fn(Uuid) -> bool,
     ) -> Result<Option<ForgotUnplayable>, CatalogError> {
         let now = self.context.now_ms();
@@ -526,7 +539,7 @@ impl Catalog {
             return Ok(None);
         }
         let ids: Vec<Uuid> = files.iter().map(|f| f.id).collect();
-        let forgotten = forget_files(&mut tx, &self.context, &ids, now).await?;
+        let forgotten = forget_files(&mut tx, &self.context, name, &ids, now).await?;
         let mut libraries: Vec<Uuid> = files.iter().map(|f| f.library).collect();
         libraries.sort_unstable();
         libraries.dedup();
@@ -576,6 +589,7 @@ impl Catalog {
 async fn forget_files(
     tx: &mut Transaction<'static, Sqlite>,
     context: &context::Context,
+    name: NameAfterForget,
     files: &[Uuid],
     now: i64,
 ) -> Result<u64, CatalogError> {
@@ -583,17 +597,28 @@ async fn forget_files(
         return Ok(0);
     }
     let ids = crate::ids_json(files);
-    let works = sqlx::query_scalar!(
-        r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+    let rows = sqlx::query!(
+        r#"SELECT c.work_id AS "work!: Uuid", w.kind, f.sidecars FROM copy_parts p JOIN copies c ON c.id = p.copy_id
+           JOIN works w ON w.id = c.work_id JOIN files f ON f.id = p.file_id
            WHERE p.file_id IN (SELECT unhex(value) FROM json_each(?1))"#,
         ids
     )
     .fetch_all(&mut **tx)
     .await?;
+    let mut works = std::collections::BTreeMap::new();
+    for row in rows {
+        let gave = crate::local::nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked);
+        *works.entry((row.work, row.kind)).or_insert(false) |= gave;
+    }
     let removed = sqlx::query!("DELETE FROM files WHERE id IN (SELECT unhex(value) FROM json_each(?1))", ids)
         .execute(&mut **tx)
         .await?;
-    for work in works {
+    let max_year = context::time::max_year(context.clock().now());
+    for ((work, kind), gave) in works {
+        if gave {
+            let seq = next_seq(tx).await?;
+            crate::local::forget_gone_nfos(tx, work, &|path| name(&kind, path, max_year), seq).await?;
+        }
         remove_empty_copies(tx, work).await?;
         availability(tx, work, now).await?;
         local_artwork(tx, context, work).await?;

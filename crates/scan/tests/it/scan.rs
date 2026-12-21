@@ -2564,3 +2564,19 @@ async fn a_disc_beside_a_missing_one_waits_for_the_end() {
     assert_eq!((scanned.added, scanned.missing), (1, 1), "the films went in before: {scanned:?}");
     assert_eq!(s.copies("Kill Bill").await.len(), 1);
 }
+
+#[tokio::test]
+async fn forgetting_missing_files_releases_their_nfo_fields() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.file("Heat (1995)/Heat (1995) 2160p.mkv", 200_000);
+    s.scan().await;
+    assert!(s.work_fields("Heat").await.0.is_some());
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).mkv")).unwrap();
+    assert_eq!(s.scan().await.missing, 1);
+    assert_eq!(s.catalog.forget_missing(s.library, s.location, scan::name_after_forget).await.unwrap(), Some(1));
+    let (_, sources, ..) = s.work_fields("Heat").await;
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert!(sources.get("summary").is_none(), "{sources}");
+}
