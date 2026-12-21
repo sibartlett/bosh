@@ -2526,7 +2526,7 @@ the person has read the news. Reading a backup failure can't fix it.
 `index.html#account/notifications`, under You. Each profile chooses for
 itself. The first switch is for this browser. A block or an unavailable
 device disables it and says why. Underneath, Email shows the verified account address
-only for an eligible main profile. Link to Account → Sign-in to add,
+only for an eligible main profile. Link to Account → Email to add,
 verify, change or remove the address. Keep the current address while a
 change is pending. Secondary profiles never see the email channel. Offer setup only for allowed services. Name the fixed ntfy
 server above Topic and optional Access token. Discord takes an official

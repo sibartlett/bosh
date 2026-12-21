@@ -337,7 +337,7 @@ pub trait Notifier: Send + Sync {
 - **Email notifications** require configured SMTP and a verified
   [account address](accounts.md#account-email). Only the main profile
   can use this channel. Hide it from other profiles, including tests.
-  Link to Account → Sign-in to manage the address. Keep sending to the
+  Link to Account → Email to manage the address. Keep sending to the
   verified address during a replacement. Recheck eligibility and the
   active verified address before sending. Availability covers every notification by email,
   including account security notices. Changing it leaves SMTP and

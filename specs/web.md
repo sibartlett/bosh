@@ -1947,7 +1947,7 @@ Under the profile's picture → Account:
 [Notifications](notifications.md#choosing) and [Your data](accounts.md#disabling-and-deleting)
 join this list when built. Notifications covers kinds by channel, quiet
 hours, summary time, this browser's push, verified email and a test.
-For eligible main profiles link to Account → Sign-in for the account's
+For eligible main profiles link to Account → Email for the account's
 email. Other profiles cannot see the address or use it for delivery.
 For services available to the active profile, show the fixed ntfy server with
 a topic and optional token, or accept a Discord webhook only at the

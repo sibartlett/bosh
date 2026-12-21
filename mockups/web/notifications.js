@@ -214,8 +214,8 @@
     const failed = current().emailFailed && value;
     return `<details class="nt-target" id="nt-account-email"><summary>Email<small class="${failed ? "nt-fail" : ""}">${failed ? "Delivery failed" : value ? "Verified" : "Set up"}</small></summary>
       <div class="nt-saved" data-saved="Email">
-      <p class="area-sub">${value ? escapeText(value) : "Add and verify an address in Account → Sign-in."}</p>
-      <div class="row-actions">${value ? '<button class="btn secondary" data-retest>Test</button>' : ""}<a class="btn quiet" href="#account/sign-in">Manage email</a></div>
+      <p class="area-sub">${value ? escapeText(value) : "Verify your account email to receive notifications."}</p>
+      <div class="row-actions">${value ? '<button class="btn secondary" data-retest>Test</button>' : ""}<a class="btn quiet" href="#account/email">Manage email</a></div>
       <p class="hint" role="status"></p></div></details>`;
   }
   function form(name, group = false, edit = false) {
