@@ -742,6 +742,9 @@ their posters, years and why they scored as they did:
   was), so what people have of the work stays with it then too. Fix the
   match is of the whole work, and settles all its copies' close calls.
   A close call whose copy counts as none isn't listed, nor answered.
+- **Opening a title** queues matching for that title alone (its show
+  for an episode or season), in Waiting, subject `{library}/{work}`.
+  It keeps any retry wait. Library catch-up stays with the library run.
 - **Waiting for a provider**: while no metadata provider is set up
   (Settings → Connections), nothing looks the works waiting up, and the
   list says so of each (`waiting_for: provider`).

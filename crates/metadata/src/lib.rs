@@ -78,6 +78,11 @@ pub use metadata_api::picture_file;
 /// The job that matches works not yet identified: its subject is a
 /// library's id, or empty for every library.
 pub const MATCH: &str = "metadata.match";
+
+/// Subject for matching only the title someone opened.
+pub fn match_subject(library: Uuid, work: Uuid) -> String {
+    format!("{library}/{work}")
+}
 /// How often every library is looked at, for works that came meanwhile.
 pub const MATCH_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How long a work that couldn't be matched waits before it's tried again.
@@ -250,20 +255,23 @@ impl Matcher {
         &self,
         provider: &dyn MetadataProvider,
         library: Uuid,
+        title: Option<Uuid>,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
         let before = matched.changes();
-        let mut result = self.match_in(provider, library, stop, matched).await;
+        let mut result = self.match_in(provider, library, title, stop, matched).await;
         // Then what's related to those matched before it was kept.
-        if result.is_ok() && !matched.stopped {
+        if title.is_none() && result.is_ok() && !matched.stopped {
             result = related::relate_in(&self.catalog, provider, library, stop, matched).await;
         }
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
-        match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
-            Ok(written) => matched.box_sets += written,
-            Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+        if title.is_none() {
+            match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
+                Ok(written) => matched.box_sets += written,
+                Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+            }
         }
         if matched.changes() > before {
             matched.libraries.insert(library);
@@ -310,7 +318,7 @@ impl Matcher {
         };
         for library in self.catalog.libraries().await? {
             if library.kind == "movies" || library.kind == "shows" {
-                self.match_one(provider.as_ref(), library.id, &stop, &mut matched).await?;
+                self.match_one(provider.as_ref(), library.id, None, &stop, &mut matched).await?;
             }
             if matched.stopped {
                 break;
@@ -321,12 +329,21 @@ impl Matcher {
 
     /// Matches what's waiting in `library`.
     pub async fn match_library(&self, library: Uuid, stop: impl Fn() -> bool) -> Result<Matched, MatchError> {
+        self.match_scope(library, None, stop).await
+    }
+
+    async fn match_scope(
+        &self,
+        library: Uuid,
+        title: Option<Uuid>,
+        stop: impl Fn() -> bool,
+    ) -> Result<Matched, MatchError> {
         let mut matched = Matched::default();
         let Some(provider) = self.provider().await? else {
             matched.no_provider = true;
             return Ok(matched);
         };
-        self.match_one(provider.as_ref(), library, &stop, &mut matched).await?;
+        self.match_one(provider.as_ref(), library, title, &stop, &mut matched).await?;
         Ok(matched)
     }
 
@@ -334,6 +351,7 @@ impl Matcher {
         &self,
         provider: &dyn MetadataProvider,
         library: Uuid,
+        title: Option<Uuid>,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
@@ -341,7 +359,7 @@ impl Matcher {
             return Ok(());
         };
         if detail.library.kind == "shows" {
-            return self.match_shows(provider, library, &detail.language, &detail.country, stop, matched).await;
+            return self.match_shows(provider, &detail, title, stop, matched).await;
         }
         if detail.library.kind != "movies" {
             return Ok(());
@@ -355,7 +373,10 @@ impl Matcher {
                 matched.stopped = true;
                 return Ok(());
             }
-            let works = self.catalog.unmatched_works(library, "movie", tried_before, after, BATCH).await?;
+            let works = match title {
+                Some(work) => self.catalog.unmatched_title(library, work, "movie", tried_before).await?,
+                None => self.catalog.unmatched_works(library, "movie", tried_before, after, BATCH).await?,
+            };
             let Some(last) = works.last() else {
                 break;
             };
@@ -443,6 +464,12 @@ impl Matcher {
             if let Some(err) = failed {
                 return Err(err);
             }
+            if title.is_some() {
+                return Ok(());
+            }
+        }
+        if title.is_some() {
+            return Ok(());
         }
         self.revisit_in(provider, library, &detail.language, country, stop, matched).await?;
         self.credit_in(provider, library, stop, matched).await
@@ -1026,11 +1053,17 @@ impl Handler for Matcher {
                 self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
                 result
             } else {
-                let Ok(library) = job.subject.parse::<Uuid>() else {
+                let (library, title) = match job.subject.split_once('/') {
+                    Some((library, work)) => {
+                        (library, Some(work.parse().map_err(|_| JobError::give_up("invalid work id"))?))
+                    }
+                    None => (job.subject.as_str(), None),
+                };
+                let Ok(library) = library.parse::<Uuid>() else {
                     return Err(JobError::give_up("the subject isn't a library's id"));
                 };
                 *self.jobs.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.jobs().clone());
-                let result = self.match_library(library, stop).await;
+                let result = self.match_scope(library, title, stop).await;
                 self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
                 result
             };

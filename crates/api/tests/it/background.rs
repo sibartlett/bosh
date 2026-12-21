@@ -332,5 +332,5 @@ async fn opening_a_title_probes_its_file_and_matches_it_next() {
     let class =
         |kind: &str, subject: &str| queued.iter().find(|j| j.kind == kind && j.subject == subject).map(|j| j.class);
     assert_eq!(class(playback::PROBE, &probe), Some(jobs::Class::Waiting), "{queued:?}");
-    assert_eq!(class(metadata::MATCH, &movies), Some(jobs::Class::Waiting), "{queued:?}");
+    assert_eq!(class(metadata::MATCH, &format!("{movies}/{work}")), Some(jobs::Class::Waiting), "{queued:?}");
 }

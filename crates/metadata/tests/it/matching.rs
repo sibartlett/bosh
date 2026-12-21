@@ -1025,3 +1025,19 @@ async fn the_backfill_keeps_lists_written_meanwhile_and_a_failure_ends_only_it()
     assert_eq!(matched.related, 0, "{matched:?}");
     assert_eq!(s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn opening_one_title_leaves_the_rest_of_the_library_waiting() {
+    let s = setup().await;
+    let heat = s.add("Heat", Some(1995), &[("tmdb", "949")]).await;
+    s.add("Heat Wave", Some(1990), &[("tmdb", "4000")]).await;
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(3)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone()).handler(s.matcher.clone()).build();
+    let mut changed = s.matcher.changes();
+    jobs.queue(metadata::MATCH, &format!("{}/{heat}", s.library), jobs::Class::Waiting, false).await.unwrap();
+    tokio::spawn(async move { jobs.run().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(30), changed.recv()).await.unwrap().unwrap();
+    let works = s.works().await;
+    assert!(works.iter().any(|(title, _, origin)| title == "Heat" && origin == "provider"), "{works:?}");
+    assert!(works.iter().any(|(title, _, origin)| title == "Heat Wave" && origin == "unidentified"), "{works:?}");
+}

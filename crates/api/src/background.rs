@@ -917,7 +917,7 @@ pub(crate) async fn work(
 }
 
 /// Someone opened `work`: its files with no probe yet are probed at once
-/// (their seek previews follow), its library's matching goes ahead of other
+/// (their seek previews follow), its matching goes ahead of other
 /// work if its title is yet to be matched, and its seek previews are made at
 /// once, if they aren't yet (scanning.md#the-order). Never fails what was
 /// asked for.
@@ -930,7 +930,8 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
         Ok(libraries) if !libraries.is_empty() => {
             // One waiting out a failure (the provider down) keeps its wait:
             // a page opened isn't a reason to ask again sooner.
-            let subjects: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+            let subjects: Vec<String> =
+                libraries.into_iter().flat_map(|l| [l.to_string(), metadata::match_subject(l, work)]).collect();
             let failing = match state.jobs.failing(metadata::MATCH, &subjects).await {
                 Ok(failing) => failing,
                 // Not known: none is asked sooner, rather than one waiting
@@ -940,8 +941,11 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
                     subjects.clone()
                 }
             };
-            for library in libraries.iter().filter(|l| !failing.contains(&l.to_string())) {
-                if let Err(err) = metadata::queue(&state.jobs, *library, Class::Waiting).await {
+            for [library, subject] in subjects.as_chunks::<2>().0 {
+                if failing.contains(library) || failing.contains(subject) {
+                    continue;
+                }
+                if let Err(err) = state.jobs.queue(metadata::MATCH, subject, Class::Waiting, false).await {
                     tracing::warn!(work = %work, "matching can't be queued for a work opened: {err}");
                 }
             }
