@@ -21,17 +21,20 @@
     }
   }
   if (sample && sample !== "offline") window.boshMail.example();
-  if (sample && owner()) example(owner(), sample);
+  const initialAccount = owner();
+  if (sample && initialAccount) example(initialAccount, sample);
   // One-use handoff from the standalone setup and join mockups in this tab.
   try {
     const data = JSON.parse(sessionStorage.getItem("bosh-new-email"));
     sessionStorage.removeItem("bosh-new-email");
-    if (data && owner()?.id === data.account && typeof data.value === "string") {
-      address(owner()).pending = data.value;
+    if (data && initialAccount && initialAccount.id === data.account && typeof data.value === "string") {
+      const email = address(initialAccount);
+      email.pending = data.value;
       if (data.mailed) window.boshMail.example();
-      address(owner()).sent = data.mailed;
+      email.sent = data.mailed;
     }
   } catch {}
+  const canVerify = (email) => email.pending && email.sent && !email.expired;
   let editing = null;
   const action = (id, label, style = "quiet") =>
     `<button type="button" class="btn ${style}" data-email-action="${id}">${label}</button>`;
@@ -42,12 +45,11 @@
     const active = e.verified ? `<p><strong>${esc(e.verified)}</strong> <span class="pill ok">Verified</span></p>` : "";
     let body;
     if (open) {
-      body =
-        e.pending && e.sent && !e.expired
-          ? `<p>Verify <strong>${esc(e.pending)}</strong> for this account?</p>
+      body = canVerify(e)
+        ? `<p>Verify <strong>${esc(e.pending)}</strong> for this account?</p>
         ${e.verified ? `<p class="hint">This replaces ${esc(e.verified)}.</p>` : ""}
         <div class="row-actions">${action("verify", "Verify email", "primary")}<a class="btn quiet" href="${home}">Cancel</a></div>`
-          : `<p>This verification link has expired or was already used.</p><div class="row-actions">${e.pending && online ? action("send", "Send another link", "primary") : ""}<a class="btn secondary" href="${home}">Manage email</a></div>`;
+        : `<p>This verification link has expired or was already used.</p><div class="row-actions">${e.pending && online ? action("send", "Send another link", "primary") : ""}<a class="btn secondary" href="${home}">Manage email</a></div>`;
     } else if (editing === a) {
       body = `<form id="ae-form" class="pw-form">
         <div class="field"><label for="ae-address">${e.verified ? "New email address" : "Email address"}</label>
@@ -114,7 +116,7 @@
     const a = owner();
     if (!a) return;
     const e = address(a),
-      input = document.getElementById("ae-address"),
+      input = ev.target.elements.namedItem("ae-address"),
       value = input.value.trim();
     if (value === e.verified || value === e.pending) {
       input.setCustomValidity("Enter a different email address.");
@@ -130,8 +132,9 @@
   });
   document.addEventListener("click", (ev) => {
     const button = ev.target.closest("#ae-section [data-email-action]");
+    if (!button) return;
     const a = owner();
-    if (!button || !a) return;
+    if (!a) return;
     const e = address(a),
       act = button.dataset.emailAction;
     if (act === "edit" || act === "cancel") {
@@ -147,7 +150,7 @@
       redraw(send(e));
       return;
     }
-    if (act === "verify" && e.pending && e.sent && !e.expired) {
+    if (act === "verify" && canVerify(e)) {
       e.verified = e.pending;
       e.pending = "";
       e.sent = false;
