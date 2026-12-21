@@ -687,6 +687,19 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   selected tab into view.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
+- **Jumping through a library** (`#library`, `?sort=Newest#library`,
+  `#shows`). Between the active filters and the posters, one line of
+  accent text. Title order gets **# A … Z**. Dim and disable empty
+  letters. Date order gets the years present, newest first for a
+  descending sort. Reverse the line with the sort. With fewer than two
+  stops or another kind of sort, leave the line out.
+  - Each stop has room for a finger on a phone (44px or more). Swipe
+    along the line. On TV give each stop at least 48 × 52px. On any
+    screen scroll the focused stop into view.
+  - Tab visits the line once. Left and Right skip empty letters, Home
+    and End reach the extremes. Up and Down leave the line on TV.
+    Choosing a stop rings the first matching poster even after a tap.
+    Keep the rest of the library on either side. A jump adds no filter.
 
 ### Hero and banner
 
@@ -1068,6 +1081,16 @@ is. The hero is unchanged ([Title logos](#title-logos)).
     own), **Picture and sound**, two columns wide, and for a show
     **Watched** and **In the library**, and for a film **Watch status**
     once it's watched.
+  - **Labels** comes last, across the full width of the facts. Separate
+    names with middle dots and let them wrap. An administrator gets
+    **Edit labels** beside the names or **Add labels** when there are
+    none. Another main profile sees just the names when present. Omit
+    the whole fact for everyone else.
+    The narrow administrator dialog names the work and warns that access
+    can change. Show its labels checked first, then other server labels,
+    a New label field, Cancel and Save. Cancel or Back discards the draft.
+    Return focus to the action. See `#title/film-6817052242`,
+    `?labels=reader#title/film-6817052242` and `#show/show-ted-lasso`.
   - *Picture and sound* is for everyone, in plain words: what the library
     holds, not what will play (the playback line in the hero says that).
     Each copy's picture, best first, then the languages it can be heard
@@ -3074,24 +3097,27 @@ browser.
 
 - Playback progress: a thin `spring` bar on art, a `progress` element named
   "Playback progress".
-- Home's status strip (`?state=filling#home`): one slim `sunken` line above
-  the rows, about 48px tall, never two. A move from Plex leads when one
-  runs ("Moving in from Plex · finding titles here (step 5 of 13)"), with
-  the first scan it waits on as its progress ("TV Shows 595 / 6,638", a
-  thin bar, "~9 min") and **See how it's going**; waiting for Plex or the
-  sign-in, the reason and its one action (**Sign in with Plex** in
-  `primary`). With no move, the first scan alone ("First scan of TV Shows
-  · 595 / 6,638 · bar · ~9 min" and Details for administrators, which
-  opens the stages in Settings); several scans show the one with the most
-  left, "+N more" folded into the link; finished, `tint-soft` with a check,
-  the files ready and **Dismiss**. A profile whose Plex history is coming
-  sees one quiet line, with the first scan's progress while one runs, and
-  no action. The scan that leads keeps the lead while it runs. Screen
-  readers hear the whole status: the library, the time left, that what's
-  found so far can be played, and each library that finished.
-  On a phone it wraps to two short lines (the lead and the action, then
-  the rest), the step's and library's names said rather than shown. The
-  bar's fill doesn't move with reduced motion.
+- **Getting ready** (`?state=filling#home`). Before anything can play,
+  lead with the first scan and say when watching can start. Once there's
+  something to watch, put the featured title first, then the scan above
+  Recently Added. Use one `sunken` block. Its heading shares a line with
+  **See the scan** for administrators, opening the stages in Settings.
+  On TV start on the featured title's **Details** when present. Down
+  reaches the scan action and Up returns.
+  - Lead with the library with the most left and keep it there until it
+    finishes. Name it beside files ready, a 10px track (14px on TV)
+    and the estimate once known. On phones the track fills the next
+    line, with time left below. Show a visible start to the fill at
+    small positive percentages. Respect reduced motion.
+  - Name the other scan underneath, or give a count for several. Replace
+    it with a line for each library as it finishes, even on returning
+    Home. Once all finish, **First scan finished** and **Dismiss**.
+    Announce milestones and completions politely. Add `&scan=start`,
+    `&scan=partial` or `&scan=done` before the hash to inspect the stages.
+  - A move from Plex takes the block's place. Keep the slim line with
+    its step, the scan it waits for and **See how it's going**, or the
+    reason it stopped and **Sign in with Plex** when needed. A profile
+    whose history is coming sees progress without the action.
 - A library's own first scan (`?state=filling#library`): time left once
   known, and one bar of files ready, for everyone; administrators also get
   Details, which opens the stages (found, read, grouped, identified,

@@ -1716,6 +1716,7 @@
   });
 
   window.boshHousehold = {
+    labelsFor: (title, year) => works.find((w) => w.title === title && w.year === Number(year))?.labels,
     accounts,
     profiles,
     accountOf,
