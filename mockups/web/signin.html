@@ -3431,7 +3431,8 @@
             p = pw.value;
           const problems = [];
           // Joining through the provider has no password to choose.
-          const viaProvider = parse().step === "sso";
+          const { page, step } = parse();
+          const viaProvider = step === "sso";
           if (!n) problems.push([name, "Choose a sign-in name."]);
           if (!viaProvider && !p) problems.push([pw, "Choose a password."]);
           else if (viaProvider) {
@@ -3450,7 +3451,6 @@
             problems[0][0].focus();
             return;
           }
-          const page = parse().page;
           setSigning(true, page === "choose-password" ? "Saving…" : "Creating your account…");
           if (email) {
             try {
@@ -3459,6 +3459,7 @@
                 JSON.stringify({
                   account: page === "invite" ? "joined" : "simon",
                   value: email.value,
+                  ...(page === "invite" ? { sign: n, method: step } : {}),
                   mailed: page === "invite" && !!email.value && new URLSearchParams(location.search).has("mail"),
                 }),
               );

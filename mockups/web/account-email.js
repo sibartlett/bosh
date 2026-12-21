@@ -28,6 +28,12 @@
     const data = JSON.parse(sessionStorage.getItem("bosh-new-email"));
     sessionStorage.removeItem("bosh-new-email");
     if (data && initialAccount && initialAccount.id === data.account && typeof data.value === "string") {
+      if (initialAccount.id === "joined") {
+        if (typeof data.sign === "string" && data.sign) initialAccount.sign = data.sign;
+        if (data.method === "sso") window.boshSignOn.SO.links.joined = { sso: "sam", ts: "", password: false };
+        if (data.method === "ts")
+          window.boshSignOn.SO.links.joined = { sso: "", ts: "sam@example.com", password: true };
+      }
       const email = address(initialAccount);
       email.pending = data.value;
       if (data.mailed) window.boshMail.example();
