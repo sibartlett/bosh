@@ -139,15 +139,11 @@ impl Store {
     ) -> Result<ConnectionInfo, StoreError> {
         let name = check_name(name)?;
         let roles = check_roles(integration, roles)?;
-        let schema = integration.config_schema();
-        let split = settings::split(&schema, settings)?;
-        let secrets: BTreeMap<_, _> =
-            split.secrets.into_iter().filter_map(|(name, value)| value.map(|v| (name, v))).collect();
-        settings::require(&schema, |n| split.config.as_map().contains_key(n) || secrets.contains_key(n))?;
+        let (config, secrets) = settings::complete(&integration.config_schema(), settings)?;
 
         let id = self.context.new_id();
         let now = self.context.now_ms();
-        let (integration_id, roles_json, config_json) = (integration.id(), json(&roles), json(split.config.as_map()));
+        let (integration_id, roles_json, config_json) = (integration.id(), json(&roles), json(config.as_map()));
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "INSERT INTO connections (id, integration, name, roles, config, created, updated)
@@ -179,7 +175,7 @@ impl Store {
             integration: integration.id().to_owned(),
             name,
             roles,
-            config: split.config.as_map().clone(),
+            config: config.as_map().clone(),
             secrets_set: secrets.into_keys().collect(),
             created: now,
             updated: now,
@@ -279,6 +275,16 @@ impl Store {
             Some(row) => Ok(Some(self.info(row).await?)),
             None => Ok(None),
         }
+    }
+
+    /// For integrations with one connection, including those currently offline.
+    pub async fn first_id(&self, integration: &str) -> Result<Option<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM connections WHERE integration = ?1 ORDER BY name, id LIMIT 1"#,
+            integration
+        )
+        .fetch_optional(self.db.read())
+        .await?)
     }
 
     pub async fn list(&self) -> Result<Vec<ConnectionInfo>, StoreError> {

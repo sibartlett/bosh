@@ -935,6 +935,16 @@ Against the Synology unless the results say otherwise.
 - Covers: [automation.md: phase 7](automation.md#phase-7-requests-through-radarr-and-sonarr),
   [web.md: requests and the calendar](web.md#requests-and-the-calendar).
 
+**SVC-5 · Mail server sign-in**
+- Use a test mailbox at a provider that supports password authentication.
+  In Settings → Connections, test and save with STARTTLS on 587, then
+  restart Bosh and test the saved connection.
+- Try replacing it with a wrong password. Cancel and test the original
+  again. Replace it with TLS on 465 where supported, then disconnect.
+- Pass when both secure modes sign in, a refused replacement leaves the
+  original working, no test sends mail and disconnection clears the sender.
+- Covers [the mail server](integrations.md#mail-server).
+
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
 - Set up: on Plex, a movie and a show library; a Home of three (a managed
@@ -1145,6 +1155,7 @@ diagnose problems before the reference run.
 - **Arrows on a remote and a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
+- **Mail server sign-in**: SVC-5.
 - **Requests through Radarr and Sonarr**: SVC-4, [passed on a Mac with both
   services in Docker](../bench-results/2026-12-18-mac.md). Repeat on the reference
   machines before a release.

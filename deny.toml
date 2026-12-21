@@ -32,6 +32,12 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 
+# Lettre uses quoted_printable to encode mail bodies. Its zero-clause
+# BSD license permits use and redistribution without conditions.
+[[licenses.exceptions]]
+crate = "quoted_printable"
+allow = ["0BSD"]
+
 # Passkeys (accounts.md#passkeys): webauthn-rs and the crates it's made of,
 # from the same project (kanidm), are MPL-2.0. The owner took passkeys on
 # with them (2026-12-19): WebAuthn is easy to get subtly wrong, and this is

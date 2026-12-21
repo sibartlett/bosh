@@ -7078,7 +7078,7 @@
         "tags": [
           "connections"
         ],
-        "summary": "Changes a connection, and opens it with the change, as \"Test\" does: one\nthat doesn't open goes back to what it had, and the answer says why.",
+        "summary": "Changes a connection, and opens it with the change, as \"Test\" does: one\nthat doesn't open goes back to what it had, and the answer says why.\nFor SMTP, omit settings to test the saved connection without sending\nmail. Replacement requires every setting, including both credentials.",
         "operationId": "change_connection",
         "parameters": [
           {

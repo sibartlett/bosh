@@ -195,9 +195,7 @@ pub(crate) async fn add(
     headers: HeaderMap,
     request: Result<Json<NewConnectionRequest>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
-        return *response;
-    }
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "connections.notAConnection").into_response();
     };
@@ -206,6 +204,9 @@ pub(crate) async fn add(
         Some(integration) if integration.id() != "local" => integration.clone(),
         _ => return invalid("integration", "connections.noSuchIntegration"),
     };
+    if integration.id() == smtp::ID {
+        return mail(state, language, viewer.account, None, request.settings).await;
+    }
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
     let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
     // Saved, opened, and removed if it doesn't open, in a task of its own,
@@ -305,6 +306,8 @@ pub(crate) struct ConnectionChangeRequest {
 
 /// Changes a connection, and opens it with the change, as "Test" does: one
 /// that doesn't open goes back to what it had, and the answer says why.
+/// For SMTP, omit settings to test the saved connection without sending
+/// mail. Replacement requires every setting, including both credentials.
 #[utoipa::path(
     patch,
     path = "/connections/{id}",
@@ -330,9 +333,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<ConnectionChangeRequest>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
-        return *response;
-    }
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -342,6 +343,9 @@ pub(crate) async fn change(
     match state.connections.store().get(id).await {
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersDoesntChange").into_response();
+        }
+        Ok(Some(info)) if info.integration == smtp::ID => {
+            return mail(state, language, viewer.account, Some(id), request.settings).await;
         }
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
@@ -493,6 +497,13 @@ pub(crate) async fn remove(
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersStays").into_response();
         }
+        Ok(Some(info)) if info.integration == smtp::ID => {
+            return match tokio::spawn(async move { state.mail.disconnect(id).await }).await {
+                Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+                Ok(Err(e)) => mail_failure(e),
+                Err(_) => mail_failure(smtp::Failure::Storage),
+            };
+        }
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
@@ -512,6 +523,32 @@ pub(crate) async fn remove(
         }
         Err(err) => internal(&err),
     }
+}
+
+// Finish the store write and live connection swap together even if the browser leaves.
+async fn mail(
+    state: AppState,
+    language: Lang,
+    admin: Uuid,
+    id: Option<Uuid>,
+    settings: Option<serde_json::Value>,
+) -> Response {
+    let task = tokio::spawn(async move {
+        let info = state.mail.configure(admin, id, settings).await?;
+        Ok::<_, smtp::Failure>(AddedConnection { connection: view(&state, language, info).await, facts: vec![] })
+    });
+    match task.await {
+        Ok(Ok(answer)) => {
+            (if id.is_some() { StatusCode::OK } else { StatusCode::CREATED }, Json(answer)).into_response()
+        }
+        Ok(Err(e)) => mail_failure(e),
+        Err(_) => mail_failure(smtp::Failure::Storage),
+    }
+}
+
+fn mail_failure(e: smtp::Failure) -> Response {
+    let code = if e == smtp::Failure::Storage { ErrorCode::Internal } else { ErrorCode::Invalid };
+    ApiError::new(code, "mail.failed").with_details(serde_json::json!({"reason":e.reason().key})).into_response()
 }
 
 async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {

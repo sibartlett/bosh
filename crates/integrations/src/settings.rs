@@ -118,6 +118,15 @@ pub(crate) fn split(schema: &Schema, settings: Value) -> Result<Split, SettingsE
     Ok(Split { config: Config(config), secrets })
 }
 
+/// Splits a complete form without inheriting any saved credentials.
+pub fn complete(schema: &Schema, settings: Value) -> Result<(Config, BTreeMap<String, Secret>), SettingsError> {
+    let split = split(schema, settings)?;
+    let secrets: BTreeMap<_, _> =
+        split.secrets.into_iter().filter_map(|(name, value)| value.map(|v| (name, v))).collect();
+    require(schema, |n| split.config.as_map().contains_key(n) || secrets.contains_key(n))?;
+    Ok((split.config, secrets))
+}
+
 /// Checks that every setting `schema` requires is present, `has` saying
 /// which are.
 pub(crate) fn require(schema: &Schema, has: impl Fn(&str) -> bool) -> Result<(), SettingsError> {

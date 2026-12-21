@@ -1,0 +1,374 @@
+//! One outgoing mail server, independent of who wants to send mail.
+//! Only the settings API can choose a host. Callers choose a template and
+//! one recipient, never headers, credentials or transport options.
+
+use context::Context;
+use integrations::{
+    BoxFuture, Budget, Config, Connection, ConnectionContext, ConnectionInfo, Connections, Health, Integration, Limits,
+    OpenError, Opened, Priority, Reason, Role, RoleHandle, Secret, Secrets, Summary,
+};
+use lettre::{
+    Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    transport::smtp::{
+        Error,
+        authentication::Credentials,
+        client::{Tls, TlsParameters},
+    },
+};
+use serde::Deserialize;
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+const WAIT: Duration = Duration::from_secs(12);
+pub const ID: &str = "smtp";
+pub struct Smtp;
+
+impl Integration for Smtp {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn roles(&self) -> &'static [Role] {
+        &[Role::Notifier]
+    }
+    fn config_schema(&self) -> schemars::Schema {
+        schemars::json_schema!({
+        "type":"object","additionalProperties":false,
+        "required":["host","port","encryption","from","username","password"],
+        "properties":{
+        "host":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535},
+        "encryption":{"type":"string","enum":["STARTTLS","TLS"]},"from":{"type":"string"},
+        "username":{"type":"string","writeOnly":true},"password":{"type":"string","writeOnly":true}
+        }
+        })
+    }
+    fn limits(&self) -> Limits {
+        Limits { at_once: 2, ..Limits::default() }
+    }
+    fn open<'a>(
+        &'a self,
+        cx: ConnectionContext,
+        config: Config,
+        secrets: Secrets,
+    ) -> BoxFuture<'a, Result<Opened, OpenError>> {
+        Box::pin(async move {
+            let server = Server::new(config.parse().map_err(|_| invalid())?, secrets, cx.budget)
+                .map_err(|e| OpenError::new(e.reason()))?;
+            Ok(Opened { connection: Arc::new(Live(Arc::new(server))), summary: Summary::default() })
+        })
+    }
+}
+
+fn invalid() -> OpenError {
+    OpenError::new(Failure::Invalid.reason())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    host: String,
+    port: u16,
+    encryption: Encryption,
+    from: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum Encryption {
+    Starttls,
+    Tls,
+}
+
+/// No provider text, message content or addresses cross this boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    Invalid,
+    Unavailable,
+    AlreadyConnected,
+    Limited,
+    Timeout,
+    Connect,
+    Encryption,
+    SignIn,
+    Refused,
+    Storage,
+}
+impl Failure {
+    pub fn reason(self) -> Reason {
+        Reason::new(match self {
+            Self::Invalid => "smtp.invalid",
+            Self::Unavailable => "smtp.unavailable",
+            Self::AlreadyConnected => "smtp.exists",
+            Self::Limited => "rate_limited",
+            Self::Timeout => "not_answering",
+            Self::Connect => "cant_connect",
+            Self::Encryption => "smtp.encryption",
+            Self::SignIn => "smtp.sign_in",
+            Self::Refused => "smtp.refused",
+            Self::Storage => "smtp.storage",
+        })
+    }
+}
+fn classify(e: Error) -> Failure {
+    if e.is_timeout() {
+        Failure::Timeout
+    } else if e.is_tls() {
+        Failure::Encryption
+    } else if matches!(e.status().map(u16::from), Some(530 | 534 | 535 | 538)) {
+        Failure::SignIn
+    } else if e.status().is_some() {
+        Failure::Refused
+    } else {
+        Failure::Connect
+    }
+}
+fn mailbox(s: &str) -> Result<Address, Failure> {
+    if s.len() > 254
+        || !s.is_ascii()
+        || s.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b",;<>:".contains(&b))
+        || s.matches('@').count() != 1
+    {
+        return Err(Failure::Invalid);
+    }
+    s.parse().map_err(|_| Failure::Invalid)
+}
+
+struct Live(Arc<Server>);
+impl Connection for Live {
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        (role == Role::Notifier).then(|| self.0.clone() as RoleHandle)
+    }
+    fn close(&self) -> BoxFuture<'_, ()> {
+        self.0.closed.store(true, Ordering::Release);
+        Box::pin(std::future::ready(()))
+    }
+    fn health(&self) -> BoxFuture<'_, Health> {
+        Box::pin(async move { health(self.0.test().await) })
+    }
+}
+
+fn health(result: Result<(), Failure>) -> Health {
+    match result {
+        Ok(()) => Health::Online,
+        Err(f) => Health::offline(f.reason()),
+    }
+}
+
+struct Server {
+    settings: Settings,
+    from: Address,
+    user: Secret,
+    password: Secret,
+    budget: Budget,
+    closed: AtomicBool,
+}
+impl Server {
+    fn new(settings: Settings, secrets: Secrets, budget: Budget) -> Result<Self, Failure> {
+        let host = &settings.host;
+        if settings.port == 0
+            || host.len() > 253
+            || host.split('.').any(|s| {
+                s.is_empty()
+                    || s.len() > 63
+                    || s.starts_with('-')
+                    || s.ends_with('-')
+                    || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        {
+            return Err(Failure::Invalid);
+        }
+        let credential = |name| {
+            secrets
+                .get(name)
+                .filter(|s| {
+                    let v = s.expose();
+                    !v.trim().is_empty() && v.len() <= 1024 && !v.contains(char::is_control)
+                })
+                .cloned()
+                .ok_or(Failure::Invalid)
+        };
+        Ok(Self {
+            from: mailbox(&settings.from)?,
+            settings,
+            user: credential("username")?,
+            password: credential("password")?,
+            budget,
+            closed: AtomicBool::new(false),
+        })
+    }
+    async fn transport(&self) -> Result<AsyncSmtpTransport<Tokio1Executor>, Failure> {
+        // Looking up the system trust roots can read files.
+        let host = self.settings.host.clone();
+
+        let tls = tokio::task::spawn_blocking(move || {
+            let builder = TlsParameters::builder(host);
+            #[cfg(test)]
+            let builder = builder.add_root_certificate(tests::root());
+            builder.build()
+        })
+        .await
+        .map_err(|_| Failure::Encryption)?
+        .map_err(|_| Failure::Encryption)?;
+        // A send may have waited for a permit or trust roots while the
+        // administrator replaced or disconnected this server.
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Failure::Unavailable);
+        }
+        let mode = match self.settings.encryption {
+            Encryption::Starttls => Tls::Required(tls),
+            Encryption::Tls => Tls::Wrapper(tls),
+        };
+        Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&self.settings.host)
+            .port(self.settings.port)
+            .tls(mode)
+            .timeout(Some(WAIT))
+            .credentials(Credentials::new(self.user.expose().into(), self.password.expose().into()))
+            .build())
+    }
+    async fn test(&self) -> Result<(), Failure> {
+        timeout(WAIT, async {
+            let _permit = self.budget.acquire(Priority::Interactive).await;
+            if self.transport().await?.test_connection().await.map_err(classify)? {
+                Ok(())
+            } else {
+                Err(Failure::Connect)
+            }
+        })
+        .await
+        .map_err(|_| Failure::Timeout)?
+    }
+    async fn deliver(&self, message: Message) -> Result<(), Failure> {
+        timeout(WAIT, async {
+            let _permit = self.budget.acquire(Priority::Background).await;
+            self.transport().await?.send(message).await.map_err(classify)?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| Failure::Timeout)?
+    }
+}
+
+// Two bounded sliding windows. Replacing the connection doesn't reset either.
+#[derive(Default)]
+struct Window(Vec<(Duration, Uuid, Option<String>)>);
+impl Window {
+    fn take(&mut self, now: Duration, actor: Uuid, to: Option<String>) -> Result<(), Failure> {
+        self.0.retain(|(at, _, _)| now.saturating_sub(*at) < Duration::from_secs(60));
+        let (server, per_actor) = if to.is_some() { (60, 20) } else { (12, 5) };
+        if self.0.len() >= server
+            || self.0.iter().filter(|(_, a, _)| *a == actor).count() >= per_actor
+            || (to.is_some() && self.0.iter().filter(|(_, _, r)| *r == to).count() >= 3)
+        {
+            return Err(Failure::Limited);
+        }
+        self.0.push((now, actor, to));
+        Ok(())
+    }
+}
+
+pub struct Mail {
+    context: Context,
+    connections: Connections,
+    changes: tokio::sync::Mutex<()>,
+    tests: Mutex<Window>,
+    sends: Mutex<Window>,
+}
+
+impl Mail {
+    pub fn new(context: Context, connections: Connections) -> Self {
+        Self { context, connections, changes: Default::default(), tests: Default::default(), sends: Default::default() }
+    }
+    async fn saved(&self) -> Result<Option<Uuid>, Failure> {
+        self.connections.store().first_id(ID).await.map_err(|_| Failure::Storage)
+    }
+    fn server(&self, id: Uuid) -> Result<(Arc<dyn Connection>, Arc<Server>), Failure> {
+        let connection = self.connections.get(id).ok_or(Failure::Unavailable)?;
+        let server = connection.role(Role::Notifier).and_then(|s| s.downcast().ok()).ok_or(Failure::Unavailable)?;
+        Ok((connection, server))
+    }
+    /// A saved test never takes overrides. Replacement requires both secrets
+    /// again, even when only the host changes.
+    pub async fn configure(
+        &self,
+        admin: Uuid,
+        id: Option<Uuid>,
+        settings: Option<Value>,
+    ) -> Result<ConnectionInfo, Failure> {
+        self.tests.lock().unwrap_or_else(PoisonError::into_inner).take(self.context.clock().elapsed(), admin, None)?;
+        let _change = self.changes.try_lock().map_err(|_| Failure::Limited)?;
+        let saved = self.saved().await?;
+        if saved != id {
+            return Err(if id.is_none() { Failure::AlreadyConnected } else { Failure::Unavailable });
+        }
+        let Some(settings) = settings else {
+            let id = saved.ok_or(Failure::Invalid)?;
+            let (connection, server) = self.server(id)?;
+            let result = server.test().await;
+            self.connections.report_health(id, &connection, health(result));
+            result?;
+            return self.connections.store().get(id).await.map_err(|_| Failure::Storage)?.ok_or(Failure::Unavailable);
+        };
+        let (config, secrets) =
+            integrations::settings::complete(&Smtp.config_schema(), settings.clone()).map_err(|_| Failure::Invalid)?;
+        let server = Server::new(
+            config.parse().map_err(|_| Failure::Invalid)?,
+            Secrets::new(secrets),
+            Budget::new(self.context.clone(), Smtp.limits()),
+        )?;
+        server.test().await?;
+        let store = self.connections.store();
+        let info = match id {
+            Some(id) => store.update(id, &Smtp, ID, Smtp.roles(), settings).await,
+            None => store.create(&Smtp, ID, Smtp.roles(), settings).await,
+        }
+        .map_err(|_| Failure::Storage)?;
+        self.connections.open(info.id).await.map_err(|_| Failure::Storage)?;
+        Ok(info)
+    }
+    pub async fn disconnect(&self, id: Uuid) -> Result<(), Failure> {
+        let _change = self.changes.try_lock().map_err(|_| Failure::Limited)?;
+        if self.saved().await? != Some(id) {
+            return Err(Failure::Unavailable);
+        }
+        self.connections.store().delete(id).await.map_err(|_| Failure::Storage)?;
+        self.connections.close(id).await;
+        Ok(())
+    }
+    /// Each attempt, including a caller's retry, spends a slot. No automatic
+    /// retry: a dropped reply after DATA can mean the message was accepted.
+    pub async fn send(&self, actor: Uuid, to: &str, language: &str, template: Template) -> Result<(), Failure> {
+        let recipient = mailbox(to)?;
+        let id = self.saved().await?.ok_or(Failure::Unavailable)?;
+        let (connection, server) = self.server(id)?;
+        self.sends.lock().unwrap_or_else(PoisonError::into_inner).take(
+            self.context.clock().elapsed(),
+            actor,
+            Some(to.to_ascii_lowercase()),
+        )?;
+        let (subject, body) = match template {
+            Template::Diagnostic => ("mail.subject", "mail.body"),
+        };
+        let message = Message::builder()
+            .date(self.context.clock().now())
+            .from(server.from.clone().into())
+            .to(recipient.into())
+            .subject(i18n::t(language, subject))
+            .body(i18n::t(language, body))
+            .map_err(|_| Failure::Invalid)?;
+        let result = server.deliver(message).await;
+        self.connections.report_health(id, &connection, health(result));
+        result
+    }
+}
+
+/// Fixed plain text only. Settings tests use NOOP and never send this.
+pub enum Template {
+    Diagnostic,
+}
+
+#[cfg(test)]
+mod tests;

@@ -211,9 +211,8 @@ rest.
 
 ### Mail server
 
-The planned mail server (EM2) adds one SMTP connection under Settings → Connections.
-Account emails use it directly. Email
-notifications can use the same transport through the notifier role.
+Settings → Connections holds one SMTP connection. Account emails and
+email notifications will share it in later batches.
 Neither depends on enabling the other. Changing notification preferences
 never changes this connection.
 
@@ -230,7 +229,24 @@ never changes this connection.
   counting retries. Enforce one mailbox per address, reject header
   breaks, escape substitutions and use fixed templates. Return a safe
   failure category without provider replies or message contents.
-  Test with a local mail server, including refusal and lost connections.
+  Local SMTP tests cover refusal and lost connections.
+
+A confirmed administrator creates the connection with `POST /connections`
+and `integration: "smtp"`. The settings are `host`, `port`, `encryption`
+(`STARTTLS` or `TLS`), `from`, `username` and `password`. Both sign-in
+fields are write-only. On `PATCH /connections/{id}`, omit settings to
+test the saved connection. To replace it, supply all six fields again.
+Bosh never sends the saved credentials to a replacement host.
+`DELETE /connections/{id}` removes the settings and both secrets.
+
+A test signs in and checks for a reply to NOOP. Each test or delivery
+has 12 seconds, including time waiting for one of two connection slots.
+In a rolling minute Bosh allows five administrator tests per account
+and 12 in total, 20 send attempts per account and 60 in total, and
+three attempts per recipient across accounts. The counters live in
+memory and survive replacement. Scheduled health checks run separately.
+Bosh reports a failure by category and never retries automatically.
+A lost reply after submission can mean the server accepted the message.
 
 ## Health
 

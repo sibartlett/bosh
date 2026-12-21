@@ -62,6 +62,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     )
     .await;
     let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(smtp::Smtp)).unwrap();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     registry.register(Arc::new(metadata_tmdb::Tmdb::at(fake.api()))).unwrap();
     // The connections' budgets go by the system's clock: a manual one
@@ -272,13 +273,16 @@ async fn the_integrations_say_which_keys_the_build_carries() {
     let s = server(Some(OWNER)).await;
     let listed = json(s.send(Method::GET, "/api/v1/integrations", None).await).await;
     let ids: Vec<&str> = listed["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["local", "tmdb"]);
+    assert_eq!(ids, ["local", "smtp", "tmdb"]);
+    for key in ["username", "password"] {
+        assert_eq!(listed["items"][1]["settings_schema"]["properties"][key]["writeOnly"], true);
+    }
     // TMDB at a test's address never uses the project's key.
-    assert_eq!(listed["items"][1]["built_in"], json!([]));
-    assert_eq!(listed["items"][1]["roles"], json!(["metadata_provider"]));
+    assert_eq!(listed["items"][2]["built_in"], json!([]));
+    assert_eq!(listed["items"][2]["roles"], json!(["metadata_provider"]));
     // Its settings' form, in the request's words rather than the catalog's
     // keys.
-    let key = &listed["items"][1]["settings_schema"]["properties"]["api_key"];
+    let key = &listed["items"][2]["settings_schema"]["properties"]["api_key"];
     assert_eq!(key["title"], "API key");
     assert_eq!(key["description"], "Your TMDB API key or read access token, from your account's API settings.");
     assert_eq!(key["writeOnly"], true);
@@ -378,4 +382,23 @@ async fn a_new_connection_that_cant_be_removed_stays_offline() {
     let listed = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
     let kept = listed["items"].as_array().unwrap().iter().find(|c| c["integration"] == "tmdb").unwrap().clone();
     assert_eq!(kept["health"]["state"], "offline", "still saved, so offline and tried again: {kept}");
+}
+
+#[tokio::test]
+async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_host() {
+    use integrations::Integration;
+    let s = server(Some(OWNER)).await;
+    let settings = json!({"host":"localhost","port":587,"encryption":"STARTTLS","from":"library@example.com","username":"private-username","password":"private-password"});
+    let saved = s.connections.store().create(&smtp::Smtp, "smtp", smtp::Smtp.roles(), settings).await.unwrap();
+    let uri = format!("/api/v1/connections/{}", saved.id);
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert!(!list.to_string().contains("private-"));
+    assert_eq!(list["items"][0]["secret_endings"], json!({}));
+    assert_eq!(list["items"][0]["secrets_set"], json!(["password", "username"]));
+    let response = s.send(Method::PATCH, &uri, Some(json!({"settings":{"host":"elsewhere.example.com"}}))).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(response).await["details"]["reason"], "smtp.invalid");
+    assert_eq!(s.connections.store().get(saved.id).await.unwrap().unwrap().config, saved.config);
+    assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert!(s.connections.store().get(saved.id).await.unwrap().is_none());
 }
