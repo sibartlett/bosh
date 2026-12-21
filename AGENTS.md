@@ -139,8 +139,11 @@ in GitHub's GraphQL API).
 
 ## Rules that are easy to miss
 
-- **Never name Kometa** in interface text, server messages or the mockup. Say "a tool", or the name given to its
-  token. Specs may name it.
+- **Name no particular tool or app** in interface text, server messages or the mockup when a general word will do:
+  "a tool", "a Jellyfin app", "your identity provider", or the name the person gave it (a token's, a connection's).
+  Name a product only when the person needs its name to act: what they move in from (Plex), the kind of app that
+  works with Bosh (Jellyfin apps), or a service they connect by name (Radarr, Sonarr, Tailscale). No examples
+  ("like Infuse"), and no products as placeholders. Specs may name them.
 - **Web client copy:** A page's lede is one short sentence, or none. It never lists the fields below it. No hints or
   notices that repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
 - **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete

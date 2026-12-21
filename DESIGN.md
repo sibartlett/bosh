@@ -148,10 +148,14 @@ the design they come out as:
   a picture) stay dark in both themes.
 - **Say what happened and what to do.** Every empty, waiting or failed
   state names the cause in a sentence and offers the one useful action.
-- **No other apps by name.** Messages never name third-party tools such as
-  Kometa: they say "a tool", or use the name the person gave it (a tool
-  token's name, "Library sync"). The specs may name them; they aren't
-  interface text.
+- **No other apps by name.** Messages name no particular tool or app when
+  a general word will do: they say "a tool", "a Jellyfin app", "your
+  identity provider", or use the name the person gave it (a tool token's
+  name, "Library sync"). A product is named only when the person needs its
+  name to act: Plex to move in from, Jellyfin apps as the kind that works
+  with Bosh, Radarr, Sonarr or Tailscale to connect. No examples ("like
+  Infuse") and no products as placeholders. The specs may name them; they
+  aren't interface text.
 
 ## Tokens
 
