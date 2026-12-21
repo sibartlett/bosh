@@ -47,7 +47,7 @@
           ? `<p>Verify <strong>${esc(e.pending)}</strong> for this account?</p>
         ${e.verified ? `<p class="hint">This replaces ${esc(e.verified)}.</p>` : ""}
         <div class="row-actions">${action("verify", "Verify email", "primary")}<a class="btn quiet" href="${home}">Cancel</a></div>`
-          : `<p>This verification link has expired or was already used.</p><a class="btn secondary" href="${home}">Back to Sign-in</a>`;
+          : `<p>This verification link has expired or was already used.</p><div class="row-actions">${e.pending && online ? action("send", "Send another link", "primary") : ""}<a class="btn secondary" href="${home}">Manage email</a></div>`;
     } else if (editing === a) {
       body = `<form id="ae-form" class="pw-form">
         <div class="field"><label for="ae-address">${e.verified ? "New email address" : "Email address"}</label>
@@ -58,7 +58,7 @@
       const note = !online
         ? "You can verify this address once a mail server is connected."
         : e.failed
-          ? "Couldn’t send the verification email. Try again."
+          ? "Couldn’t send the verification email."
           : e.expired
             ? "The link expired. Request a new one."
             : e.sent
@@ -73,8 +73,8 @@
         `<div class="row-actions">
         ${e.pending && online ? action("send", e.failed ? "Try again" : e.sent ? "Send another link" : "Send verification link", "secondary") : ""}
         ${action("edit", e.pending || e.verified ? "Change address" : "Add email address", e.pending ? "quiet" : "secondary")}
-        ${e.pending && e.verified ? action("discard", "Cancel change…") : ""}
-        ${e.pending || e.verified ? action("remove", "Remove…", "quiet danger") : ""}</div>`;
+        ${e.pending && e.verified ? action("discard", "Discard pending address…") : ""}
+        ${e.pending || e.verified ? action("remove", e.pending && e.verified ? "Remove both addresses…" : "Remove address…", "quiet danger") : ""}</div>`;
     }
     return `<section class="pb-section" id="ae-section" aria-labelledby="ae-title"><div class="pb-head"><h2 tabindex="-1" id="ae-title">Email</h2></div>${body}<p role="status" class="hint" id="ae-feedback"></p></section>`;
   }
@@ -85,9 +85,9 @@
     box.outerHTML = section(a);
     document.getElementById(editing === a ? "ae-address" : "ae-title").focus({ preventScroll: true });
     document.getElementById("ae-feedback").textContent = message;
-    if (message) A.say(message);
   }
   function confirm(a, title, line, label, done, danger = false) {
+    line = `<span class="ae-wrap">${line}</span>`;
     const finish = () => {
       if (a === owner() && document.getElementById("ae-section")) done();
     };
@@ -138,6 +138,10 @@
       return;
     }
     if (act === "send") {
+      if (location.hash === home + "/verify") {
+        history.replaceState(null, "", home);
+        route();
+      }
       redraw(send(e));
       return;
     }
@@ -146,18 +150,20 @@
       e.pending = "";
       e.sent = false;
       history.replaceState(null, "", home);
-      redraw("Email verified.");
+      route();
+      redraw();
+      A.say("Email verified.");
       return;
     }
     if (act === "remove" || act === "discard") {
       const all = act === "remove";
       confirm(
         a,
-        all ? "Remove email from this account?" : "Cancel this change?",
+        all ? "Remove email from this account?" : "Discard pending address?",
         all
           ? "Bosh will stop sending email to this account. Any pending verification link will stop working."
-          : `Keep ${esc(e.verified)} and discard the pending address?`,
-        all ? "Remove email" : "Cancel change",
+          : `Keep ${esc(e.verified)} and discard ${esc(e.pending)}?`,
+        all ? "Remove email" : "Discard pending address",
         () => {
           a.email = { verified: all ? "" : e.verified, pending: "", sent: false };
           redraw(all ? "Email removed." : "Change canceled.");

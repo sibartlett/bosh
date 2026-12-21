@@ -1135,6 +1135,9 @@ a.prof-row:hover .nav-go {
 #mail-status:empty {
   display: none;
 }
+.ae-wrap {
+  overflow-wrap: anywhere;
+}
 #ae-section {
   max-width: 620px;
   overflow-wrap: anywhere;

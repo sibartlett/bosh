@@ -3251,11 +3251,11 @@ apply before any delivery channel is enabled.
   account's main profile. Show a verified address and any replacement
   on separate lines. Label each. Offer the appropriate confirmation
   before changes, including removal. Keep the old address active during
-  a change. Offer Cancel change separately from removing all email.
+  a change. Distinguish discarding a pending address from removing both addresses.
 - **Verification email** (`mockups/web/verification.html`) names the
   server, shows a single action, expiry, fallback link and what to do
   if unexpected. The link opens **Verify email** (`#account/sign-in/verify`)
-  for explicit confirmation. A stale link sends the person back to
+  for explicit confirmation. A stale link offers a new link when possible, or a return to
   Sign-in. Show unavailable, failed and resend states in the same section.
 
 ### The account list

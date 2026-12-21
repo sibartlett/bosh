@@ -856,8 +856,8 @@
     if (t.closest("[data-make-account]")) {
       A.openDialog(
         `<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>Give them the sign-in name and temporary password. They’ll choose a new password at first sign-in.</p></div>
-        <form id="mk-form" class="dialog-form" novalidate><div class="field"><label for="mk-name">Sign-in name</label><input id="mk-name" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
-        <div class="field"><label for="mk-prof">Profile name</label><input id="mk-prof" autocomplete="off"></div>
+        <form id="mk-form" class="dialog-form" novalidate><div class="row"><div class="field"><label for="mk-name">Sign-in name</label><input id="mk-name" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+        <div class="field"><label for="mk-prof">Profile name</label><input id="mk-prof" autocomplete="off"></div></div>
         <div class="field"><label for="mk-email">Email address <span class="optional">(optional)</span></label><input id="mk-email" type="email" autocomplete="off" aria-describedby="mk-email-help"><p class="hint" id="mk-email-help">They can change or verify it in Account → Sign-in.</p></div>
         <div class="field"><label for="mk-pw">Password to give them</label><input id="mk-pw" class="mono" value="cedar-pebble-73-harbor" autocomplete="off"></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the account</button></div></form>`,

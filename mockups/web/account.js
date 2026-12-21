@@ -412,12 +412,14 @@
 
   function signInPage() {
     const a = myAccount();
+    if (location.hash === "#account/sign-in/verify")
+      return head("Verify email", `Signed in as <strong>${esc(a.sign)}</strong>`) + window.boshEmail.section(a);
     const tools = isAdmin() ? S.apps.filter((x) => x.kind === "tool") : [];
     // Single sign-on and Tailscale (sign-on.js): the links, and an account with no password.
     const SO = window.boshSignOn,
       X = window.boshSafety,
       hasPw = SO.hasPassword(a);
-    return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. To change your sign-in details, confirm with your ${hasPw ? "password" : `${esc(SO.SO.name)} sign-in again`}.`)}
+    return `${head("Sign-in", `Signed in as <span class="mono">${esc(a.sign)}</span>`)}
       ${window.boshEmail.section(a)}
       ${
         hasPw
