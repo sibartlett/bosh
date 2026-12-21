@@ -5,7 +5,8 @@
   const sample = new URLSearchParams(location.search).get("mail");
   const hub = "#settings/connections",
     smtp = hub + "/smtp";
-  const defaults = { host: "", port: "587", encryption: "STARTTLS", from: "" };
+  const standardPorts = { STARTTLS: "587", TLS: "465" };
+  const defaults = { host: "", port: standardPorts.STARTTLS, encryption: "STARTTLS", from: "" };
   let saved = null;
   let failTest = sample === "test";
   const links = [];
@@ -64,7 +65,8 @@
   document.addEventListener("change", (e) => {
     if (e.target.id !== "mail-security") return;
     const port = document.getElementById("mail-port");
-    if (["465", "587"].includes(port.value)) port.value = e.target.value === "TLS" ? "465" : "587";
+    const previous = e.target.value === "TLS" ? "STARTTLS" : "TLS";
+    if (port.value === standardPorts[previous]) port.value = standardPorts[e.target.value];
   });
   document.addEventListener("input", (e) => {
     if (e.target.closest("#mail-form")) document.getElementById("mail-status").textContent = "";
