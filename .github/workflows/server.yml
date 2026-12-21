@@ -41,11 +41,6 @@ on:
       - package.json
       - .github/workflows/server.yml
   workflow_dispatch:
-    inputs:
-      windows_cache_trial:
-        description: Run only Windows without incremental state (main only)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -64,7 +59,6 @@ env:
 # rustup installs it, and the stable one installed first only provides rustup.
 jobs:
   lint:
-    if: ${{ !inputs.windows_cache_trial }}
     name: Format, lints and licenses
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -97,7 +91,6 @@ jobs:
   # SQLx invokes plain Cargo, which needs a writable target independent
   # of Clippy's read-only mbx outputs. Run the two checks in parallel.
   sqlx:
-    if: ${{ !inputs.windows_cache_trial }}
     name: Saved queries match the schema
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -127,24 +120,18 @@ jobs:
           cargo sqlx prepare --workspace --check
 
   test:
-    if: ${{ !inputs.windows_cache_trial || github.ref == 'refs/heads/main' }}
-    name: Tests (${{ matrix.platform.name }})
+    name: Tests (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        mode: ["${{ inputs.windows_cache_trial && 'trial' || 'normal' }}"]
-        platform:
-          - &linux-x64 { name: linux-x86_64, os: ubuntu-latest }
-          - &linux-arm { name: linux-arm64, os: ubuntu-24.04-arm }
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
-          - &macos { name: macos-arm64, os: macos-latest, timeout: 30 }
-        exclude:
-          - { mode: trial, platform: *linux-x64 }
-          - { mode: trial, platform: *linux-arm }
-          - { mode: trial, platform: *macos }
-    runs-on: ${{ matrix.platform.os }}
-    timeout-minutes: ${{ matrix.platform.timeout || 45 }}
+          - { name: macos-arm64, os: macos-latest, timeout: 30 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout || 45 }}
     env:
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
@@ -206,20 +193,16 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
       # A Windows exact hit skips exporting the whole object store. Reuse
       # the last snapshot until dependencies or the widely shared db change.
-      # mbx still checks each compiler input. Keep the trial cold per commit.
+      # mbx still checks each compiler input.
       - name: Windows cache key
         if: runner.os == 'Windows'
         id: windows
         shell: bash
         env:
-          MODE: ${{ matrix.mode }}
           INPUTS_HASH: ${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'crates/db/**', '.github/workflows/server.yml') }}
           TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
         run: |
-          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-$MODE-"
-          if [ "$MODE" = trial ]; then
-            prefix="$prefix$GITHUB_SHA-"
-          fi
+          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-normal-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "key=$prefix$INPUTS_HASH" >> "$GITHUB_OUTPUT"
       # Windows keeps compiler outputs on the Dev Drive. Other runners use
@@ -230,8 +213,7 @@ jobs:
           github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
           cache-key: ${{ steps.windows.outputs.key }}
           restore-keys: ${{ steps.windows.outputs.prefix }}
-          incremental: ${{ runner.os != 'Windows' || matrix.mode != 'trial' }}
-          save-on-workflow-dispatch: ${{ runner.os == 'Windows' && matrix.mode == 'trial' && github.ref == 'refs/heads/main' }}
+          incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
       # release it doesn't list fails the job rather than being fetched
