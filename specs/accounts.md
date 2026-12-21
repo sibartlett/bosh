@@ -508,6 +508,7 @@ so every rule that reads it compares ages.
   retrieve the recipient. Both paths consume the same single-use invitation.
   A forwarded email may expose its original recipient. Never put the address
   in a URL. Only the submitted value becomes pending. Verify it separately.
+  After joining, the main profile manages the address in **Account → Email**.
   An invitation grants no proof of mailbox ownership or right to recovery.
 - Create the invitation once, then attempt delivery. Preserve the link
   on failure, including when the server was disconnected in the meantime.

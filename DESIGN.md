@@ -3300,7 +3300,8 @@ Tabs: Accounts, Invitations (with its count), Home network.
   withdrawal or expiry.
 - **Join from email** (`signin.html?mail=invite#invite`) prefills the
   optional address on each sign-in path. A copied link leaves it blank.
-  Let the person edit or clear it and verify separately through AE1.
+  Let the person edit or clear it and verify separately. After joining,
+  the main profile manages the address in **Account → Email**.
 - **Invitation email** (`mockups/web/invitation.html`). A short letter
   with the library and inviter first, a single Accept invitation action,
   expiry and a visible fallback link. Use system type and inline styles

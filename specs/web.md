@@ -741,7 +741,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   choose a name and password, or sign in through the single sign-on
   provider and choose only a sign-in name, or join with Tailscale on the
   tailnet and choose a name and password (Tailscale is never an
-  account's only way in), then land in the new main profile. An identity already linked to another
+  account's only way in), then land in the new main profile. On each
+  path, offer an optional email address. Only the [emailed invitation](accounts.md#email-invitations)
+  prefills it. Let the person edit or clear it. After joining, they can
+  manage and verify it in **Account → Email**. An identity already linked to another
   account is refused, and the invitation still works. With password
   sign-in off, the provider is the only way to join, on the sign-in
   page's card.
