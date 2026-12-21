@@ -3238,6 +3238,27 @@ library's page:
 - The line is the one under Languages: an `<hr>` in the select, left out
   by a browser that doesn't draw it.
 
+### Account email
+
+AE1, mock menu → Account email. The [account rules](specs/accounts.md#account-email)
+apply before any delivery channel is enabled.
+
+- **Owner setup** (`signin.html#setup/account`) and **Make an account**
+  (`#settings/users`) offer an optional email address. Keep the sign-in
+  name separate. The person can verify later, even if there is no SMTP
+  connection at setup.
+- **Account → Email** (`#account/email`) sits between Sign-in and Sessions
+  under Your account. Only the main profile sees it, even before a mail
+  server is connected. Show a verified address and any replacement
+  on separate lines. Label each. Offer the appropriate confirmation
+  before changes, including removal. Keep the old address active during
+  a change. Distinguish discarding a pending address from removing both addresses.
+- **Verification email** (`mockups/web/verification.html`) names the
+  server, shows a single action, expiry, fallback link and what to do
+  if unexpected. The link opens **Verify email** (`#account/email/verify`)
+  for explicit confirmation. A stale link offers a new link when possible, or a return to
+  Email. Show unavailable, failed and resend states on the Email page.
+
 ### The account list
 
 Settings → Users (`index.html#settings/users`): one row per account, cut

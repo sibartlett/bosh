@@ -36,6 +36,9 @@ let chosenProfile = "simon";
 try {
   chosenProfile = sessionStorage.getItem("bosh-profile") || "simon";
 } catch {}
+// The invitation example opens a new member's main profile.
+if (chosenProfile === "joined")
+  sampleProfiles.joined = { id: "joined", name: "Sam", role: "Member", admin: false, tone: 2 };
 const mock = {
   state: new URLSearchParams(location.search).get("state") || "normal",
   // The profile chosen on the sign-in page (Simon's unless another was).

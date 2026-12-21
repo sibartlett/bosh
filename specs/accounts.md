@@ -62,12 +62,51 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
 | | Account | Profile |
 |---|---|---|
 | Sign-in name, password, two-step | Yes | No |
-| Email address (optional, confirmed by a link; for notifications only) | Yes | No |
+| [Email address](#account-email) (optional, verified separately) | Yes | No |
 | Name, picture, language, PIN | – | Yes |
 | Theme, font set and text size ([Appearance](#appearance)) | – | Yes |
 | Role, limits | – | Yes |
 | Watch state, lists, history, playlists | – | Yes |
 | Sessions, app tokens | Belong to the account, act as one profile | – |
+
+## Account email
+
+One optional address belongs to the account. The owner's setup and
+Settings → Users → Make an account both offer it. Leaving it blank
+works even if the server can send email. An address supplied at creation
+starts unverified. It does not change the sign-in name, prove identity,
+link accounts, enable email sign-in or grant recovery. Never infer it
+from the identity provider. A shared mailbox does not join accounts.
+
+- Only the account's main profile manages email on **Account → Email**.
+  This page is available even before a mail server is connected.
+  An administrator can suggest an address at creation but cannot later
+  view or replace another account's address through administration.
+  Require fresh confirmation of the same account for adding, changing,
+  canceling a change or removing, including its second step or provider
+  where applicable. A household PIN or administrator confirmation is
+  insufficient.
+- Keep one pending address alongside the verified one. Continue to use
+  only the verified address until its replacement is confirmed. Canceling
+  a change keeps the old one. Removing email clears both addresses and
+  ends email delivery immediately. Recheck the current verified address
+  before sending queued notifications.
+- Without a [mail server](integrations.md#mail-server), keep a new address
+  pending. Once connected, offer **Send verification link**. With mail
+  configured, request verification on creation or change. Failed delivery
+  leaves the account usable and the address unverified. Retrying and
+  resending are subject to sender, recipient and server limits.
+  Verification is independent of notification audiences and quiet hours.
+- Issue a single-use verification link bound to the account and pending
+  address, expiring after 24 hours. Resending, editing, canceling,
+  removal or account deletion invalidates earlier links. Store only
+  a digest of the token. Keep tokens and addresses out of logs and audit
+  details. Use Bosh's configured address for both HTML and plain text.
+- Opening the link does not change the account or create a session.
+  Require the matching signed-in account's main profile and an explicit
+  confirmation. Check the link again when confirming and replace the
+  verified address atomically. Invalid links reveal no address. Offer
+  a fresh link on Account → Email. Never use an unverified address for notices.
 
 ## Roles
 

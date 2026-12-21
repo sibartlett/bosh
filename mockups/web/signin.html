@@ -2753,6 +2753,7 @@
    <form id="account-form" novalidate>
     <input type="hidden" id="new-password" value="">
     <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="sam"></div><p class="hint" id="new-name-hint">You sign in with Authentik. This name is for apps, with an app password.</p></div>
+    ${accountEmail()}
     <div class="actions"><button class="button" id="account-button">Create account</button></div>
    </form>
    ${mock.pw ? `<a class="back-link" href="#invite">${icon("back")}Use a password instead</a>` : ""}</div>`;
@@ -2765,6 +2766,7 @@
    <form id="account-form" novalidate>
     <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} value="sam"></div></div>
     <div class="field"><label for="new-password">Password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="new-password-rules"><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div><ul class="rules" id="new-password-rules" aria-label="Password rules"></ul></div>
+    ${accountEmail()}
     <div class="actions"><button class="button" id="account-button">Create account</button></div>
    </form>
    <a class="back-link" href="#invite">${icon("back")}Back</a></div>`;
@@ -2932,6 +2934,13 @@
         },
       };
 
+      function accountEmail() {
+        const owner = parse().page === "setup";
+        return `<div class="field"><label for="new-email">Email address <span class="optional">(optional)</span></label>
+          <div class="control"><input type="email" id="new-email" autocomplete="email" aria-describedby="new-email-hint"></div>
+          <p class="hint" id="new-email-hint">${owner ? "You can verify this after you connect a mail server." : "You can change or remove this in Account → Email."}</p></div>`;
+      }
+
       function accountScreen({ title, lede, profile, button, errors, invite, fromLink }) {
         return `<div class="panel">
   <h1 tabindex="-1">${esc(title)}</h1>
@@ -2947,6 +2956,7 @@
     ${errors ? `<p class="field-error" id="new-password-error">${icon("alert")}That's a common password, so it's easy to guess. Choose another.</p>` : ""}
     <ul class="rules" id="new-password-rules" aria-label="Password rules"></ul>
    </div>
+   ${accountEmail()}
    ${profile ? `<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" placeholder="Your sign-in name"></div></div>` : ""}
    <div class="actions"><button class="button" id="account-button">${button}</button></div>
   </form>`
@@ -3412,6 +3422,8 @@
           later(finishSetup, 900);
         }
         if (form.id === "account-form") {
+          const email = form.querySelector("#new-email");
+          if (email && !email.reportValidity()) return;
           const name = form.querySelector("#new-name"),
             pw = form.querySelector("#new-password");
           [name, pw].forEach(clearFieldError);
@@ -3419,7 +3431,8 @@
             p = pw.value;
           const problems = [];
           // Joining through the provider has no password to choose.
-          const viaProvider = parse().step === "sso";
+          const { page, step } = parse();
+          const viaProvider = step === "sso";
           if (!n) problems.push([name, "Choose a sign-in name."]);
           if (!viaProvider && !p) problems.push([pw, "Choose a password."]);
           else if (viaProvider) {
@@ -3438,10 +3451,23 @@
             problems[0][0].focus();
             return;
           }
-          const page = parse().page;
           setSigning(true, page === "choose-password" ? "Saving…" : "Creating your account…");
-          // An invitation, or a first password, lands in the account's main profile (the mockup has no new account's data: Robin stands in).
-          later(() => (page === "invite" || page === "choose-password" ? enterAs("robin") : go("#setup/server")));
+          if (email) {
+            try {
+              sessionStorage.setItem(
+                "bosh-new-email",
+                JSON.stringify({
+                  account: page === "invite" ? "joined" : "simon",
+                  value: email.value,
+                  ...(page === "invite" ? { sign: n, method: step } : {}),
+                  mailed: page === "invite" && !!email.value && new URLSearchParams(location.search).has("mail"),
+                }),
+              );
+            } catch {}
+          }
+          later(() =>
+            page === "invite" ? enterAs("joined") : page === "choose-password" ? enterAs("robin") : go("#setup/server"),
+          );
         }
       });
 
