@@ -1135,6 +1135,19 @@ a.prof-row:hover .nav-go {
 #mail-status:empty {
   display: none;
 }
+#ae-section {
+  max-width: 620px;
+  overflow-wrap: anywhere;
+}
+#ae-section p + p:not(.hint) {
+  margin-top: 12px;
+}
+#ae-section .pill {
+  margin-inline-start: 6px;
+}
+#ae-feedback:empty {
+  display: none;
+}
 .inv-form .mail-login {
   border-top: 1px solid var(--color-line);
   padding-top: 20px;

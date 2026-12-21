@@ -855,9 +855,10 @@
     }
     if (t.closest("[data-make-account]")) {
       A.openDialog(
-        `<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>For a person who signs in themselves but would rather not use a link. Someone who'll watch on an account that's already here needs a profile instead: use + Profile on that account. Give them the sign-in name and this password; they choose their own when they first sign in. They start as a member with every library and no age limit, which you can change next.</p></div>
+        `<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>Give them the sign-in name and temporary password. They’ll choose a new password at first sign-in.</p></div>
         <form id="mk-form" class="dialog-form" novalidate><div class="field"><label for="mk-name">Sign-in name</label><input id="mk-name" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
         <div class="field"><label for="mk-prof">Profile name</label><input id="mk-prof" autocomplete="off"></div>
+        <div class="field"><label for="mk-email">Email address <span class="optional">(optional)</span></label><input id="mk-email" type="email" autocomplete="off" aria-describedby="mk-email-help"><p class="hint" id="mk-email-help">They can change or verify it in Account → Sign-in.</p></div>
         <div class="field"><label for="mk-pw">Password to give them</label><input id="mk-pw" class="mono" value="cedar-pebble-73-harbor" autocomplete="off"></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the account</button></div></form>`,
         false,
@@ -883,11 +884,14 @@
           f.focus();
           return;
         }
+        const email = D.querySelector("#mk-email");
+        if (!email.reportValidity()) return;
         const id = H.freshId(sign);
         profiles[id] = { name, role: "member", tone: 2, main: true, account: id, limits: H.limits({}, true) };
         accounts.push({
           id,
           sign,
+          email: { verified: "", pending: email.value, sent: !!email.value && window.boshMail.connected() },
           home: false,
           twoStep: false,
           seen: "2026-11-24T10:00",

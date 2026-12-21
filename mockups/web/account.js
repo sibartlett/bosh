@@ -157,7 +157,7 @@
       "Your account",
       [
         ["profiles", "Profiles", "Everyone watching on this account.", "main"],
-        ["sign-in", "Sign-in", "Password, two-step and passkeys.", "main"],
+        ["sign-in", "Sign-in", "Email, password, two-step and passkeys.", "main"],
         ["sessions", "Sessions", "Browsers signed in.", "main"],
         [...appsItem, "main"],
       ],
@@ -417,7 +417,8 @@
     const SO = window.boshSignOn,
       X = window.boshSafety,
       hasPw = SO.hasPassword(a);
-    return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. Each change here asks for your ${hasPw ? "password" : `${esc(SO.SO.name)} sign-in again`}.`)}
+    return `${head("Sign-in", `How you sign in as <span class="mono">${esc(a.sign)}</span>. To change your sign-in details, confirm with your ${hasPw ? "password" : `${esc(SO.SO.name)} sign-in again`}.`)}
+      ${window.boshEmail.section(a)}
       ${
         hasPw
           ? `<section class="pb-section" aria-labelledby="si-pw-h">

@@ -1,0 +1,186 @@
+// Account email belongs to the account's main profile. All delivery is simulated.
+(() => {
+  const A = window.boshAdmin,
+    H = window.boshHousehold,
+    esc = escapeText;
+  const sample = new URLSearchParams(location.search).get("email");
+  const home = "#account/sign-in";
+  const owner = () => {
+    const p = H.profiles[mock.profile.id];
+    return p?.main ? H.accountOf(p.account) : null;
+  };
+  const address = (a) => (a.email ||= { verified: "", pending: "", sent: false });
+  function example(a, state) {
+    const e = address(a);
+    if (["verified", "changing"].includes(state)) e.verified = "alex@example.com";
+    if (["pending", "offline", "changing", "confirm", "expired", "failed"].includes(state)) {
+      e.pending = "sam@example.com";
+      e.sent = !["offline", "failed"].includes(state);
+      e.failed = state === "failed";
+      e.expired = state === "expired";
+    }
+  }
+  if (sample && sample !== "offline") window.boshMail.example();
+  if (sample && owner()) example(owner(), sample);
+  // One-use handoff from the standalone setup and join mockups in this tab.
+  try {
+    const data = JSON.parse(sessionStorage.getItem("bosh-new-email"));
+    sessionStorage.removeItem("bosh-new-email");
+    if (data && owner()?.id === data.account && typeof data.value === "string") {
+      address(owner()).pending = data.value;
+      if (data.mailed) window.boshMail.example();
+      address(owner()).sent = data.mailed;
+    }
+  } catch {}
+  let editing = null;
+  const action = (id, label, style = "quiet") =>
+    `<button type="button" class="btn ${style}" data-email-action="${id}">${label}</button>`;
+  function section(a) {
+    const e = address(a),
+      online = window.boshMail.connected();
+    const open = location.hash === home + "/verify";
+    const active = e.verified ? `<p><strong>${esc(e.verified)}</strong> <span class="pill ok">Verified</span></p>` : "";
+    let body;
+    if (open) {
+      body =
+        e.pending && e.sent && !e.expired
+          ? `<p>Verify <strong>${esc(e.pending)}</strong> for this account?</p>
+        ${e.verified ? `<p class="hint">This replaces ${esc(e.verified)}.</p>` : ""}
+        <div class="row-actions">${action("verify", "Verify email", "primary")}<a class="btn quiet" href="${home}">Cancel</a></div>`
+          : `<p>This verification link has expired or was already used.</p><a class="btn secondary" href="${home}">Back to Sign-in</a>`;
+    } else if (editing === a) {
+      body = `<form id="ae-form" class="pw-form">
+        <div class="field"><label for="ae-address">${e.verified ? "New email address" : "Email address"}</label>
+        <input id="ae-address" type="email" required autocomplete="email" value="${esc(e.pending)}" aria-describedby="ae-note">
+        <p class="hint" id="ae-note">${e.verified ? `${esc(e.verified)} stays active until you verify the new address.` : "You’ll still sign in with your sign-in name."}${online ? "" : " You can verify this address once a mail server is connected."}</p></div>
+        <div class="form-actions"><button class="btn primary">${online ? "Send verification link" : "Save address"}</button>${action("cancel", "Cancel")}</div></form>`;
+    } else {
+      const note = !online
+        ? "You can verify this address once a mail server is connected."
+        : e.failed
+          ? "Couldn’t send the verification email. Try again."
+          : e.expired
+            ? "The link expired. Request a new one."
+            : e.sent
+              ? "Check your inbox for a verification link."
+              : "Send a link to verify this address.";
+      body =
+        active +
+        (e.pending
+          ? `<p><strong>${esc(e.pending)}</strong> <span class="pill">Unverified</span></p>
+        <p class="${online && e.failed ? "field-error" : "hint"}">${note}${e.verified ? " Your verified address stays active for now." : ""}</p>`
+          : "") +
+        `<div class="row-actions">
+        ${e.pending && online ? action("send", e.failed ? "Try again" : e.sent ? "Send another link" : "Send verification link", "secondary") : ""}
+        ${action("edit", e.pending || e.verified ? "Change address" : "Add email address", e.pending ? "quiet" : "secondary")}
+        ${e.pending && e.verified ? action("discard", "Cancel change…") : ""}
+        ${e.pending || e.verified ? action("remove", "Remove…", "quiet danger") : ""}</div>`;
+    }
+    return `<section class="pb-section" id="ae-section" aria-labelledby="ae-title"><div class="pb-head"><h2 tabindex="-1" id="ae-title">Email</h2></div>${body}<p role="status" class="hint" id="ae-feedback"></p></section>`;
+  }
+  function redraw(message = "") {
+    const a = owner(),
+      box = document.getElementById("ae-section");
+    if (!a || !box) return;
+    box.outerHTML = section(a);
+    document.getElementById(editing === a ? "ae-address" : "ae-title").focus({ preventScroll: true });
+    document.getElementById("ae-feedback").textContent = message;
+    if (message) A.say(message);
+  }
+  function confirm(a, title, line, label, done, danger = false) {
+    const finish = () => {
+      if (a === owner() && document.getElementById("ae-section")) done();
+    };
+    if (window.boshSignOn.hasPassword(a)) window.boshSafety.confirmAsk(title, line, label, finish, danger);
+    else
+      A.askFirst({
+        title,
+        body: `<p>${line}</p>`,
+        confirm: "Sign in again with " + esc(window.boshSignOn.SO.name),
+        danger,
+        onConfirm: finish,
+      });
+  }
+  function send(e) {
+    e.sent = window.boshMail.connected();
+    e.expired = e.failed = false;
+    return e.sent ? "Verification link sent." : "Address saved.";
+  }
+  document.addEventListener("submit", (ev) => {
+    if (ev.target.id !== "ae-form") return;
+    ev.preventDefault();
+    const a = owner();
+    if (!a) return;
+    const e = address(a),
+      input = document.getElementById("ae-address"),
+      value = input.value.trim();
+    if (value === e.verified || value === e.pending) {
+      input.setCustomValidity("Enter a different email address.");
+      input.reportValidity();
+      input.oninput = () => input.setCustomValidity("");
+      return;
+    }
+    confirm(a, "Confirm your email change", `Use ${esc(value)} for this account?`, "Confirm", () => {
+      e.pending = value;
+      editing = null;
+      redraw(send(e));
+    });
+  });
+  document.addEventListener("click", (ev) => {
+    const button = ev.target.closest("#ae-section [data-email-action]");
+    const a = owner();
+    if (!button || !a) return;
+    const e = address(a),
+      act = button.dataset.emailAction;
+    if (act === "edit" || act === "cancel") {
+      editing = act === "edit" ? a : null;
+      redraw();
+      return;
+    }
+    if (act === "send") {
+      redraw(send(e));
+      return;
+    }
+    if (act === "verify" && e.pending && e.sent && !e.expired) {
+      e.verified = e.pending;
+      e.pending = "";
+      e.sent = false;
+      history.replaceState(null, "", home);
+      redraw("Email verified.");
+      return;
+    }
+    if (act === "remove" || act === "discard") {
+      const all = act === "remove";
+      confirm(
+        a,
+        all ? "Remove email from this account?" : "Cancel this change?",
+        all
+          ? "Bosh will stop sending email to this account. Any pending verification link will stop working."
+          : `Keep ${esc(e.verified)} and discard the pending address?`,
+        all ? "Remove email" : "Cancel change",
+        () => {
+          a.email = { verified: all ? "" : e.verified, pending: "", sent: false };
+          redraw(all ? "Email removed." : "Change canceled.");
+        },
+        true,
+      );
+    }
+  });
+  addEventListener("hashchange", () => {
+    editing = null;
+  });
+  window.boshEmail = { section, example, verified: () => owner()?.email?.verified || "" };
+  addMock(
+    "Account email",
+    `
+    <a href="signin.html#setup/account">Owner setup</a>
+    <a href="?email=offline${home}">No mail server</a>
+    <a href="?email=pending${home}">Waiting for verification</a>
+    <a href="?email=verified${home}">Verified email</a>
+    <a href="?email=changing${home}">Changing email</a>
+    <a href="?email=failed${home}">Verification failed to send</a>
+    <a href="${home}/verify">Open the current sample verification link</a>
+    <a href="?email=expired${home}/verify">Expired link</a>
+    <a href="verification.html" target="_blank" rel="noopener">Sample verification email</a>`,
+  );
+})();

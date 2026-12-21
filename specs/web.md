@@ -781,7 +781,9 @@ time left on the end's status.
    it and checked as it's typed, errors beside their fields (passkeys come
    later, in Account → Sign-in, once the owner chooses where they belong).
    Signed in as the
-   owner afterwards. An invitation's page is laid out the same way.
+   owner afterwards. Offer an optional [account email](accounts.md#account-email)
+   that can be verified later. Offer it too when an administrator makes
+   an account directly. An invitation's page is laid out the same way.
 3. **Your server**: its name, the language for titles and summaries, and
    its country (for ratings and providers' regions), found from the
    browser and confirmed; beside them its time zone
@@ -1900,7 +1902,10 @@ Under the profile's picture → Account:
   the downloads, Live TV and Requests lines
   ([DESIGN.md](../DESIGN.md#the-limits-editor)). A profile without limits
   (an administrator's, the owner's) is one page.
-- **Sign-in**: password (changing it asks whether to sign out elsewhere,
+- **Sign-in**: show the optional [account email](accounts.md#account-email)
+  first, with verified and pending addresses clearly labeled. Offer add,
+  change, resend, cancel a pending change and remove as applicable.
+  Explain when sending is unavailable. Then show the password (changing it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity and the Tailscale user
   linked (link or unlink, after confirming it's them; the last way in
@@ -1937,7 +1942,7 @@ Under the profile's picture → Account:
   ([remote.md](remote.md#one-address)).
 
 Notifications (kinds by channels, quiet hours, the summary's time, this
-browser's push, an email address, ntfy and Discord targets, and a test;
+browser's push, verified account email, ntfy and Discord targets, and a test;
 [notifications.md](notifications.md#choosing)) and Your data
 ([accounts.md](accounts.md#disabling-and-deleting)) join this list when
 they're built; nothing is shown for them before.

@@ -345,6 +345,18 @@
     ],
   };
   // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
+  if (sampleProfiles.joined) {
+    profiles.joined = { name: "Sam", role: "member", tone: 2, account: "joined", main: true, limits: limits({}, true) };
+    accounts.push({
+      id: "joined",
+      sign: "sam",
+      profiles: ["joined"],
+      twoStep: false,
+      home: false,
+      created: "2026-11-25",
+      seen: "2026-11-25T10:00",
+    });
+  }
   for (const [id, sp] of Object.entries(sampleProfiles))
     if (!profiles[id]) {
       profiles[id] = {
