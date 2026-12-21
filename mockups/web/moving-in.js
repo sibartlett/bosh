@@ -4,8 +4,8 @@
 // bring, and a last check before anything is written), the move's
 // progress, which survives a restart and waits for Plex, and the report:
 // what came over for each person and library, what didn't and why, and
-// moving in again or undoing it. Home and the indicator carry the move
-// while it runs; setup's offer is on signin.html (#setup/start).
+// moving in again or undoing it. Home shows progress and the bell shows blocked moves;
+// setup's offer is on signin.html (#setup/start).
 (() => {
   const A = window.boshAdmin;
   const { svg, num } = A,
@@ -1359,7 +1359,7 @@
     }
   });
 
-  /* ---------- Home, the indicator and Tasks, while it runs ---------- */
+  /* ---------- Home, the bell and Tasks, while it runs ---------- */
 
   const running = () => M.state === "running" && M.scene !== "stopped";
   window.boshMovingIn = {
@@ -1387,16 +1387,7 @@
             href: at,
           },
         ];
-      if (M.scene === "stopped") return [];
-      return [
-        {
-          kind: "trouble",
-          icon: "mvMove",
-          text: "Moving in from Plex",
-          sub: `${RUN[M.at].name}: step ${M.at + 1} of ${RUN.length}`,
-          href: at,
-        },
-      ];
+      return [];
     },
     task: () =>
       running()

@@ -2892,12 +2892,11 @@
     const l = t.closest("[data-card-list]");
     if (l) {
       const id = l.dataset.cardList;
-      if (myList.has(id)) myList.delete(id);
-      else myList.add(id);
+      const note = toggleList(id);
       const f = film(id),
         name = f ? bareTitle(f[1], f[2]) : shows.find((x) => x.id === id)?.title || "it";
       cardMenu().hidePopover();
-      say(myList.has(id) ? `Added ${name} to My List.` : `Took ${name} off My List.`);
+      say(note || (myList.has(id) ? `Added ${name} to My List.` : `Took ${name} off My List.`));
       pickTrigger?.focus();
       return;
     }
@@ -2981,7 +2980,7 @@
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
     <!--rate-->${window.playlistMenuItems(show.id, "show")}
     ${limited ? "" : `<button type="button" data-show-card-watched="${show.id}" data-watched="${watched}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark all as unwatched<small>Every episode shows as not seen</small>" : `Mark all as watched<small>All ${sum.aired.length} episodes out so far</small>`}</span></button>`}
-    <button type="button" data-show-card-follow="${show.id}">${ic(follows ? "bellOff" : "bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>`,
+    <button type="button" data-show-card-follow="${show.id}">${ic(follows ? "bellOff" : "bell")}<span>${followLabel(follows)}</span></button>`,
       { manage: window.boshCardManage?.(show.id), rate: show.id },
     );
   }
@@ -3027,20 +3026,10 @@
     if (f) {
       const id = f.dataset.showCardFollow,
         on = !following.has(id);
-      if (on) {
-        following.add(id);
-        unfollowed.delete(id);
-      } else {
-        following.delete(id);
-        unfollowed.add(id);
-      }
+      changeFollow(id, on);
       cardMenu().hidePopover();
       pickTrigger?.focus();
-      say(
-        on
-          ? "Following: Bosh will tell you when new episodes arrive."
-          : "Stopped following. No alerts for its new episodes.",
-      );
+      say(followMessage(on));
     }
   });
 

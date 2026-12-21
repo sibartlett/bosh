@@ -237,6 +237,20 @@
   // A nudge can reach this device: a browser that keeps downloads can take
   // web push (on iPhone and iPad, only the Home Screen app, iOS 16.4 on).
   const pushPossible = () => canKeep() && !offline;
+  const subscriptions = new Map();
+  function setPush(on) {
+    if (push !== "blocked") push = on ? (refuse ? "refused" : "on") : "off";
+  }
+  window.boshPush = {
+    switchProfile(from, to) {
+      subscriptions.set(from, push);
+      push = subscriptions.get(to) || params.get("push") || "unasked";
+    },
+    available: pushPossible,
+    state: () => push,
+    reason: () => refusedWhy[refuse],
+    set: setPush,
+  };
   // A profile with a rating limit or a PIN can have an offline limit, set
   // with its limits: past it, its downloads here play again once Bosh is
   // reached. Shown only offline (?offline=1&dl=limit|locked), for a profile
@@ -1089,7 +1103,8 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-push]");
     if (!b) return;
-    push = b.dataset.push === "allow" ? (refuse ? "refused" : "on") : "off";
+    setPush(b.dataset.push === "allow");
+    if (push === "on") window.boshNotifications.setDownloads(true);
     delete menu().dataset.asking;
     const key = menu().dataset.key;
     menu().hidePopover();
@@ -1612,7 +1627,7 @@
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()
-              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
+              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" && window.boshNotifications?.downloads() !== false ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
               : ""
           }${
             offline
@@ -1684,14 +1699,14 @@
       return;
     }
     // Refused by the server, it turns back off and says why under it.
-    if (e.target.checked && refuse) {
-      push = "refused";
+    if (e.target.checked) setPush(true);
+    if (e.target.checked && push === "refused") {
       redraw(refusedWhy[refuse]);
       document.getElementById("dl-push")?.focus();
       return;
     }
-    push = e.target.checked ? "on" : "off";
-    redraw(push === "on" ? "Notifications on." : "Notifications off.");
+    window.boshNotifications.setDownloads(e.target.checked);
+    redraw(e.target.checked ? "Download notifications on." : "Download notifications off.");
     document.getElementById("dl-push")?.focus();
   });
 

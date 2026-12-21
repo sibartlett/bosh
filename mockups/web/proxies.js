@@ -247,7 +247,7 @@
   }
 
   function redraw(focus) {
-    A.paintIndicator();
+    window.boshNotifications?.paint();
     const sec = document.querySelector("section.rp");
     if (!sec) return;
     sec.outerHTML = section();
@@ -369,7 +369,7 @@
     },
   };
 
-  // The administrator's indicator, for the owner alone: what's wrong is
+  // Needs attention, for the owner alone: what's wrong is
   // everyone through the proxy counting as away (decided 2026-12-20, N3), and only the owner can fix it.
   window.boshProxies = {
     section,

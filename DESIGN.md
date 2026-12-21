@@ -208,7 +208,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
 | Focus | `focus` | The same focus ring on every surface, burnt orange in light mode and coral in dark mode |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
-| Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
+| Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the filled notifications bell, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
 | Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
@@ -493,7 +493,7 @@ and balance; numbers that change in place (times, counts) are tabular.
   - Not on phones (the bottom bar) or TV browsers, which keep their own
     icon sidebar that opens when focus reaches it, and have no control.
 - **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
-  on the left; on the right the administrator's indicator, casting and
+  on the left; on the right the notifications bell, casting and
   remote control, then the user menu, always last.
 - **Search** (`index.html#search`): with nothing typed (or the field
   cleared), the page is **Search**: Recent searches, newest first, each a
@@ -531,17 +531,16 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users), This server (Server,
-  Network, Connections, Other apps), Upkeep (Backups, Logs). An
+  Network, Connections, Other apps), Upkeep (Backups, Logs, and Notifications during or after setup). An
   area joins the list when it's built, not before: Sharing (People),
-  Servers (This server), Automation (Media, after Live TV) and
-  Notifications (Upkeep) come with their phases. People holds Users alone until Sharing joins it; a group
+  Servers (This server), and Automation (Media, after Live TV) come with their phases. People holds Users alone until Sharing joins it; a group
   of one still reads as a heading over its area, and keeps Users where
-  it will stay. Account's side list is the same: Notifications and Your
-  data join it when they're built. An area's title is `heading` size. A quiet
+  it will stay. Account's side list is the same: Notifications sits under You. Your
+  data joins it when built. An area's title is `heading` size. A quiet
   **Guide** link with an external-link icon follows the title and wraps
   below it if needed. Keep the primary action separate. A
   count is shown once: Libraries' tabs carry the match and problem counts,
-  and the indicator lists them; the page doesn't repeat them as rows.
+  and Needs attention lists them; the page doesn't repeat them as rows.
 - **Settings → Libraries** gives the library name and folder count their
   own row above the actions on phones. In setup and Settings, Add a library
   offers the kinds the server scans. Existing libraries stay editable.
@@ -2095,8 +2094,7 @@ request sees its Request.
   the row stacks: poster and words, then the state, then the actions.
   Empty: "Nothing requested yet" (Everyone's:
   "Nobody has requested anything") and Go to Requests. Other people's
-  requests that couldn't be got are in [the administrator's
-  indicator](#the-administrators-indicator), "Couldn't get Past Lives"
+  requests that couldn't be got are under [Needs attention](#needs-attention), "Couldn't get Past Lives"
   (`alert`) with who asked and when, opening Everyone's at its line.
 - **Settings → Automation** (`#settings/automation`), in Media after Live
   TV, listed once a connection exists or while the first is added; its
@@ -2109,8 +2107,8 @@ request sees its Request.
     failed Test gives, "Radarr reports a problem. Its System → Status says
     what." for its own problems, and "Requests for films wait until it
     answers." when it can't be reached), and **Edit**. Then **Add Radarr** and **Add Sonarr** (quiet once
-    one of the kind exists). Can't reach it also counts in [the
-    administrator's indicator](#the-administrators-indicator).
+    one of the kind exists). Can't reach it also appears under
+    [Needs attention](#needs-attention).
   - *Where requests go*: each library that can take requests, with its
     connection and root folder ("Radarr · /kids"), "Takes no requests" or
     "Needs Radarr" when it has none, "Requests wait for Radarr" in `danger`
@@ -2493,6 +2491,144 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   Focus stays in the open queue. Move and Remove show only on the row holding focus, as Continue
   Watching's × does, the row tinted; the grip is gone, as nothing drags.
   Play next and Add to queue are in More, as elsewhere.
+
+### Notifications
+
+One bell before Cast replaces the administrator's separate warning
+triangle. Keep it visible with no unread stories. Give it a solid
+`caution` fill while [Needs attention](#needs-attention) has items.
+Its badge counts unread stories only and disappears at zero. Give both
+counts separately in its accessible name and tooltip when present.
+
+#### Desktop preview
+
+Open in place. Show up to three tasks for eligible administrators.
+**All 5 tasks**, for example, opens the full page with every task
+expanded when there are more than three. Below, show up to five stories,
+unread first and newest first within each group. A dot, stronger title
+and accessible unread label identify new stories. Keep **View all
+notifications** and the Notification settings icon in a fixed footer
+while the content scrolls on shorter displays. Focus the first task,
+otherwise the first story or the link to history. Escape returns to the bell.
+
+#### Notifications page
+
+`index.html#notifications` opens directly from the bell on phones and TVs
+and from **View all notifications** on desktop. No sidebar entry. Put the
+Notification settings icon beside the heading. It opens Account → Notifications.
+
+- Keep **Needs attention** above the filters with a count and disclosure
+  control. Start collapsed with more than three tasks when there are
+  stories, so the first screen still shows notifications. Remember a
+  profile's choice while browsing. The tasks link always expands it.
+- **All** and **Unread** (`#notifications/unread`) show the profile's
+  history newest first, grouped under **Today**, **Yesterday** and
+  **Earlier**. Omit empty groups. Show “No notifications yet.” or
+  “No unread notifications.” as appropriate. Keep settings available.
+- Opening either surface leaves stories unread. Opening a story marks
+  it read and follows its link. Each page row offers **Mark as read**
+  or **Mark as unread** without navigating. Retain focus on the action
+  or move to the next available row when an item leaves Unread.
+- **Mark all as read** on either surface covers the whole history.
+  When more than five are unread, include the total in the preview
+  action. Keep the current surface open. Focus the first story or the
+  selected filter if there are none. Read state never clears a task.
+
+- **Together**. One poster, one count and the episode range for a season
+  arriving together. The server waits for ten minutes without another
+  episode. Other events about the same subject group as
+  [notifications.md](specs/notifications.md#grouping) describes. A
+  failed delivery says which channel failed under the story.
+- **Security**. A new sign-in names the browser, place and time and
+  opens Sessions. Only the main profile sees account notices. They go
+  immediately to Bosh and subscribed web push, and to verified email
+  only where email notifications are available to the main profile.
+  There are no switches for security notices.
+  Never put account notices or viewing in a shared channel.
+
+#### Account → Notifications
+
+`index.html#account/notifications`, under You. Each profile chooses for
+itself. The first switch is for this browser. A block or an unavailable
+device disables it and says why. Underneath, Email shows the verified account address
+only for an eligible main profile. Link to Account → Email to add,
+verify, change or remove the address. Keep the current address while a
+change is pending. Secondary profiles never see the email channel. Offer setup only for allowed services. Name the fixed ntfy
+server above Topic and optional Access token. Discord takes an official
+webhook URL. Warn that anyone reading the topic or channel can see
+notifications. A saved destination offers Test, Replace and Disconnect without
+showing its secrets. Confirm disconnection. **Send a test** tries every
+connected channel. When only the bell is available, **Test in Bosh**
+adds a test there. The mockup simulates verification and delivery locally.
+
+- **Your library** has one row per kind and one column per channel.
+  Bosh and Push start ticked. Extra columns appear as destinations join.
+  Column headings stay in view. At narrow widths put the channel names
+  with their boxes below each kind, up to three across. Changes save in
+  place. Downloads' switch controls just its Push box and can also turn
+  on this browser's subscription.
+- **Timing**. Quiet hours start off. Turning them on reveals From and
+  Until in the profile's time zone. The list keeps filling. Held messages
+  go together at the end. Administrators can change the daily summary
+  time (09:00 initially) for scan problems and invitations used.
+- **Server** follows Timing for administrators' main profiles. Backup
+  failures and low disk space stay ticked in Bosh. After two days they
+  also pass through quiet hours. Both, playback failures and unhealthy
+  connections start on for verified email too.
+- **Follow** stays in More on a show and on its card (on TV open the
+  show). Watching in the last 60 days or adding to My List follows it.
+  Removing from My List ends only a follow that came from the list alone.
+  Stop following holds until Follow. A show can still be followed with
+  all new episode channels off. More then says so.
+
+#### Settings → Connections
+
+On `index.html#settings/connections`, **Add ntfy** and **Add Discord**
+open the first setup in Notifications, as Radarr and Sonarr open in
+Automation. Once one is added, Connections names the configured services
+and links to Notifications. Add the other one there.
+
+When the [shared mail server](specs/integrations.md#mail-server)
+is connected, **Email notifications** opens the audience setting.
+The mail server page also links back to **Notification settings**.
+Cancel or Back from first setup opened here returns to the email audience.
+
+#### Settings → Notifications
+
+`index.html#settings/notifications` in Upkeep. List the area while
+adding a service or when one is configured, including SMTP. Keep it
+listed if an email audience still needs a mail server. Cancel or Back
+from the first setup leaves the list as it was.
+
+- **Add ntfy** (`#settings/notifications/new/ntfy`) asks who can use it
+  and for the HTTPS server address. **Add Discord**
+  (`#settings/notifications/new/discord`) asks only who can use it.
+  No shared topic or webhook is required. Add saves and opens Notifications
+  with focus on the new service’s audience.
+- **Available to** starts at **Off** independently for ntfy, Discord
+  and email notifications. **Administrators only** includes the owner
+  and every administrator. **Everyone** includes all profiles. The
+  active profile's role decides which services appear in Account.
+- In either enabled mode a confirmed administrator can set up a
+  shared topic or webhook for server alerts. Test before saving.
+  Confirm changing the ntfy server before removing everyone's saved
+  topics and tokens.
+- With email notifications enabled and no SMTP connection, **Set up
+  email** goes straight to Mail server in Connections. Once connected,
+  **Manage mail server** returns there. Changing the audience leaves
+  SMTP settings alone.
+
+When availability or a role changes, a profile that loses access sees
+its saved destination as Paused with Disconnect as the only action.
+Restoring access resumes future deliveries. Off pauses shared alerts too.
+
+NT1 covers the design. Which services ship in 0.1 is question 67 in #492.
+
+Mockup states → Notifications links the full set (`?channels=on&push=on`),
+empty, read and failed delivery (`?notices=empty`, `read` or `failed`),
+personal setup (`?channels=available`), administrators only
+(`?channels=admins`), server setup and a followed show.
+The download push samples work here too.
 
 ### Downloads
 
@@ -3036,8 +3172,8 @@ which collects.
   away and the browser's own progress notification takes over:
   "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
 - **Turning it off**: one switch in the storage panel, "Notify me when
-  downloads are ready", where the downloads it's about are, rather than
-  in Account's Notifications, which isn't there yet. Where the
+  downloads are ready", also in Account → Notifications as
+  Downloads' Push box. Turning it off leaves other kinds alone. Where the
   browser's settings block it (`?push=blocked`), the switch can't be
   turned on and says "Blocked in this browser’s settings."
 - **Refused by the server** (`?push=refused&refuse=full`,
@@ -3055,8 +3191,8 @@ browser.
 - Nothing else in the navigation: the sidebar holds the logo and
   Downloads, the same entry as online, now first under the logo with
   nothing around it, so the app offline is the app online with the rest
-  taken away. There's no top bar (search, casting, the administrator's
-  indicator and the user menu all need the server) and no bottom bar on
+  taken away. There's no top bar (search, casting, the notifications
+  bell and the user menu all need the server) and no bottom bar on
   phones. Any other address comes back to Downloads.
 - Under the title, one quiet line with the offline icon: "Simon's server
   can't be reached." No notice box: it isn't anyone's mistake, and the
@@ -3138,7 +3274,7 @@ browser.
 ### Badges and pills
 
 Small `full`-cornered labels: counts (`spring-soft` with `on-spring`, or
-`danger` for the indicator), states (Online, Offline, Running), "Best
+`primary` for unread notifications), states (Online, Offline, Running), "Best
 match", "Administrators".
 
 ### Notices
@@ -4696,8 +4832,8 @@ every state below.
   move for administrators ("Moving in from Plex", the step, the first scan
   it waits on as its progress, **See how it's going**; waiting or signed
   out, the reason and the action), and a profile whose history is coming
-  sees one quiet line ("What you watched on Plex is on its way."); the indicator lists
-  the move (and whether it waits); Activity → Tasks gives it a card of its
+  sees one quiet line ("What you watched on Plex is on its way."); Needs attention lists
+  the move only while it waits for Plex or a new sign-in; Activity → Tasks gives it a card of its
   own while it runs, first, with **Open** in place of Pause,
   since it's stopped where it's run.
 - **When it ends** (`#settings/moving-in`): a `tint-soft` banner with a
@@ -5676,7 +5812,7 @@ own address through the proxies listed here, and through no others."
   hint does), a notice on `tint-soft` with the proxy icon follows the
   list: **"Requests from 127.0.0.1 (this computer) look like they come
   through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
-  owner's [indicator](#the-administrators-indicator) lists it too
+  owner's [Needs attention section](#needs-attention) lists it too
   ("Requests come through a proxy Bosh doesn't trust", "From 127.0.0.1,
   so everyone through it counts as away"), linking here. Until it's
   trusted, its clients count as away (decided 2026-12-20, N3), and the
@@ -5691,11 +5827,11 @@ own address through the proxies listed here, and through no others."
   BOSH_TRUSTED_PROXIES in the server's environment.", "Set by
   --trusted-proxies where Bosh is started."). The suggestion stays, and
   says where to add it ("To trust it, add it to trusted_proxies in
-  bosh.toml."); so does the indicator's item.
+  bosh.toml."); so does the item under Needs attention.
 - **Another administrator** sees the list read-only, with "Only Simon,
   the owner, changes these." in the lock's place, and the suggestion
   without its button ("Simon, the owner, can trust it here."). The
-  indicator's item is the owner's alone.
+  item under Needs attention is the owner's alone.
 - **Logs**: each change is a line in the **Settings** area, "Trusted
   proxies changed", with the account, the address it came from, what was
   added or removed, and the list after.
@@ -6099,17 +6235,21 @@ a provider, a recording rule) changes nothing until its Save
 - A dialog that only asks a question (Delete, Stop, Restore) has no
   changes to lose, so it never asks again.
 
-### The administrator's indicator
+### Needs attention
 
-A drawn alert icon with a count in the top bar, for administrators only,
-when something needs them: offline locations, copies waiting for a match,
-files with problems, and (RQ9) other people's requests that couldn't
-be got, which open All requests' Everyone's. It opens a list linking to each. Nothing shows when
-there's nothing to do. An item only the owner can act on (a proxy to
-trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
-The web client has it from RQ11 with its requests item, "Couldn't get Past
-Lives" in `caution` with who asked and when; the rest join it as they're
-built.
+The [bell](#notifications) pins this section above the profile's stories
+until the underlying work is resolved. Omit it entirely for other profiles
+and when there is nothing to do. Each row links to the relevant screen.
+Group unmatched copies and file problems by kind. Keep separate rows for
+offline locations, connection failures, blocked moves and other people's
+failed requests. Use the existing `danger` and `caution` icons with a short
+explanation. “Couldn't get Past Lives” names who asked and when and opens
+Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-proxies).
+
+A task has no unread dot or dismiss button. Following its link leaves
+the profile's read state alone. Resolved tasks disappear even if the
+original notification remains unread. The current web client's separate
+indicator is replaced when the bell ships.
 
 ### Notices and live regions
 
@@ -6162,7 +6302,7 @@ What the mockup uses, and the rules for the client:
   was, and an icon in the sidebar with keyboard focus shows its label. The
   control's label shows the key.
 - **Order through the shell**: the sidebar (logo, Home, libraries,
-  Activity, Settings, the collapse control), then the top bar (search, the indicator, casting, the user
+  Activity, Settings, the collapse control), then the top bar (search, the bell, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a
   route change, focus goes to `main` (or the page's `h1`), without
   scrolling. With directional navigation, selecting a sidebar link keeps
@@ -6529,7 +6669,7 @@ What the mockup uses, and the rules for the client:
   - *Your requests' order*: couldn't get, on the way, then ready
     (as asked, recommended); ready before on the way, the one card a
     watcher can act on now, is the other choice (from the critique).
-  - *Other people's failures in the indicator* (recommended), since
+  - *Other people's failures under Needs attention* (recommended), since
     Everyone's is a page further in; a red count on Requests'
     navigation entry is the other choice.
   - *Watched requests stay on Everyone's* until they go, marked

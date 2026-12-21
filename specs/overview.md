@@ -340,7 +340,10 @@ Jellyfin's own apps and the apps built for Jellyfin.
   and their recordings; account owners of security events; administrators of
   failures and things to act on ([notifications.md](notifications.md)).
 - **NOTE-2** In the web client, by web push and by email in version 1,
-  and through notifier connections (ntfy and Discord first).
+  and through notifier connections (ntfy and Discord first). Administrators
+  choose who can use each of email notifications, ntfy and Discord.
+  All three start off. Only subscribed web push and eligible verified
+  email can carry account security notices outside Bosh.
 - **NOTE-3** Each person chooses kinds and channels, with quiet hours;
   notifications are grouped, and routine ones come as a daily summary.
 - **NOTE-4** Nobody is told what another person watches, and no

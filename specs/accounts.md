@@ -1465,6 +1465,8 @@ the account's identity confirmed recently, not only its profile:
   read a page makes by itself elsewhere, refused for confirming, is left
   unanswered rather than asking (the web client;
   [web.md](web.md#administration)).
+- **Notification availability** follows the active profile's role.
+  Only the main profile can use [account email](#account-email).
 - **Everyday settings never ask**: the profile's own (language, tracks,
   theme, fonts and text size, notifications, library order), and the account's own pages, which ask
   for the password where they always do (changing it, two-step, passkeys).
