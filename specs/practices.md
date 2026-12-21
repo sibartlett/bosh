@@ -262,10 +262,12 @@ Checked by hand, in two tiers:
   Windows's test jobs build and keep their temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
-- Only pushes to `main` save Rust build caches. Pull requests and manual
-  runs can restore them. The Windows x86-64 test job tries mr boxington
-  (`mbx`) with a cache of compiler outputs so the build stays on the Dev
-  Drive. The other Rust checks keep using `rust-cache`.
+- Clippy, the server tests on every platform and the sign-in provider
+  tests use mr boxington (`mbx`). Only pushes to `main` save these caches.
+  Pull requests and manual runs can restore them. Each job has its own
+  cache. Windows caches compiler outputs so the build stays on the Dev
+  Drive. Linux and macOS cache Cargo's `target/` and registry. Release
+  archives still build from scratch.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
