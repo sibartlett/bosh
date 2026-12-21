@@ -308,9 +308,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.home-strip-icon.is-turning svg {
-  animation: states-pulse 2.4s ease-in-out infinite;
-}
 .home-strip-body {
   display: flex;
   flex: 1;
@@ -398,12 +395,6 @@
 }
 .home-strip-go.is-primary:hover {
   background: var(--color-primary-hover);
-}
-.home-strip.is-done {
-  background: var(--color-tint-soft);
-}
-.home-strip.is-done .home-strip-icon {
-  color: var(--color-primary);
 }
 .home-strip.is-quiet .home-strip-lead {
   font-weight: 600;
@@ -900,7 +891,6 @@ h2.bone-caption > .bone {
 @media (prefers-reduced-motion: reduce) {
   .bone,
   .scan-chip svg,
-  .home-strip-icon svg,
   .notice-button .icon,
   .bar-button .icon {
     animation: none !important;

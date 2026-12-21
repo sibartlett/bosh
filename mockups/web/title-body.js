@@ -304,14 +304,14 @@
     fact.className = "lo-labels";
     fact.innerHTML = "<dt>Labels</dt><dd><span></span></dd>";
     const value = fact.querySelector("span");
+    const edit = editable ? document.createElement("button") : null;
     const draw = () => {
       value.textContent = current.join(" · ");
+      if (edit) edit.textContent = current.length ? "Edit labels" : "Add labels";
     };
     draw();
     view.querySelector(".lo-facts").append(fact);
-    if (!editable) return;
-    const edit = document.createElement("button");
-    edit.textContent = current.length ? "Edit labels" : "Add labels";
+    if (!edit) return;
     fact.querySelector("dd").append(edit);
     edit.onclick = () => {
       const admin = window.boshAdmin;
@@ -336,17 +336,21 @@
         const fold = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
         const existing = choices.find((label) => fold(label) === fold(name));
         if (name && !selected.includes(existing)) selected.push(existing ?? name);
-        if ([...name].length > 50 || (selected.length > 50 && selected.some((label) => !current.includes(label)))) {
-          input.setCustomValidity(
-            [...name].length > 50 ? "Use 50 characters or fewer." : "Keep at most 50 labels to add another.",
-          );
+        const error = /\p{Cc}/u.test(name)
+          ? "Remove control characters from the label."
+          : [...name].length > 50
+            ? "Use 50 characters or fewer."
+            : selected.length > 50 && selected.some((label) => !current.includes(label))
+              ? "Keep at most 50 labels to add another."
+              : "";
+        if (error) {
+          input.setCustomValidity(error);
           input.reportValidity();
           return;
         }
         if (name && !existing) household.labels.push(name);
         current.splice(0, current.length, ...selected);
         draw();
-        edit.textContent = current.length ? "Edit labels" : "Add labels";
         admin.closeDialog();
       };
     };

@@ -1427,7 +1427,6 @@
         icon: waiting ? icons.offline : signin ? A.P.mvKey : A.P.mvMove,
         lead: "Moving in from Plex",
         kind: waiting || signin ? "attention is-move" : "move",
-        data: ' data-move="1"',
         parts: waiting
           ? ['<span class="home-strip-meta">Waiting for Plex to answer. Bosh asks again every minute.</span>']
           : signin
@@ -1443,7 +1442,6 @@
       html = window.boshHomeStrip({
         kind: "quiet",
         icon: A.P.mvMove,
-        data: ' data-move="1"',
         lead: "What you watched on Plex is on its way.",
         parts: [
           '<span class="home-strip-meta">It shows up here as it comes over.</span>',
