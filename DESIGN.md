@@ -5312,6 +5312,17 @@ as the section links, each with a count of what needs a look.
   default), or only each profile's Favorites and pinned groups;
   above 1,000 shown channels a hint suggests the second.
 
+### Settings → Connections → Mail server
+
+EM1 (`#settings/connections/smtp`, mock menu → Mail server).
+A confirmed administrator opens **Set up email**. Pair encryption with
+its port, then show the sender and group the sign-in fields together.
+**Test and save** keeps the form intact on failure (`?mail=test`).
+On success show the host, port, encryption and sender with **Test
+connection**, **Replace** and **Disconnect**. Replacement (`/smtp/edit`)
+keeps the old connection until the new one works. Disconnect asks first.
+See the [shared mail server](specs/integrations.md#mail-server).
+
 ### Settings → Logs
 
 `#settings/logs` (the server's), `#settings/logs/transcoder`,

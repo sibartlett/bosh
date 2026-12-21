@@ -209,6 +209,29 @@ rest.
   connection shows offline (`secrets_unreadable`) until they're entered
   again.
 
+### Mail server
+
+EM2 provides one server-wide SMTP connection under Settings → Connections.
+Account emails use it directly. Email
+notifications can use the same transport through the notifier role.
+Neither depends on enabling the other. Changing notification preferences
+never changes this connection.
+
+- A confirmed administrator supplies the SMTP host, port, encryption,
+  sender address, username and password. Require STARTTLS (default 587)
+  or TLS from connection start (default 465), with certificate checks.
+  Keep credentials in the shared secret store. Never fall back to clear text.
+- **Test and save** checks the connection and sign-in before committing.
+  A failed replacement leaves the old server working. Test a saved
+  connection without returning its credentials or sending mail. Confirm
+  disconnection, which stops future sends.
+- Apply connection health, timeouts and budgets. Limit tests and sends
+  per administrator and server, and sends per recipient,
+  counting retries. Enforce one mailbox per address, reject header
+  breaks, escape substitutions and use fixed templates. Return a safe
+  failure category without provider replies or message contents.
+  Test with a local mail server, including refusal and lost connections.
+
 ## Health
 
 ```rust
