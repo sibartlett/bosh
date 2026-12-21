@@ -264,10 +264,17 @@ Checked by hand, in two tiers:
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
 - Clippy, the server tests on every platform and the sign-in provider
-  tests use mr boxington (`mbx`). Only pushes to `main` save these caches.
-  Pull requests and manual runs can restore them. Each job has its own
-  cache. Windows caches compiler outputs so the build stays on the Dev
-  Drive. Linux and macOS cache Cargo's `target/` and registry.
+  tests use mr boxington (`mbx`). Only pushes to `main` save the regular
+  caches. Pull requests and manual runs can restore them. Each job has
+  its own cache. Linux and macOS cache Cargo's `target/` and registry.
+- Windows keeps compiler outputs on the Dev Drive. It saves a new snapshot
+  per architecture when the Rust toolchain, Cargo manifests, lockfile,
+  Cargo configuration, `crates/db` or Server workflow changes. Other edits
+  reuse the snapshot and mbx checks the inputs of each compilation.
+- Server's manual `windows_cache_trial` runs only the two Windows jobs on
+  `main` without incremental state. It saves separate caches per commit.
+  Repeat the run on the same commit to measure a warm build. The trial
+  can neither read nor replace the regular snapshots.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
