@@ -155,8 +155,8 @@ the design they come out as:
   product is named when the person needs its name to act, such as: Plex,
   to move in from; Jellyfin apps, the kind that works with Bosh; Radarr,
   Sonarr or Tailscale, to connect; what Bosh runs on or with (Docker,
-  FFmpeg, a graphics card); casting (AirPlay, Google Cast); and where ids
-  come from (IMDb, TVDB). Names an app or device gives itself ("Swiftfin ·
+  FFmpeg, Intel Quick Sync, NVIDIA); casting (AirPlay, Google Cast); and
+  where metadata and ids come from (TMDB, IMDb, TVDB). Names an app or device gives itself ("Swiftfin ·
   iPad") are shown as they are. A tool that signs in with a tool token is
   always "a tool" or its token's name. No examples ("like Infuse") and no
   products as placeholders. The specs may name them; they aren't
@@ -3659,7 +3659,8 @@ page in the order the work is done.
   in.
 - **Settings → Users → Sign-in** (`index.html#settings/users/sign-in`),
   a fourth tab after Home network. Not set up: a line saying people
-  sign in with an account on your own identity provider, and **Set up single sign-on…** (primary) for the owner;
+  sign in with an account on your own identity provider,
+  and **Set up single sign-on…** (primary) for the owner;
   others read "Only Simon, the owner, sets it up." Set up, a section per
   decision, each [saving on its own](#saving-on-its-own):
   - **Single sign-on**, with a state pill (Working, Can't reach it, Not
