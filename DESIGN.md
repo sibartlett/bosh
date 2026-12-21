@@ -6188,7 +6188,7 @@ What the mockup uses, and the rules for the client:
 
 - **Icons** are drawn: 24px SVG paths on a 24 grid, `stroke: currentColor`,
   1.5–1.7 wide, round caps and joins, no fill. Never a text character as
-  an icon. Decorative ones are `aria-hidden`; an icon alone in a button
+  an icon. Keep emoji out of client copy too. Decorative ones are `aria-hidden`; an icon alone in a button
   takes the button's `aria-label`.
 - **The logo** ([`brand/logo.svg`](mockups/web/brand/logo.svg)): the
   ticket mark and the italic "bosh" wordmark, `brand` and `ink`, lighter

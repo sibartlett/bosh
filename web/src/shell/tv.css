@@ -127,8 +127,14 @@ html:is(.tv, [data-pad-focus]) .face:focus strong {
   color: var(--color-primary-strong);
 }
 .tv-select button[aria-current]::after {
-  content: "✓";
+  content: "";
   float: inline-end;
+  width: 1.25em;
+  height: 1.25em;
+  background: currentColor;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  -webkit-mask: var(--check) center / contain no-repeat;
+  mask: var(--check) center / contain no-repeat;
 }
 
 /* A menu by its trigger (ui/Menu.tsx) fits the screen below the top bar

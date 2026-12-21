@@ -34,18 +34,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
   `cd site && bun run build && bun run check:docs` after installing the web and site dependencies.
 - **Integration tests** go in the crate's one test program, `tests/it/`, as a module `main.rs` declares, not
   as a new file in `tests/` (each would link as a program of its own; practices.md#testing).
-- **Checks** before review, all passing:
-  - `cargo fmt --all`
-  - `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features -- -D warnings`
-  - `SQLX_OFFLINE=true cargo nextest run --workspace --test-threads 4`: four tests at a time leave room for the other
-    worktrees' builds (without it, every core is used). Then, as nextest doesn't run doc tests,
-    `SQLX_OFFLINE=true cargo test --workspace --doc --no-fail-fast`. Install nextest once with
-    `cargo install --locked cargo-nextest`, or a prebuilt binary ([nexte.st](https://nexte.st/docs/installation/pre-built-binaries/)).
-  - `cargo sqlx prepare --workspace --check` (regenerate `.sqlx/` when queries change)
-  - `cargo deny check`
-  - `bun run format:check`, `bun scripts/check-spelling.mjs` and `node scripts/check-boundaries.mjs` at the root
-  - `cd web && bun run check`, when the web client, the API or `openapi.json` changed; then, as the demo is built on the
-    client and mocks the API, `cd web && bun run build`, `cd demo && bun run check` and `cd demo && bun test`
+- **Checks** before review: run `bun scripts/check.mjs` from the root and fix every failure. Use `--all` for
+  everything. See [CI](specs/practices.md#ci) for setup, path selection and what CI enforces.
 - **After a rebase**, with no conflicts, push: CI runs everything again. With conflicts, run `cargo fmt`, clippy and the
   tests of the crates whose files conflicted, and regenerate `openapi.json` and run `cd web && bun run check` if API
   files did. CI also checks `.sqlx/` against the migrations.
@@ -58,7 +48,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 - **The pull request** fills in [the template](.github/pull_request_template.md): what each review round found and
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
-- **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`).
+- **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for a
+  visible web client change and `design-first` for work starting with a design pull request or mockup change.
 - **Commits and pull requests** carry no `Co-Authored-By`, "Generated with" or other tool trailers, whatever a tool's
   own defaults say. Subjects start with the area (`server: …`, `web: …`, `docs: …`).
 - **Stop** once the pull request is open, and report its address and head commit, and the paths of any screenshots
@@ -106,8 +97,8 @@ so in the pull request; images go in it only if the owner adds them, as `gh` can
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
   point them at `main` first: deleting the branch below closes them, for good.
-- **Checks are filtered by path** (`.github/workflows/`), so a web-only change runs no Rust tests. Wait for every
-  check listed on the head; fewer than usual is not a missing run.
+- **Except for Repository rules, checks are filtered by path** (`.github/workflows/`), so a web-only change runs
+  no Rust tests. Wait for every check listed on the head; fewer than usual is not a missing run.
 - **When `main` has moved** in the same area since a pull request's checks ran, check the two together, and look for
   shared pieces both built.
 - **A flaky check** in code the change doesn't touch is rerun once. A CI fix goes on the same branch, not a separate
@@ -152,9 +143,9 @@ in GitHub's GraphQL API).
 - **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete
   examples to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
   language. Preserve the first-person voice of the founder's note.
-- **No emoji on the public website,** nor symbols some systems draw as emoji (↗, ➜, ✓). Use an icon: on the
-  marketing pages from the sprite in `site/src/layouts/Site.astro` (add a `<symbol>` when it lacks one), in the guides
-  Starlight's `<Icon>`.
+- **No emoji in the web client or on the public website,** including symbols some systems draw as emoji (↗, ➜, ✓).
+  Use [drawn icons](DESIGN.md#icons-and-the-brand) in the client. On marketing pages use the sprite in
+  `site/src/layouts/Site.astro` (add a `<symbol>` when it lacks one). In the guides use Starlight's `<Icon>`.
 - **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
