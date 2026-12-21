@@ -967,7 +967,7 @@
       "funnel": "Tailscale Funnel",
       "funnelLine": "A public address from Tailscale, for people without it. Funnel limits speed.",
       "proxy": "A reverse proxy with a domain",
-      "proxyLine": "Your own domain behind a reverse proxy, and a port forward."
+      "proxyLine": "Your own domain, and a port forward on your router."
     },
     "setUp": {
       "home_https": "Set up HTTPS at home",

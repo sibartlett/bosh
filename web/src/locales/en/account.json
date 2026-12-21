@@ -488,7 +488,7 @@
     "proveOffPasskeys": "Afterward, your password alone signs you in. Your recovery codes stop working; your passkeys still sign you in.",
     "chooseLegend": "After your password, confirm it's you with",
     "chooseApp": "An authenticator app",
-    "chooseAppLine": "A code from an authenticator app.",
+    "chooseAppLine": "A six-digit code that changes every 30 seconds.",
     "choosePasskeys": "Your passkeys",
     "choosePasskeysLine": "{{names}}, here or on any device that has one.",
     "usePasskeysTitle": "Use your passkeys?",

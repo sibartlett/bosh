@@ -54,7 +54,7 @@
     ],
     tailscale: ["Tailscale", "Private to your devices that run Tailscale, at home and away."],
     funnel: ["Tailscale Funnel", "A public address from Tailscale, for people without it. Funnel limits speed."],
-    proxy: ["A reverse proxy with a domain", "Your own domain behind a reverse proxy, and a port forward."],
+    proxy: ["A reverse proxy with a domain", "Your own domain, and a port forward on your router."],
   };
   const GUIDES = {
     tailscale: "managing-your-server/away-from-home/#tailscale",
@@ -491,7 +491,7 @@
     return `<section class="pb-section ad" aria-labelledby="ad-h">
       <div class="pb-head"><h2 id="ad-h" class="ad-big" tabindex="-1">Use <span class="mono ad-name">${esc(AD.name)}</span> ${where}</h2><span class="saved-note" id="saved-ad"${AD.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <dl class="facts ad-facts">
-        <div><dt>Reached through</dt><dd>${WAYS[AD.way][0]}${AD.way === "proxy" ? " (Caddy)" : ""}</dd></div>
+        <div><dt>Reached through</dt><dd>${WAYS[AD.way][0]}</dd></div>
       </dl>
       ${actions}
       ${AD.draft ? "" : addresses({ page: true })}

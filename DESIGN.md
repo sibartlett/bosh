@@ -5680,7 +5680,7 @@ website's away-from-home guide. Three sections:
     Tailscale saves at once, unless it narrows Funnel (below).
   - **Set**: "Use **bosh.example.com** at home and away", the name in
     mono and `primary-strong`; a fact, Reached through ("A reverse proxy
-    with a domain (Caddy)"); **Copy the address** (to the clipboard) and
+    with a domain"); **Copy the address** (to the clipboard) and
     a quiet **Change how it's reached…**, which opens the choices and the
     field in place; then, past a rule, the On this network row. Nothing
     lists what the local address lacks. Choosing Home only from there asks first, `danger`:
@@ -5755,7 +5755,8 @@ website's away-from-home guide. Three sections:
 - **The check from home** runs from this browser: **Check from this
   browser**.
   - **Passed**: this browser reached Bosh directly (from 192.168.1.20,
-    through Caddy on this computer), and devices at home this week all
+    through Caddy on this computer, the name the proxy has in Reverse
+    proxies), and devices at home this week all
     came directly.
   - **The long way**: "This browser came the long way", from the home's
     own address, "out to the internet and back", and the devices that
