@@ -1461,7 +1461,7 @@ pub(crate) async fn apply(
         (Some((country, rating)), Some(current)) => found
             .rating_wanted
             .as_deref()
-            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted)),
+            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted, kind)),
     };
     let found_country = found.content_rating.as_ref().map(|(country, _)| country.clone());
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {

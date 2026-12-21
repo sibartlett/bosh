@@ -459,7 +459,8 @@ impl Catalog {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                write_local(&mut tx, work, fields, &country, &others, name_of, seq).await?;
+                let content = choose_local(&fields.content_ratings, &country, &copy.kind);
+                write_local(&mut tx, work, fields, content, &others, name_of, seq).await?;
             }
             None if !gave => {}
             None => {
@@ -707,7 +708,7 @@ pub(crate) async fn nfo_ratings(
 ) -> Result<(), CatalogError> {
     for (path, fields) in rated {
         let row = sqlx::query!(
-            r#"SELECT c.work_id AS "work!: Uuid", b.country,
+            r#"SELECT c.work_id AS "work!: Uuid", b.country, b.kind,
                       (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS "copies!: i64"
                FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
                JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id
@@ -719,7 +720,9 @@ pub(crate) async fn nfo_ratings(
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row.filter(|r| r.copies == 1) else { continue };
-        let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country) else {
+        let Some((country, rating)) =
+            choose_local(&fields.content_ratings, &row.country, if row.kind == "shows" { "episode" } else { "movie" })
+        else {
             continue;
         };
         let current =
@@ -905,13 +908,16 @@ fn gives_of(fields: &LocalFields) -> Vec<String> {
 
 /// The rating an NFO's give a work in a library of `country`
 /// ([`crate::ratings::choose`]).
-fn choose_local<'a>(ratings: &'a [(Option<String>, String)], country: &str) -> Option<&'a (Option<String>, String)> {
-    crate::ratings::choose(ratings, country, |(c, _)| c.as_deref(), |(_, r)| r.as_str())
+fn choose_local<'a>(
+    ratings: &'a [(Option<String>, String)],
+    country: &str,
+    kind: &str,
+) -> Option<&'a (Option<String>, String)> {
+    crate::ratings::choose(ratings, country, kind, |(c, _)| c.as_deref(), |(_, r)| r.as_str())
 }
 
 /// Writes `fields` on `work` at `local` rank, where what's there came from
-/// a source `local` outranks or equals; the rating for `country`, else the
-/// United States', else another's ([`crate::ratings::choose`]). A field an NFO gave before and this one
+/// a source `local` outranks or equals. A field an NFO gave before and this one
 /// doesn't is forgotten ([`forget`]), unless another of the work's files'
 /// NFOs gives it. It's locked when this NFO or another of its files' says
 /// so.
@@ -919,12 +925,11 @@ async fn write_local(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     fields: &LocalFields,
-    country: &str,
+    content: Option<&(Option<String>, String)>,
     others: &Others,
     name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let content = choose_local(&fields.content_ratings, country);
     let given = |field: &str| match field {
         "title" => fields.title.is_some(),
         "original_title" => fields.original_title.is_some(),

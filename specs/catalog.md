@@ -468,8 +468,8 @@ release date edited sets the year.
 A work takes one age rating, the same way from a provider's match and a
 local file's: the library's country's, else the United States', else an
 NFO's bare one (in the owner's own system, read as the server's
-country's), else that of the first country by its code, so the same
-ratings always give the same one. A rating is taken over one saying there's none ("NR"), taken
+country's), else the rating with the oldest known age for the work's
+kind, breaking ties by country code. A rating is taken over one saying there's none ("NR"), taken
 only when there's nothing else; a blank one counts as none. It's kept with
 the country it came from (`rating_country`), never the library's in its
 place, so it's read by its own country's table
@@ -496,8 +496,8 @@ for profiles that use another system.
   rated "NR", are given one at start from the ratings their match kept, by the same rule and
   with the same exceptions, for the country of the first library they're
   in, and their ages (and their seasons' and episodes') worked out again.
-  Movies still waiting for their credits are rated by that fetch
-  instead.
+  Movies waiting for credits use their stored ratings at start too,
+  even with no provider connected.
 
 ### Refreshing
 

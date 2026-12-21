@@ -922,8 +922,8 @@ fn candidate_with(scored: &score::Scored<'_>, runtime: Option<u32>) -> MatchCand
 
 /// The age rating a provider's work takes in `country`, with the country
 /// it was given in: `country`'s, else another's ([`catalog::ratings::choose`]).
-pub(crate) fn choose_rating(ratings: &[(String, String)], country: &str) -> Option<(String, String)> {
-    catalog::ratings::choose(ratings, country, |(c, _)| Some(c.as_str()), |(_, r)| r.as_str()).cloned()
+pub(crate) fn choose_rating(ratings: &[(String, String)], country: &str, kind: &str) -> Option<(String, String)> {
+    catalog::ratings::choose(ratings, country, kind, |(c, _)| Some(c.as_str()), |(_, r)| r.as_str()).cloned()
 }
 
 /// A provider's movie, as the catalog writes it, with its age rating in
@@ -954,7 +954,7 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
                 tier: p.tier,
             })
             .collect(),
-        content_rating: choose_rating(&movie.content_ratings, country),
+        content_rating: choose_rating(&movie.content_ratings, country, "movie"),
         rating_wanted: Some(country.to_owned()),
         content_ratings: movie.content_ratings.clone(),
         credits: movie

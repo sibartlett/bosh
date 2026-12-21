@@ -349,7 +349,7 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
                 tier: p.tier,
             })
             .collect(),
-        content_rating: choose_rating(&show.content_ratings, country),
+        content_rating: choose_rating(&show.content_ratings, country, "show"),
         rating_wanted: Some(country.to_owned()),
         content_ratings: show.content_ratings.clone(),
         credits: credits(&show.credits),
