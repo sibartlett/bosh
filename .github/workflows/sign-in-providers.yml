@@ -48,13 +48,17 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        with:
+          version: 2.4.0
+          cache-generation: v1-providers
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
       # Built before the providers start, so they wait less.
-      - run: cargo nextest run -p oidc --profile ci --locked --no-run
+      - run: mbx nextest run -p oidc --profile ci --locked --no-run
       - run: crates/oidc/tests/providers/run.sh
         env:
+          BOSH_TEST_CARGO: mbx
           NEXTEST_PROFILE: ci

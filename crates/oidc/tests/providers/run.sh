@@ -86,7 +86,7 @@ export BOSH_OIDC_AUTHENTIK_ISSUER=http://127.0.0.1:9000/application/o/bosh/
 export BOSH_OIDC_CA="$work/ca.pem"
 cd "$root"
 status=0
-cargo nextest run -p oidc --locked ${NEXTEST_PROFILE:+--profile "$NEXTEST_PROFILE"} providers || status=$?
+"${BOSH_TEST_CARGO:-cargo}" nextest run -p oidc --locked ${NEXTEST_PROFILE:+--profile "$NEXTEST_PROFILE"} providers || status=$?
 if [ "$status" != 0 ]; then
   "${compose[@]}" logs --tail 400 authelia authentik-server authentik-worker >&2 || true
 fi

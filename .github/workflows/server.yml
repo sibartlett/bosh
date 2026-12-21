@@ -70,9 +70,12 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        with:
+          version: 2.4.0
+          cache-generation: v1-lint
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: mbx clippy --workspace --all-targets --locked -- -D warnings
       # The saved query data (.sqlx/) still matches the schema the migrations
       # make: building reads only .sqlx/, so a stale file builds and passes.
       - name: Saved queries match the schema
@@ -81,7 +84,9 @@ jobs:
           export DATABASE_URL="sqlite:$RUNNER_TEMP/bosh.db"
           cargo sqlx database create
           cargo sqlx migrate run --source crates/db/migrations
-          cargo sqlx prepare --workspace --check
+          # SQLx runs plain cargo check. It must be able to rewrite
+          # metadata that mbx can leave read-only in Clippy's target.
+          CARGO_TARGET_DIR="$RUNNER_TEMP/sqlx-target" cargo sqlx prepare --workspace --check
       # The action's default arguments (--all-features) would override
       # deny.toml's graph, so CI checks what a local `cargo deny check` does.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
@@ -132,8 +137,7 @@ jobs:
       - run: rustup toolchain install
       # On Windows the build and the tests' temporary files go to a Dev
       # Drive (ReFS, trusted, so the virus scanner doesn't hold up each file
-      # written), mounted beside the checkout so the cache saves and
-      # restores the build by a relative path.
+      # written), mounted beside the checkout.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
@@ -169,9 +173,13 @@ jobs:
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The default cache expects target/ in the checkout. On Windows
+      # cache compiler outputs instead so the build stays on the Dev Drive.
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
-          workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
+          version: 2.4.0
+          github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
+          isolate-objects-cache: ${{ runner.os == 'Windows' }}
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
       # release it doesn't list fails the job rather than being fetched
@@ -187,7 +195,7 @@ jobs:
       # holding the job to its limit. Built in a step of its own, so the doc
       # tests know the build passed.
       - id: build
-        run: cargo nextest run --profile ci --locked --no-run
+        run: mbx nextest run --profile ci --locked --no-run
       # The test programs on ARM64 Linux were linked with rust-lld, not GNU
       # ld (the doc tests aren't checked).
       - name: Linked with rust-lld
@@ -204,10 +212,10 @@ jobs:
               exit 1
             fi
           done
-      - run: cargo nextest run --profile ci --locked
+      - run: mbx nextest run --profile ci --locked
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
-      - run: cargo test --doc --locked --no-fail-fast
+      - run: mbx test --doc --locked --no-fail-fast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
       # What the build leaves of the disk before the cache is saved. The
