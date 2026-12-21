@@ -1,150 +1,29 @@
 name: Server
 
-# The server's crates, on every platform it runs on
-# (specs/practices.md#ci): formatting, lints, licenses and the crates'
-# boundaries once, the tests on each platform.
-#
-# On pull requests and on pushes to main that change the crates, macOS
-# included, and by hand (Actions -> Server -> Run workflow).
+# Temporary draft PR experiment. Read the four snapshots saved by #702.
 on:
   pull_request:
-    paths:
-      - crates/**
-      - .sqlx/**
-      - tools/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - rustfmt.toml
-      - clippy.toml
-      - deny.toml
-      - scripts/check-boundaries.mjs
-      - .config/nextest.toml
-      - .cargo/config.toml
-      - package.json
-      - .github/workflows/server.yml
-  push:
     branches: [main]
-    paths:
-      - crates/**
-      - .sqlx/**
-      - tools/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - rustfmt.toml
-      - clippy.toml
-      - deny.toml
-      - scripts/check-boundaries.mjs
-      - .config/nextest.toml
-      - .cargo/config.toml
-      - package.json
-      - .github/workflows/server.yml
-  workflow_dispatch:
-    inputs:
-      windows_cache_trial:
-        description: Run only Windows without incremental state (main only)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  # A new push to a pull request replaces its running checks. Every other
-  # run (pushes to main, by hand) has a group of its own, so none is
-  # canceled, nor dropped from the queue behind a newer one.
-  group: server-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   CARGO_TERM_COLOR: always
 
-# Actions are pinned to commits. The Rust version is rust-toolchain.toml's:
-# rustup installs it, and the stable one installed first only provides rustup.
 jobs:
-  lint:
-    if: ${{ !inputs.windows_cache_trial }}
-    name: Format, lints and licenses
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      - run: rustup toolchain install
-      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
-        with:
-          version: 2.4.0
-          cache-generation: v1-lint
-      - run: cargo fmt --all --check
-      - run: mbx clippy --workspace --all-targets --locked -- -D warnings
-      # The action's default arguments (--all-features) would override
-      # deny.toml's graph, so CI checks what a local `cargo deny check` does.
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          command: check licenses bans sources
-          arguments: --workspace
-      # Which crate may depend on which (specs/overview.md#boundaries).
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - run: bun scripts/check-boundaries.mjs
-
-  # SQLx invokes plain Cargo, which needs a writable target independent
-  # of Clippy's read-only mbx outputs. Run the two checks in parallel.
-  sqlx:
-    if: ${{ !inputs.windows_cache_trial }}
-    name: Saved queries match the schema
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      SQLX_CLI_VERSION: 0.9.0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      - run: rustup toolchain install
-      # Keep the CLI and its install records with Cargo's dependencies.
-      # Workspace crates must build again against the freshly migrated DB.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: sqlx-cli-${{ env.SQLX_CLI_VERSION }}-sqlite
-          cache-bin: true
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - run: cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --no-default-features --features sqlite --locked
-      - name: Check .sqlx against the migrations
-        run: |
-          export DATABASE_URL="sqlite:$RUNNER_TEMP/bosh.db"
-          cargo sqlx database create
-          cargo sqlx migrate run --source crates/db/migrations
-          cargo sqlx prepare --workspace --check
-
   test:
-    if: ${{ !inputs.windows_cache_trial || github.ref == 'refs/heads/main' }}
-    name: Tests (${{ matrix.platform.name }})
+    if: github.head_ref == 'experiment/windows-cache-edits' && github.event.pull_request.head.repo.full_name == github.repository
+    name: Tests (${{ matrix.platform.name }}, ${{ matrix.mode }})
     strategy:
       fail-fast: false
       matrix:
-        mode: ["${{ inputs.windows_cache_trial && 'trial' || 'normal' }}"]
+        mode: [normal, trial]
         platform:
-          - &linux-x64 { name: linux-x86_64, os: ubuntu-latest }
-          - &linux-arm { name: linux-arm64, os: ubuntu-24.04-arm }
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
-          - &macos { name: macos-arm64, os: macos-latest, timeout: 30 }
-        exclude:
-          - { mode: trial, platform: *linux-x64 }
-          - { mode: trial, platform: *linux-arm }
-          - { mode: trial, platform: *macos }
     runs-on: ${{ matrix.platform.os }}
-    timeout-minutes: ${{ matrix.platform.timeout || 45 }}
+    timeout-minutes: 45
     env:
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
@@ -182,90 +61,42 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path $env:TMP
-      # On Linux the tests' temporary files (their databases, most) go to
-      # memory: SQLite's syncs to the runner's disk held them up (#456).
-      - if: runner.os == 'Linux'
-        run: echo "TMPDIR=/dev/shm" >> "$GITHUB_ENV"
-      # ARM64 Linux links with the toolchain's rust-lld, as x86_64 Linux
-      # does by default, rather than GNU ld. Stable Rust takes lld as the
-      # linker only on x86_64, so the C compiler driving the link is told
-      # to use it, as rustc tells it there; rustdoc is told too, for the
-      # doc tests. (RUSTFLAGS, if ever set, would override this.)
-      - if: runner.os == 'Linux' && runner.arch == 'ARM64'
-        run: |
-          bin="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin"
-          gcc_ld="$bin/gcc-ld"
-          for tool in "$bin/rust-lld" "$gcc_ld/ld.lld"; do
-            if [ ! -x "$tool" ]; then
-              echo "::error::The toolchain has no $tool"
-              exit 1
-            fi
-          done
-          flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
-      # A Windows exact hit skips exporting the whole object store. Reuse
-      # the last snapshot until dependencies or the widely shared db change.
-      # mbx still checks each compiler input. Keep the trial cold per commit.
-      - name: Windows cache key
-        if: runner.os == 'Windows'
-        id: windows
-        shell: bash
-        env:
-          MODE: ${{ matrix.mode }}
-          INPUTS_HASH: ${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'crates/db/**', '.github/workflows/server.yml') }}
-          TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
-        run: |
-          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-$MODE-"
-          if [ "$MODE" = trial ]; then
-            prefix="$prefix$GITHUB_SHA-"
-          fi
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$INPUTS_HASH" >> "$GITHUB_OUTPUT"
-      # Windows keeps compiler outputs on the Dev Drive. Other runners use
-      # the action's default target cache and generated keys.
-      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+      # The trial key includes the original main commit. Do not hash the
+      # edited workflow or db, and reject anything except an exact hit.
+      - name: Start cache timer
+        shell: pwsh
+        run: '"RESTORE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())" >> $env:GITHUB_ENV'
+      - name: Restore main snapshot
+        id: mbx
+        uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
           version: 2.4.0
-          github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
-          cache-key: ${{ steps.windows.outputs.key }}
-          restore-keys: ${{ steps.windows.outputs.prefix }}
-          incremental: ${{ runner.os != 'Windows' || matrix.mode != 'trial' }}
-          save-on-workflow-dispatch: ${{ runner.os == 'Windows' && matrix.mode == 'trial' && github.ref == 'refs/heads/main' }}
-      # nextest (.config/nextest.toml): a pinned release, checked against the
-      # SHA-256 sums the pinned action lists for it. With no fallback, a
-      # release it doesn't list fails the job rather than being fetched
-      # unchecked.
+          github-cache-mode: objects
+          cache-key: server-windows-${{ runner.arch }}-221344005709727bd1b5bbb431158ef7e9e9df659c63cfc1f662c08beebda7a1-${{ matrix.mode == 'trial' && 'trial-5fd2b065e3cbaf27891e4d3d6d79a68556e4dbb2' || 'normal' }}-85fde48f77b3fff64af1a92fd64213b47431f86bbfc042d2855157256c9a994e
+          restore-keys: no-fallback-for-this-benchmark
+          incremental: ${{ matrix.mode == 'normal' }}
+          save-on-pull-request: false
+      - name: Require an exact read-only restore
+        shell: pwsh
+        run: |
+          "RESTORE_MS=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$env:RESTORE_START)" >> $env:GITHUB_ENV
+          if ('${{ steps.mbx.outputs.cache-hit }}' -ne 'true' -or '${{ steps.mbx.outputs.cache-save-eligible }}' -ne 'false') {
+            throw "Expected an exact main snapshot and no cache write"
+          }
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      # The server's crates (the workspace's default members); the bench
-      # tool runs on Linux and macOS only, and is linted above. Each test
-      # runs in a process of its own, tests from every program side by side;
-      # one still running after 10 minutes is ended and named, rather than
-      # holding the job to its limit. Built in a step of its own, so the doc
-      # tests know the build passed. Nextest runs those exact binaries
-      # without asking Cargo to rebuild them.
       - name: Build test binaries
         id: build
-        run: mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
-      # The test programs on ARM64 Linux were linked with rust-lld, not GNU
-      # ld (the doc tests aren't checked).
-      - name: Linked with rust-lld
-        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        shell: pwsh
         run: |
-          tests=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' || true)
-          if [ -z "$tests" ]; then
-            echo "::error::No test programs found to check the linker of"
-            exit 1
-          fi
-          for test in $tests; do
-            if ! readelf -p .comment "$test" | grep -q 'Linker: LLD'; then
-              echo "::error::$test wasn't linked with rust-lld"
-              exit 1
-            fi
-          done
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/binaries.json" 2> "$env:RUNNER_TEMP/build.log"
+          $code = $LASTEXITCODE
+          "Build seconds: $($timer.Elapsed.TotalSeconds)" >> "$env:RUNNER_TEMP/build.log"
+          Get-Content "$env:RUNNER_TEMP/build.log"
+          exit $code
       - name: Run test binaries
         run: mbx nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
       # nextest doesn't run doc tests. They run when tests failed too, so
@@ -273,10 +104,13 @@ jobs:
       - run: mbx test --doc --locked --no-fail-fast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
-      # What the build leaves of the disk before the cache is saved. The
-      # Linux runners once had SDKs Bosh doesn't use removed first, to leave
-      # room for the save; with line tables only (#455) they need not be
-      # (#456).
-      - name: Disk left
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
-        run: df -h . && du -sh target
+      - name: Record benchmark
+        shell: pwsh
+        if: always() && steps.build.outcome == 'success'
+        env:
+          KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+          HIT: ${{ steps.mbx.outputs.cache-hit }}
+          SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+        run: |
+          Write-Output "Key $env:KEY exact=$env:HIT save=$env:SAVE restore_ms=$env:RESTORE_MS"
+          Get-Content "$env:RUNNER_TEMP/build.log" | Select-String -SimpleMatch 'mbx[cache]', 'Build seconds:'
