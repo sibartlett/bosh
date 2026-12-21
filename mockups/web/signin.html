@@ -3464,7 +3464,7 @@
                   account: page === "invite" ? "joined" : "simon",
                   value: email.value,
                   ...(page === "invite" ? { sign: n, method: step } : {}),
-                  mailed: page === "invite" && !!email.value && new URLSearchParams(location.search).has("mail"),
+                  mailed: page === "invite" && !!email.value && mailedInvite,
                 }),
               );
             } catch {}
