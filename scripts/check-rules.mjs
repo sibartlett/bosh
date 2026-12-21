@@ -45,15 +45,19 @@ export function productExample(key, value) {
   return (
     /placeholder/i.test(key) ||
     /\b(?:like|such as|for example|e\.g\.)[, ]+|\bor the like\b/i.test(value) ||
-    matches.length > 1 ||
+    new Set(matches.map((name) => name.toLowerCase())).size > 1 ||
     value.trim() === matches[0]
   );
 }
 
 export function hasTrailer(message) {
-  return /^\s*(?:co-authored-by\s*:|(?:[^\w\s]+\s*)?generated (?:with|by)\b|signed-off-by:.*(?:\[bot\]|\b(?:codex|claude|copilot|chatgpt|cursor|gemini)\b))/im.test(
-    message,
-  );
+  const tool = /^(?:codex|claude(?: code)?|(?:github )?copilot|chatgpt|cursor|gemini)\s*(?:<|$)/i;
+  return message.split("\n").some((line) => {
+    const text = line.trim();
+    if (/^co-authored-by\s*:/i.test(text) || /^(?:[^\w\s]+\s*)?generated (?:with|by)\b/i.test(text)) return true;
+    const signer = text.match(/^signed-off-by:\s*(.*)/i)?.[1];
+    return signer && (/\[bot\]/i.test(signer) || tool.test(signer));
+  });
 }
 
 function checkFile(file, errors) {
@@ -66,7 +70,7 @@ function checkFile(file, errors) {
         if (file.startsWith("web/") && emoji.test(value))
           errors.push(file + " " + key + " contains emoji. Use an icon.");
       } else if (value && typeof value === "object") {
-        for (const [name, child] of Object.entries(value)) visit(key + "." + name, child);
+        for (const [name, child] of Object.entries(value)) visit(key ? key + "." + name : name, child);
       }
     }
     visit("", JSON.parse(source));
@@ -79,7 +83,8 @@ function checkFile(file, errors) {
 
 export function checkRules(pr) {
   const errors = [];
-  const base = pr?.base.sha ?? git("merge-base", "origin/main", "HEAD").trim();
+  // Main may have gained a newer migration since this branch forked.
+  const base = pr?.base.sha ?? "origin/main";
   const head = pr?.head.sha ?? "HEAD";
   const files = git(
     "ls-files",

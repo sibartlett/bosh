@@ -9,10 +9,18 @@ import { git } from "./check-rules.mjs";
 
 export function changedPaths() {
   const base = git("merge-base", "origin/main", "HEAD").trim();
+  // A working edit can undo a staged change. Count both sides of the index.
+  const diff = (...args) => git("diff", "--no-renames", "--name-only", "-z", ...args, "--").split("\0");
   return [
-    ...git("diff", "--no-renames", "--name-only", "-z", base, "--").split("\0"),
-    ...git("ls-files", "-zo", "--exclude-standard").split("\0"),
-  ].filter(Boolean);
+    ...new Set(
+      [
+        ...diff(base, "HEAD"),
+        ...diff("--cached"),
+        ...diff(),
+        ...git("ls-files", "-zo", "--exclude-standard").split("\0"),
+      ].filter(Boolean),
+    ),
+  ];
 }
 
 export function groups(paths) {
