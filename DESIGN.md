@@ -5520,8 +5520,7 @@ the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
 ([Bosh's address](#boshs-address)), as a section headed **Reverse
 proxies**: it decides every address the page's other sections, and the
 rest of Bosh, see. Its line says what it does: "Bosh sees each person's
-own address through the proxies listed here, like Caddy, nginx,
-cloudflared or your NAS's own, and through no others."
+own address through the proxies listed here, and through no others."
 
 - **The list**: one row per address or network, as a ruled list (the
   facts' rules, 44rem at most). The address in mono, then a `text-sm`
@@ -5761,8 +5760,8 @@ website's away-from-home guide. Three sections:
   - **The long way**: "This browser came the long way", from the home's
     own address, "out to the internet and back", and the devices that
     did too this week by name. **What to do, either of**: point the name
-    at the server in the home's DNS (router or Pi-hole), with a link to
-    how; or turn on the router's NAT loopback. With Funnel, the device
+    at the server in the home's DNS (the router's, or their own), with a
+    link to how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
     it, or the address on this network for a TV that can't run it. On Tailscale's
     ways a browser that came over Tailscale is a caution, and the pill

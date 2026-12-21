@@ -101,7 +101,7 @@
     "line": "The proxies in front of Bosh, casting to TVs on your network, and where addresses are.",
     "proxies": {
       "title": "Reverse proxies",
-      "line": "Bosh sees each person’s own address through the proxies listed here, like Caddy, nginx, cloudflared or your NAS’s own, and through no others.",
+      "line": "Bosh sees each person’s own address through the proxies listed here, and through no others.",
       "listLabel": "Trusted proxies",
       "none": "None. Each request’s address is the one it arrives from.",
       "place": {
@@ -967,7 +967,7 @@
       "funnel": "Tailscale Funnel",
       "funnelLine": "A public address from Tailscale, for people without it. Funnel limits speed.",
       "proxy": "A reverse proxy with a domain",
-      "proxyLine": "Caddy, nginx or Traefik, your own domain and a port forward."
+      "proxyLine": "Your own domain behind a reverse proxy, and a port forward."
     },
     "setUp": {
       "home_https": "Set up HTTPS at home",
@@ -1164,8 +1164,8 @@
         "cameLongWayAt": "{{device}} came the long way, {{when}}"
       },
       "fix": {
-        "dns": "<strong>Point the name at the server in your home’s DNS.</strong> In your router’s or Pi-hole’s local DNS, send <mono>{{name}}</mono> to <mono>{{server}}</mono>. Devices at home then go straight to your proxy.",
-        "dnsNoAddress": "<strong>Point the name at the server in your home’s DNS.</strong> In your router’s or Pi-hole’s local DNS, send <mono>{{name}}</mono> to the computer running your proxy. Devices at home then go straight to it.",
+        "dns": "<strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send <mono>{{name}}</mono> to <mono>{{server}}</mono>. Devices at home then go straight to your proxy.",
+        "dnsNoAddress": "<strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send <mono>{{name}}</mono> to the computer running your proxy. Devices at home then go straight to it.",
         "loopback": "<strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.",
         "funnelTv": "Install Tailscale on the TV where it can run (Apple TV, Android TV and Fire TV can).",
         "funnelLocal": "A TV that can’t uses Bosh on this network, at <mono>{{local}}</mono>.",

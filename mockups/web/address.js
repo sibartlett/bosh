@@ -54,7 +54,7 @@
     ],
     tailscale: ["Tailscale", "Private to your devices that run Tailscale, at home and away."],
     funnel: ["Tailscale Funnel", "A public address from Tailscale, for people without it. Funnel limits speed."],
-    proxy: ["A reverse proxy with a domain", "Caddy, nginx or Traefik, your own domain and a port forward."],
+    proxy: ["A reverse proxy with a domain", "Your own domain behind a reverse proxy, and a port forward."],
   };
   const GUIDES = {
     tailscale: "managing-your-server/away-from-home/#tailscale",
@@ -404,7 +404,7 @@
         ${guide("at-home-with-funnel")}</div>`;
     if (r === "long" || r === "unreach")
       return `<div class="ad-fix"><h4>What to do, either of</h4><ul>
-        <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s or Pi-hole’s local DNS, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
+        <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
         <li><strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.</li></ul></div>`;
     if (r === "proxy")
       return `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>Is ${mono("127.0.0.1")} your proxy?</strong> Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.</p><button type="button" class="btn secondary small" data-ad-trust>Trust 127.0.0.1</button></div></div>`;

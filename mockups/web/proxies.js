@@ -237,7 +237,7 @@
         : "";
     return `<section class="pb-section rp" aria-labelledby="rp-h">
       <div class="pb-head"><h2 id="rp-h" tabindex="-1">Reverse proxies</h2><span class="saved-note" id="saved-rp"${RP.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
-      <p class="area-sub">Bosh sees each person’s own address through the proxies listed here, like Caddy, nginx, cloudflared or your NAS’s own, and through no others.</p>
+      <p class="area-sub">Bosh sees each person’s own address through the proxies listed here, and through no others.</p>
       ${list}
       ${you()}
       ${suggestion()}
