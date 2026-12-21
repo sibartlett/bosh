@@ -68,7 +68,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 
 A change visible in the web client or the mockup needs screenshots for the owner's approval
 ([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with the change
-marked. The owner sees them first: report their paths. Once they're approved, the orchestrator (or the owner) says
+marked. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
+in your worktree; a change to its copy alone doesn't. The owner sees them first: report their paths. Once they're approved, the orchestrator (or the owner) says
 so in the pull request; images go in it only if the owner adds them, as `gh` can't upload them.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
@@ -99,8 +100,8 @@ so in the pull request; images go in it only if the owner adds them, as `gh` can
 
 - **Server-only and docs changes** merge once every check passes on the head, the reviews are done, and no question
   waits on the owner.
-- **Anything visible in the web client or the mockup** waits for the owner to approve its
-  [screenshots](#screenshots). Design pull requests (mockup and DESIGN.md) are always the owner's to approve.
+- **Anything visible in the web client or the mockup,** and a new page or layout change on the public website,
+  waits for the owner to approve its [screenshots](#screenshots). Design pull requests (mockup and DESIGN.md) are always the owner's to approve.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,

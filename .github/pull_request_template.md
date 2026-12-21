@@ -17,7 +17,8 @@ Part of #N <!-- or Closes #N, only when every line of #N is done -->
 ## Screenshots
 
 <!--
-For a change visible in the web client or the mockup: desktop, phone (390 px wide) and TV, before and after,
+For a change visible in the web client or the mockup, and a new page or layout change on the public website (desktop
+and phone only): desktop, phone (390 px wide) and TV, before and after,
 covering its states, the change marked. From a real server built from this branch, or from the demo or the mockup
 when the change is to them (AGENTS.md#screenshots). Shown to the owner first: this section says "Waiting for the
 owner", then "Approved by the owner", and holds images only if the owner adds them.
