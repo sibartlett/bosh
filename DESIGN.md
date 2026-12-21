@@ -148,14 +148,19 @@ the design they come out as:
   a picture) stay dark in both themes.
 - **Say what happened and what to do.** Every empty, waiting or failed
   state names the cause in a sentence and offers the one useful action.
-- **No other apps by name.** Messages name no particular tool or app when
-  a general word will do: they say "a tool", "a Jellyfin app", "your
-  identity provider", or use the name the person gave it (a tool token's
-  name, "Library sync"). A product is named only when the person needs its
-  name to act: Plex to move in from, Jellyfin apps as the kind that works
-  with Bosh, Radarr, Sonarr or Tailscale to connect. No examples ("like
-  Infuse") and no products as placeholders. The specs may name them; they
-  aren't interface text.
+- **Other apps by name only when it's needed.** Interface text and
+  messages name no particular tool or app when a general word will do:
+  they say "a tool", "a Jellyfin app", "your identity provider", or use
+  the name the person gave it (a tool token's name, "Library sync"). A
+  product is named when the person needs its name to act, such as: Plex,
+  to move in from; Jellyfin apps, the kind that works with Bosh; Radarr,
+  Sonarr or Tailscale, to connect; what Bosh runs on or with (Docker,
+  FFmpeg, a graphics card); casting (AirPlay, Google Cast); and where ids
+  come from (IMDb, TVDB). Names an app or device gives itself ("Swiftfin ·
+  iPad") are shown as they are. A tool that signs in with a tool token is
+  always "a tool" or its token's name. No examples ("like Infuse") and no
+  products as placeholders. The specs may name them; they aren't
+  interface text.
 
 ## Tokens
 
@@ -3500,8 +3505,8 @@ else signed in as you."). Sessions' rows, grouped, at the list's measure
   row's End, else the one before, else the heading.
 - **New app password…** (secondary, a plus) under the list opens a dialog:
   what it's for and that it stands in for the password and two-step code,
-  one field, "What's it for?" ("So you know which to end later.", a
-  Home Assistant placeholder), and **Make the password**. Made, the
+  one field, "What's it for?" ("So you know which to end later.", no
+  placeholder), and **Make the password**. Made, the
   dialog closes and the password is [shown once](#shown-once) at the top
   of the page: a `tint-soft` panel, `radius-lg`, its heading with a key,
   "App password for Home Assistant", the password in mono with **Copy**
@@ -3653,8 +3658,8 @@ page in the order the work is done.
   it's linked once you join.": Tailscale is never an account's only way
   in.
 - **Settings → Users → Sign-in** (`index.html#settings/users/sign-in`),
-  a fourth tab after Home network. Not set up: a line naming providers
-  people know, and **Set up single sign-on…** (primary) for the owner;
+  a fourth tab after Home network. Not set up: a line saying people
+  sign in with an account on your own identity provider, and **Set up single sign-on…** (primary) for the owner;
   others read "Only Simon, the owner, sets it up." Set up, a section per
   decision, each [saving on its own](#saving-on-its-own):
   - **Single sign-on**, with a state pill (Working, Can't reach it, Not
