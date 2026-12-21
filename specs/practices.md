@@ -246,6 +246,24 @@ Checked by hand, in two tiers:
 
 ## CI
 
+- **Before review**, fetch `origin/main` and run `bun scripts/check.mjs` from the root. It compares the working
+  tree with the branch point, including staged, unstaged and untracked files outside Git's ignores. Use
+  `bun scripts/check.mjs --all` to run every group. It reports failures together and exits unsuccessfully if
+  any check failed. Run `bun install --frozen-lockfile` at the root, in `web/` for client or site work, and
+  in `site/` for site work.
+  - Always: formatting, spelling, repository rules and their tests. Run `bun run format` to fix formatting.
+  - Server paths: Rust formatting (`cargo fmt --all` to fix), Clippy, nextest (four tests at once to leave room
+    for other worktrees), doc tests, SQLx against a fresh temporary database, cargo-deny and crate boundaries.
+    Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
+    for the SQLite CLI and refreshing saved queries.
+  - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
+    the site build and guide checks. CI also exercises navigation and assembles the demo on web changes.
+- **Repository rules** run on every pull request, including description edits. They check migration numbers
+  against the base, commit and pull request attribution lines, and emoji in client and website sources.
+  The local command checks commits too. Only CI has the pull request description. The English catalog check
+  flags known product examples and placeholders. Reviewers still check whether a name is needed, including
+  in the mockup. Web lint rejects download attributes and device save pickers.
+
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
   spelling; the formatting; the OpenAPI document; the translations. The
@@ -283,7 +301,7 @@ Checked by hand, in two tiers:
   only on the release workflow, never reachable from a pull request's
   build.
 - **When checks run**: on pull requests and on pushes to `main`, each
-  workflow for the paths it covers, macOS included. A new push
+  workflow for the paths it covers, macOS included, except for the pull request rules above. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
   are never canceled. A branch is brought up to date with `main` before
   it merges when `main` has moved since its checks ran. Pull requests

@@ -1,6 +1,7 @@
 <!--
 Title: like a commit subject, starting with the area (`server: …`, `web: …`, `docs: …`).
 Labels: the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`).
+Add `visible` for visible client changes and `design-first` for work starting with a design PR or mockup change.
 No `Co-Authored-By`, "Generated with" or other tool lines, here or in commits (AGENTS.md).
 Delete the comments and any section that doesn't apply.
 -->

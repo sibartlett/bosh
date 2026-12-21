@@ -22,6 +22,19 @@ export default [
     // The product's name is the same in every language.
     rules: {
       "bosh/no-literal-words": ["error", { allow: ["Bosh"] }],
+      // Offline playback stays in browser storage. Never offer a file to the device.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            'JSXAttribute[name.name=/^download$/i], AssignmentExpression[left.property.name="download"], AssignmentExpression[left.property.value="download"], CallExpression[callee.property.name="setAttribute"][arguments.0.value=/^download$/i]',
+          message: "Do not offer a download to the device.",
+        },
+        {
+          selector: 'Identifier[name="showSaveFilePicker"], MemberExpression[property.value="showSaveFilePicker"]',
+          message: "Do not open a device save dialog.",
+        },
+      ],
       // The client runs in a browser: Node's modules are the tests' alone (src/node.d.ts).
       "no-restricted-imports": [
         "error",
