@@ -465,11 +465,7 @@
         "Jellyfin apps",
         "Signed in with Quick Connect or a password. Each profile is its own Jellyfin user.",
       ],
-      [
-        "password",
-        "App passwords",
-        "For apps that ask only for a name and password, each signing in as one profile.",
-      ],
+      ["password", "App passwords", "For apps that ask only for a name and password, each signing in as one profile."],
       ...(isAdmin()
         ? [
             [
