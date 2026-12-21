@@ -268,6 +268,11 @@ async fn a_copy_that_cant_play_says_whether_its_file_is_missing_or_its_folder_of
     let mut heat = s.copies(s.heat).await;
     heat.sort();
     assert_eq!(heat, ["missing", "offline"]);
+    let cards = s.get(&format!("/api/v1/libraries/{}/works", s.movies)).await;
+    for (id, why) in [(s.alien, "missing"), (s.brazil, "offline"), (s.heat, "mixed")] {
+        let card = cards["items"].as_array().unwrap().iter().find(|w| w["id"] == id.to_string()).unwrap();
+        assert_eq!(card["unavailable"], why);
+    }
     // One that plays says nothing.
     s.catalog.set_reachable(s.b, true).await.unwrap();
     assert!(s.work(s.brazil).await["copies"][0].get("unavailable").is_none());

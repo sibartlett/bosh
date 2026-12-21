@@ -1398,6 +1398,15 @@ pub(crate) struct WorkList {
     total: i64,
 }
 
+/// Why none of a card's copies plays. A mixed title has both kinds.
+#[derive(Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum CardUnavailable {
+    Missing,
+    Offline,
+    Mixed,
+}
+
 /// A work, as a list shows it.
 #[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct WorkInfo {
@@ -1415,6 +1424,8 @@ pub(crate) struct WorkInfo {
     /// Whether one of them plays now: its files are there, and can be read.
     /// A copy in a library the profile doesn't see never counts.
     available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable: Option<CardUnavailable>,
     /// `provider` once matched online, `unidentified` while it's titled
     /// as its files' names say, or `owners_own`.
     origin: String,
@@ -1539,6 +1550,8 @@ pub(crate) async fn cards_with(
 ) -> Result<Vec<WorkInfo>, CatalogError> {
     let catalog = &state.catalog;
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+    let unavailable: Vec<_> = works.iter().filter(|w| w.reachable == 0 && w.copies > 0).map(|w| w.id).collect();
+    let reasons = catalog.unavailable_copies(access, &unavailable).await?;
     let mut facts = catalog.work_facts(&ids).await?;
     let mut data = catalog.people_data(profile, &ids).await?;
     let listable = catalog.listable(&ids).await?;
@@ -1619,6 +1632,11 @@ pub(crate) async fn cards_with(
                 copies: w.copies,
                 seasons,
                 available: w.reachable > 0,
+                unavailable: reasons.get(&w.id).map(|counts| match counts {
+                    (0, _) => CardUnavailable::Offline,
+                    (_, 0) => CardUnavailable::Missing,
+                    _ => CardUnavailable::Mixed,
+                }),
                 origin: facts.origin,
                 original_title: facts.original_title,
                 summary: facts.summary,
