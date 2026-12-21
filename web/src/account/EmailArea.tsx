@@ -1,0 +1,380 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useLocation, useNavigate } from "react-router";
+import { api, call, Failure, type Me } from "../api";
+import type { components } from "../schema";
+import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../sso/data";
+import { ownTwoStepQuery, sendable } from "../twoStep/data";
+import { SecondStepPart, usePasskeyStep } from "../twoStep/ProveStep";
+import { Button, buttonClass, Dialog, DialogCancel, DialogFoot, Field, Problem, Skeleton } from "../ui";
+import { forgetEmailLink } from "./emailLink";
+import { AccountHead, useHeldOpen } from "./parts";
+
+type Request = components["schemas"]["EmailRequest"];
+type Edit = Exclude<Request["action"], "resend">;
+type Email = components["schemas"]["EmailView"];
+const home = "/account/email";
+const emailQuery = (me: Me) => ({
+  queryKey: ["account", "email", me.account.id],
+  queryFn: () => call(api.GET("/api/v1/account/email")),
+  gcTime: 0,
+});
+const post = (body: Request) => call(api.POST("/api/v1/account/email", { body }));
+const row = "flex flex-wrap items-center gap-3";
+const area = "flex max-w-[40rem] flex-col gap-5 [overflow-wrap:anywhere]";
+
+export function EmailArea({ me }: { me: Me }) {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const query = emailQuery(me);
+  const email = useQuery(query);
+  const arrival = useArrival((a) => a.purpose === "email");
+  const [provider, setProvider] = useState(arrival?.code === "confirmed");
+  const [said, say] = useState(arrival ? t(arrival.code === "confirmed" ? "email.confirmed" : "email.refused") : "");
+  const [address, setAddress] = useState<string | null>(null);
+  const [action, ask] = useState<Edit | null>(null);
+  const region = useRef<HTMLDivElement>(null);
+  const change = useMutation({
+    mutationFn: post,
+    gcTime: 0,
+    onError: (error) => {
+      if (error instanceof Failure && error.reason === "confirm_through_provider") setProvider(false);
+    },
+    onSuccess: (data, request) => {
+      client.setQueriesData({ queryKey: query.queryKey }, data);
+      if (request.action !== "resend") setProvider(false);
+      ask(null);
+      setAddress(null);
+      change.reset();
+      if (request.action === "remove") say(t("email.removed"));
+      else if (request.action === "discard") say(t("email.canceled"));
+      else say(data.failed ? "" : data.sent ? t("email.delivered") : t("email.saved"));
+      requestAnimationFrame(() => region.current?.focus());
+    },
+  });
+  const e = email.data;
+  if (!e)
+    return email.error ? (
+      <Problem error={email.error} retry={() => void email.refetch()} />
+    ) : (
+      <Skeleton className="h-32" />
+    );
+  const { verified, pending } = e;
+  const unavailable = !e.configured ? t("email.offline") : !e.has_address ? t("email.addressNeeded") : null;
+  const note =
+    unavailable ??
+    (e.failed ? t("email.failed") : e.expired ? t("email.expired") : e.sent ? t("email.sent") : t("email.ready"));
+  const begin = (next: Edit) => {
+    change.reset();
+    say("");
+    ask(next);
+  };
+  return (
+    <div className={area} ref={region} tabIndex={-1}>
+      <AccountHead title={t("areas.email.name")} />
+      {address !== null ? (
+        <form
+          className="flex max-w-[29rem] flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            begin("set");
+          }}
+        >
+          <Field
+            autoFocus
+            type="email"
+            autoComplete="email"
+            label={verified ? t("email.new") : t("email.label")}
+            value={address}
+            onChange={(ev) => setAddress(ev.target.value)}
+            hint={[verified ? t("email.keep", { address: verified }) : t("email.hint"), unavailable].join(" ")}
+          />
+          <div className={row}>
+            <Button type="submit" kind="primary">
+              {unavailable ? t("email.save") : t("email.send")}
+            </Button>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                setAddress(null);
+                requestAnimationFrame(() => region.current?.focus());
+              }}
+            >
+              {t("cancel")}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {verified && (
+            <p>
+              <strong>{verified}</strong>{" "}
+              <span className="rounded-full bg-tint px-2 py-1 text-sm text-primary-strong">{t("email.verified")}</span>
+            </p>
+          )}
+          {!verified && !pending && (
+            <p>
+              {t("email.empty")} {unavailable}
+            </p>
+          )}
+          {pending && (
+            <div className="flex flex-col gap-2">
+              <p>
+                <strong>{pending}</strong>{" "}
+                <span className="rounded-full bg-well px-2 py-1 text-sm">{t("email.pending")}</span>
+              </p>
+              <p className={e.failed && !unavailable ? "text-danger" : "text-ink-soft"}>
+                {note} {verified && t("email.active")}
+              </p>
+            </div>
+          )}
+          <div className={row}>
+            {pending && !unavailable && (
+              <Button kind="secondary" disabled={change.isPending} onClick={() => change.mutate({ action: "resend" })}>
+                {e.failed ? t("email.retry") : e.sent ? t("email.resend") : t("email.send")}
+              </Button>
+            )}
+            <Button
+              kind={pending ? "quiet" : "secondary"}
+              disabled={change.isPending}
+              onClick={() => {
+                say("");
+                setAddress(pending ?? "");
+              }}
+            >
+              {pending ? t("email.edit") : verified ? t("email.change") : t("email.add")}
+            </Button>
+            {pending && verified && (
+              <Button kind="quiet" disabled={change.isPending} onClick={() => begin("discard")}>
+                {t("email.discard")}
+              </Button>
+            )}
+            {(pending || verified) && (
+              <Button kind="quiet-danger" disabled={change.isPending} onClick={() => begin("remove")}>
+                {pending && verified ? t("email.both") : t("email.remove")}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      <p role="status" className="text-ink-soft">
+        {said}
+      </p>
+      {!action && change.error && <Problem error={change.error} />}
+      {action && (
+        <Confirm
+          me={me}
+          email={e}
+          action={action}
+          address={address?.trim() ?? ""}
+          provider={provider}
+          close={() => {
+            ask(null);
+            change.reset();
+          }}
+          submit={change.mutate}
+          busy={change.isPending}
+          error={change.error}
+        />
+      )}
+    </div>
+  );
+}
+
+function Confirm({
+  me,
+  email,
+  action,
+  address,
+  provider,
+  close,
+  submit,
+  busy,
+  error,
+}: {
+  me: Me;
+  email: Email;
+  action: Edit;
+  address: string;
+  provider: boolean;
+  close: () => void;
+  submit: (request: Request) => void;
+  busy: boolean;
+  error: Error | null;
+}) {
+  const { t } = useTranslation("account");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const own = useQuery({ ...ownSignInQuery, enabled: !provider });
+  const ways = useQuery({ ...waysQuery, enabled: !provider });
+  const way = oidcWay(ways.data);
+  const linked = way && own.data?.links.some((l) => l.provider === way.provider);
+  const trip = useMutation({
+    mutationFn: (id: string) => goThrough(id, "email", { returnTo: home, again: true }),
+  });
+  const step = usePasskeyStep(me.account.passkeys);
+  const { t: signIn } = useTranslation("signin");
+  // The provider may already have checked the second factor.
+  const needsCode = me.account.two_step && (!provider || (error instanceof Failure && error.code === "wrong_code"));
+  const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
+  const held = useHeldOpen(busy || step.busy, close);
+  const set = action === "set",
+    remove = action === "remove";
+  const title = set ? t("email.title") : remove ? t("email.removeTitle") : t("email.discardTitle");
+  const description = set
+    ? t("email.use", { address })
+    : remove
+      ? t("email.removeBody")
+      : t("email.discardBody", { verified: email.verified, pending: email.pending });
+  const send = (passkey?: Record<string, unknown>) =>
+    submit({
+      action,
+      email: set ? address : undefined,
+      provider,
+      password: provider || passkey ? undefined : password,
+      code: passkey ? undefined : sendable(code) || undefined,
+      passkey,
+    });
+  const askKey = async () => {
+    const answer = await step.ask();
+    if (answer) send(answer);
+  };
+  return (
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={title}
+      editor={{ saving: busy || step.busy, dirty: false }}
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          send();
+        }}
+      >
+        <p className="[overflow-wrap:anywhere]">{description}</p>
+        {!provider && linked && way.here && (
+          <Button kind="secondary" disabled={trip.isPending} onClick={() => trip.mutate(way.provider)}>
+            {t("email.provider", { provider: way.name })}
+          </Button>
+        )}
+        {!provider && linked && !way.here && <p>{t("email.openAt", { address: way.address, provider: way.name })}</p>}
+        {!provider && own.data?.password === false && !linked && ways.isSuccess && <p>{t("email.unavailable")}</p>}
+        {!provider && ways.error && !own.data?.password && (
+          <Problem error={ways.error} retry={() => void ways.refetch()} />
+        )}
+        {trip.error && <Problem error={trip.error} />}
+        {!provider && own.error && <Problem error={own.error} />}
+        {!provider && own.data?.password && (
+          <Field
+            type="password"
+            label={t("signIn.current")}
+            autoFocus
+            autoComplete="current-password"
+            value={password}
+            onChange={(ev) => setPassword(ev.target.value)}
+          />
+        )}
+        {!provider && !me.account.two_step && step.offered && (
+          <>
+            <Button kind="secondary" icon="passkey" disabled={busy || step.busy} onClick={() => void askKey()}>
+              {signIn("passkeys.use")}
+            </Button>
+            {step.said && <p role="alert">{step.said}</p>}
+          </>
+        )}
+        {needsCode && (
+          <SecondStepPart
+            appWorks={!!two.data?.app_added && !two.data.stopped}
+            value={code}
+            onChange={setCode}
+            busy={busy}
+            passkey={{ ...step, onUse: () => void askKey() }}
+          />
+        )}
+        {error && <Problem error={error} />}
+        <DialogFoot>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          {(provider || own.data?.password) && (
+            <Button kind={set ? "primary" : "danger-fill"} type="submit" disabled={busy || step.busy}>
+              {set ? t("email.confirm") : remove ? t("email.removeAction") : t("email.discardAction")}
+            </Button>
+          )}
+        </DialogFoot>
+      </form>
+    </Dialog>
+  );
+}
+
+export function VerifyEmail({ me }: { me: Me }) {
+  const { t } = useTranslation("account");
+  const navigate = useNavigate();
+  const { hash } = useLocation();
+  const client = useQueryClient();
+  const query = emailQuery(me);
+  const token = hash.slice(1);
+  const check = useMutation({
+    gcTime: 0,
+    mutationFn: (confirm: boolean) => call(api.POST("/api/v1/account/email/verify", { body: { token, confirm } })),
+    onSuccess: (result, confirm) => {
+      if (confirm && result.address) {
+        void client.invalidateQueries({ queryKey: query.queryKey });
+        void navigate(home, { replace: true });
+      }
+    },
+  });
+  useEffect(() => {
+    forgetEmailLink();
+    check.mutate(false);
+  }, [token]);
+  const address = check.data?.address;
+  const email = useQuery({ ...query, enabled: !!check.data });
+  const resend = useMutation({
+    mutationFn: () => post({ action: "resend" }),
+    gcTime: 0,
+    onSuccess: (data) => {
+      client.setQueriesData({ queryKey: query.queryKey }, data);
+      void navigate(home, { replace: true });
+    },
+  });
+  const verified = email.data?.verified;
+  return (
+    <div className={area}>
+      <AccountHead title={t("email.verify")} />
+      {check.error ? (
+        <Problem error={check.error} retry={() => check.mutate(false)} />
+      ) : !check.data ? (
+        <Skeleton className="h-24" />
+      ) : address ? (
+        <>
+          <p>{t("email.question", { address })}</p>
+          {verified && <p>{t("email.replace", { address: verified })}</p>}
+          <div className={row}>
+            <Button kind="primary" onClick={() => check.mutate(true)}>
+              {t("email.verify")}
+            </Button>
+            <Link to={home} replace className={buttonClass("quiet")}>
+              {t("cancel")}
+            </Link>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>{t("email.stale")}</p>
+          {email.data?.pending && email.data.configured && email.data.has_address && (
+            <Button className="self-start" kind="primary" disabled={resend.isPending} onClick={() => resend.mutate()}>
+              {t("email.resend")}
+            </Button>
+          )}
+          {resend.error && <Problem error={resend.error} />}
+          <Link to={home} replace className={buttonClass("secondary")}>
+            {t("email.manage")}
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}

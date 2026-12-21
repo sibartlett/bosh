@@ -360,12 +360,15 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [sign, setSign] = useState("");
   const [profile, setProfile] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState(newPassword);
   const [problem, setProblem] = useState<string | undefined>();
   const make = useMutation({
     mutationFn: () =>
       call(
-        api.POST("/api/v1/accounts", { body: { name: sign.trim(), password, profile_name: profile.trim() || null } }),
+        api.POST("/api/v1/accounts", {
+          body: { name: sign.trim(), password, email: email.trim() || undefined, profile_name: profile.trim() || null },
+        }),
       ),
     onSuccess: (account) => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
@@ -413,6 +416,16 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
           value={profile}
           error={fieldError(make.error, "profile_name")}
           onChange={(event) => setProfile(event.target.value)}
+        />
+        <Field
+          label={t("make.email")}
+          type="email"
+          autoComplete="off"
+          required={false}
+          hint={t("make.emailHint")}
+          value={email}
+          error={fieldError(make.error, "email")}
+          onChange={(e) => setEmail(e.target.value)}
         />
         <Field
           label={t("make.password")}

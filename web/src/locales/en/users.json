@@ -62,6 +62,8 @@
     "addProfile": "Add a profile to {{name}}'s account"
   },
   "make": {
+    "email": "Email address (optional)",
+    "emailHint": "They can verify, change or remove it in Account → Email.",
     "open": "Make an account with a password",
     "line": "For someone who'd rather not use a link. They choose their own password when they first sign in.",
     "title": "Make an account",

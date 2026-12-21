@@ -1088,3 +1088,16 @@ test("See who doesn't: the accounts list, cut to those with no second step", asy
   start("/settings/users", { state: { filter: "no-two-step" } });
   expect(await screen.findByText("2 of 4 accounts")).toBeTruthy();
 });
+
+test("direct creation can suggest an email without changing the sign-in name", async () => {
+  const sent = signedIn({ "POST /api/v1/accounts": () => ({ status: 201, body: priyaA }) });
+  start("/settings/users");
+  await userEvent.click(await screen.findByRole("button", { name: "Make an account with a password" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.type(dialog.getByLabelText("Sign-in name"), "priya");
+  await userEvent.type(dialog.getByLabelText("Email address (optional)"), "priya@example.com");
+  await userEvent.click(dialog.getByRole("button", { name: "Make the account" }));
+  await waitFor(() =>
+    expect(sentTo(sent, "POST /api/v1/accounts")[0]?.body).toMatchObject({ name: "priya", email: "priya@example.com" }),
+  );
+});

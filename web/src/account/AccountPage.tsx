@@ -8,10 +8,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
 import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
+import { EmailArea, VerifyEmail } from "./EmailArea";
 import { AppsArea } from "./AppsArea";
 import { areasOf, groups, opens, picksQuery, roleName, type AreaId } from "./data";
 import { ProfileArea } from "./ProfileArea";
@@ -22,6 +23,7 @@ import { SignInArea } from "./SignInArea";
 
 export default function AccountPage({ me }: { me: Me }) {
   const { t } = useTranslation("account");
+  const { hash } = useLocation();
   usePageTitle(t("title"));
   return (
     <Announcer>
@@ -38,6 +40,16 @@ export default function AccountPage({ me }: { me: Me }) {
             </Beside>
           }
         />
+        {me.profile.main && (
+          <Route
+            path="email/verify"
+            element={
+              <Beside me={me} area="email">
+                <VerifyEmail key={hash} me={me} />
+              </Beside>
+            }
+          />
+        )}
         <Route path=":area" element={<AreaById me={me} />} />
         <Route
           path="*"
@@ -111,6 +123,8 @@ function body(me: Me, area: AreaId): ReactNode {
       return <ProfilesArea me={me} />;
     case "sign-in":
       return <SignInArea me={me} />;
+    case "email":
+      return <EmailArea me={me} />;
     case "sessions":
       return <SessionsArea />;
     case "apps":

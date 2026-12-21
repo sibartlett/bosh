@@ -119,7 +119,7 @@ passkeys and single sign-on](#signing-in), and [address checks](remote.md#the-ch
 [Requests](#requests-and-the-calendar) includes Search everywhere, titles outside the
 library, request rows and lists. The administrator’s indicator in the top bar links to
 other people’s failed requests. The [notification bell](notifications.md#the-bell),
-account email, email invitations, request approvals and the calendar are planned.
+email invitations, request approvals and the calendar are planned.
 
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
@@ -778,8 +778,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
-Setup does not yet include the casting question, the optional account
-email field or the first scan’s time estimate.
+Setup does not yet include the casting question or the first scan’s time estimate.
 
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Below Continue, **Where to
@@ -1944,7 +1943,7 @@ Under the profile's picture → Account:
   where that is elsewhere ("Passkeys need Bosh's address" and a link to
   this page there, at the address on this network). Turning two-step on offers the account's
   passkeys in place of an app.
-- **Email (planned)**: a separate page under Your account, between Sign-in and
+- **Email**: a separate page under Your account, between Sign-in and
   Sessions, for the main profile only. Show the optional
   [account email](accounts.md#account-email) with verified and pending
   addresses clearly labeled. Offer add, change, resend, cancel a pending

@@ -1,3 +1,4 @@
+import { keepEmailLink, verifyPath } from "./account/emailLink";
 // The web client (specs/web.md): first-start setup and signing in, then
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
@@ -306,6 +307,7 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
  * Bosh's own look from the start, while it waits too (#243).
  */
 function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => ReactNode; beforeProfile?: boolean }) {
+  const location = useLocation();
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
   // Their profile's language, before anything of theirs is drawn; once
@@ -330,6 +332,14 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
       </Outside>
     );
   if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
+  if (
+    location.pathname === verifyPath &&
+    (signedOut(me.error) ||
+      me.data?.account.password_change_needed ||
+      me.data?.account.two_step_setup_needed ||
+      me.data?.account.recovery_codes_due)
+  )
+    keepEmailLink(location.hash);
   // A session that ended while in use says so on the sign-in page.
   if (signedOut(me.error)) return <Navigate to="/sign-in" replace state={endedState(me)} />;
   if (me.error && !me.data)
