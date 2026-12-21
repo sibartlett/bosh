@@ -1,3 +1,4 @@
+import { checkDocuments } from "./check-doc-links.mjs";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,6 +90,8 @@ test("the branch, index, tracked edits, deleted and untracked files are all cove
     mkdirSync("web/src", { recursive: true });
     writeFileSync("web/src/old.ts", "old");
     writeFileSync("note", "first");
+    writeFileSync("AGENTS.md", "");
+    writeFileSync("CLAUDE.md", "@AGENTS.md\n");
     writeFileSync("web/src/index.ts", "original");
     git("add", ".");
     commit("base");
@@ -137,4 +140,65 @@ test("the branch, index, tracked edits, deleted and untracked files are all cove
     process.chdir(cwd);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const guidance = { "AGENTS.md": "", "CLAUDE.md": "@AGENTS.md\n" };
+function documentErrors(contents) {
+  return checkDocuments(Object.keys(contents), (name) => contents[name]);
+}
+
+test("local links resolve from their source with GitHub heading suffixes", () => {
+  expect(
+    documentErrors({
+      ...guidance,
+      "docs/A file.md": "# One, *two*\n## One, two\n## One-two-1\n[here](#one-two-1-1)",
+      "README.md": [
+        "[one][ref] [two](docs/A%20file.md?plain=1#one-two-1) [dir](docs/)",
+        "[web](https://example.org) [mail](mailto:name@example.org)",
+        "`[example](missing)`",
+        "~~~",
+        "[example](missing)",
+        "~~~",
+        "",
+        "[ref]: docs/A%20file.md#one-two",
+      ].join("\n"),
+      "site/src/content/docs/docs/index.mdx": "[guide](/docs/setup/)",
+      "docs/sub/guide.md": "[file](../A%20file.md) ![image](../../icon.svg)",
+      "icon.svg": "",
+    }),
+  ).toEqual([]);
+});
+
+test("missing documents, case mismatches, images and headings name the source and link", () => {
+  expect(
+    documentErrors({
+      ...guidance,
+      "README.md":
+        "[spec][ref] [case](agents.md) ![icon](icon.svg) [here](#gone) [there](AGENTS.md#gone) [bad](%ff)\n\n[ref]: specs/gone.md",
+    }),
+  ).toEqual([
+    "README.md links to missing path specs/gone.md",
+    "README.md links to missing path agents.md",
+    "README.md links to missing path icon.svg",
+    "README.md links to missing heading #gone",
+    "README.md links to missing heading AGENTS.md#gone",
+    "README.md has invalid link %ff",
+  ]);
+});
+
+test("instruction files come in pairs and import only their own guidance", () => {
+  expect(documentErrors({})).toEqual(["Missing AGENTS.md", "CLAUDE.md must contain only @AGENTS.md"]);
+  expect(
+    documentErrors({
+      ...guidance,
+      "web/AGENTS.md": "",
+      "site/CLAUDE.md": "@AGENTS.md",
+      "crates/example/AGENTS.md": "",
+      "crates/example/CLAUDE.md": "@../AGENTS.md",
+    }),
+  ).toEqual([
+    "web/CLAUDE.md must contain only @AGENTS.md",
+    "Missing site/AGENTS.md",
+    "crates/example/CLAUDE.md must contain only @AGENTS.md",
+  ]);
 });

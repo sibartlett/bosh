@@ -1,15 +1,9 @@
 <!--
-Title: like a commit subject, starting with the area (`server: …`, `web: …`, `docs: …`).
-Labels: the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`).
-Add `visible` for visible client changes and `design-first` for work starting with a design PR or mockup change.
-No `Co-Authored-By`, "Generated with" or other tool lines, here or in commits (AGENTS.md).
+See AGENTS.md#a-batch-end-to-end for titles, labels and issue references.
 Delete the comments and any section that doesn't apply.
 -->
 
-Batch <id> of #426. <Server only: nothing people see changes. | Visible in the web client or the mockup: see
-Screenshots.>
-
-Part of #N <!-- or Closes #N, only when every line of #N is done -->
+<!-- For backlog work, give the batch ID and issue references here. -->
 
 ## What changed
 
@@ -18,14 +12,13 @@ Part of #N <!-- or Closes #N, only when every line of #N is done -->
 ## Screenshots
 
 <!--
-For a change visible in the web client or the mockup, and a new page or layout change on the public website (desktop
-and phone only): desktop, phone (390 px wide) and TV, before and after,
-covering its states, the change marked. From a real server built from this branch, or from the demo or the mockup
-when the change is to them (AGENTS.md#screenshots). Shown to the owner first: this section says "Waiting for the
-owner", then "Approved by the owner", and holds images only if the owner adds them.
+See AGENTS.md#screenshots for required views and sources. Say "Waiting for the owner" or
+"Approved by the owner". Only the owner adds images here.
 -->
 
 ## Reviews
+
+<!-- Follow specs/practices.md#review. Remove unused rounds. -->
 
 - **/simplify:** <!-- what it changed, what it skipped and why; or "skipped: mostly deletes or rewords" -->
 - **Round 1 (`/code-review xhigh`):** <!-- each finding, fixed or why left -->
@@ -35,7 +28,7 @@ owner", then "Approved by the owner", and holds images only if the owner adds th
 
 ## Checks
 
-<!-- The checks from AGENTS.md that ran and passed. Name any that didn't run, and why. -->
+<!-- The checks from specs/practices.md#ci that ran and passed. Name any that didn't run, and why. -->
 
 ## Hand checks
 

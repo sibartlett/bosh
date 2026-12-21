@@ -431,7 +431,7 @@ Two places, each for its own kind of setting:
 - The daily backup's time ([Backups](#backups)) and birthdays' months for
   age limits ([accounts.md](accounts.md#limits)) are read in it. A change
   applies at once, without a restart. The log says the zone at start.
-- Times the API gives stay UTC ([api.md](api.md#conventions)); the
+- Times the API gives stay UTC ([api.md](api.md#types)); the
   server's settings name the zone (`time_zone`, `time_zone_set`,
   `host_time_zone`), and Settings → Backups says it beside the daily time.
 
