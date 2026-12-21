@@ -772,6 +772,21 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(rows, [(2, None, Some(2), 2, true), (10, Some(10), None, 1, true), (11, Some(11), None, 1, true)]);
+
+        // A copy that goes to another work leaves its close call behind.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE copies SET work_id = ?1 WHERE id = ?2")
+            .bind(id(3))
+            .bind(id(10))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let left: Vec<i64> = sqlx::query_scalar("SELECT unicode(substr(id, 16)) FROM match_close_calls ORDER BY id")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+        assert_eq!(left, [2, 11]);
         db.close().await;
     }
 

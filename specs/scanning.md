@@ -806,8 +806,9 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   match chosen by hand of its copy alone (`write_copy_metadata`); they're
   kept apart from the attempts (`match_close_calls`, a movie's by copy,
   a show's by the show), and Fix the match's write of a match chosen by
-  hand clears the work's and its copies'. A copy a scan moves to another
-  work, by its name or its NFO's ids, loses its close call. Each candidate also keeps its vote count, and
+  hand clears the work's and its copies'. A copy that goes to another
+  work afterward (a scan reading its name or its NFO again, a merge)
+  leaves its close call behind, by a trigger on `copies`. Each candidate also keeps its vote count, and
   its runtime where it was asked for, with whether it agreed with the
   copy's (`runtime_agrees`), and whether the runtime ruled it out
   (`ruled_out`: its runtime is off, and it was among those the runtime

@@ -41,3 +41,12 @@ ALTER TABLE match_close_calls_per_copy RENAME TO match_close_calls;
 CREATE INDEX match_close_calls_by_decided ON match_close_calls (decided, id);
 
 CREATE INDEX match_close_calls_to_revisit ON match_close_calls (copy_id) WHERE revisit = 1;
+
+-- A copy that goes to another work (a scan reading its name or its NFO
+-- again, a merge, the owner's choice) leaves the close call that matched it
+-- behind: it held only while the copy stayed where it was matched to.
+CREATE TRIGGER copies_leave_close_calls AFTER UPDATE OF work_id ON copies
+WHEN OLD.work_id != NEW.work_id
+BEGIN
+    DELETE FROM match_close_calls WHERE copy_id = NEW.id;
+END;

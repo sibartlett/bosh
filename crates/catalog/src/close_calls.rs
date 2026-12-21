@@ -191,15 +191,18 @@ impl Catalog {
         };
         let work = match (gone.copy, gone.work) {
             (Some(copy), _) => {
-                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE id = ?1", copy).execute(&mut *tx).await?;
-                sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1"#, copy)
-                    .fetch_one(&mut *tx)
-                    .await?
+                sqlx::query_scalar!(
+                    r#"UPDATE copies SET work_by_owner = 1 WHERE id = ?1 RETURNING work_id AS "w!: Uuid""#,
+                    copy
+                )
+                .fetch_one(&mut *tx)
+                .await?
             }
             (None, Some(work)) => {
                 owners_copies(&mut tx, work).await?;
                 work
             }
+            // Never: a close call is a copy's or a show's.
             (None, None) => return Ok(None),
         };
         let libraries = sqlx::query_scalar!(
@@ -213,15 +216,37 @@ impl Catalog {
     }
 }
 
-/// Keeps `close` as the close call of what matching `work` matched, by
-/// `provider` at `now`: each of a movie's copies (here now, or already in
-/// the work it's going into), or a show. `asked` is what the work was
-/// searched for as (its title and year as its files' names say), to decide
-/// it again if it's [`CloseCall::revisit`].
+/// What a close call matching `work`, of `kind`, would be kept for:
+/// (copy, show), one of them given. A movie's copies (not one the owner
+/// placed: its work is settled), or a show.
+pub(crate) async fn matched_by(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    kind: &str,
+) -> Result<Vec<(Option<Uuid>, Option<Uuid>)>, CatalogError> {
+    if kind == "show" {
+        return Ok(vec![(None, Some(work))]);
+    }
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM copies WHERE work_id = ?1 AND part_of IS NULL AND work_by_owner = 0"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|copy| (Some(copy), None))
+    .collect())
+}
+
+/// Keeps `close` as the close call of each of `of` ([`matched_by`]),
+/// matched by `provider` at `now`. Recorded once the copies are where the
+/// match put them: one moved after leaves it behind. `asked` is what the
+/// work was searched for as (its title and year as its files' names say),
+/// to decide it again if it's [`CloseCall::revisit`].
 pub(crate) async fn record(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
-    work: Uuid,
+    of: &[(Option<Uuid>, Option<Uuid>)],
     provider: &str,
     close: &CloseCall,
     asked: (&str, Option<i64>),
@@ -231,49 +256,18 @@ pub(crate) async fn record(
     let runners_up = Value::Array(close.runners_up.iter().map(MatchCandidate::to_json).collect()).to_string();
     let revisit = close.revisit;
     let (asked_title, asked_year) = asked;
-    let kind = sqlx::query_scalar!("SELECT kind FROM works WHERE id = ?1", work).fetch_one(&mut **tx).await?;
-    if kind == "show" {
+    for &(copy, show) in of {
         let id = context.new_id();
         sqlx::query!(
-            "INSERT INTO match_close_calls (id, work_id, decided, provider, settled, chosen, runners_up, asked_title,
-                 asked_year, revisit)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             ON CONFLICT (work_id) DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
-                 settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,
-                 asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
-            id,
-            work,
-            now,
-            provider,
-            close.settled,
-            chosen,
-            runners_up,
-            asked_title,
-            asked_year,
-            revisit
-        )
-        .execute(&mut **tx)
-        .await?;
-        return Ok(());
-    }
-    // Not a copy the owner placed: its work is settled.
-    let copies = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: Uuid" FROM copies WHERE work_id = ?1 AND part_of IS NULL AND work_by_owner = 0"#,
-        work
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    for copy in copies {
-        let id = context.new_id();
-        sqlx::query!(
-            "INSERT INTO match_close_calls (id, copy_id, decided, provider, settled, chosen, runners_up, asked_title,
-                 asked_year, revisit)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             ON CONFLICT (copy_id) DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
+            "INSERT INTO match_close_calls (id, copy_id, work_id, decided, provider, settled, chosen, runners_up,
+                 asked_title, asked_year, revisit)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
                  settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,
                  asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
             id,
             copy,
+            show,
             now,
             provider,
             close.settled,
@@ -324,21 +318,8 @@ async fn apart(
     .fetch_one(&mut **tx)
     .await?;
     let id = context.new_id();
-    let sort = crate::scanned::sort_title(&from.title);
-    sqlx::query!(
-        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)
-         VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?7, ?8)",
-        id,
-        from.kind,
-        from.language,
-        from.title,
-        sort,
-        from.year,
-        from.added,
-        seq
-    )
-    .execute(&mut **tx)
-    .await?;
+    let named = (from.title.as_str(), from.year);
+    crate::scanned::new_work(tx, id, &from.kind, &from.language, named, from.added, seq).await?;
     sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", copy, id, seq).execute(&mut **tx).await?;
     sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
         .execute(&mut **tx)
@@ -444,18 +425,18 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.revision, c.asked_title AS "title!: String", c.asked_year, c.provider,
                       c.chosen
-               FROM works w JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1
+               FROM library_works lw JOIN works w ON w.id = lw.work_id
                JOIN match_close_calls c ON c.id = (
-                   SELECT x.id FROM match_close_calls x JOIN copies p ON p.id = x.copy_id
+                   SELECT x.id FROM copies p CROSS JOIN match_close_calls x ON x.copy_id = p.id
                    WHERE p.work_id = w.id AND x.revisit = 1 AND x.asked_title IS NOT NULL
                    ORDER BY x.decided DESC, x.id LIMIT 1)
-               WHERE (?2 IS NULL OR w.id > ?2)
+               WHERE lw.library_id = ?1 AND (?2 IS NULL OR lw.work_id > ?2)
                  AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)
                  AND w.kind = 'movie' AND w.origin = 'provider'
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL
                                  AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id))
-               ORDER BY w.id LIMIT ?3"#,
+               ORDER BY lw.work_id LIMIT ?3"#,
             library,
             after,
             limit
@@ -561,7 +542,8 @@ impl Catalog {
         forget(&mut tx, work).await?;
         let seq = crate::next_seq(&mut tx).await?;
         crate::matched::apply(&mut tx, &self.context, work, "movie", provider, found, true, seq, now).await?;
-        record(&mut tx, &self.context, work, provider, close, asked, now).await?;
+        let of = matched_by(&mut tx, work, "movie").await?;
+        record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
         tx.commit().await?;
         Ok(Written::Matched)
     }

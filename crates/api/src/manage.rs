@@ -570,16 +570,12 @@ pub(crate) async fn fix_and_tell(
     // Its rating (and the works alike's, and a work it merges into) may
     // change with the match: told once the provider has answered, before
     // it's written.
-    let changing = || crate::profile_limits::changing(state, playback::LimitsChange::Everything);
     let (catalog, connections) = (&state.catalog, &state.connections);
-    let (fixed, changing) = match copy {
-        Some(copy) => {
-            let (fixed, changing) =
-                metadata::fix::rematch_copy_telling(catalog, connections, work, copy, provider, id, changing).await;
-            (fixed.map(|fixed| (fixed, 0)), changing)
-        }
-        None => metadata::fix::rematch_telling(catalog, connections, work, alike, provider, id, changing).await,
-    };
+    let (fixed, changing) =
+        metadata::fix::rematch_telling(catalog, connections, work, copy, alike, provider, id, || {
+            crate::profile_limits::changing(state, playback::LimitsChange::Everything)
+        })
+        .await;
     // Writing was begun: what it may have changed is checked against what
     // plays, whatever came of it.
     if let Some(changing) = changing {

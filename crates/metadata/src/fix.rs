@@ -241,7 +241,7 @@ pub async fn rematch_with(
     provider_name: &str,
     id: &str,
 ) -> Result<(Fixed, usize), FixError> {
-    rematch_telling(catalog, connections, work, alike, provider_name, id, || ()).await.0
+    rematch_telling(catalog, connections, work, None, alike, provider_name, id, || ()).await.0
 }
 
 /// As [`rematch_with`], calling `about_to_write` once what's written is
@@ -250,11 +250,17 @@ pub async fn rematch_with(
 /// gave beside the outcome: `None` when it wasn't called, as nothing was to
 /// be written. It's given back when the fix fails too, for what plays to be
 /// checked all the same; a failed write (a show with its seasons, as one)
-/// leaves the work as it was.
+/// leaves the work as it was. With `copy`, a movie's copy matched by a
+/// close call (scanning.md#needs-a-match), that copy alone is matched
+/// ([`Catalog::write_copy_metadata`]): the only copy of its work, the work
+/// is; else it leaves the work for one of its own, and the work's other
+/// copies stay as they are.
+#[allow(clippy::too_many_arguments, reason = "what's matched, to what, and what's told")]
 pub async fn rematch_telling<T: Send>(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
+    copy: Option<Uuid>,
     alike: &[(Uuid, i64)],
     provider_name: &str,
     id: &str,
@@ -263,7 +269,7 @@ pub async fn rematch_telling<T: Send>(
     let mut told = None;
     let tell = || told = Some(about_to_write());
     let fixed = async {
-        let (fixed, found) = rematch_one(catalog, connections, work, None, provider_name, id, tell).await?;
+        let (fixed, found) = rematch_one(catalog, connections, work, copy, provider_name, id, tell).await?;
         let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
             return Ok((fixed, 0));
         };
@@ -278,26 +284,6 @@ pub async fn rematch_telling<T: Send>(
         Ok((fixed, went))
     }
     .await;
-    (fixed, told)
-}
-
-/// As [`rematch_telling`], for the movie `copy` in `work` alone, matched by
-/// a close call (scanning.md#needs-a-match): the only copy of its work, the
-/// work is matched; else it leaves the work for one of its own, which is
-/// matched, and the work's other copies stay as they are
-/// ([`Catalog::write_copy_metadata`]).
-pub async fn rematch_copy_telling<T: Send>(
-    catalog: &Catalog,
-    connections: &Connections,
-    work: Uuid,
-    copy: Uuid,
-    provider_name: &str,
-    id: &str,
-    about_to_write: impl FnOnce() -> T + Send,
-) -> (Result<Fixed, FixError>, Option<T>) {
-    let mut told = None;
-    let tell = || told = Some(about_to_write());
-    let fixed = rematch_one(catalog, connections, work, Some(copy), provider_name, id, tell).await.map(|(f, _)| f);
     (fixed, told)
 }
 

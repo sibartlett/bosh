@@ -472,12 +472,16 @@ impl Catalog {
             }
             Some(into) => {
                 // A movie's copies keep their close call where they go.
-                if let Some(close) = close.filter(|_| work.kind != "show") {
-                    let asked = (work.title.as_str(), work.year);
-                    crate::close_calls::record(&mut tx, &self.context, work.id, provider, close, asked, now).await?;
-                }
+                let of = match close {
+                    Some(_) if work.kind != "show" => crate::close_calls::matched_by(&mut tx, work.id, "movie").await?,
+                    _ => Vec::new(),
+                };
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
+                if let Some(close) = close {
+                    let asked = (work.title.as_str(), work.year);
+                    crate::close_calls::record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
+                }
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata too.
@@ -493,7 +497,8 @@ impl Catalog {
                 apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
                 if let Some(close) = close {
                     let asked = (work.title.as_str(), work.year);
-                    crate::close_calls::record(&mut tx, &self.context, work.id, provider, close, asked, now).await?;
+                    let of = crate::close_calls::matched_by(&mut tx, work.id, &work.kind).await?;
+                    crate::close_calls::record(&mut tx, &self.context, &of, provider, close, asked, now).await?;
                 }
                 Written::Matched
             }

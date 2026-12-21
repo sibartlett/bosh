@@ -152,16 +152,6 @@ fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -
     }
 }
 
-/// What every work waiting waits for besides the owner: `provider` when
-/// there's no metadata provider to look them up.
-async fn waits_for(state: &AppState) -> Result<Option<&'static str>, Box<Response>> {
-    match metadata::provider(&state.connections).await {
-        Ok(Some(_)) => Ok(None),
-        Ok(None) => Ok(Some("provider")),
-        Err(err) => Err(Box::new(internal(&err.to_string()))),
-    }
-}
-
 /// The copies waiting for a match, in every library or one, newest first,
 /// a page at a time.
 #[utoipa::path(
@@ -190,14 +180,18 @@ pub(crate) async fn list(
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
     let (limit, after) = take!(page_of(&query));
-    let waiting_for = take!(waits_for(&state).await);
     match state.catalog.waiting_works_after(query.library, after, limit).await {
-        Ok(list) => Json(WaitingList {
-            total: list.total,
-            next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
-            items: list.items.into_iter().map(|w| info(&state, w, waiting_for)).collect(),
-        })
-        .into_response(),
+        Ok(list) => {
+            // Nothing looks them up without a metadata provider.
+            let none = list.items.is_empty() || crate::not_here::tmdb_connected(&state).await;
+            let waiting_for = (!none).then_some("provider");
+            Json(WaitingList {
+                total: list.total,
+                next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
+                items: list.items.into_iter().map(|w| info(&state, w, waiting_for)).collect(),
+            })
+            .into_response()
+        }
         Err(err) => internal(&err.to_string()),
     }
 }
