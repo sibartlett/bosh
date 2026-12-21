@@ -31,7 +31,7 @@ done
 
 build=build
 [ -n "${BOSH_ZIGBUILD:-}" ] && build=zigbuild
-cargo "$build" --release --locked --target "$target" -p bosh -p transcoder
+"${BOSH_CARGO:-cargo}" "$build" --release --locked --target "$target" -p bosh -p transcoder
 bin="target/$target/release"
 
 case "$target" in

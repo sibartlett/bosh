@@ -267,8 +267,7 @@ Checked by hand, in two tiers:
   tests use mr boxington (`mbx`). Only pushes to `main` save these caches.
   Pull requests and manual runs can restore them. Each job has its own
   cache. Windows caches compiler outputs so the build stays on the Dev
-  Drive. Linux and macOS cache Cargo's `target/` and registry. Release
-  archives still build from scratch.
+  Drive. Linux and macOS cache Cargo's `target/` and registry.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
@@ -280,19 +279,21 @@ Checked by hand, in two tiers:
   only on the release workflow, never reachable from a pull request's
   build.
 - **When checks run**: on pull requests and on pushes to `main`, each
-  workflow for the paths it covers, macOS included; the Packages workflow
-  is the exception, on pull requests and by hand only (below). A new push
+  workflow for the paths it covers, macOS included. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
   are never canceled. A branch is brought up to date with `main` before
   it merges when `main` has moved since its checks ran. Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a
   read-only token and no secrets.
 - **Until the release workflow** (phase 1d): the Packages workflow builds
-  the archives, the Synology package and the Docker images on pull
-  requests that change the packaging (`deploy/`, `scripts/build.sh`,
-  `scripts/build-spk.sh`), macOS's archive included, and when run by
-  hand, which on `main` also publishes the image as
-  `ghcr.io/<owner>/bosh:main` for checking on devices. The image takes
+  the archives, the Synology package and the Docker images on pushes to
+  `main` and pull requests that change the packaging (`deploy/`, `scripts/build.sh`,
+  `scripts/build-spk.sh`), macOS's archive included, and by hand.
+  Validation and development builds reuse mbx per archive target and
+  Docker layers per architecture. Only pushes to `main` save them.
+  Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and
+  `:sha-<commit>`. The job with permission to publish copies the two
+  tested OCI archives by digest without rebuilding them. The image takes
   FFmpeg from Pley's published FFmpeg image, pinned by digest, until Bosh
   builds its own from the same recipe.
 
@@ -325,6 +326,8 @@ transcoder and the web app it embeds:
 - From a release branch, by a workflow, as Pley's are: the version set in
   each manifest, the changelog's Unreleased moved under it, a tag, the
   files built and attached, the notes from the changelog.
+- Release candidates and official releases build from scratch. Only
+  dependency downloads may be reused.
 - **Files**: archives for Linux (glibc and static musl), macOS and
   Windows; Windows installers for x86-64 and ARM64;
   the Synology package; Docker images tagged `:1.3.2`, `:1.3`, `:1`,
