@@ -3512,7 +3512,7 @@ else signed in as you."). Sessions' rows, grouped, at the list's measure
   "App password for Home Assistant", the password in mono with **Copy**
   (beneath it on phones), then where to type it: "In Home Assistant, sign
   in to Bosh as a Jellyfin server with the name `simon` and this as the
-  password. It signs in as Simon, and only in Jellyfin apps.", "**You
+  password. It signs in as Simon.", "**You
   won't see it again.** If it's lost, end it below and make another.",
   and **Done**. The field has focus with the password selected. Leaving
   the page forgets it.
@@ -3737,8 +3737,9 @@ page in the order the work is done.
   client secret (optional)", "Empty keeps the saved one, which Bosh never
   shows", and the issuer's hint saying a new issuer unlinks the accounts
   linked now, with the count), **On the sign-in page** (the provider's
-  name, its button drawn live beside the hint, flat and dashed, as a
-  picture of the button rather than one). **Check and save**
+  name, "Your provider" as its placeholder, its button drawn live beside
+  the hint, flat and dashed, as a picture of the button rather than one:
+  "Sign in with your provider" while the name is empty). **Check and save**
   (primary, "Checking…") saves only when the issuer answers as itself;
   otherwise the error is on the issuer field: it answers as another
   issuer (`…/provider` with an issuer containing "old"), or can't be
@@ -5519,8 +5520,7 @@ the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
 ([Bosh's address](#boshs-address)), as a section headed **Reverse
 proxies**: it decides every address the page's other sections, and the
 rest of Bosh, see. Its line says what it does: "Bosh sees each person's
-own address through the proxies listed here, like Caddy, nginx,
-cloudflared or your NAS's own, and through no others."
+own address through the proxies listed here, and through no others."
 
 - **The list**: one row per address or network, as a ruled list (the
   facts' rules, 44rem at most). The address in mono, then a `text-sm`
@@ -5680,7 +5680,7 @@ website's away-from-home guide. Three sections:
     Tailscale saves at once, unless it narrows Funnel (below).
   - **Set**: "Use **bosh.example.com** at home and away", the name in
     mono and `primary-strong`; a fact, Reached through ("A reverse proxy
-    with a domain (Caddy)"); **Copy the address** (to the clipboard) and
+    with a domain"); **Copy the address** (to the clipboard) and
     a quiet **Change how it's reached…**, which opens the choices and the
     field in place; then, past a rule, the On this network row. Nothing
     lists what the local address lacks. Choosing Home only from there asks first, `danger`:
@@ -5755,13 +5755,14 @@ website's away-from-home guide. Three sections:
 - **The check from home** runs from this browser: **Check from this
   browser**.
   - **Passed**: this browser reached Bosh directly (from 192.168.1.20,
-    through Caddy on this computer), and devices at home this week all
+    through Caddy on this computer, the name the proxy has in Reverse
+    proxies), and devices at home this week all
     came directly.
   - **The long way**: "This browser came the long way", from the home's
     own address, "out to the internet and back", and the devices that
     did too this week by name. **What to do, either of**: point the name
-    at the server in the home's DNS (router or Pi-hole), with a link to
-    how; or turn on the router's NAT loopback. With Funnel, the device
+    at the server in the home's DNS (the router's, or their own), with a
+    link to how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
     it, or the address on this network for a TV that can't run it. On Tailscale's
     ways a browser that came over Tailscale is a caution, and the pill

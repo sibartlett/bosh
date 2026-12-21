@@ -245,7 +245,7 @@
       `<h2 id="adm-dialog-title">Turn on two-step sign-in</h2>
       <form id="sx-way-form" class="dialog-form" novalidate>
         <fieldset class="choice"><legend>After your password, confirm it's you with</legend>
-          <label><input type="radio" name="sx-way" value="app" checked><span>An authenticator app<small>A code from 1Password, Google Authenticator, Aegis or the like.</small></span></label>
+          <label><input type="radio" name="sx-way" value="app" checked><span>An authenticator app<small>A six-digit code that changes every 30 seconds.</small></span></label>
           <label><input type="radio" name="sx-way" value="passkeys"${usable() ? "" : " disabled"}><span>Your passkeys<small>${
             usable()
               ? `${working()

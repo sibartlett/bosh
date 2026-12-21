@@ -933,6 +933,8 @@ test("a new app password is named, shown once with where to type it, and forgott
   await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
   expect(await within(dialog).findByText("Name it for the app it's for.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/account/app-passwords")).toHaveLength(0);
+  expect((within(dialog).getByLabelText("What's it for?") as HTMLInputElement).placeholder).toBe("");
+  expect(within(dialog).getByText(/For an app that asks only for a name and password: it signs in as/)).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("What's it for?"), "Home Assistant");
   await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
   await waitFor(() =>
@@ -941,6 +943,7 @@ test("a new app password is named, shown once with where to type it, and forgott
 
   const shown = await screen.findByRole("region", { name: "App password for Home Assistant" });
   const field = within(shown).getByLabelText<HTMLInputElement>("The app password");
+  expect(shown.textContent).not.toContain("only in Jellyfin apps");
   expect(field.value).toBe("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs");
   expect(document.activeElement).toBe(field);
   expect(shown.textContent).toContain(
