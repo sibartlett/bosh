@@ -265,6 +265,7 @@ pub(crate) async fn send_scans_queued(
     // Scans whose wait ran out that the queue couldn't say were due then
     // (unread, or its clock behind this timer's), with the tries left:
     // asked again in a moment, and told once they're found due.
+    let mut announced = HashSet::new();
     let mut unsure: Vec<(Uuid, u32)> = Vec::new();
     loop {
         let left = waiting.first().map(|(_, at)| at.saturating_sub(state.context.clock().elapsed()));
@@ -277,7 +278,7 @@ pub(crate) async fn send_scans_queued(
                 {
                     // Told as it is now: no longer in doubt.
                     unsure.retain(|(l, _)| *l != location);
-                    tell_scan_queued(&state, location, false).await;
+                    tell_scan_queued(&state, &mut announced, location, false).await;
                 }
             }
             // A wait ran out: told below.
@@ -288,7 +289,7 @@ pub(crate) async fn send_scans_queued(
         if ask_unsure {
             let mut still = Vec::new();
             for (location, tries) in unsure.drain(..) {
-                if tell_scan_queued(&state, location, true).await.is_none() && tries > 1 {
+                if tell_scan_queued(&state, &mut announced, location, true).await.is_none() && tries > 1 {
                     still.push((location, tries - 1));
                 }
             }
@@ -299,7 +300,7 @@ pub(crate) async fn send_scans_queued(
         let now = state.context.clock().elapsed();
         let ended = waiting.iter().take_while(|(_, at)| *at <= now).count();
         for (location, _) in waiting.drain(..ended) {
-            if tell_scan_queued(&state, location, true).await != Some(true) {
+            if tell_scan_queued(&state, &mut announced, location, true).await != Some(true) {
                 unsure.retain(|(l, _)| *l != location);
                 unsure.push((location, UNSURE_TRIES));
             }
@@ -318,10 +319,19 @@ pub(crate) async fn send_scans_queued(
 
 /// Sends `scan_queued` for `location`, as its scan is in the queue now,
 /// and returns what the queue said; `if_queued`, only once it says one is.
-async fn tell_scan_queued(state: &AppState, location: Uuid, if_queued: bool) -> Option<bool> {
+async fn tell_scan_queued(
+    state: &AppState,
+    announced: &mut HashSet<Uuid>,
+    location: Uuid,
+    if_queued: bool,
+) -> Option<bool> {
     let scanning = scanning(state, location);
     let queued =
         if scanning { Some(true) } else { scans_queued(state, &[location]).await.map(|q| q.contains(&location)) };
+    // The timer and the job starting can both observe the same due scan.
+    if queued == Some(true) && announced.contains(&location) {
+        return queued;
+    }
     if if_queued && queued != Some(true) {
         return queued;
     }
@@ -334,6 +344,11 @@ async fn tell_scan_queued(state: &AppState, location: Uuid, if_queued: bool) -> 
             return queued;
         }
     };
+    if queued == Some(true) {
+        announced.insert(location);
+    } else {
+        announced.remove(&location);
+    }
     state.hub.publish(Event::scan_queued(library, location, queued));
     queued
 }

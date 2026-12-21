@@ -251,12 +251,13 @@ async fn a_scan_joining_or_leaving_the_queue_is_told_to_who_sees_its_library() {
     let locations = json!([{ "root": s.root("Movies") }]);
     let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
     let (library, location) = (added["id"].as_str().unwrap(), added["locations"][0]["id"].as_str().unwrap());
-    // The next `scan_queued` saying `queued`, others passed over.
+    // Starting the scan must not repeat the queue announcement.
     let mut told = String::new();
     let mut next = async |queued: bool| loop {
         while let Some(end) = told.find("\n\n") {
             let event: String = told.drain(..end + 2).collect();
-            if event.contains("event: scan_queued\n") && event.contains(&format!("\"queued\":{queued}")) {
+            if event.contains("event: scan_queued\n") {
+                assert!(event.contains(&format!("\"queued\":{queued}")), "{event}");
                 return event;
             }
         }
