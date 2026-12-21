@@ -20,13 +20,14 @@
       <div class="row-actions"><a class="btn secondary" href="${smtp}">${saved ? "Manage mail server" : "Set up email"}</a></div></section>`;
   }
   function page(origin = [hub, "Connections"]) {
-    const edit = location.hash === smtp + "/edit";
+    const replacing = saved && location.hash === smtp + "/edit";
+    const back = replacing ? [smtp, "Mail server"] : origin;
     const head = A.areaHead("connections", {
-      title: edit && saved ? "Replace mail server" : "Mail server",
+      title: replacing ? "Replace mail server" : "Mail server",
       guide: null,
-      back: edit && saved ? [smtp, "Mail server"] : origin,
+      back,
     });
-    if (saved && !edit)
+    if (saved && !replacing)
       return (
         head +
         `<div class="inv-made">
@@ -47,7 +48,7 @@
       <div class="field"><label for="mail-from">From address</label><input required id="mail-from" type="email" value="${esc(m.from)}" placeholder="library@example.com"></div>
       <div class="field mail-login"><label for="mail-user">Username</label><input required id="mail-user" autocapitalize="none" spellcheck="false"></div>
       <div class="field"><label for="mail-pass">Password</label><div class="control"><input class="has-toggle" required id="mail-pass" type="password" autocomplete="new-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="mail-pass">Show</button></div></div>
-      ${status}<div class="form-actions"><button class="btn primary">Test and save</button><a href="${saved ? smtp : origin[0]}" class="btn quiet">Cancel</a></div></form>`
+      ${status}<div class="form-actions"><button class="btn primary">Test and save</button><a href="${back[0]}" class="btn quiet">Cancel</a></div></form>`
     );
   }
   function test() {
@@ -75,7 +76,7 @@
       e.target.querySelector(".form-actions").scrollIntoView({ block: "center" });
       return;
     }
-    const value = (id) => document.getElementById("mail-" + id).value;
+    const value = (id) => e.target.elements.namedItem("mail-" + id).value;
     saved = {
       host: value("host"),
       port: String(Number(value("port"))),
