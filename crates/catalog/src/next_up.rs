@@ -294,13 +294,13 @@ impl Catalog {
         profile: Uuid,
         show: Uuid,
     ) -> Result<Vec<ShowEpisode>, CatalogError> {
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let mut read = self.db.read().begin().await?;
         let mut episodes: Vec<ShowEpisode> = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", s."index" AS "season!: i64", w."index" AS "number?: i64", w.title,
                       w.date, w.runtime AS "runtime?: i64",
-                      (w.date IS NULL OR w.date <= date(?4, 'unixepoch')) AS "aired!: bool",
+                      (w.date IS NULL OR w.date <= ?4) AS "aired!: bool",
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
@@ -381,14 +381,14 @@ impl Catalog {
         if profiles.is_empty() {
             return Ok(Vec::new());
         }
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let ids: Vec<Uuid> = profiles.iter().map(|(p, _)| *p).collect();
         let wanted = ids_json(&ids);
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.parent_id AS "season_id!: Uuid", s."index" AS "season!: i64",
                       w."index" AS "number?: i64", w.title, w.date, w.runtime AS "runtime?: i64", w.min_age,
-                      (w.date IS NULL OR w.date <= date(?2, 'unixepoch')) AS "aired!: bool",
+                      (w.date IS NULL OR w.date <= ?2) AS "aired!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
@@ -570,7 +570,7 @@ impl Catalog {
         // (caught up) isn't read, so caught-up shows played since don't
         // push one in progress past the pages; one Next up's rules find
         // nothing in gives no card.
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let page = i64::from(limit.saturating_mul(SHOWS_PER_CARD).max(1));
         let mut offset = 0_i64;
         let mut found = 0;
@@ -611,7 +611,7 @@ impl Catalog {
                       OR EXISTS (SELECT 1 FROM works pe
                                  LEFT JOIN work_states ps ON ps.work_id = pe.id AND ps.profile_id = ?1
                                  WHERE pe.root_id = w.id AND pe.kind = 'episode' AND COALESCE(ps.watched, 0) = 0
-                                   AND (pe.date IS NULL OR pe.date <= date(?6, 'unixepoch'))
+                                   AND (pe.date IS NULL OR pe.date <= ?6)
                                    AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = pe.id AND lw.copies > 0
                                      AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3))))))
                  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id

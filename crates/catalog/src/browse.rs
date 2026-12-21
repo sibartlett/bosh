@@ -105,7 +105,7 @@ impl Catalog {
     /// is, and may fall behind one past the candidates.
     pub async fn home_arrivals(&self, access: &Access, limit: u32) -> Result<Vec<HomeArrival>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<i64>)>(
             r#"WITH candidates AS (
                    -- The latest top-level rows, newest first, from
@@ -141,7 +141,7 @@ impl Catalog {
                    CROSS JOIN works w ON w.id = lw.work_id
                    LEFT JOIN works season ON w.kind = 'episode' AND season.id = w.parent_id
                    WHERE w.kind IN ('movie', 'episode') AND lw.reachable > 0 AND lw.added IS NOT NULL
-                     AND (w.kind <> 'episode' OR w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
+                     AND (w.kind <> 'episode' OR w.date IS NULL OR w.date <= ?3)
                      AND (?1 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?1)))
                      AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'

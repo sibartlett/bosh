@@ -567,6 +567,17 @@ async fn a_kept_state_goes_stale_when_an_episode_airs() {
     let before = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
     assert!(catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
 
+    // At 11:06 UTC it's already tomorrow in Kiritimati. The same cache
+    // must also miss when the server goes back to yesterday.
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    context.set_zone(context::Zone::named("Pacific/Kiritimati").unwrap());
+    let east = Catalog::new(context, db.clone());
+    assert!(!east.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
+    assert_eq!(east.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)].files, before.files + 1);
+    east.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
+    assert_eq!(catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)], before);
+    catalog.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
+
     clock.advance(Duration::from_secs(86_400));
     assert!(!catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)), "stale now");
     let after: ShowWatch = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];

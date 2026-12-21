@@ -339,7 +339,7 @@ impl Catalog {
         let sort = query.sort.code();
         let descending = query.descending;
         // A show's episodes aired by today, for its watch state.
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let (offset, limit) = if random {
             (0, i64::from(QUERIED_AT_MOST))
         } else {
@@ -372,10 +372,10 @@ watch_kept AS MATERIALIZED (
            != (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?4 AND k.worked_out_on <= date(?24, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?24, 'unixepoch'))),
+      AND k.rules IS ?4 AND k.worked_out_on <= ?24
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?24)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?24, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?24) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,

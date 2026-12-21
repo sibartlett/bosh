@@ -257,7 +257,7 @@ async fn kinds_nothing_takes_requests_for_are_left_out() {
 async fn a_title_that_arrives_or_is_requested_leaves_the_rows() {
     let f = server().await;
     f.film(101).await;
-    // A requested title is a work, in no library until it's here.
+    // A work left after a removal has neither a library nor a request.
     let requested = Uuid::from_u128(77_000);
     f.exec(
         "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
@@ -270,6 +270,8 @@ async fn a_title_that_arrives_or_is_requested_leaves_the_rows() {
         &[Id(&requested)],
     )
     .await;
+    assert_eq!(shown(&f.rows(BOTH).await[0]), ids(102..=107), "still requestable");
+    f.requested(requested, f.now_ms()).await;
     let rows = f.rows(BOTH).await;
     assert_eq!(kinds(&rows)[0], RequestsRowKind::Popular, "five left: too few for a row");
     assert_eq!(f.rows(&["movie"]).await.len(), 2);

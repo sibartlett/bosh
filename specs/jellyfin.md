@@ -414,8 +414,9 @@ Replaced in RQ9, built in RQ10.
   answered.
 - **Coming soon**: `/Shows/Upcoming` answers its episodes, soonest
   first, by the same rule (followed shows, today to 90 days by the
-  server's time zone), `ParentId` a library, `StartIndex` and `Limit`
-  paging them, each with `PremiereDate` and `LocationType` `Virtual`
+  server's time zone). With `ParentId`, it checks the shows together
+  for membership in that library before `StartIndex` and `Limit` page
+  the episodes, each with `PremiereDate` and `LocationType` `Virtual`
   until it's here. The calendar's other coming episodes join it when
   the calendar is built.
 - **Top Unwatched** is a collection, a `BoxSet` in the Collections view

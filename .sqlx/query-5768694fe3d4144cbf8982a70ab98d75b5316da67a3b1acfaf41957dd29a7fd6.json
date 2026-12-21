@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = ?2, note = ?3, progress = ?4, done_at = ?5,\n                                ended = CASE WHEN ?2 = 'failed' THEN COALESCE(CASE WHEN state = 'failed' THEN ended END, ?6)\n                                        END,\n                                seq = ?7\n               WHERE id = ?1 AND since = ?8 AND rule_id = ?9 AND state NOT IN ('met', 'missed')\n                 AND (state IS NOT ?2 OR note IS NOT ?3 OR progress IS NOT ?4 OR done_at IS NOT ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "5768694fe3d4144cbf8982a70ab98d75b5316da67a3b1acfaf41957dd29a7fd6"
+}

@@ -571,3 +571,85 @@ async fn a_request_merged_into_one_through_another_connection_is_released_throug
     .unwrap();
     assert_eq!(failed, 0, "the request kept isn't failed by the first's read");
 }
+
+#[tokio::test]
+async fn a_merged_show_asks_the_other_sonarr_for_the_extra_season() {
+    let mut setup = shows().await;
+    // Two matches of one show, one season each. The library changes
+    // Sonarr between Sam's requests.
+    let other = uuid::Uuid::from_u128(250);
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, other, "show", None, other, None, None).await;
+    crate::in_library(&mut tx, TV, other, None, other, "show").await;
+    sqlx::query("UPDATE work_ids SET work_id = ?1 WHERE work_id = ?2 AND provider = 'tmdb'")
+        .bind(other)
+        .bind(SHOW)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE works SET root_id = ?1, parent_id = CASE WHEN id = ?2 THEN ?1 ELSE parent_id END
+                 WHERE id = ?2 OR parent_id = ?2",
+    )
+    .bind(other)
+    .bind(season_of(2))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    setup.automation.request(&asker(SAM), &ask(season_of(2))).await.unwrap();
+    let fake = servarr::fake::FakeServarr::sonarr(crate::KEY, setup.now, vec![crate::series(setup.now)]).await;
+    let (second, connection) = crate::second_service(&setup, fake, "sonarr").await;
+    setup.catalog.set_import_target(TV, Some(&ImportTarget { connection, root_folder: None })).await.unwrap();
+    let kept = setup.automation.request(&asker(SAM), &ask(season_of(1))).await.unwrap();
+    let old = setup.catalog.wants_on(setup.connection).await.unwrap().remove(0);
+
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE works SET root_id = ?1, parent_id = CASE WHEN parent_id = ?2 THEN ?1 ELSE parent_id END
+                 WHERE root_id = ?2 AND id != ?2",
+    )
+    .bind(SHOW)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM works WHERE id = ?1").bind(other).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let request = setup.catalog.request(kept.request).await.unwrap().unwrap();
+    assert_eq!(request.asked.seasons.into_iter().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(setup.catalog.wants_on(connection).await.unwrap().len(), 3);
+    let late = catalog::WantProgress { state: "failed", note: Some("removed".into()), progress: None, done_at: None };
+    assert!(!setup.catalog.set_want_progress(setup.connection, old.id, old.since, &late).await.unwrap());
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert!(setup.fake.series().is_empty());
+
+    second.set_down(true);
+    assert!(setup.automation.read(connection, false).await.is_err());
+    second.set_down(false);
+
+    // Before the retry, the same Sonarr's request for a third match
+    // survives another merge. Its episodes have already moved to SHOW.
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, other, "show", None, other, None, None).await;
+    sqlx::query("UPDATE requests SET work_id = ?1 WHERE id = ?2")
+        .bind(other)
+        .bind(kept.request)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq, title_id)
+                 SELECT ?1, profile_id, ?2, library_id, connection_id, 'seasons', '[1]', made, seq, title_id
+                 FROM requests WHERE id = ?3")
+        .bind(uuid::Uuid::from_u128(251)).bind(SHOW).bind(kept.request).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM works WHERE id = ?1").bind(other).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    setup.restarted();
+    for _ in 0..2 {
+        setup.automation.read(connection, false).await.unwrap();
+    }
+    assert_eq!(second.series()[0]["seasons"][1]["monitored"], true);
+    let searches: Vec<_> = second.commands().into_iter().filter(|c| c["name"] == "SeasonSearch").collect();
+    assert_eq!(searches.len(), 1, "{searches:?}");
+    assert_eq!(searches[0]["body"]["seasonNumber"], 2);
+}

@@ -248,10 +248,15 @@ impl Catalog {
     }
 
     /// The work here that TMDB's id `tmdb` of `kind` (`movie`, `show`) is:
-    /// any work, whether or not a profile sees it.
+    /// one in a library or still requested, whether or not a profile sees it.
     pub async fn work_by_tmdb(&self, kind: &str, tmdb: &str) -> Result<Option<Uuid>, CatalogError> {
-        let mut conn = self.db.read().acquire().await?;
-        work_by_tmdb(&mut conn, kind, tmdb).await
+        Ok(sqlx::query_scalar!(
+            r#"SELECT work_id AS "work!: Uuid" FROM titles_here WHERE kind = ?1 AND value = ?2"#,
+            kind,
+            tmdb
+        )
+        .fetch_optional(self.db.read())
+        .await?)
     }
 
     /// The titles `keys` (kind and TMDB id) name that are kept and aren't
@@ -298,7 +303,7 @@ impl Catalog {
                       (SELECT json_group_array(r.value) FROM (
                            SELECT r.value FROM work_related r
                            WHERE r.work_id = w.id AND r.list = 'recommended' AND r.provider = 'tmdb'
-                             AND NOT EXISTS (SELECT 1 FROM work_ids o WHERE o.provider = 'tmdb' AND o.kind = w.kind
+                             AND NOT EXISTS (SELECT 1 FROM titles_here o WHERE o.kind = w.kind
                                              AND o.value = r.value)
                            ORDER BY r.position) r) AS "absent!: String"
                FROM works w
@@ -601,6 +606,12 @@ impl Catalog {
         .fetch_optional(&mut *tx)
         .await?;
         let Some(found) = found else { return Ok(None) };
+        // A work left by a removed request keeps its My List entries.
+        // Use the same entry even while it has no library.
+        if let Some(work) = work_by_tmdb(&mut tx, kind, tmdb).await? {
+            tx.rollback().await?;
+            return self.set_listed(profile, work, listed).await;
+        }
         if found.was == listed {
             return Ok(Some(ListChanged { was: found.was, now: listed }));
         }
@@ -640,7 +651,9 @@ impl Catalog {
     /// Whether `profile`'s My List holds the title of `kind` and `tmdb`.
     pub async fn title_listed(&self, profile: Uuid, kind: &str, tmdb: &str) -> Result<bool, CatalogError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT 1 AS "one!: i64" FROM my_list_titles WHERE profile_id = ?1 AND kind = ?2 AND tmdb = ?3"#,
+            r#"SELECT 1 AS "one!: i64" FROM my_list_titles WHERE profile_id = ?1 AND kind = ?2 AND tmdb = ?3
+               UNION ALL SELECT 1 FROM work_states s JOIN work_ids i ON i.work_id = s.work_id
+               WHERE s.profile_id = ?1 AND s.listed IS NOT NULL AND i.provider = 'tmdb' AND i.kind = ?2 AND i.value = ?3"#,
             profile,
             kind,
             tmdb

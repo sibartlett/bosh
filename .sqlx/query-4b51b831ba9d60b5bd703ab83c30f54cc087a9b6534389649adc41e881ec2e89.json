@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT show_id AS \"show!: Uuid\", episodes, episodes_watched, files, files_watched, seasons,\n                  times_watched, last_watched, last_played\n           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3\n             AND k.worked_out_on <= date(?4, 'unixepoch')\n             AND (k.fresh_until IS NULL OR k.fresh_until > date(?4, 'unixepoch'))\n             AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))",
+  "query": "SELECT show_id AS \"show!: Uuid\", episodes, episodes_watched, files, files_watched, seasons,\n                  times_watched, last_watched, last_played\n           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3\n             AND k.worked_out_on <= ?4\n             AND (k.fresh_until IS NULL OR k.fresh_until > ?4)\n             AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))",
   "describe": {
     "columns": [
       {
@@ -118,5 +118,5 @@
       true
     ]
   },
-  "hash": "6fe58ec5c9f1bf41591e47a8f60341e3eb312de6a6be8e9dce4eec008e199613"
+  "hash": "4b51b831ba9d60b5bd703ab83c30f54cc087a9b6534389649adc41e881ec2e89"
 }

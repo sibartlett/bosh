@@ -288,7 +288,7 @@ impl Catalog {
         // Only what's still to come, in TMDB's order (the most popular
         // first): each row or list is put soonest first once it's chosen
         // (`soonest_first`).
-        let today = context::time::date(self.context.zone().day_at(self.context.now_ms()));
+        let today = self.context.today();
         let cinemas: Vec<(Key, String)> = list("upcoming")
             .into_iter()
             .filter_map(|(key, date)| date.filter(|d| d.as_str() >= today.as_str()).map(|d| (key, d)))

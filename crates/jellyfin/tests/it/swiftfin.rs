@@ -2675,6 +2675,8 @@ async fn homes_coming_soon_and_because_you_watched_reach_the_apps() {
     let coming = s.items(&token, &format!("/Shows/Upcoming?parentId={}", hex(s.library))).await;
     assert_eq!(names(&coming), ["Hello, Ms. Cobel"]);
 
+    assert!(s.items(&token, &format!("/Shows/Upcoming?parentId={}", hex(Uuid::nil()))).await.is_empty());
+
     // TMDB recommends Bluey for Severance; it's here, and the latest
     // arrival, which only the web's Home leaves out for its carousel.
     run(&s.db, "UPDATE library_works SET added = 4102444800000 WHERE root_id = ?1", bluey).await;

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.episode_order, w.status,\n                      (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id\n                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s.\"index\" <> 0) AS \"first_aired?: String\",\n                      (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id\n                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s.\"index\" <> 0\n                           AND e.date <= date(?2, 'unixepoch')) AS \"last_aired?: String\",\n                      (SELECT MIN(e.date) FROM works e\n                         WHERE e.root_id = w.id AND e.kind = 'episode'\n                           AND e.date > date(?2, 'unixepoch')) AS \"next_aired?: String\"\n               FROM works w WHERE w.id = ?1 AND w.kind = 'show'",
+  "query": "SELECT w.episode_order, w.status,\n                      (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id\n                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s.\"index\" <> 0) AS \"first_aired?: String\",\n                      (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id\n                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s.\"index\" <> 0\n                           AND e.date <= ?2) AS \"last_aired?: String\",\n                      (SELECT MIN(e.date) FROM works e\n                         WHERE e.root_id = w.id AND e.kind = 'episode'\n                           AND e.date > ?2) AS \"next_aired?: String\"\n               FROM works w WHERE w.id = ?1 AND w.kind = 'show'",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       true
     ]
   },
-  "hash": "26a2282f172aa37782116e99377cf3d0ea566bf687e8be44bd4c4ea7388e8ffa"
+  "hash": "aef8610207dfd927dc97b7dc78a4adc4c52a8b9617afe1098f15651267b196d7"
 }

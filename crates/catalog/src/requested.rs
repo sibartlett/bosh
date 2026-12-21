@@ -545,6 +545,31 @@ impl Catalog {
         Ok(row.map(RequestRow::from))
     }
 
+    /// Extra parts a merge gave a request on this Sonarr. Read the
+    /// request's current work and title in case it moved again.
+    pub async fn requests_to_send(
+        &self,
+        connection: Uuid,
+    ) -> Result<Vec<(i64, Uuid, Option<i64>, Asked)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT p.id AS "id!: i64", r.work_id AS "work!: Uuid", r.title_id, p.episodes, p.seasons
+               FROM requests_to_send p JOIN requests r ON r.id = p.request_id
+               WHERE r.connection_id = ?1 ORDER BY p.id"#,
+            connection
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.id, r.work, r.title_id, Asked::read(&r.episodes, Some(&r.seasons)))).collect())
+    }
+
+    /// The extra parts from one merge have been sent.
+    pub async fn sent_request_parts(&self, id: i64) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("DELETE FROM requests_to_send WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// A profile's request for a work into a library, if it made one.
     pub async fn request_of(
         &self,
@@ -995,10 +1020,11 @@ impl Catalog {
 
     /// Writes a want's state as automation read it. A failed want ends
     /// now, to be kept 30 days; one leaving `failed` is open again. One met
-    /// meanwhile, gone, or made again since `since` (asked for again), is
-    /// left. Whether it changed.
+    /// meanwhile, gone, asked for again or moved to another connection
+    /// is left alone. Whether it changed.
     pub async fn set_want_progress(
         &self,
+        connection: Uuid,
         want: Uuid,
         since: i64,
         progress: &WantProgress,
@@ -1011,7 +1037,7 @@ impl Catalog {
                                 ended = CASE WHEN ?2 = 'failed' THEN COALESCE(CASE WHEN state = 'failed' THEN ended END, ?6)
                                         END,
                                 seq = ?7
-               WHERE id = ?1 AND since = ?8 AND state NOT IN ('met', 'missed')
+               WHERE id = ?1 AND since = ?8 AND rule_id = ?9 AND state NOT IN ('met', 'missed')
                  AND (state IS NOT ?2 OR note IS NOT ?3 OR progress IS NOT ?4 OR done_at IS NOT ?5)"#,
             want,
             progress.state,
@@ -1020,7 +1046,8 @@ impl Catalog {
             progress.done_at,
             now,
             seq,
-            since
+            since,
+            connection
         )
         .execute(&mut *tx)
         .await?
