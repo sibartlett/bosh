@@ -466,7 +466,6 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
         <Field
           label={t("apps.newName")}
           hint={t("apps.newNameHint")}
-          placeholder={t("apps.newNamePlaceholder")}
           autoComplete="off"
           maxLength={64}
           autoFocus

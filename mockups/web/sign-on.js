@@ -114,7 +114,7 @@
     }[p];
     if (p === "none")
       return `<section class="pb-section so-sec" aria-labelledby="so-h"><div class="pb-head"><h2 id="so-h">Single sign-on</h2></div>
-        <p class="area-sub">Let people sign in with an account they have on your own identity provider, like Authentik, Authelia or Pocket ID.</p>
+        <p class="area-sub">Let people sign in with an account they have on your own identity provider.</p>
         ${owner ? `<a class="btn primary" href="#settings/users/sign-in/provider">${svg("plus")}Set up single sign-on…</a>` : `<p class="hint">Only ${esc(ownerName())}, the owner, sets it up.</p>`}</section>`;
     const stuck = onlyThrough();
     const trouble = {
@@ -262,7 +262,7 @@
           <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none"${fresh ? "" : ' aria-describedby="so-secret-hint"'}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}</div>
         </fieldset>
         <fieldset class="so-step"><legend>On the sign-in page</legend>
-          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Authentik" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc(d.name || (fresh ? "Authentik" : SO.name))}</span></span></span></p></div>
+          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Your provider" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc(d.name || (fresh ? "your provider" : SO.name))}</span></span></span></p></div>
         </fieldset>
         <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in" data-so-cancel>Cancel</a></div>
       </form>`;
@@ -482,7 +482,7 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "so-name") {
       const p = document.getElementById("so-name-preview");
-      if (p) p.textContent = e.target.value.trim() || "Authentik";
+      if (p) p.textContent = e.target.value.trim() || "your provider";
     }
     if (e.target.id === "so-address") {
       const r = document.getElementById("so-redirect");
@@ -511,7 +511,7 @@
       SO.form = /old/.test(issuer) ? "mismatch" : /unreachable/.test(issuer) ? "unreachable" : "";
       if (SO.form) return rerender("#so-issuer");
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
-      SO.name = SO.draft.name || "Authentik";
+      SO.name = SO.draft.name || SO.name;
       SO.address = SO.draft.address || SO.address;
       SO.issuer = issuer || SO.issuer;
       SO.client = SO.draft.client || SO.client;

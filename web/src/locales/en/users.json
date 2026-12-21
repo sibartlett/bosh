@@ -413,7 +413,7 @@
   },
   "signIn": {
     "title": "Single sign-on",
-    "none": "Let people sign in with an account they have on your own identity provider, like Authentik, Authelia or Pocket ID.",
+    "none": "Let people sign in with an account they have on your own identity provider.",
     "setUp": "Set up single sign-on…",
     "ownerSetsUp": "Only {{owner}}, the owner, sets it up.",
     "ownerChanges": "Only {{owner}}, the owner, changes how people sign in.",
@@ -552,7 +552,8 @@
       "secretHint": "Empty keeps the saved one, which Bosh never shows.",
       "onPage": "On the sign-in page",
       "name": "Provider's name",
-      "namePlaceholder": "Authentik",
+      "namePlaceholder": "Your provider",
+      "namePreview": "your provider",
       "nameHint": "On its button:",
       "checkAndSave": "Check and save",
       "savedFresh": "Saved. {{name}} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.",

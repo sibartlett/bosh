@@ -3737,8 +3737,9 @@ page in the order the work is done.
   client secret (optional)", "Empty keeps the saved one, which Bosh never
   shows", and the issuer's hint saying a new issuer unlinks the accounts
   linked now, with the count), **On the sign-in page** (the provider's
-  name, its button drawn live beside the hint, flat and dashed, as a
-  picture of the button rather than one). **Check and save**
+  name, "Your provider" as its placeholder, its button drawn live beside
+  the hint, flat and dashed, as a picture of the button rather than one:
+  "Sign in with your provider" while the name is empty). **Check and save**
   (primary, "Checking…") saves only when the issuer answers as itself;
   otherwise the error is on the issuer field: it answers as another
   issuer (`…/provider` with an issuer containing "old"), or can't be

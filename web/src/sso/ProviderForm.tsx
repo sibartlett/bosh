@@ -207,7 +207,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             hint={
               <span className="inline-flex flex-wrap items-center gap-2">
                 {t("signIn.form.nameHint")}
-                <ButtonPicture name={draft.name.trim() || t("signIn.form.namePlaceholder")} dashed />
+                <ButtonPicture name={draft.name.trim() || t("signIn.form.namePreview")} dashed />
               </span>
             }
             onChange={(event) => set({ name: event.target.value })}

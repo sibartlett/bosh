@@ -1037,8 +1037,8 @@
     }
     if (t.closest("[data-app-new]")) {
       A.openDialog(
-        `<h2 id="adm-dialog-title">New app password</h2><div class="dialog-lede"><p>For an app that asks only for a name and password, like Home Assistant's Jellyfin sign-in. It works only there, as ${esc(me().name)}, and stands in for your password and two-step code.</p></div>
-        <form id="np-form" class="dialog-form" novalidate><div class="field"><label for="np-name">What's it for?</label><input id="np-name" autocomplete="off" placeholder="Home Assistant" aria-describedby="np-name-hint"><p class="hint" id="np-name-hint">So you know which to end later.</p></div>
+        `<h2 id="adm-dialog-title">New app password</h2><div class="dialog-lede"><p>For an app that asks only for a name and password. It works only there, as ${esc(me().name)}, and stands in for your password and two-step code.</p></div>
+        <form id="np-form" class="dialog-form" novalidate><div class="field"><label for="np-name">What's it for?</label><input id="np-name" autocomplete="off" aria-describedby="np-name-hint"><p class="hint" id="np-name-hint">So you know which to end later.</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the password</button></div></form>`,
         false,
       );
@@ -1153,7 +1153,7 @@
   let on = true;
   window.boshAreas ||= {};
   window.boshAreas["other-apps"] = {
-    page: () => `<header class="area-head"><a class="area-back phone-only" href="#settings">${svg("left")}Settings</a><div class="area-title"><h1 tabindex="-1">Other apps</h1></div><p class="area-line">Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.</p></header>
+    page: () => `<header class="area-head"><a class="area-back phone-only" href="#settings">${svg("left")}Settings</a><div class="area-title"><h1 tabindex="-1">Other apps</h1></div><p class="area-line">Jellyfin apps sign in to Bosh as to a Jellyfin server.</p></header>
       <section class="pb-section" aria-labelledby="oa-jf-h"><div class="pb-head"><h2 id="oa-jf-h">Jellyfin apps</h2><span class="saved-note" id="saved-oa" hidden>${svg("check")}Saved</span></div>
         <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? " checked" : ""} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password." : "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password."}</p></div></section>`,
     mount: () => {

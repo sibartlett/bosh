@@ -296,7 +296,7 @@
               [
                 "warn",
                 `${n} leads to ${mono("198.51.100.24")}`,
-                `Your home’s address is ${mono(HOME_IP)}. If a service like Cloudflare stands in front of Bosh, that’s expected: check from a phone.`,
+                `Your home’s address is ${mono(HOME_IP)}. If a proxy service stands in front of Bosh, that’s expected: check from a phone.`,
               ],
             ];
       return `${steps(what, "What Bosh found")}${r === "dns" ? awayFix("dns") : `<div class="ad-fix"><h4>What to do</h4><ul><li>If it’s an old address, change the A record for ${mono("bosh")} to ${mono(HOME_IP)}, and use your DNS company’s dynamic DNS so it follows your home’s address.</li></ul></div>`}

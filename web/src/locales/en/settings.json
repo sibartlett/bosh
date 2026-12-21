@@ -613,7 +613,7 @@
     }
   },
   "otherApps": {
-    "line": "Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.",
+    "line": "Jellyfin apps sign in to Bosh as to a Jellyfin server.",
     "jellyfin": "Jellyfin apps",
     "quickConnectLabel": "Quick Connect",
     "quickConnectOnHint": "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password.",
@@ -1102,7 +1102,7 @@
         "notFoundMore": "Bosh looked it up, and so did the phone",
         "notFoundTold": "The phone couldn’t find it",
         "elsewhere": "<mono>{{name}}</mono> leads to <mono>{{to}}</mono>",
-        "elsewhereMore": "Your home’s address is <mono>{{home}}</mono>. If a service like Cloudflare stands in front of Bosh, that’s expected: check from a phone."
+        "elsewhereMore": "Your home’s address is <mono>{{home}}</mono>. If a proxy service stands in front of Bosh, that’s expected: check from a phone."
       },
       "enough": {
         "4k": "Enough for 4K from away",

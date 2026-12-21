@@ -873,7 +873,11 @@ test("setting up fills this server's address, builds the redirect address, and c
   await userEvent.type(screen.getByLabelText("Issuer address"), "https://auth.example.com/application/o/bosh/");
   await userEvent.type(screen.getByLabelText("Client id"), "bosh");
   await userEvent.type(screen.getByLabelText("Client secret"), "a-secret");
-  await userEvent.type(screen.getByLabelText("Provider's name"), "Authentik");
+  const name = screen.getByLabelText("Provider's name") as HTMLInputElement;
+  expect(name.placeholder).toBe("Your provider");
+  expect(screen.getByText("Sign in with your provider")).toBeTruthy();
+  await userEvent.type(name, "Authentik");
+  expect(screen.getByText("Sign in with Authentik")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
   await waitFor(() => expect(at.current).toBe("/settings/users/sign-in"));
   expect(
