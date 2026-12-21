@@ -553,7 +553,6 @@
       "onPage": "On the sign-in page",
       "name": "Provider's name",
       "namePlaceholder": "Your provider",
-      "namePreview": "your provider",
       "nameHint": "On its button:",
       "checkAndSave": "Check and save",
       "savedFresh": "Saved. {{name}} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.",

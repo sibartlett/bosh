@@ -262,7 +262,7 @@
           <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none"${fresh ? "" : ' aria-describedby="so-secret-hint"'}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}</div>
         </fieldset>
         <fieldset class="so-step"><legend>On the sign-in page</legend>
-          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Your provider" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc(d.name || (fresh ? "your provider" : SO.name))}</span></span></span></p></div>
+          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Your provider" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc((d.name ?? (fresh ? "" : SO.name)) || "your provider")}</span></span></span></p></div>
         </fieldset>
         <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in" data-so-cancel>Cancel</a></div>
       </form>`;
