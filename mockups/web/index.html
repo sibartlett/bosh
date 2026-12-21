@@ -1016,6 +1016,41 @@
     .jump-bar button:enabled:is(:hover, :focus-visible) {
       background: var(--color-tint-soft);
     }
+    @media (min-width: 1024px) {
+      html:not(.tv) main.library:has(.jump-alphabet) {
+        padding-right: max(65px, var(--space-gutter));
+      }
+      html:not(.tv) .jump-alphabet {
+        position: fixed;
+        inset: 70px 9px 10px auto;
+        z-index: 3;
+        flex-direction: column;
+        gap: 0;
+        margin: 0;
+        padding: 4px;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: 4px;
+      }
+      html:not(.tv) .jump-alphabet button {
+        flex: 0 0 clamp(24px, calc((100dvh - 92px) / 27), 30px);
+        padding: 0;
+        font-size: var(--text-sm);
+      }
+      html:not(.tv) .jump-alphabet button:first-child {
+        margin-top: auto;
+      }
+      html:not(.tv) .jump-alphabet button:last-child {
+        margin-bottom: auto;
+      }
+      html:not(.tv) .jump-alphabet button[aria-current] {
+        color: var(--color-raised);
+        background: var(--color-accent);
+      }
+      html:not(.tv):has(.jump-alphabet) .mock {
+        right: 65px;
+      }
+    }
     .tv .jump-bar button {
       min-width: 48px;
       height: 52px;
@@ -6860,6 +6895,39 @@
         ?.toUpperCase()
         .match(/^[A-Z]$/)?.[0] || "#";
     const byTitle = (a, b) => letter(a).localeCompare(letter(b)) || filingTitle(a).localeCompare(filingTitle(b));
+    // A jump can land mid-row. Keep that exact letter until the page moves,
+    // then follow the first row whose posters are still mostly visible.
+    function markLetter() {
+      const bar = view.querySelector(".jump-alphabet");
+      if (!bar) return;
+      const previous = bar.querySelector("[aria-current]");
+      if (getComputedStyle(bar).position !== "fixed") {
+        previous?.removeAttribute("aria-current");
+        delete bar.dataset.jumpAt;
+        return;
+      }
+      let current = previous;
+      if (bar.dataset.jumpAt !== String(scrollY)) {
+        delete bar.dataset.jumpAt;
+        const top = document.querySelector(".toolbar").getBoundingClientRect().bottom;
+        const entries = view.querySelectorAll(".grid .entry");
+        const index = Array.from(entries).findIndex((entry) => {
+          const rect = entry.getBoundingClientRect();
+          // A 2:3 poster's midpoint is three quarters of its width down.
+          return rect.top + rect.width * 0.75 > top;
+        });
+        const key = bar.dataset.letters[Math.max(0, index)];
+        current = [...bar.children].find((button) => button.textContent === key);
+        if (previous !== current) {
+          previous?.removeAttribute("aria-current");
+          current?.setAttribute("aria-current", "location");
+        }
+      }
+      if (!bar.contains(document.activeElement) && bar.scrollHeight > bar.clientHeight)
+        current?.scrollIntoView({ block: "nearest" });
+    }
+    window.addEventListener("scroll", markLetter);
+    window.addEventListener("resize", markLetter);
     function jumpBar(keys, alphabet, reverse = false) {
       view.querySelector(".jump-bar")?.remove();
       const starts = new Map();
@@ -6872,7 +6940,8 @@
       if (reverse) stops.reverse();
       const grid = view.querySelector(".grid");
       const bar = document.createElement("div");
-      bar.className = "jump-bar";
+      bar.className = alphabet ? "jump-bar jump-alphabet" : "jump-bar";
+      if (alphabet) bar.dataset.letters = keys.join("");
       bar.setAttribute("role", "group");
       bar.setAttribute("aria-label", alphabet ? "Jump to a title" : "Jump to a year");
       for (const key of stops) {
@@ -6886,11 +6955,17 @@
           entry.classList.add("jump-target");
           entry.addEventListener("blur", () => entry.classList.remove("jump-target"), { once: true });
           entry.focus({ preventScroll: true });
-          entry.scrollIntoView({ block: "center" });
+          entry.scrollIntoView({ block: "center", behavior: "instant" });
+          if (alphabet && getComputedStyle(bar).position === "fixed") {
+            bar.dataset.jumpAt = String(scrollY);
+            bar.querySelector("[aria-current]")?.removeAttribute("aria-current");
+            button.setAttribute("aria-current", "location");
+          }
         };
         bar.append(button);
       }
       grid.before(bar);
+      if (alphabet) requestAnimationFrame(markLetter);
       // A keyboard can Tab past the entire strip.
       bar.querySelector(":enabled").tabIndex = 0;
       bar.onfocusin = ({ target }) => {

@@ -987,7 +987,10 @@ and its `logo_tone`.
   views per profile.
 - **Alphabet bar** for title sorts, from the letters' counts; a date bar
   of years for date sorts. Follow the filtered listing and its direction.
-  Skip empty letters. Use the server's sort titles, folding accents and
+  On desktop the alphabet stays fixed on the right and marks the current
+  letter as the grid scrolls. On smaller screens and TV it sits above the
+  grid, as the year bar does everywhere. Skip empty letters.
+  Use the server's sort titles, folding accents and
   grouping numbers and other scripts under #. Choose a stop to focus the
   first matching poster. Load earlier pages going up without losing the
   focused title. See [Shelf and grid](../DESIGN.md#shelf-and-grid).

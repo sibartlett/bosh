@@ -688,16 +688,24 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
 - **Jumping through a library** (`#library`, `?sort=Newest#library`,
-  `#shows`). Between the active filters and the posters, one line of
-  accent text. Title order gets **# A … Z**. Dim and disable empty
-  letters. Date order gets the years present, newest first for a
-  descending sort. Reverse the line with the sort. With fewer than two
-  stops or another kind of sort, leave the line out.
-  - Each stop has room for a finger on a phone (44px or more). Swipe
-    along the line. On TV give each stop at least 48 × 52px. On any
-    screen scroll the focused stop into view.
-  - Tab visits the line once. Left and Right skip empty letters, Home
-    and End reach the extremes. Up and Down leave the line on TV.
+  `#shows`). Title order gets **# A … Z**. Dim and disable empty letters.
+  Date order gets the years present, newest first for a descending sort.
+  Reverse the stops with the sort. With fewer than two stops or another
+  kind of sort, omit the bar.
+  - **Desktop alphabet** (1024px and wider, except TV). Reserve space
+    on the right of the grid. Fix the letters below the toolbar, centered
+    vertically. Give each at least 32 × 24px. On short screens scroll the
+    alphabet itself to keep the current letter in view. Use a solid
+    `accent` fill for the first letter of the top row still mostly in
+    view. After a jump keep the chosen letter until the page scrolls,
+    even when the poster is halfway along a row.
+  - **Horizontal bars**. Keep years on every screen and the alphabet on
+    smaller screens and TV between the active filters and the posters.
+    Swipe along the line on a phone (44px or more per stop). On TV give
+    each stop at least 48 × 52px.
+  - Tab visits the bar once. Up and Down move through the desktop
+    alphabet, Left and Right through a horizontal bar. Skip empty
+    letters, keep focus in view and let Home and End reach the extremes.
     Choosing a stop rings the first matching poster even after a tap.
     Keep the rest of the library on either side. A jump adds no filter.
 

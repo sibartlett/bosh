@@ -505,12 +505,15 @@
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const bar = e.target.closest?.(".jump-bar");
-    if (bar && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+    const vertical = bar && getComputedStyle(bar).flexDirection === "column";
+    const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
+    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
+    if (bar && [previousKey, nextKey, "Home", "End"].includes(e.key)) {
       const keys = [...bar.querySelectorAll(":enabled")];
       const index = keys.indexOf(e.target);
       const next =
-        e.key === "Home" ? keys[0] : e.key === "End" ? keys.at(-1) : keys[index + (e.key === "ArrowRight" ? 1 : -1)];
-      if (next || e.key === "ArrowRight") {
+        e.key === "Home" ? keys[0] : e.key === "End" ? keys.at(-1) : keys[index + (e.key === nextKey ? 1 : -1)];
+      if (next || vertical || e.key === nextKey) {
         e.preventDefault();
         if (next) move(next, e.key);
         return;
