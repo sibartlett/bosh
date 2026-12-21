@@ -439,12 +439,16 @@ async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     let library = parent_library(&q)?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let mut coming = Vec::new();
-    for episode in catalog.coming_soon(access, caller.token.profile).await? {
-        if in_library(catalog, access, library, episode.show).await? {
-            coming.push(episode.episode);
-        }
+    if library.is_some_and(|id| !access.sees_library(id)) {
+        return page(&jellyfin, &caller, Vec::new(), &q).await;
     }
+    let mut coming = catalog.coming_soon(access, caller.token.profile).await?;
+    if let Some(library) = library {
+        let shows: Vec<_> = coming.iter().map(|e| e.show).collect();
+        let here = catalog.works_in_library(library, &shows).await?;
+        coming.retain(|e| here.contains(&e.show));
+    }
+    let coming: Vec<_> = coming.into_iter().map(|e| e.episode).collect();
     // Their rows in one query, not each show's whole tree.
     let rows = match coming.is_empty() {
         true => Vec::new(),
