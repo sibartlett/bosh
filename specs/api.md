@@ -659,7 +659,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   them too
   ([playback.md](playback.md#converted-downloads)); with `progress`, only
   how far they've come changed (each percent converted, or fetched by
-  their device), which a device doesn't check in for.
+  their device), which a device doesn't check in for. If the server
+  falls behind and misses changes, it sends the same clients an empty
+  `downloads` list for each profile in the burst so they fetch the list again.
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`. When works change after their
   scan, as matching finds them, they're refreshed in their library's

@@ -401,7 +401,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         reasons.push(Reason::NoStreams);
         return Err(NotPlayable(dedup(reasons)));
     };
-    let fmp4 = hls.segments.contains(&Segments::Fmp4) && input.converter.fmp4_segments;
+    let fmp4 = video.is_some() && hls.segments.contains(&Segments::Fmp4) && input.converter.fmp4_segments;
     let ts = hls.segments.contains(&Segments::Ts);
     if !fmp4 && !ts {
         // It takes only fMP4, and the transcoder doesn't make it.
@@ -424,7 +424,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     // stream's bitrate, the video gives up.
     let audio_in = |segments: SegmentFormat| {
         audio.map(|a| {
-            if audio_plays && !recode_audio && carries_audio(&a.codec, segments) && profile.streams_audio(&a.codec) {
+            if audio_plays && !recode_audio && segments.carries_audio(&a.codec) && profile.streams_audio(&a.codec) {
                 AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
             } else {
                 convert_audio(a, profile, recode_audio)
@@ -436,7 +436,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let mut converted_at = None;
     let mut variants = Vec::new();
     let (method, video_request, segments) = match (video, copied) {
-        (None, _) => (None, None, if ts { SegmentFormat::Ts } else { SegmentFormat::Fmp4 }),
+        (None, _) => (None, None, SegmentFormat::Ts),
         (Some(v), Some(segments)) => (None, Some(copy_video(v, profile)), segments),
         (Some(v), None) => {
             // Copyable but not into the segments the device takes.
@@ -734,22 +734,12 @@ fn copy_segments(codec: &str, ts: bool, fmp4: bool) -> Option<SegmentFormat> {
     }
 }
 
-/// Whether segments of `format` carry the audio codec as it is.
-fn carries_audio(codec: &str, format: SegmentFormat) -> bool {
-    match format {
-        SegmentFormat::Ts => matches!(codec, "aac" | "mp3" | "ac3" | "eac3"),
-        SegmentFormat::Fmp4 => matches!(codec, "aac" | "mp3" | "ac3" | "eac3" | "flac" | "opus" | "alac"),
-    }
-}
-
 /// What `request` of track `a` takes of a stream's bitrate, kbit/s: a
 /// copied track its own (where it isn't known, as much as AC-3 of its
-/// channels), a converted one what the transcoder makes it at. A track
-/// asked to be copied that the transcoder converts anyway (FLAC, Opus) is
-/// converted.
+/// channels), a converted one what the transcoder makes it at.
 fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2).max(1);
-    if !request.copies(&a.codec) {
+    if request.mode != AudioMode::Copy {
         return request.made(source).1;
     }
     a.bitrate
@@ -1644,14 +1634,23 @@ mod tests {
     }
 
     #[test]
-    fn a_track_asked_copied_that_the_transcoder_converts_takes_what_it_is_made_at() {
-        let copy = AudioRequest { mode: AudioMode::Copy, ..AudioRequest::default() };
-        let mut flac = audio(1, "flac", 6, "eng");
-        flac.bitrate = Some(2_500_000);
-        assert_eq!(sound_kbps(&copy, &flac), 192);
-        let mut ac3 = audio(1, "ac3", 6, "eng");
-        ac3.bitrate = Some(448_000);
-        assert_eq!(sound_kbps(&copy, &ac3), 448);
+    fn surround_sound_copied_into_fmp4_takes_its_own_bitrate() {
+        let mut profile = browser();
+        profile.audio_channels = 6;
+        for codec in ["flac", "opus", "alac"] {
+            profile.audio_decode = vec![codec.into(), "aac".into()];
+            let mut track = audio(1, codec, 6, "eng");
+            track.bitrate = Some(2_500_000);
+            let m = media(vec![video("vp9", 1920, 1080), track.clone()]);
+            let decision = decided(&m, "mkv", &profile).unwrap();
+            assert_eq!(decision.method, Method::Remux);
+            let stream = decision.stream.unwrap();
+            assert_eq!((stream.segments, stream.sound_kbps), (SegmentFormat::Fmp4, 2_500));
+            let m = media(vec![video("h264", 1920, 1080), track]);
+            let decision = decided(&m, "mkv", &profile).unwrap();
+            assert_eq!(decision.method, Method::Audio);
+            assert_eq!(decision.stream.unwrap().segments, SegmentFormat::Ts);
+        }
     }
 
     #[test]
@@ -2100,6 +2099,13 @@ mod tests {
         assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
         assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
         let with = Converter { fmp4_segments: true, ..without };
+        let audio_only = media(vec![audio(0, "opus", 2, "eng")]);
+        assert!(
+            decide(&Input { converter: with, media: Some(&audio_only), ..input })
+                .unwrap_err()
+                .0
+                .contains(&Reason::NoStreams)
+        );
         let d = decide(&Input { converter: with, ..input }).unwrap();
         assert_eq!(d.stream.unwrap().segments, SegmentFormat::Fmp4);
     }
