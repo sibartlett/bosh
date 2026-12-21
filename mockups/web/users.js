@@ -342,22 +342,43 @@
     ]
       .filter(Boolean)
       .join(" · ");
+  const mail = window.boshMail;
+  mail.links.push('<a class="btn secondary" href="#settings/users/invitations/new">Invite someone</a>');
+  const sample = new URLSearchParams(location.search).get("mail");
+  if (["failed", "limited", "unknown"].includes(sample)) mail.example();
+  let failNext = sample === "failed";
+  function sendInvitation() {
+    if (sample === "limited") return "limited";
+    if (sample === "unknown") return "unknown";
+    if (!failNext) return "sent";
+    failNext = false;
+    return "failed";
+  }
+
+  const sentStatus = {
+    sent: "Email sent",
+    failed: "Email failed",
+    limited: "Email not sent",
+    unknown: "Email status unknown",
+  };
+  const canManageInvite = (invite) => invite.state === "waiting" && (invite.role !== "admin" || viewerIsOwner());
   function invitationsPage() {
     const waiting = U.invites.filter((i) => i.state === "waiting"),
       done = U.invites.filter((i) => i.state !== "waiting");
     const row = (i) => `<li class="inv-row is-${i.state}" id="${i.id}">
-      <div class="inv-main"><strong>${esc(i.for)}</strong><small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ""}${i.home ? " · Home" : ""}</small></div>
-      <div class="inv-state">${i.state === "waiting" ? `<span class="pill ok">Waiting</span><small>Until ${A.when(i.expires + "T23:59")}</small>` : i.state === "used" ? `<span class="pill">Used</span><small>By <span class="mono">${esc(i.usedBy)}</span>, ${A.when(i.used)}</small>` : i.state === "withdrawn" ? `<span class="pill">Withdrawn</span><small>${A.when(i.withdrawn)}</small>` : `<span class="pill">Expired</span><small>${A.when(i.expires + "T23:59")}</small>`}</div>
-      <div class="inv-act">${i.state === "waiting" ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ""}</div>
+      <div class="inv-main"><strong>${i.for ? esc(i.for) : `Invitation #${i.number}`}</strong>${canManageInvite(i) && i.recipient ? `<small class="inv-recipient">${esc(i.recipient)}</small>` : ""}<small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ""}${i.home ? " · Home" : ""}</small></div>
+      <div class="inv-state">${i.state === "waiting" ? `<span class="pill ok">Waiting</span><small>Until ${A.when(i.expires + "T23:59")}</small>` : i.state === "used" ? `<span class="pill">Used</span><small>By <span class="mono">${esc(i.usedBy)}</span>, ${A.when(i.used)}</small>` : i.state === "withdrawn" ? `<span class="pill">Withdrawn</span><small>${A.when(i.withdrawn)}</small>` : `<span class="pill">Expired</span><small>${A.when(i.expires + "T23:59")}</small>`}${i.delivery ? `<small>${sentStatus[i.delivery]}</small>` : ""}</div>
+      <div class="inv-act">${canManageInvite(i) ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ""}</div>
       <p class="inv-by">Made by ${esc(i.by)} ${A.when(i.made)}</p></li>`;
     return `${A.areaHead("users", { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg("plus")}Invite someone</a>` })}${flash()}${tabs("invitations")}
-      <p class="area-sub inv-lede">An invitation is a link that makes one account. Send it however you like: Bosh doesn't email it.</p>
+      <p class="area-sub inv-lede">Each invitation lets one person make an account.</p>
       <section aria-labelledby="inv-w-h"><h2 class="inv-h" id="inv-w-h">Waiting <small>${waiting.length}</small></h2>
         ${waiting.length ? `<ul class="inv-list">${waiting.map(row).join("")}</ul>` : '<p class="empty-line">No invitation is waiting.</p>'}</section>
       ${done.length ? `<details class="inv-done"><summary><h2 class="inv-h">Used, expired and withdrawn <small>${done.length}</small></h2>${svg("down", "chev")}</summary><ul class="inv-list">${done.map(row).join("")}</ul></details>` : ""}`;
   }
   const draft = () =>
     (U.draft ||= {
+      recipient: "",
       for: "",
       role: "member",
       libraries: "all",
@@ -377,8 +398,8 @@
     const d = draft();
     return `${A.areaHead("users", { title: "Invite someone", back: ["#settings/users/invitations", "Invitations"] })}
       <form class="inv-form" id="inv-form" novalidate>
-        <p class="area-sub">An invitation makes a new account, for a person who signs in themselves. They choose their own sign-in name and password, and start with what you set here. Everything can be changed once they've joined.</p>
-        <div class="notice inv-or">${svg("users")}<div><p><strong>Someone who'll watch on an account that's already here?</strong> A child on a parent's, say. Add a profile to that account instead: no invitation needed.</p>
+        <p class="area-sub">Choose what this person can watch when they join.</p>
+        <div class="notice inv-or">${svg("users")}<div><p><strong>Someone who'll watch on an account that's already here?</strong> Add a profile to their account.</p>
           <div class="inv-or-row"><div class="field"><label for="inv-or-acct" class="adm-sr">Account</label><div class="control"><select id="inv-or-acct">${accounts
             .filter((a) => !a.disabled)
             .map((a) => `<option value="${a.id}">${esc(possessive(mainOf(a).name))} account</option>`)
@@ -438,18 +459,42 @@
           .join(
             "",
           )}</select>${svg("down", "chev")}</div><p class="hint">Or until it's used once, whichever comes first.</p></div>
-        <div class="form-actions"><button class="btn primary">Make the invitation</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
+        ${
+          mail.connected()
+            ? `<div class="field"><label for="inv-email">Email address <span class="optional">(optional)</span></label>
+        <input type="email" id="inv-email" autocomplete="off" value="${esc(d.recipient)}" aria-describedby="inv-email-help">
+        <p class="hint" id="inv-email-help">Leave blank to share the link yourself.${["home", "lan"].includes(AA().AD.way) ? " The recipient must be connected to your home network to accept this invitation." : AA().AD.way === "tailscale" ? " This link requires access to your Tailscale network." : ""}</p></div>`
+            : ""
+        }
+        <div class="form-actions"><button class="btn primary" id="inv-create">${mail.connected() && d.recipient ? "Send invitation" : "Make the invitation"}</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
       </form>`;
   }
+  function deliveryResult(i) {
+    if (!i.delivery) return `<p class="lede">Share this link before ${A.when(i.expires + "T23:59")}.</p>`;
+    if (i.delivery === "sent")
+      return `<p class="lede">The mail server accepted the invitation for <strong>${esc(i.recipient)}</strong>.</p>`;
+    if (i.delivery === "unknown")
+      return `<div class="notice trouble">${svg("alert")}<p><strong>The mail server didn’t confirm the send.</strong> Check with the recipient before sharing the link yourself.</p></div>`;
+    return `<div class="notice trouble">${svg("alert")}<div><p><strong>Email not sent.</strong></p>
+    ${
+      i.delivery === "limited"
+        ? "<p>You’ve reached the email limit. Copy the link to share it yourself.</p>"
+        : `<p>Try sending to ${esc(i.recipient)} again or copy the link below.</p>
+    <button class="btn secondary" type="button" id="inv-retry">Try again</button>`
+    }</div></div>`;
+  }
+  const madeTitle = (i) => (i.delivery === "sent" ? "Invitation sent" : "Invitation made");
   function madePage() {
     const i = U.made;
-    return `${A.areaHead("users", { title: "Invitation made", back: ["#settings/users/invitations", "Invitations"] })}
+    return `${A.areaHead("users", { title: madeTitle(i), back: ["#settings/users/invitations", "Invitations"] })}
       <div class="inv-made">
-        <p class="lede">Send ${i.for ? `${esc(i.for)} ` : ""}this link. It makes one account, and works until ${A.when(i.expires + "T23:59")}.</p>
+        ${deliveryResult(i)}
+        ${i.for ? "" : `<p class="hint">Listed as Invitation #${i.number}.</p>`}
+        ${i.delivery ? `<p class="hint">Works once, until ${A.when(i.expires + "T23:59")}.</p>` : ""}
         <div class="field"><label for="inv-link">Invitation link</label><div class="copy-row"><input id="inv-link" class="mono" readonly value="${inviteLink()}"><button type="button" class="btn secondary" data-copy="inv-link">${svg("copy")}Copy</button></div>
           <p class="hint copy-said" id="copy-said" role="status"></p>
           ${AA().AD.way === "home" ? "" : AA().addresses({ path: invitePath, purpose: "Works only on your home network", page: true })}</div>
-        <div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> Copy it now. If it's lost, withdraw this invitation and make another.</p></div>
+        ${i.delivery === "sent" ? '<p class="hint">You can copy this link until you leave this page.</p>' : `<div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> If you lose it, withdraw the invitation and make another.</p></div>`}
         <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === "admin" ? "" : `<div><dt>Labels</dt><dd>${esc(lblText(i) || "None")}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? "Yes" : "No"}</dd></div></dl>
         <div class="form-actions"><a class="btn primary" href="#settings/users/invitations" data-made-done>Done</a></div>
       </div>`;
@@ -493,7 +538,10 @@
   }
   function title(parts) {
     const [, , sub, x, y] = parts;
-    if (sub === "invitations") return x === "new" ? "Invite someone" : "Invitations";
+    if (sub === "invitations") {
+      if (x !== "new") return "Invitations";
+      return U.made ? madeTitle(U.made) : "Invite someone";
+    }
     if (sub === "sign-in") return x === "provider" ? "Single sign-on" : "Sign-in";
     if (sub === "a") return y ? profiles[y]?.name : mainOf(accountOf(x) || accounts[0]).name;
     return "Users";
@@ -512,6 +560,10 @@
     if (m) m.hidden = false;
   };
   document.addEventListener("input", (e) => {
+    if (e.target.id === "inv-email") {
+      draft().recipient = e.target.value;
+      document.getElementById("inv-create").textContent = e.target.value ? "Send invitation" : "Make the invitation";
+    }
     if (e.target.id === "acct-q") {
       U.query = e.target.value;
       const at = e.target.selectionStart;
@@ -593,6 +645,10 @@
     if (e.target.id !== "inv-form") return;
     e.preventDefault();
     const d = draft();
+    const email = e.target.elements.namedItem("inv-email");
+    if (email && !email.reportValidity()) return;
+    if (d.role === "admin" && !viewerIsOwner()) return A.say("Only the owner can invite an administrator.");
+    const recipient = email?.value || "";
     if (d.role === "member" && d.libraries !== "all" && !d.libs.length) {
       A.say("Choose at least one library.");
       return;
@@ -604,6 +660,9 @@
           ? { how: "age", age: d.age }
           : { how: "rating", country: d.country, rating: d.rating };
     U.made = {
+      recipient,
+      delivery: recipient ? sendInvitation() : null,
+      number: U.invites.length + 1,
       id: "inv-" + Date.now(),
       for: d.for.trim(),
       role: d.role,
@@ -620,12 +679,17 @@
     };
     U.invites.unshift(U.made);
     U.draft = null;
-    U.madeAt = location.hash;
     rerender("h1");
-    A.say("Invitation made. Copy its link now: it is shown only once.");
+    A.say(sentStatus[U.made.delivery] || "Invitation made. Copy its link now.");
   });
   document.addEventListener("click", (e) => {
     const t = e.target;
+    if (t.id === "inv-retry" && U.made?.delivery === "failed") {
+      U.made.delivery = sendInvitation();
+      rerender("h1");
+      A.say(sentStatus[U.made.delivery]);
+      return;
+    }
     if (t.closest("[data-acct-clear]")) {
       U.query = "";
       U.filter = "all";
@@ -653,11 +717,13 @@
     const wd = t.closest("[data-withdraw]");
     if (wd) {
       const i = U.invites.find((x) => x.id === wd.dataset.withdraw);
+      if (!i || !canManageInvite(i)) return;
       return A.askFirst({
-        title: `Withdraw the invitation${i.for ? ` for ${esc(i.for)}` : ""}?`,
+        title: i.for ? `Withdraw the invitation for ${esc(i.for)}?` : `Withdraw invitation #${i.number}?`,
         confirm: "Withdraw it",
         body: `<p>Its link stops working at once. If ${i.for ? esc(i.for) : "they"} still want${i.for ? "s" : ""} to join, make another.</p>`,
         onConfirm: () => {
+          delete i.recipient;
           i.state = "withdrawn";
           i.withdrawn = "2026-11-24T10:00";
           U.flash = "Withdrawn. Its link no longer works.";
@@ -908,6 +974,16 @@
 
   /* ---------- The mockup's controls ---------- */
 
+  addMock(
+    "Email invitations",
+    `
+    <a href="?mail=on#settings/users/invitations/new">Invite by email</a>
+    <a href="?mail=on&address=home#settings/users/invitations/new">Invite on the home network</a>
+    <a href="?mail=failed#settings/users/invitations/new">First send fails</a>
+    <a href="?mail=unknown#settings/users/invitations/new">No answer from mail server</a>
+    <a href="?mail=limited#settings/users/invitations/new">Send limit reached</a>
+    <a href="invitation.html" target="_blank" rel="noopener">Sample invitation email</a>`,
+  );
   const group = addMock(
     "Users (phase 1b)",
     `
@@ -929,6 +1005,7 @@
   );
   group.querySelector("#mock-not-owner").onchange = (e) => {
     U.owner = !e.target.checked;
+    U.made = U.draft = null;
     route();
   };
   group.querySelector("#mock-many-accounts").onchange = (e) => {
@@ -948,7 +1025,10 @@
   };
   // An invitation's link is shown once: leaving its page forgets it.
   renderHooks.push(() => {
-    if (U.made && location.hash !== U.madeAt) U.made = null;
+    if (!document.querySelector("#inv-form, #inv-link")) {
+      U.made = null;
+      if (U.draft) U.draft.recipient = "";
+    }
   });
   window.boshUsers = { U };
 })();

@@ -2168,7 +2168,8 @@
         mock.at === "plain"
           ? `<strong>Passkeys need Bosh’s address.</strong> <a href="https://${passkeyName}/signin.html">Open this page at <span class="mono">${passkeyName}</span></a>`
           : `Passkeys here belong to <span class="mono">${passkeyName}</span>. Open Bosh there to use them.`;
-      const server = { name: "Simon's server", provider: "Authentik" };
+      const mailedInvite = new URLSearchParams(location.search).get("mail") === "invite";
+      const server = { name: mailedInvite ? "The Living Room" : "Simon's server", provider: "Authentik" };
       const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
       const profiles = [
         { id: "simon", name: "Simon", tone: 1, last: true },
@@ -2778,7 +2779,9 @@
    <a class="back-link" href="#signin">${icon("back")}Sign in to the account it's linked to</a></div>`;
           return accountScreen({
             title: mock.named ? `You've been invited to ${server.name}` : "You've been invited",
-            lede: `Simon invited you. ${mock.sso || !mock.pw || mock.tailnet === "unknown" ? "" : "Choose a sign-in name and password. "}This invitation works once, until December 1.`,
+            lede: mailedInvite
+              ? "Alex invited you. This invitation works once, until December 2."
+              : `Simon invited you. ${mock.sso || !mock.pw || mock.tailnet === "unknown" ? "" : "Choose a sign-in name and password. "}This invitation works once, until December 1.`,
             button: "Create account",
             invite: true,
           });
@@ -2936,9 +2939,10 @@
 
       function accountEmail() {
         const owner = parse().page === "setup";
+        const mailed = !owner && mailedInvite;
         return `<div class="field"><label for="new-email">Email address <span class="optional">(optional)</span></label>
-          <div class="control"><input type="email" id="new-email" autocomplete="email" aria-describedby="new-email-hint"></div>
-          <p class="hint" id="new-email-hint">${owner ? "You can verify this after you connect a mail server." : "You can change or remove this in Account → Email."}</p></div>`;
+          <div class="control"><input type="email" id="new-email" value="${mailed ? "sam@example.com" : ""}" autocomplete="email" aria-describedby="new-email-hint"></div>
+          <p class="hint" id="new-email-hint">${owner ? "You can verify this after you connect a mail server." : mailed ? "Change or clear this address if you like. We’ll send a separate link to verify it." : "You can change or remove this in Account → Email."}</p></div>`;
       }
 
       function accountScreen({ title, lede, profile, button, errors, invite, fromLink }) {
@@ -3460,7 +3464,7 @@
                   account: page === "invite" ? "joined" : "simon",
                   value: email.value,
                   ...(page === "invite" ? { sign: n, method: step } : {}),
-                  mailed: page === "invite" && !!email.value && new URLSearchParams(location.search).has("mail"),
+                  mailed: page === "invite" && !!email.value && mailedInvite,
                 }),
               );
             } catch {}
