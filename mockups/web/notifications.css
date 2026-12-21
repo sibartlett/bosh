@@ -21,7 +21,21 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.nt-bell .adm-alert-count {
+.nt-bell.nt-pending svg {
+  fill: currentColor;
+  color: var(--color-caution);
+}
+.nt-count {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  font: 600 var(--text-2xs)/18px var(--font-sans);
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--color-paper);
   background: var(--color-primary);
   color: var(--color-on-night);
 }
@@ -49,6 +63,32 @@
   width: auto;
   font-size: var(--text-sm);
   font-weight: 600;
+}
+#nt-list .nt-attention {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+#nt-list .nt-attention a {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+#nt-list .nt-attention svg {
+  flex: none;
+  width: 22px;
+  margin-top: 2px;
+  color: var(--color-caution);
+}
+#nt-list .nt-attention .attn-problem svg {
+  color: var(--color-danger);
+}
+#nt-list .nt-attention small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-ink-soft);
 }
 #nt-list .nt-item {
   justify-content: flex-start;

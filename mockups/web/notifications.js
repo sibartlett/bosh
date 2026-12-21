@@ -1,4 +1,4 @@
-// ?notices=empty|read|failed, ?channels=on. Sample delivery stays in this tab.
+// ?notices=empty|attention|read|failed, ?channels=on. Sample delivery stays in this tab.
 (() => {
   const A = window.boshAdmin,
     push = window.boshPush;
@@ -11,6 +11,7 @@
     `<a href="?channels=on&push=on#account/notifications">All channels and quiet hours</a>
     <a href="?channels=admins#settings/notifications">Administrators only</a>
     <a href="?channels=available#account/notifications">Set up ntfy and Discord</a>
+    <a href="?notices=attention#home">Needs attention only</a>
     <a href="?notices=empty#home">Empty bell</a>
     <a href="?notices=read#home">All read</a>
     <a href="?notices=failed#account/notifications">Email delivery failed</a>
@@ -59,7 +60,7 @@
     const id = mock.profile.id;
     if (!profiles.has(id)) {
       const news = [];
-      if (sample !== "empty" && mock.state !== "empty") {
+      if (sample !== "empty" && sample !== "attention" && mock.state !== "empty") {
         if (shows.some((s) => s.id === "show-slow-horses") && !["kids", "theo", "robin"].includes(id))
           news.push([
             "3 new episodes of Slow Horses",
@@ -77,6 +78,7 @@
             "1 hr ago",
             "#settings/backups",
             "alert",
+            "admin",
           ]);
         news.push([
           "2 downloads are ready",
@@ -92,6 +94,7 @@
             "Yesterday",
             "#settings/libraries/problems",
             "file",
+            "admin",
           ]);
       }
       profiles.set(id, {
@@ -109,12 +112,31 @@
     }
     return profiles.get(id);
   }
+  // Recheck the active role even when the profile already has stories.
+  const visibleNews = () => current().news.filter((story) => story[5] !== "admin" || admin());
   function paint() {
-    const { news, read, failedStory } = current(),
-      n = news.length - read.size;
+    const { read, failedStory } = current(),
+      news = visibleNews(),
+      n = news.filter((story) => !read.has(story)).length;
     bell.querySelector("span").hidden = !n;
     bell.querySelector("span").textContent = n;
-    bell.setAttribute("aria-label", n ? `Notifications, ${n} unread` : "Notifications");
+    const tasks = admin() && sample !== "empty" ? A.attention() : [];
+    bell.classList.toggle("nt-pending", tasks.length > 0);
+    const label = [
+      "Notifications",
+      n && `${n} unread`,
+      tasks.length && `${tasks.length} ${tasks.length === 1 ? "item needs" : "items need"} attention`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    bell.setAttribute("aria-label", label);
+    bell.title = label;
+    const attention = tasks.length
+      ? `<section class="nt-attention" aria-labelledby="nt-pending-title">
+        <h2 id="nt-pending-title">Needs attention</h2>
+        ${tasks.map(({ kind, icon, text, sub, href }) => `<a class="attn-${kind}" href="${href}">${A.svg(icon)}<span>${text}<small>${sub}</small></span></a>`).join("")}
+      </section>`
+      : "";
     const unread = [],
       seen = [];
     news.forEach((story, i) => {
@@ -126,7 +148,7 @@
       <span>${body}</span><small>${time}${icon === "lock" ? " · Review sessions" : ""}</small>
       ${story === failedStory ? '<span class="nt-fail">Couldn’t send by email</span>' : ""}</span></a>`);
     });
-    panel.innerHTML = `<div class="nt-head"><h2>Notifications</h2>${n ? "<button data-read>Mark all as read</button>" : ""}</div>
+    panel.innerHTML = `${attention}<div class="nt-head"><h2>Notifications</h2>${n ? "<button data-read>Mark all as read</button>" : ""}</div>
       ${news.length ? unread.concat(seen).join("") : "<p>No notifications yet.</p>"}
       <a class="nt-settings" href="#account/notifications">Notification settings ${A.svg("right")}</a>`;
   }
@@ -146,11 +168,12 @@
     }
   });
   panel.addEventListener("click", (e) => {
-    const { news, read } = current();
+    const { read } = current(),
+      news = visibleNews();
     if (e.target.closest("[data-read]")) {
       news.forEach((n) => read.add(n));
       paint();
-      panel.querySelector("a").focus();
+      panel.querySelector("[data-news]").focus();
       A.say("All notifications read.");
       return;
     }
@@ -257,6 +280,7 @@
     ${admin() ? time("Daily summary", "summary") + '<p class="hint">Scan problems and invitations used, only on days with news.</p>' : ""}</section>${admin() ? kinds("Server", server) : ""}</div>`;
   }
   window.boshNotifications = {
+    paint,
     account,
     connections,
     listArea,

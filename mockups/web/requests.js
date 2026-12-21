@@ -1125,7 +1125,7 @@
       "h1",
     );
   };
-  // A failed card, and the indicator, open All requests at the request's line
+  // A failed card, and Needs attention, open All requests at the request's line
   // (#requests/all/<id>, #requests/all/everyone/<id>): why, Request again and Remove are there.
   function requestsPage([, sub, whose, id]) {
     if (!requestsShown()) return notShown();
@@ -1656,7 +1656,7 @@
     takes: () => Object.values(RQ.targets).some((t) => conn(t.connection)),
     may: (id) => wantingIds.has(id),
     setMay: (id, on) => (on ? wantingIds.add(id) : wantingIds.delete(id)),
-    // What needs an administrator (the toolbar's indicator, admin.js).
+    // What needs an administrator (the bell, admin.js).
     // Other people's requests that couldn't be got, too: Everyone's is only on All requests.
     attention: () => [
       ...RQ.connections

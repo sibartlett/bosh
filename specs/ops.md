@@ -402,7 +402,7 @@ Two places, each for its own kind of setting:
   owner can copy them separately (with Live TV).
 - A failed backup turns the server's health to unhealthy and notifies
   administrators ([notifications.md](notifications.md#for-administrators));
-  two days without a good one shows in the top bar's indicator for
+  two days without a good one shows under Needs attention in the bell for
   administrators ([web.md](web.md#shape)). Built so far: each backup made
   or tried is recorded (the newest 50), the failures since the last good
   one are listed with why (a code the client words, with the folder or

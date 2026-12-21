@@ -100,9 +100,29 @@ themselves, except where marked:
 
 - A failure notifies once, then again only if it's still failing a day
   later, and once when it recovers.
-- The top bar's indicator shows administrators what is still failing
-  ([web.md](web.md#shape)); the notification is the nudge, not the
-  record.
+- Administrators can see what still needs work in [the bell](#the-bell).
+
+## The bell
+
+One bell opens the active profile's notifications. Keep the bell visible
+at zero unread. Show a numeric badge only for unread stories. Fill the bell
+in the caution color when there are outstanding tasks. Announce both counts
+separately in the accessible name and tooltip when present.
+
+- Pin **Needs attention** above the stories for eligible administrators
+  ([web.md](web.md#shape)). Derive it from current server state and the
+  active profile's permissions. Recheck authorization at each destination.
+  Never expose administrative tasks or their counts through the profile's
+  notifications API. Refresh on state and profile changes. Recheck
+  access to administrator stories and their unread counts on role changes.
+- Link each task to the place to act. Opening it does not mark a story
+  read. Keep the task until the condition clears, independent of read
+  state, notification retention, delivery preferences and quiet hours.
+  Resolution removes the task without deleting or reading the story.
+- Under **Notifications**, put unread stories first and order each group
+  newest first. Opening the bell leaves stories unread. Opening a story
+  marks it read. **Mark all as read** affects only stories and keeps the
+  list open with focus on the first story. Keep Notification settings available even with no stories.
 
 ## Channels
 

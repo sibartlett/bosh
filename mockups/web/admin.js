@@ -1,4 +1,4 @@
-// Administration: confirming for administration, Settings (Libraries and Playback, with the other areas' entries), Needs a match, files with problems, offline locations, the administrator's indicator, and a work's page's administrator actions and copies picker.
+// Administration: confirming for administration, Settings (Libraries and Playback, with the other areas' entries), Needs a match, files with problems, offline locations, the bell, and a work's page's administrator actions and copies picker.
 // Loaded after index.html's script and sample.js; uses their globals.
 // Everything here is inside one function, so its names never meet the other
 // feature scripts'. What other scripts may use is on window.boshAdmin.
@@ -372,8 +372,7 @@
     downloadsSpace: () => ({ used: budgetUsed(), budget: budgetText(S.pb.budget) }),
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
-    // Draws the administrator's indicator again, after another file changes what needs doing.
-    paintIndicator: () => paintIndicator(),
+    attention,
     // Draws a dialog's contents anew while it stays open, keeping where focus goes back to.
     redrawDialog: (html) => {
       dialog.innerHTML = html;
@@ -427,7 +426,7 @@
   ];
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
 
-  // What needs an administrator, for the indicator and the Libraries page.
+  // What needs an administrator, for the bell and the Libraries page.
   function attention() {
     const items = [];
     // A new server has nothing to report; during the first scan, only what it has found so far.
@@ -1092,7 +1091,7 @@
   function refreshCounts() {
     const tabs = view.querySelector(".lib-tabs");
     if (tabs) tabs.outerHTML = libTabs(location.hash.split("/")[2] || "");
-    paintIndicator();
+    window.boshNotifications?.paint();
   }
 
   /* Files with problems */
@@ -1280,37 +1279,6 @@
         <p class="credit"><img class="credit-logo" src="credits/tmdb.svg" width="96" height="12" alt="TMDB"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span></p>
       </section>`;
   }
-
-  /* ---------- The administrator's indicator, in the toolbar ---------- */
-
-  const toolbar = document.querySelector(".toolbar");
-  const indicator = document.createElement("button");
-  indicator.className = "adm-alert";
-  indicator.setAttribute("popovertarget", "adm-attention");
-  indicator.innerHTML = `${svg("alert")}<span class="adm-alert-count"></span>`;
-  toolbar.insertBefore(indicator, toolbar.querySelector(".device-trigger"));
-  const attentionPanel = document.createElement("div");
-  attentionPanel.className = "flyout adm-attention";
-  attentionPanel.id = "adm-attention";
-  attentionPanel.setAttribute("popover", "");
-  attentionPanel.setAttribute("aria-label", "Needs an administrator");
-  document.querySelector("#device-picker").after(attentionPanel);
-  function paintIndicator() {
-    const items = mock.admin ? attention() : [];
-    indicator.hidden = !items.length;
-    const problems = items.filter((i) => i.kind === "problem").length;
-    indicator.classList.toggle("has-problem", problems > 0);
-    indicator.querySelector(".adm-alert-count").textContent = items.length;
-    indicator.setAttribute(
-      "aria-label",
-      `${items.length} ${items.length === 1 ? "thing needs" : "things need"} an administrator`,
-    );
-    indicator.title = "Needs an administrator";
-    attentionPanel.innerHTML = `<h2>Needs an administrator</h2>${items.map((a) => `<a href="${a.href}" class="attn-${a.kind}">${svg(a.icon)}<span>${a.text}<small>${a.sub}</small></span></a>`).join("")}`;
-  }
-  attentionPanel.addEventListener("click", (e) => {
-    if (e.target.closest("a")) attentionPanel.hidePopover();
-  });
 
   /* ---------- A work's page ---------- */
 
@@ -2075,7 +2043,6 @@
           S.goneConfirmed[loc.id] = true;
           S.flash = `Bosh forgot the ${num(loc.files)} files in ${esc(loc.lib.name)}. Your disk is as it was.`;
           route();
-          paintIndicator();
           say(`Forgot ${loc.files} files.`);
           view.querySelector("h1")?.focus();
         },
@@ -2883,7 +2850,6 @@
     render: renderSettings,
   };
   renderHooks.push((parts) => {
-    paintIndicator();
     if (parts[0] === "title") {
       const film = films.find((f) => f[0] === parts[1]);
       if (film && view.querySelector(".film-sheet")) decorateFilm(film);

@@ -496,8 +496,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   person's history as it's read, and the steps checked off with what each
   brought. **Stop** keeps what came over. Home shows administrators one
   slim line above the rows (the step, the first scan it waits on as its
-  progress, and the way to Moving in), in place of the scan's own,
-  and the administrator's indicator lists the move.
+  progress, and the way to Moving in), in place of the scan's own.
+  Pin the move under Needs attention in the bell only while Plex is
+  unreachable or an administrator needs to sign in again.
 - **When it ends**, Moving in says how it went, with each person's sum
   and what didn't come over, and **See everything that came over** opens
   the report for a week: per library, titles found and not found (listed,
@@ -517,7 +518,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   Tasks as one job that opens Moving in: after a restart it is kept, and
   since the Plex sign-in is forgotten with the restart
   ([Security](#security)), it waits for the administrator to sign in with
-  Plex again (Home, the indicator and Moving in say so), while what needs
+  Plex again (Home, the bell and Moving in say so), while what needs
   no Plex (reading new libraries' files) goes on; then it goes on from
   where it was. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
