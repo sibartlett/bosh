@@ -36,7 +36,7 @@
     },
     "connections": {
       "name": "Connections",
-      "line": "TMDB, its key, and whether it's working."
+      "line": "TMDB, outgoing mail and other services."
     },
     "other-apps": {
       "name": "Other apps",

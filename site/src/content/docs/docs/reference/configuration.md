@@ -20,6 +20,34 @@ helps people recognize your server when they sign in.
   Shortening this period can permanently remove older plays for everyone.
   Check the number of plays before confirming.
 
+## Mail server
+
+In development builds, an administrator can connect one outgoing mail
+server for Bosh. Have your provider’s SMTP settings and sign-in details
+ready. If the provider requires an app password, create one for Bosh.
+
+1. Open **Settings → Connections → Set up email**.
+2. Enter the **SMTP server** name without a protocol or port.
+   Choose **STARTTLS** (usually port **587**) or **TLS** (usually **465**).
+   Use the port your provider specifies.
+3. Enter a **From address** the provider lets you send from, then your
+   **Username** and **Password**. Choose **Test and save**.
+
+When Bosh signs in, you’ll see the server, port, encryption and sender.
+Bosh keeps the sign-in details encrypted and hides them after saving.
+**Test connection** checks sign-in again. Neither test sends a message
+or checks whether the provider accepts the sender address.
+
+If the test fails, check the host name, port and encryption together.
+Bosh requires a valid certificate for that name. For a refused sign-in,
+check whether your provider allows SMTP and requires an app password.
+After five tests in a minute, wait a minute before trying again.
+
+Open **Manage mail server → Replace** to change settings. Enter both
+sign-in fields again. The old server stays connected until the new one
+passes the test. To stop future mail, choose **Disconnect** and confirm.
+This removes the saved credentials. It leaves notification preferences alone.
+
 ## Data folder
 
 The data folder holds your database, keys, logs and backups. Keep it

@@ -15,6 +15,7 @@ import { LogsArea } from "./logs/LogsArea";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { AutomationArea, fulfillers } from "./AutomationArea";
 import { BackupsArea } from "./BackupsArea";
+import { MailPage } from "./MailServer";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
 import { NetworkArea } from "./NetworkArea";
@@ -41,6 +42,22 @@ export default function SettingsPage({ me }: { me: Me }) {
     <Announcer>
       <Routes>
         <Route index element={<Index />} />
+        <Route
+          path="connections/smtp"
+          element={
+            <Beside area="connections">
+              <MailPage />
+            </Beside>
+          }
+        />
+        <Route
+          path="connections/smtp/edit"
+          element={
+            <Beside area="connections">
+              <MailPage edit />
+            </Beside>
+          }
+        />
         <Route
           path="libraries/new"
           element={
