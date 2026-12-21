@@ -23,7 +23,6 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
-use std::net::IpAddr;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -51,7 +50,6 @@ use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
 use crate::sessions::{AppReport, AppReported};
-use crate::users::Peer;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
@@ -313,7 +311,11 @@ async fn start(
     let work = request.work;
     let shows = request.profile.subtitles.clone();
     let names = request.profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
-    let request = PlayRequest { limits: effective.into(), client: jellyfin.client_of(token.id), ..request };
+    let request = PlayRequest {
+        limits: effective.into(),
+        client: jellyfin.client_of(token.id, request.client.path_home),
+        ..request
+    };
     // Named for History as the app names itself and its device.
     let about = playback::DeviceAbout {
         kind: playback::DeviceKind::Jellyfin,
@@ -484,7 +486,7 @@ fn direct_request(
     start_ms: Option<i64>,
     named: Option<&Play>,
     asked: Option<i64>,
-    address: Option<IpAddr>,
+    peer: proxies::Client,
 ) -> PlayRequest {
     // A forced or flagged track the play showed is found again, not asked.
     let (profile, shown) = match named {
@@ -507,7 +509,8 @@ fn direct_request(
         asked: Some(Asked::Direct),
         replaces: None,
         direct_only: true,
-        address,
+        address: peer.address,
+        client: playback::Client { path_home: peer.path_home, ..Default::default() },
         ..original()
     }
 }
@@ -617,6 +620,7 @@ async fn playback_info(
         replaces: None,
         subtitles,
         address: caller.address,
+        client: playback::Client { path_home: caller.path_home, ..Default::default() },
         ..original()
     };
     let (play, played) = match start(&jellyfin, &caller.token, caller.limits.clone(), request, None).await {
@@ -798,7 +802,7 @@ async fn stream_caller(
 async fn video_file(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
-    Peer(address): Peer,
+    peer: proxies::Client,
     Path((id, file)): Path<(String, String)>,
     q: Q,
     method: Method,
@@ -811,7 +815,7 @@ async fn video_file(
     if let Some(answer) = crate::live_tv::stream(&jellyfin, caller.0.as_ref(), &id, &q, &method).await? {
         return Ok(answer);
     }
-    direct_file(&jellyfin, caller, address, &id, &q, &method, &headers).await
+    direct_file(&jellyfin, caller, peer, &id, &q, &method, &headers).await
 }
 
 /// `/Items/{id}/Download`: the file as it is, as a direct play, for a
@@ -820,7 +824,7 @@ async fn video_file(
 async fn download(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
-    Peer(address): Peer,
+    peer: proxies::Client,
     Path(id): Path<String>,
     q: Q,
     method: Method,
@@ -839,13 +843,13 @@ async fn download(
     if !downloads {
         return Err(JfError::NotFound);
     }
-    direct_file(&jellyfin, caller, address, &id, &q, &method, &headers).await
+    direct_file(&jellyfin, caller, peer, &id, &q, &method, &headers).await
 }
 
 async fn direct_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
-    address: Option<IpAddr>,
+    peer: proxies::Client,
     id: &str,
     q: &Q,
     method: &Method,
@@ -869,7 +873,7 @@ async fn direct_file(
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
     let start_ms = named.as_ref().map(|play| play.position_ms);
-    let request = direct_request(work, copy, start_ms, named.as_ref(), asked, address);
+    let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
         Ok(started) => started,

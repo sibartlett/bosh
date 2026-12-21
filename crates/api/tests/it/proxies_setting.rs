@@ -191,7 +191,7 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     // proxy's own, and the proxy noticed to suggest.
     assert_eq!(
         empty["you"],
-        json!({ "client": { "address": "127.0.0.1", "place": "this_computer" }, "through": null })
+        json!({ "client": { "address": "127.0.0.1", "place": "this_computer" }, "through": null, "untrusted": true })
     );
     assert_eq!(empty["suggested"], json!({ "address": "127.0.0.1", "place": "this_computer" }));
 
@@ -203,7 +203,7 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     assert_eq!(added["suggested"], Value::Null, "trusted now");
     let you = json!({
         "client": { "address": "198.51.100.7", "place": "internet" },
-        "through": { "address": "127.0.0.1", "place": "this_computer" },
+        "untrusted": false, "through": { "address": "127.0.0.1", "place": "this_computer" },
     });
     assert_eq!(added["you"], you, "the answer sees the request through it already");
     // And the very next request.

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.app, t.device, t.version, t.profile_id AS \"profile: Uuid\",\n                      p.name AS profile_name, t.made_by, t.approved_by AS \"approved_by?: Uuid\",\n                      ap.name AS \"approver_name?: String\", t.app_password_id AS \"app_password?: Uuid\",\n                      w.name AS \"app_password_name?: String\", t.address, t.created, t.last_used\n               FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id\n                    LEFT JOIN profiles ap ON ap.id = t.approved_by\n                    LEFT JOIN app_passwords w ON w.id = t.app_password_id\n               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3\n               ORDER BY t.last_used DESC, t.id DESC",
+  "query": "SELECT t.id AS \"id: Uuid\", t.app, t.device, t.version, t.profile_id AS \"profile: Uuid\",\n                      p.name AS profile_name, t.made_by, t.approved_by AS \"approved_by?: Uuid\",\n                      ap.name AS \"approver_name?: String\", t.app_password_id AS \"app_password?: Uuid\",\n                      w.name AS \"app_password_name?: String\", t.path_home AS \"path_home: bool\", t.address, t.created, t.last_used\n               FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id\n                    LEFT JOIN profiles ap ON ap.id = t.approved_by\n                    LEFT JOIN app_passwords w ON w.id = t.app_password_id\n               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3\n               ORDER BY t.last_used DESC, t.id DESC",
   "describe": {
     "columns": [
       {
@@ -125,8 +125,19 @@
         }
       },
       {
-        "name": "address",
+        "name": "path_home: bool",
         "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "path_home"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "created",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "last_used",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -173,10 +184,11 @@
       true,
       true,
       true,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "0fd67ee7ff1ede75c3bcc742230bf884771f436ce84932c3dfb80578161d47af"
+  "hash": "c18094f2f2cd3f29969f3031f8b76104ee2bb390e17e725e18417610d7af8e83"
 }

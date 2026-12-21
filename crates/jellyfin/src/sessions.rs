@@ -921,13 +921,14 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
 impl Jellyfin {
     /// What plays for `token`'s app, for Activity: its device and app as it
     /// last said them.
-    pub(crate) fn client_of(&self, token: Uuid) -> playback::Client {
+    pub(crate) fn client_of(&self, token: Uuid, path_home: Option<bool>) -> playback::Client {
         let name = self.apps().target(token).map(|t| lock(&t.name).clone()).unwrap_or_default();
         playback::Client {
             kind: playback::ClientKind::Jellyfin,
             app: name.app_and_version(),
             device: name.device,
             user_agent: None,
+            path_home,
             cast_by: None,
         }
     }

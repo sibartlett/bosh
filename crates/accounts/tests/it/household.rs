@@ -82,6 +82,7 @@ fn device() -> Device {
     Device {
         user_agent: "Firefox".into(),
         address: Some("192.168.1.2".parse::<IpAddr>().unwrap()),
+        path_home: None,
         address_outside: true,
     }
 }

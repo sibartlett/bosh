@@ -362,18 +362,19 @@ pub(crate) async fn watch(
     plays.max_kbps = state
         .playback
         .get()
-        .zip(address.0)
-        .and_then(|(playback, at)| playback.network_carries(caller.profile, body.device, at));
+        .zip(address.ip)
+        .and_then(|(playback, at)| playback.network_carries(caller.profile, body.device, at, address.path_home));
     let request = Watch {
         viewer: Viewer { account: caller.account, profile: caller.profile, admin: caller.admin, name },
         channel: id,
         device: body.device,
         client: playback::Client {
+            path_home: address.path_home,
             device: named.unwrap_or_default(),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },
-        address: address.0,
+        address: address.ip,
         small: body.small,
         plays,
         take_over: body.take_over,

@@ -42,6 +42,7 @@ impl Auth for Who {
 struct Server {
     _dir: tempfile::TempDir,
     api: Api,
+    clock: Arc<ManualClock>,
     key: String,
 }
 
@@ -68,7 +69,8 @@ async fn server() -> Server {
             .unwrap();
     }
     tx.commit().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -103,7 +105,7 @@ async fn server() -> Server {
         .with_proxies(proxies)
         .with_away(Some(away))
         .with_listening("0.0.0.0:2674".parse().unwrap());
-    Server { _dir: dir, api, key }
+    Server { _dir: dir, api, key, clock }
 }
 
 impl Server {
@@ -274,7 +276,7 @@ async fn a_phone_away_checks_and_settings_shows_it() {
 }
 
 #[tokio::test]
-async fn a_phone_through_a_proxy_bosh_doesnt_trust_is_taken_for_home() {
+async fn a_phone_behind_address_translation_without_headers_is_taken_for_home() {
     let server = server().await;
     server.set("funnel", "bosh.tail4f2a9.ts.net").await;
     let (_, view) = server
@@ -375,4 +377,29 @@ async fn at_home_only_there_is_no_check_from_away() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn a_tailnet_peer_at_home_may_move_or_fall_back_to_a_relay() {
+    let mut server = server().await;
+    let stub = tailscale::stub::Stub::start().await;
+    let ip = "100.101.7.20";
+    stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
+    server.api = server.api.with_tailscale(stub.api());
+    server.set("proxy", "bosh.example.com").await;
+    for (id, endpoint, outcome) in [
+        ("n42", "192.168.1.22:41641", "passed"),
+        ("n42", "192.168.2.22:41641", "tailscale"),
+        ("n42", "", "tailscale"),
+        ("another", "192.168.1.22:41641", "tailscale"),
+        ("n42", "192.168.1.22:41641", "passed"),
+    ] {
+        server.clock.advance(std::time::Duration::from_secs(6));
+        stub.path(ip, id, endpoint);
+        let view = check_from_home(&server, ip, ip, &[]).await;
+        assert_eq!(view["home"]["outcome"], outcome, "{view}");
+        assert_eq!(view["browser"]["at"], if outcome == "passed" { "home" } else { "tailscale" });
+    }
+    let view = check_from_home(&server, ip, ip, &[("x-forwarded-for", "192.168.1.22")]).await;
+    assert_eq!(view["home"]["outcome"], "proxy");
 }

@@ -18,7 +18,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::client::{Body, Q};
-use crate::users::{Peer, iso, signed_in_answer};
+use crate::users::{iso, signed_in_answer};
 use crate::{Client, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -61,13 +61,13 @@ async fn enabled(State(jellyfin): State<Jellyfin>) -> JfResult<Json<bool>> {
 /// `POST /QuickConnect/Initiate`: a code for the app and device its
 /// `Authorization` header names. Without a device id, refused (`400`, as
 /// Jellyfin does): the secret is tied to the device.
-async fn initiate(State(jellyfin): State<Jellyfin>, Peer(peer): Peer, headers: HeaderMap) -> JfResult<Response> {
+async fn initiate(State(jellyfin): State<Jellyfin>, peer: proxies::Client, headers: HeaderMap) -> JfResult<Response> {
     let client = Client::of(&headers);
     let app = app_of(&client);
     if app.device_id.is_empty() {
         return Err(JfError::BadRequest("jellyfin.noDeviceId"));
     }
-    let started = match jellyfin.inner.accounts.start_quick_connect(&app, peer).await {
+    let started = match jellyfin.inner.accounts.start_quick_connect_from(&app, peer.address, peer.path_home).await {
         Ok(started) => started,
         Err(AccountsError::Forbidden(Forbid::QuickConnectOff)) => return Err(off()),
         Err(AccountsError::Invalid { .. }) => return Err(JfError::BadRequest("jellyfin.noDeviceId")),

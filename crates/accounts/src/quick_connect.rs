@@ -98,6 +98,7 @@ pub struct QuickConnectWaiting {
     pub device: String,
     /// Where it was asked from; empty when unknown.
     pub address: String,
+    pub path_home: Option<bool>,
     pub created: i64,
     pub expires: i64,
     /// When it was looked up, as the server counts.
@@ -157,7 +158,7 @@ fn network_of(address: Option<IpAddr>) -> String {
 /// playback's home does, on purpose: the server's own IPv6 prefix may be a
 /// hosting provider's, shared with strangers, who mustn't get the
 /// household's exemption from the bound on codes. Through a proxy the
-/// owner hasn't named, everything looks local; through a named one, the
+/// owner hasn't named, forwarded requests count as away; through a named one, the
 /// client's own address counts (remote.md#named-proxies).
 fn local(address: IpAddr) -> bool {
     addresses::local(address) && !addresses::tailscale(address)
@@ -198,6 +199,16 @@ impl Accounts {
         app: &AppDevice,
         address: Option<IpAddr>,
     ) -> Result<QuickConnectStarted, AccountsError> {
+        self.start_quick_connect_from(app, address, None).await
+    }
+
+    /// Starts a code, keeping how the app reached us for the approval and token.
+    pub async fn start_quick_connect_from(
+        &self,
+        app: &AppDevice,
+        address: Option<IpAddr>,
+        path_home: Option<bool>,
+    ) -> Result<QuickConnectStarted, AccountsError> {
         if !self.quick_connect_on().await? {
             return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
         }
@@ -219,7 +230,7 @@ impl Accounts {
         let (app_name, device, version) = (clean(&app.app), clean(&app.device), clean(&app.version));
         let address_text = address.map(|a| a.to_string()).unwrap_or_default();
         let network = network_of(address);
-        let away = !address.is_some_and(local);
+        let away = path_home == Some(false) || !address.is_some_and(local);
         let mut tx = self.inner.db.write().await?;
         // Again in the write, as turning it off deletes the requests: one
         // checked before it, and inserted after, would outlive it.
@@ -270,8 +281,8 @@ impl Accounts {
         }
         sqlx::query!(
             "INSERT INTO quick_connect_requests (id, code, secret_hash, app, device, device_id, version, address,
-                 created, expires, network, away)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 created, expires, network, away, path_home)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             id,
             code,
             hash,
@@ -283,7 +294,8 @@ impl Accounts {
             now,
             expires,
             network,
-            away
+            away,
+            path_home
         )
         .execute(&mut *tx)
         .await?;
@@ -368,7 +380,7 @@ impl Accounts {
         let now = self.now();
         let row = if is_code(&code) {
             sqlx::query!(
-                r#"SELECT id AS "id: Uuid", app, version, device, address, created, expires
+                r#"SELECT id AS "id: Uuid", app, version, device, path_home AS "path_home: bool", address, created, expires
                    FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL"#,
                 code,
                 now
@@ -386,6 +398,7 @@ impl Accounts {
             version: row.version,
             device: row.device,
             address: row.address,
+            path_home: row.path_home,
             created: row.created,
             expires: row.expires,
             now,
@@ -534,7 +547,7 @@ impl Accounts {
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         let row = sqlx::query!(
-            r#"SELECT r.id AS "id: Uuid", r.app, r.device, r.device_id, r.version, r.address,
+            r#"SELECT r.id AS "id: Uuid", r.app, r.device, r.device_id, r.version, r.address, r.path_home AS "path_home: bool",
                       r.account_id AS "account!: Uuid", r.profile_id AS "profile!: Uuid",
                       r.approved_by AS "approved_by!: Uuid",
                       a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool"
@@ -566,8 +579,9 @@ impl Accounts {
         // The token takes the request's id, so the approval can be undone
         // after the app signed in too.
         let id = row.id;
-        let (token, ended) =
-            self.insert_jellyfin_token(&mut tx, id, row.account, row.profile, &app, address, made).await?;
+        let (token, ended) = self
+            .insert_jellyfin_token(&mut tx, id, row.account, row.profile, &app, address, row.path_home, made)
+            .await?;
         tx.commit().await?;
         // The profile's least recently used, past the most it holds, ended.
         if ended > 0 {

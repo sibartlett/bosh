@@ -27,7 +27,12 @@ async fn setup() -> Setup {
 }
 
 fn device(address: &str) -> Device {
-    Device { user_agent: "Firefox".into(), address: Some(address.parse::<IpAddr>().unwrap()), address_outside: true }
+    Device {
+        user_agent: "Firefox".into(),
+        address: Some(address.parse::<IpAddr>().unwrap()),
+        path_home: None,
+        address_outside: true,
+    }
 }
 
 const PASSWORD: &str = "correct horse battery";

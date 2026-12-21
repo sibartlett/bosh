@@ -755,6 +755,7 @@ impl Attempt<'_> {
                 device: self.device.name.clone(),
                 app: None,
                 user_agent: None,
+                path_home: None,
                 cast_by: Some(self.caster.profile),
             },
             // The queue moved here, else the one of what the caster's

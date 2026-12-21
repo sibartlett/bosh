@@ -52,7 +52,6 @@ pub const UNKNOWN_CLIENT: IpAddr = IpAddr::V6(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
-const FORWARDED_HEADERS: [HeaderName; 4] = [X_FORWARDED_FOR, X_FORWARDED_HOST, X_FORWARDED_PROTO, header::FORWARDED];
 
 /// An address, or a network of them (`10.0.0.0/8`, `fd00::/8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -421,14 +420,14 @@ impl Proxies {
     /// holding `peer`, or noticing `peer` when it's a nearby one that
     /// isn't named and sends forwarded headers.
     pub fn client(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
-        let (client, named) = self.seen(peer, headers);
+        let client = self.seen(peer, headers);
         let Some(peer) = peer.map(|ip| ip.to_canonical()) else { return client };
         // Once a run: an owner who put a proxy on this computer or the home
         // network in front and didn't name it learns why it's seen as one
         // client, and Settings suggests it. Only such a peer: anyone on the
         // internet may send the headers, and the line mustn't be spent on
         // them.
-        if !named && nearby(peer) && forwards(headers) && self.0.noticed.set(peer).is_ok() {
+        if client.forwarded_unnamed() && nearby(peer) && self.0.noticed.set(peer).is_ok() {
             let hint = match self.set_by() {
                 Some(_) => "name it in trusted_proxies",
                 None => "trust it in Settings → Network",
@@ -445,23 +444,20 @@ impl Proxies {
     /// names proxies now: its use of an entry is noted, but a peer not named
     /// isn't noticed (it was, if it ever would be, when the request came).
     pub fn client_again(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
-        self.seen(peer, headers).0
+        self.seen(peer, headers)
     }
 
-    /// The client, and whether `peer` is named: noting the request on each
-    /// entry holding it.
-    fn seen(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> (Client, bool) {
+    /// The client, noting the request on each entry holding the peer.
+    fn seen(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
         let peer = peer.map(|ip| ip.to_canonical());
         let listed = self.listed();
         let client = Client::of(peer, headers, &listed.trusted);
-        let mut named = false;
         for (at, network) in listed.trusted.0.iter().enumerate() {
             if peer.is_some_and(|peer| network.contains(peer)) {
-                named = true;
                 listed.used[at].store(self.0.context.now_ms(), Ordering::Relaxed);
             }
         }
-        (client, named)
+        client
     }
 
     fn writable(&self) -> Result<&Db, ProxiesError> {
@@ -510,9 +506,18 @@ pub struct Client {
     /// hairpin or a subnet router can put many clients behind one; nor a
     /// named proxy's client it gave no address for ([`UNKNOWN_CLIENT`]).
     pub address_outside: bool,
+    /// A forwarding peer nobody named counts as away. The server can
+    /// also recognize a direct Tailscale path at home. Otherwise use
+    /// the address. This never establishes identity or proxy trust.
+    pub path_home: Option<bool>,
 }
 
 impl Client {
+    /// An unnamed peer sent forwarding headers. Never use their values.
+    pub fn forwarded_unnamed(&self) -> bool {
+        self.path_home == Some(false)
+    }
+
     /// A client that reached the server itself, at `peer`.
     fn direct(peer: Option<IpAddr>) -> Self {
         let address = peer.map(|ip| ip.to_canonical());
@@ -523,7 +528,7 @@ impl Client {
     /// forwarded headers are read only when `peer` is a named proxy.
     pub fn of(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &Trusted) -> Self {
         if !peer.is_some_and(|ip| trusted.contains(ip)) {
-            return Self::direct(peer);
+            return Self { path_home: forwards(headers).then_some(false), ..Self::direct(peer) };
         }
         // `Forwarded` only when it's there and `X-Forwarded-For` isn't.
         let x_forwarded = headers.contains_key(X_FORWARDED_FOR) || !headers.contains_key(header::FORWARDED);
@@ -549,6 +554,7 @@ impl Client {
             via: peer.map(|ip| ip.to_canonical()),
             https,
             host,
+            path_home: None,
             address_outside: address != UNKNOWN_CLIENT && !nearby(address),
         }
     }
@@ -591,7 +597,10 @@ async fn find_client(State(proxies): State<Proxies>, mut request: Request, next:
 
 /// Whether `headers` hold any forwarded header.
 pub fn forwards(headers: &HeaderMap) -> bool {
-    FORWARDED_HEADERS.iter().any(|name| headers.contains_key(name))
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name.starts_with("x-forwarded-") || matches!(name, "forwarded" | "x-real-ip" | "via")
+    })
 }
 
 /// Whether `ip` is this computer's, a local network's or a shared space's
@@ -808,7 +817,15 @@ mod tests {
             ("x-forwarded-host", "example.org"),
         ];
         let seen = client("203.0.113.9", "127.0.0.1", &spoofed);
-        assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), address_outside: true, ..Client::default() });
+        assert_eq!(
+            seen,
+            Client {
+                address: Some(ip("203.0.113.9")),
+                address_outside: true,
+                path_home: Some(false),
+                ..Client::default()
+            }
+        );
         assert!(!seen.https);
         let none = client("203.0.113.9", "", &spoofed);
         assert_eq!(none.address, Some(ip("203.0.113.9")));
@@ -943,6 +960,7 @@ mod tests {
                 via: Some(ip("127.0.0.1")),
                 https: false,
                 host: None,
+                path_home: None,
                 address_outside: true
             }
         );
@@ -977,6 +995,7 @@ mod tests {
                 via: Some(ip("10.0.0.2")),
                 https: false,
                 host: Some("media.example.org".into()),
+                path_home: None,
                 address_outside: true,
             }
         );

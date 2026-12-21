@@ -790,7 +790,7 @@ pub(crate) async fn play(
         carries: None,
         quality: body.quality.map(QualityName::quality),
         choose_quality: true,
-        address: address.0,
+        address: address.ip,
         subtitles: match body.subtitles {
             None => SubtitlesAsked::Unasked,
             Some(None) => SubtitlesAsked::Off,
@@ -800,6 +800,7 @@ pub(crate) async fn play(
         direct_only: false,
         limits: effective.into(),
         client: playback::Client {
+            path_home: address.path_home,
             device: named.clone().unwrap_or_default(),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
@@ -911,7 +912,7 @@ pub(crate) async fn read_ahead(
         carries: None,
         quality: body.quality.map(QualityName::quality),
         choose_quality: true,
-        address: address.0,
+        address: address.ip,
         subtitles: match body.subtitles {
             None => SubtitlesAsked::Unasked,
             Some(None) => SubtitlesAsked::Off,
@@ -920,7 +921,7 @@ pub(crate) async fn read_ahead(
         choose_subtitles: true,
         direct_only: false,
         limits: effective.into(),
-        client: playback::Client::default(),
+        client: playback::Client { path_home: address.path_home, ..playback::Client::default() },
         queued: playback::Queued::default(),
     };
     match playback.read_ahead(Who { profile: viewer.profile, device: body.device }, request).await {

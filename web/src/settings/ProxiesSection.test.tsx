@@ -37,6 +37,7 @@ const base = {
   suggested: null as { address: string; place: string } | null,
   you: {
     client: { address: "127.0.0.1", place: "this_computer" },
+    untrusted: false,
     through: null as { address: string; place: string } | null,
   },
 };
@@ -87,7 +88,11 @@ test("the section leads Network: the list, how this browser is seen, and none at
 });
 
 test("the suggestion is trusted with its button, and the browser is then seen through it", async () => {
-  let answer: typeof base = { ...base, suggested: { address: "127.0.0.1", place: "this_computer" } };
+  let answer: typeof base = {
+    ...base,
+    you: { ...base.you, untrusted: true },
+    suggested: { address: "127.0.0.1", place: "this_computer" },
+  };
   const sent = signedIn(() => ({ status: 200, body: answer }), {
     "POST /api/v1/network/proxies": () => {
       answer = {
@@ -95,6 +100,7 @@ test("the suggestion is trusted with its button, and the browser is then seen th
         proxies: [{ ...loopback, last_request: Date.now() }],
         you: {
           client: { address: "192.168.1.20", place: "home" },
+          untrusted: false,
           through: { address: "127.0.0.1", place: "this_computer" },
         },
       };
@@ -102,7 +108,13 @@ test("the suggestion is trusted with its button, and the browser is then seen th
     },
   });
   start("/settings/network");
-  const rp = await section();
+  const alert = await screen.findByRole("button", { name: "1 thing needs an administrator" });
+  await userEvent.click(alert);
+  const link = await screen.findByRole("link", { name: /Requests come through a proxy/ });
+  expect(link.getAttribute("href")).toBe("/settings/network#reverse-proxies");
+  await userEvent.click(link);
+  const rp = within((await screen.findByRole("heading", { name: "Reverse proxies" })).closest("section")!);
+  expect(rp.getByText(/so you count as away/).textContent).toContain("through 127.0.0.1");
   expect(rp.getByText(/look like they come through a proxy/).textContent).toBe(
     "Requests from 127.0.0.1 (this computer) look like they come through a proxy.",
   );
@@ -117,6 +129,7 @@ test("the suggestion is trusted with its button, and the browser is then seen th
       "You reach Bosh from 192.168.1.20 (home network), through 127.0.0.1 (this computer).",
     ),
   );
+  expect(screen.queryByRole("button", { name: "1 thing needs an administrator" })).toBeNull();
   expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
   expect(rp.getByText(/This computer · Last request just now/)).toBeTruthy();
   expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();
@@ -254,12 +267,16 @@ test("set by the configuration, the list is read-only and names where", async ()
 });
 
 test("another administrator reads the list, and is told who changes it", async () => {
-  signedIn(() => ({
-    status: 200,
-    body: { ...base, changes: false, proxies: [loopback], suggested: { address: "192.168.1.2", place: "home" } },
-  }));
+  signedIn(
+    () => ({
+      status: 200,
+      body: { ...base, changes: false, proxies: [loopback], suggested: { address: "192.168.1.2", place: "home" } },
+    }),
+    { "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "administrator" } } }) },
+  );
   start("/settings/network");
   const rp = await section();
+  expect(screen.queryByRole("button", { name: /needs an administrator/ })).toBeNull();
   expect(rp.getByText("Only Sam, the owner, changes these.")).toBeTruthy();
   expect(rp.getByText("Sam, the owner, can trust it here.")).toBeTruthy();
   expect(rp.queryByRole("button", { name: /Remove|^Trust/ })).toBeNull();

@@ -190,7 +190,7 @@ async fn server() -> Server {
     let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings);
 
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let device = accounts::Device { user_agent: "test".into(), address: None, address_outside: false };
+    let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
     accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());

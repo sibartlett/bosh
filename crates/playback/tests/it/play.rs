@@ -921,6 +921,25 @@ async fn at_home_automatic_starts_the_next_title_at_the_original() {
 }
 
 #[tokio::test]
+async fn automatic_remembers_a_slow_connection_through_an_unnamed_proxy() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let proxied = || {
+        let mut request = s.at(one_size(), None).with_address(HOME);
+        request.client.path_home = Some(false);
+        request
+    };
+    let first = s.playback.play(who, proxied()).await.unwrap();
+    s.later(30);
+    assert!(s.measured(who, &first, 0, waited()).await.change.is_some());
+    s.later(5);
+    let next = s.playback.play(who, proxied()).await.unwrap();
+    assert_eq!(next.reasons.last(), Some(&Reason::StartedNetwork));
+    let direct = s.playback.play(who, s.at(one_size(), None).with_address(HOME)).await.unwrap();
+    assert_eq!(direct.quality.playing, None);
+}
+
+#[tokio::test]
 async fn a_stream_says_what_it_sends() {
     let fake = Fake::new(TOKEN);
     let s = setup(Some(fake.clone())).await;

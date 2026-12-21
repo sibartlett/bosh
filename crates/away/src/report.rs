@@ -77,7 +77,7 @@ pub struct AwayReport {
 pub enum HomeOutcome {
     /// This browser reached the server directly.
     Passed,
-    /// It came over Tailscale, which counts as away for now: a caution.
+    /// Tailscale could not confirm a direct path at home.
     Tailscale,
     /// It came the long way: out to the internet and back.
     LongWay,

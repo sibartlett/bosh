@@ -4,7 +4,6 @@
 //! signed-in user, who is the token's profile (jellyfin.md#profiles-and-users).
 
 use std::convert::Infallible;
-use std::net::IpAddr;
 
 use accounts::{AccountsError, AppDevice, Device, Forbid, JellyfinSignedIn, Me, TokenViewer};
 use axum::extract::{FromRequestParts, Path, State};
@@ -159,8 +158,10 @@ struct Endpoint {
 
 /// `/System/Endpoint`: apps ask whether they're at home, to choose a
 /// quality.
-async fn endpoint(_caller: Caller) -> Json<Endpoint> {
-    Json(Endpoint { is_local: false, is_in_network: true })
+async fn endpoint(State(jellyfin): State<Jellyfin>, caller: Caller) -> Json<Endpoint> {
+    let is_in_network =
+        caller.path_home.unwrap_or_else(|| caller.address.is_some_and(|ip| jellyfin.inner.playback.at_home(ip)));
+    Json(Endpoint { is_local: false, is_in_network })
 }
 
 #[derive(Serialize)]
@@ -377,21 +378,8 @@ pub(crate) struct AuthenticationResult {
     server_id: String,
 }
 
-/// The address a request came from, when the server knows it: behind a
-/// proxy the owner named, the client's own it forwarded
-/// ([`proxies::Client`]).
-pub(crate) struct Peer(pub(crate) Option<IpAddr>);
-
-impl<S: Send + Sync> FromRequestParts<S> for Peer {
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(proxies::Client::of_request(&parts.extensions).address))
-    }
-}
-
 /// The device a password is checked from, for the sign-in limits: its
-/// user agent, and its address as [`Peer`] says.
+/// user agent, and its address as [`proxies::Client`] says.
 pub(crate) struct SignInFrom(Device);
 
 impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
@@ -401,7 +389,12 @@ impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
         let client = proxies::Client::of_request(&parts.extensions);
         let user_agent =
             parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-        Ok(Self(Device { user_agent, address: client.address, address_outside: client.address_outside }))
+        Ok(Self(Device {
+            user_agent,
+            address: client.address,
+            address_outside: client.address_outside,
+            path_home: client.path_home,
+        }))
     }
 }
 

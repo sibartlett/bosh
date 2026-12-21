@@ -176,7 +176,10 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
 fn browser(state: &AppState, client: &Client) -> BrowserView {
     let Some(ip) = client.address else { return BrowserView { at: BrowserAt::Home, address: None, place: None } };
     let home = crate::places::home(state);
-    let at = if addresses::tailscale(ip) {
+    // A nearby proxy must still be able to run the diagnostic that offers to trust it.
+    let at = if client.path_home == Some(true) {
+        BrowserAt::Home
+    } else if addresses::tailscale(ip) {
         BrowserAt::Tailscale
     } else if places::network::at_home(ip, &home) {
         BrowserAt::Home
@@ -554,17 +557,18 @@ pub(crate) async fn finish_home_check(
 }
 
 /// How a request at Bosh's address arrived, for the check from home.
-pub(crate) fn arrival(state: &AppState, client: &Client, headers: &HeaderMap) -> Arrival {
+pub(crate) fn arrival(state: &AppState, client: &Client) -> Arrival {
     let peer = client.peer();
-    let untrusted = peer.filter(|ip| client.via.is_none() && proxies::forwards(headers) && proxies::nearby(*ip));
+    let forwarded_unnamed = client.forwarded_unnamed();
+    let untrusted = peer.filter(|ip| forwarded_unnamed && (proxies::nearby(*ip) || on_lan(state, *ip)));
     let home = crate::places::home(state);
     let network = match client.address {
+        _ if client.path_home == Some(true) => ArrivalNetwork::Home,
         Some(ip) if addresses::tailscale(ip) => ArrivalNetwork::Tailscale,
         Some(ip) if places::network::at_home(ip, &home) => ArrivalNetwork::Home,
         Some(ip) if !proxies::nearby(ip) => ArrivalNetwork::Public,
         _ => ArrivalNetwork::Private,
     };
-    let forwarded_unnamed = client.via.is_none() && proxies::forwards(headers);
     let learnable = client.address.is_some_and(|ip| ip != proxies::UNKNOWN_CLIENT) && !forwarded_unnamed;
     Arrival { client: client.address, via: client.via, untrusted, network, learnable }
 }

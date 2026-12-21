@@ -123,6 +123,26 @@ test("the check from away shows a code, and after two minutes without a phone as
   });
 });
 
+test("the Tailscale caution explains why this browser counts as away", async () => {
+  signedIn(() => ({
+    status: 200,
+    body: {
+      ...proxy,
+      way: "tailscale",
+      home: {
+        outcome: "tailscale",
+        at: NOW,
+        name: proxy.name,
+        from: "100.101.7.20",
+        long_way: [],
+      },
+    },
+  }));
+  start("/settings/network/address");
+  expect(await screen.findByText("Over Tailscale")).toBeTruthy();
+  expect(screen.getByText(/so this browser counts as away/)).toBeTruthy();
+});
+
 test("the check from home fetches the signed answer, and the long way gets its fixes", async () => {
   let view: object = proxy;
   const sent = signedIn(() => ({ status: 200, body: view }), {

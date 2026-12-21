@@ -687,14 +687,10 @@ every client steps alike and a new client gets Automatic by reporting.
   unique-local or this computer's address, or inside one of the server's
   own networks as places read them each minute (its global IPv6 prefix
   among them), or at one of the server's own addresses (its Tailscale or
-  public one, reached from the server itself). Another device on the
-  tailnet isn't home (in 100.64.0.0/10, or fd7a:115c:a1e0::/48 though
-  that's unique-local): it may be anywhere, and counting it home would start
-  a phone on mobile data at the Original and lift away-from-home limits.
-  One through a container's address translation looks at home too; one
-  through a proxy the owner hasn't named looks at home today, and will
-  count as away once its forwarded headers mark it a proxy (decided
-  2026-12-20, N3; [remote.md](remote.md#named-proxies)). In a container's bridge network
+  public one, reached from the server itself). A tailnet device counts as home only
+  with a [direct endpoint at home](remote.md#from-home). A forwarding
+  peer the owner hasn't named [counts as away](remote.md#named-proxies).
+  In a container's bridge network
   the server sees only the container's interfaces, so neither its global
   IPv6 prefix nor its Tailscale address is known: every private address
   is home there, and a player reaching it over global IPv6 or Tailscale

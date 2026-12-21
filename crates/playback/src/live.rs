@@ -15,6 +15,8 @@ pub const STOP_MESSAGE_AT_MOST: usize = 200;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Client {
     pub kind: ClientKind,
+    /// Home or away when the path decides it independently of the address.
+    pub path_home: Option<bool>,
     /// The device's name, as the app or cast device says it ("Living Room
     /// Apple TV"), or for a browser the name the person gave it; empty for
     /// a browser not named, which the client words from `user_agent`.

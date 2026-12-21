@@ -1330,12 +1330,8 @@ The web client's sign-ins:
   both. The two-step cookie is named the same way.
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address,
-  whether that address is at home, as playback tells it
-  (`home_network`: a local network's, or one of the server's own
-  networks', [playback.md](playback.md#automatic); behind a
-  proxy the owner hasn't named, or a container's address translation
-  such as Docker Desktop's, every session looks local;
-  [remote.md](remote.md#named-proxies)),
+  whether it signed in at home (`home_network`, as
+  [playback](playback.md#automatic) tells it), and
   where it was first and last used. The person sees and ends their
   sessions in the web client (from the account's main profile);
   administrators see and end members' accounts' sessions. The owner's and

@@ -5906,9 +5906,9 @@ website's away-from-home guide. Three sections:
     link to how; or turn on the router's NAT loopback. With Funnel, the device
     that doesn't run Tailscale is named, and the fixes are Tailscale on
     it, or the address on this network for a TV that can't run it. On Tailscale's
-    ways a browser that came over Tailscale is a caution, and the pill
-    says **Over Tailscale** (`late`): Bosh can't yet tell a tailnet device
-    at home from one away, so it counts as away.
+    ways a direct connection on the home network passes. When Bosh can't
+    confirm one, the pill says **Over Tailscale** (`late`) and the browser
+    counts as away.
   - **Through a proxy Bosh doesn't trust**: that browser's request came
     through 127.0.0.1, and Reverse proxies' suggestion in its place,
     "Is 127.0.0.1 your proxy?", that until it's trusted everyone through

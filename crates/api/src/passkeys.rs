@@ -92,7 +92,7 @@ pub(crate) async fn sign_in(
 ) -> Response {
     let device = device(&headers, address);
     match state.accounts.passkey_sign_in(&request.id, &request.credential, &device).await {
-        Ok(done) => signed_in(&state, &headers, device.address, done).await,
+        Ok(done) => signed_in(&state, &headers, address, done).await,
         Err(err) => error(err),
     }
 }

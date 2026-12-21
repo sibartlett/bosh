@@ -183,7 +183,8 @@ Rules:
   link-local, unique-local or this computer's, but Tailscale's on both
   families, and not the server's own global networks, which may be a
   hosting provider's) don't count toward the second bound, so the household's own apps get theirs whatever floods
-  in from outside.
+  in from outside. Forwarded requests from a proxy the owner hasn't
+  named count toward both bounds.
 - The token remembers it came by Quick Connect and which profile
   approved it, for [Apps and devices](accounts.md#apps-and-devices).
   Straight after approving, the approval can be undone
@@ -704,6 +705,8 @@ slow on an Apple TV.
   recorded in [Apps tested](#apps-tested).
 - Automatic quality ([playback.md](playback.md)) isn't offered: Jellyfin's
   apps choose their own bitrate, and the server converts to what they ask.
+  For that choice, `/System/Endpoint` reports `IsInNetwork` for the current
+  request using [Automatic's home network](playback.md#automatic).
 - **Copies of several parts** (a movie on `cd1` and `cd2`) are one media
   source of the whole runtime, never `SupportsDirectPlay` or
   `SupportsDirectStream`: `PlaybackInfo` gives a `TranscodingUrl` to the

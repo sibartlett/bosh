@@ -64,7 +64,7 @@ pub(crate) struct JellyfinAppView {
     signed_in_by: SignedInByView,
     /// Where it signed in from; empty when unknown.
     address: String,
-    /// It signed in from a local network's address.
+    /// Whether the device counted as home when it signed in.
     home_network: bool,
     /// Where its address is (ops.md#places-for-addresses); none when the
     /// address is unknown.
@@ -111,8 +111,8 @@ fn jellyfin_view(state: &AppState, home: &places::Home, app: JellyfinApp) -> Jel
     };
     JellyfinAppView {
         id: app.id,
-        home_network: on_home_network(home, &app.address),
-        place: place_of(state, &app.address),
+        home_network: on_home_network(home, &app.address, app.path_home),
+        place: crate::places::path_place(app.path_home).or_else(|| place_of(state, &app.address)),
         app: app.app,
         device: app.device,
         version: app.version,

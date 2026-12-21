@@ -312,7 +312,7 @@ pub(crate) async fn take(
     match taken {
         Ok(taken) => {
             let token = taken.signed_in.token;
-            let me = crate::auth::me_info(&state, taken.signed_in.me, address.0).await;
+            let me = crate::auth::me_info(&state, taken.signed_in.me, address).await;
             let view = SecondStepView {
                 me,
                 recovery_codes_left: taken.taken.recovery_codes_left,

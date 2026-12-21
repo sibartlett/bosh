@@ -303,10 +303,7 @@ pub(crate) struct SessionView {
     user_agent: String,
     /// Where it signed in from.
     address: String,
-    /// It signed in from a local network's address (private, link-local or
-    /// this computer's). A session through a proxy the owner hasn't
-    /// named, or through a container's address translation (Docker
-    /// Desktop, a published port), looks local too.
+    /// Whether the device counted as home when it signed in.
     home_network: bool,
     /// Where its address is (ops.md#places-for-addresses); none for an
     /// address that isn't one.
@@ -319,15 +316,15 @@ pub(crate) struct SessionView {
 
 /// Whether `address`, as a session keeps it, is at home on a server on
 /// `home` (`places::network::at_home`).
-pub(crate) fn on_home_network(home: &places::Home, address: &str) -> bool {
-    address.parse::<std::net::IpAddr>().is_ok_and(|ip| places::network::at_home(ip, home))
+pub(crate) fn on_home_network(home: &places::Home, address: &str, path_home: Option<bool>) -> bool {
+    path_home.unwrap_or_else(|| address.parse().is_ok_and(|ip| places::network::at_home(ip, home)))
 }
 
 fn session_view(state: &AppState, home: &places::Home, s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
-        home_network: on_home_network(home, &s.address),
-        place: place_of(state, &s.address),
+        home_network: on_home_network(home, &s.address, s.path_home),
+        place: crate::places::path_place(s.path_home).or_else(|| place_of(state, &s.address)),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
         user_agent: s.user_agent,
@@ -1596,10 +1593,10 @@ mod tests {
             "fe80::1",
             "::ffff:192.168.1.20",
         ] {
-            assert!(on_home_network(&places::Home::default(), local), "{local}");
+            assert!(on_home_network(&places::Home::default(), local, None), "{local}");
         }
         for away in ["8.8.8.8", "2001:db8::1", "::ffff:8.8.8.8", "", "not an address"] {
-            assert!(!on_home_network(&places::Home::default(), away), "{away}");
+            assert!(!on_home_network(&places::Home::default(), away, None), "{away}");
         }
     }
 }

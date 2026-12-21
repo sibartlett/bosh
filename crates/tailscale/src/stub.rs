@@ -67,6 +67,7 @@ impl Device {
 #[derive(Default)]
 struct Told {
     devices: HashMap<IpAddr, Device>,
+    paths: HashMap<String, serde_json::Value>,
     /// `status` answers as stopped (`NeedsLogin`).
     stopped: bool,
     /// Another tailnet than [`TAILNET`] it's signed in to.
@@ -119,6 +120,16 @@ impl Stub {
         self
     }
 
+    /// What status says about the current path to a peer.
+    pub fn path(&self, ip: &str, node: &str, current: &str) {
+        self.told.lock().unwrap().paths.insert(
+            ip.to_owned(),
+            serde_json::json!({
+                "ID":node, "TailscaleIPs":[ip], "CurAddr":current, "Relay":"tor", "Addrs":["192.168.1.22:41641"]
+            }),
+        );
+    }
+
     /// `status` answers as a `tailscaled` that isn't signed in, or again
     /// as one that is.
     pub fn stopped(&self, stopped: bool) {
@@ -158,8 +169,9 @@ async fn answer(mut stream: tokio::net::TcpStream, told: Arc<Mutex<Told>>, token
         } else if path.starts_with("/localapi/v0/status") {
             let state = if told.stopped { "NeedsLogin" } else { "Running" };
             let tailnet = told.tailnet.as_deref().unwrap_or(TAILNET);
+            let paths = serde_json::json!(told.paths);
             let body = format!(
-                r#"{{"BackendState":"{state}","Self":{{"ID":"{SERVER_NODE}","DNSName":"{SERVER_NAME}.",
+                r#"{{"BackendState":"{state}","Peer":{paths},"Self":{{"ID":"{SERVER_NODE}","DNSName":"{SERVER_NAME}.",
                     "TailscaleIPs":["{SERVER_V4}","{SERVER_V6}"]}},"CurrentTailnet":{{"Name":"{tailnet}",
                     "MagicDNSSuffix":"example.ts.net","MagicDNSEnabled":true}}}}"#
             );
