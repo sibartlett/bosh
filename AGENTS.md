@@ -30,7 +30,8 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 ## A batch, end to end
 
 - **Branch** from an up-to-date `origin/main`, named `<kind>/<topic>` (`fix`, `feature`, `design`, `docs`,
-  `optimization`, `experiment`, `deployment`), using the name #426 gives for a scheduled batch. One batch, one branch, one pull request.
+  `optimization`, `experiment`, `deployment`), using the name #426 gives for a scheduled batch.
+  Avoid tool-generated names. One batch, one branch, one pull request.
 - **Migrations** take the number the orchestrator gave the batch, or else the next after the newest in
   `crates/db/migrations/`. Two branches in flight must not pick the same one.
 - **Specs** change in the same pull request as the behavior they describe.
@@ -45,7 +46,7 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
   tests of the crates whose files conflicted, and regenerate `openapi.json` and run `cd web && bun run check` if API
   files did. CI also checks `.sqlx/` against the migrations.
 - **Review** before opening the pull request. Follow the [review sequence and stopping rules](specs/practices.md#review).
-- **The pull request** fills in [the template](.github/pull_request_template.md): what each review round found and
+- **The pull request** fills in [the template](.github/pull_request_template.md) with a short description, what each review round found and
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
 - **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for a

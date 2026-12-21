@@ -1,5 +1,5 @@
 <!--
-See AGENTS.md#a-batch-end-to-end for titles, labels and issue references.
+See [batch instructions](../AGENTS.md#a-batch-end-to-end) for titles, labels and issue references.
 Delete the comments and any section that doesn't apply.
 -->
 
@@ -12,13 +12,13 @@ Delete the comments and any section that doesn't apply.
 ## Screenshots
 
 <!--
-See AGENTS.md#screenshots for required views and sources. Say "Waiting for the owner" or
+See [screenshot instructions](../AGENTS.md#screenshots) for required views and sources. Say "Waiting for the owner" or
 "Approved by the owner". Only the owner adds images here.
 -->
 
 ## Reviews
 
-<!-- Follow specs/practices.md#review. Remove unused rounds. -->
+<!-- Follow [review instructions](../specs/practices.md#review). Remove unused rounds. -->
 
 - **/simplify:** <!-- what it changed, what it skipped and why; or "skipped: mostly deletes or rewords" -->
 - **Round 1 (`/code-review xhigh`):** <!-- each finding, fixed or why left -->
@@ -28,11 +28,11 @@ See AGENTS.md#screenshots for required views and sources. Say "Waiting for the o
 
 ## Checks
 
-<!-- The checks from specs/practices.md#ci that ran and passed. Name any that didn't run, and why. -->
+<!-- The checks from [CI](../specs/practices.md#ci) that ran and passed. Name any that didn't run, and why. -->
 
 ## Hand checks
 
-<!-- The checks from specs/hand-checks.md this change needs, by name: which were run and where the results are. -->
+<!-- The checks from [hand checks](../specs/hand-checks.md) this change needs, by name: which were run and where the results are. -->
 
 ## Left
 

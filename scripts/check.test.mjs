@@ -202,3 +202,16 @@ test("instruction files come in pairs and import only their own guidance", () =>
     "crates/example/CLAUDE.md must contain only @AGENTS.md",
   ]);
 });
+
+test("template instructions and repository-root paths are checked even inside a subdirectory", () => {
+  expect(
+    documentErrors({
+      ...guidance,
+      ".github/pull_request_template.md": "<!-- See [rules](../AGENTS.md#gone). -->",
+      "docs/test.md": "[exists](/AGENTS.md) [missing](/missing.md)",
+    }),
+  ).toEqual([
+    ".github/pull_request_template.md links to missing heading ../AGENTS.md#gone",
+    "docs/test.md links to missing path /missing.md",
+  ]);
+});

@@ -17,7 +17,10 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
     // Parse Markdown so examples in code blocks stay examples and reference links count.
     const ids = new Set();
     headings.set(file, ids);
-    Bun.markdown.render(read(file), {
+    // The pull request template keeps its instructions in HTML comments.
+    const source = read(file);
+    const markdown = file === ".github/pull_request_template.md" ? source.replace(/<!--|-->/g, "") : source;
+    Bun.markdown.render(markdown, {
       heading(text) {
         const base = text
           .toLowerCase()
@@ -49,11 +52,13 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
 
   for (const [file, href] of links) {
     // Published site routes are checked against the built site.
-    if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(href)) continue;
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) continue;
+    if (file.startsWith("site/src/content/") && href.startsWith("/")) continue;
     const [url, fragment] = href.split(/#(.*)/s);
     try {
       const relative = decodeURIComponent(url.split("?")[0]);
-      const target = relative ? path.join(path.dirname(file), relative).replace(/\/$/, "") : file;
+      const dir = relative.startsWith("/") ? "." : path.dirname(file);
+      const target = relative ? path.join(dir, relative).replace(/\/$/, "") : file;
       if (!targets.has(target)) errors.push(file + " links to missing path " + href);
       else if (fragment && headings.has(target) && !headings.get(target).has(decodeURIComponent(fragment)))
         errors.push(file + " links to missing heading " + href);
