@@ -272,7 +272,7 @@ pub struct CollectionChange {
     pub kept_by: Option<(Uuid, String)>,
     /// The profile making the change: a smart one made manual keeps what
     /// its rule finds for it.
-    pub by: Option<Uuid>,
+    pub by: Option<(Uuid, Access)>,
 }
 
 /// Where a row of collections is.
@@ -832,8 +832,8 @@ impl Catalog {
                 let scope = RuleScope::Library(before.library);
                 // Kept in the order it was shown in.
                 let order = sort_order(&before.sort);
-                let by = change.by.unwrap_or_default();
-                let found = self.evaluate_rule_in(&Access::everything(), by, rule, scope, order, 0, at_most).await?;
+                let (by, access) = change.by.unwrap_or_default();
+                let found = self.evaluate_rule_in(&access, by, rule, scope, order, 0, at_most).await?;
                 if found.total > i64::from(at_most) {
                     return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
                 }

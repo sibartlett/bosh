@@ -240,7 +240,7 @@ impl Catalog {
                  FROM works w JOIN copies c ON c.work_id = w.id
                  JOIN copy_parts p ON p.copy_id = c.id
                       AND p.position = (SELECT MIN(q.position) FROM copy_parts q WHERE q.copy_id = c.id)
-                 WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 WHERE w.root_id = ?1 AND w.kind = 'episode' AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
@@ -782,13 +782,51 @@ impl Catalog {
         .await?)
     }
 
+    /// Of each unavailable title's visible copies, how many are missing
+    /// and how many might play when a folder comes back. A stack with
+    /// even one missing part is missing.
+    pub async fn unavailable_copies(
+        &self,
+        access: &Access,
+        works: &[Uuid],
+    ) -> Result<HashMap<Uuid, (i64, i64)>, CatalogError> {
+        if works.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = crate::ids_json(works);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let rows = sqlx::query!(
+            r#"WITH unavailable AS (
+                 SELECT x.id, c.id AS copy, MAX(f.missing_since IS NOT NULL) AS missing
+                 FROM works x JOIN works w ON w.id = x.id OR (x.kind = 'show' AND w.root_id = x.id AND w.kind = 'episode')
+                 JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+                 WHERE x.id IN (SELECT unhex(value) FROM json_each(?1)) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                   AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
+                                                  JOIN locations m ON m.id = g.location_id
+                                                  WHERE q.copy_id = c.id
+                                                    AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                 GROUP BY x.id, c.id)
+               SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing) AS "offline!: i64"
+               FROM unavailable GROUP BY id"#, ids, libraries, rules
+        ).fetch_all(self.db.read()).await?;
+        Ok(rows.into_iter().map(|r| (r.work, (r.missing, r.offline))).collect())
+    }
+
     /// The duration of each of `works`' newest copy that has one, in
     /// milliseconds.
     pub async fn durations(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", duration AS "duration!: i64" FROM copies
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0 AND id NOT IN (SELECT copy_id FROM hidden_copies)
                ORDER BY added, id"#,
             wanted
         )

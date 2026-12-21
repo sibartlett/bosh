@@ -9,6 +9,19 @@ use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError, Library, invalid};
 
+/// Navigation needs only the presence of a resume card, never its title.
+/// Keep one recent sample per profile, bounded even for a busy server.
+#[derive(Default)]
+pub(crate) struct ResumeHints(std::sync::Mutex<HashMap<Uuid, Sample>>);
+
+struct Sample {
+    access: Access,
+    limit: u32,
+    versions: (i64, i64),
+    until: i64,
+    hints: HashMap<Uuid, bool>,
+}
+
 /// A library as a profile lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileLibrary {
@@ -29,6 +42,21 @@ impl Catalog {
         access: &Access,
         limit: u32,
     ) -> Result<HashMap<Uuid, bool>, CatalogError> {
+        let version = sqlx::query!(
+            r#"SELECT value AS "catalog!: i64", COALESCE((SELECT value FROM profile_seq WHERE profile_id = ?1), 0) AS "profile!: i64"
+               FROM catalog_seq WHERE id = 1"#, profile
+        ).fetch_one(self.db.read()).await?;
+        let versions = (version.catalog, version.profile);
+        let now = self.context.now_ms();
+        let samples = || self.resume_hints.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(sample) = samples().get(&profile)
+            && sample.access == *access
+            && sample.limit == limit
+            && sample.versions == versions
+            && now < sample.until
+        {
+            return Ok(sample.hints.clone());
+        }
         let cards = self.continue_watching(access, profile, limit).await?;
         let ids = crate::ids_json(&cards.iter().map(|c| c.work).collect::<Vec<_>>());
         let rows = sqlx::query!(
@@ -40,11 +68,20 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows
+        let hints: HashMap<_, _> = rows
             .into_iter()
             .filter(|r| access.sees_library(r.id) && (r.present || cards.len() < limit as usize))
             .map(|r| (r.id, r.present))
-            .collect())
+            .collect();
+        let mut cache = samples();
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(
+            profile,
+            Sample { access: access.clone(), limit, versions, until: now.saturating_add(30_000), hints: hints.clone() },
+        );
+        Ok(hints)
     }
 
     /// Every library in `profile`'s order: those it placed first, as it

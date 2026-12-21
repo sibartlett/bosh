@@ -687,8 +687,16 @@ pub(crate) struct PageFactsInfo {
     audience_provider: Option<String>,
 }
 
-impl From<catalog::PageFacts> for PageFactsInfo {
-    fn from(facts: catalog::PageFacts) -> Self {
+impl PageFactsInfo {
+    pub(crate) fn new(mut facts: catalog::PageFacts, library: Option<&catalog::LibraryOf>) -> Self {
+        // TMDB uses Norwegian for Bokmål. Give the page the same code
+        // as its library for that language, leaving Nynorsk distinct.
+        if facts.original_language.as_deref() == Some("no")
+            && let Some(library) = library
+            && playback::language::normalized(&library.language).as_deref() == Some("nor-nob")
+        {
+            facts.original_language = Some("nb".to_owned());
+        }
         Self {
             tagline: facts.tagline,
             studios: facts.studios,
@@ -1086,7 +1094,7 @@ async fn detail(
         summary: facts.summary,
         date: facts.date,
         genres: facts.genres,
-        page: page.into(),
+        page: PageFactsInfo::new(page, library.as_ref()),
         labels,
         content_rating: facts.content_rating,
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),

@@ -32000,6 +32000,15 @@
           "volume"
         ]
       },
+      "CardUnavailable": {
+        "type": "string",
+        "description": "Why none of a card's copies plays. A mixed title has both kinds.",
+        "enum": [
+          "missing",
+          "offline",
+          "mixed"
+        ]
+      },
       "Care": {
         "type": "object",
         "description": "What the steps after finding brought, and what they couldn't\n(moving-in.md#the-librarys-care).",
@@ -52000,6 +52009,16 @@
           },
           "title": {
             "type": "string"
+          },
+          "unavailable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "watched": {
             "type": "boolean",

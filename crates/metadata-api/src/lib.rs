@@ -254,9 +254,9 @@ pub struct BoxSetFound {
     /// Its name as given, "Collection" and all; empty when none is.
     pub name: String,
     pub summary: Option<String>,
-    /// Where its own poster and backdrop are.
-    pub poster: Option<String>,
-    pub backdrop: Option<String>,
+    /// Its poster and backdrop candidates, best first.
+    pub posters: Vec<String>,
+    pub backdrops: Vec<String>,
     /// Its films, in the provider's order: the provider's id for each, its
     /// title and its release date (`YYYY-MM-DD`).
     pub parts: Vec<(String, String, Option<String>)>,

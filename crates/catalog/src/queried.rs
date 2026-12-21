@@ -366,7 +366,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?18 AND k.show_id = x.id
-    WHERE k.libraries IS ?3 AND k.rules IS ?4 AND k.worked_out_on <= date(?24, 'unixepoch')
+    WHERE (k.libraries IS ?3 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?4 AND k.worked_out_on <= date(?24, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?24, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?24, 'unixepoch')) AS aired,
@@ -430,7 +436,7 @@ watch AS MATERIALIZED (
                                            AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
-                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id),
+                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state); others, their own.
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
@@ -509,7 +515,7 @@ watch AS MATERIALIZED (
                      AND (?11 IS NULL
                           OR EXISTS (SELECT 1 FROM copies c JOIN copy_parts p ON p.copy_id = c.id
                                      JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                                     JOIN file_tracks ft ON ft.file_id = f.id
+                                     JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                                      WHERE c.work_id = w.id AND ft.kind = 'audio'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?11))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -517,7 +523,7 @@ watch AS MATERIALIZED (
                           OR (w.kind = 'show' AND EXISTS (
                                      SELECT 1 FROM works cw JOIN copies c ON c.work_id = cw.id
                                      JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-                                     JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
+                                     JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'audio'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?11))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -535,7 +541,7 @@ watch AS MATERIALIZED (
                      AND (?12 IS NULL
                           OR EXISTS (SELECT 1 FROM copies c JOIN copy_parts p ON p.copy_id = c.id
                                      JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                                     JOIN file_tracks ft ON ft.file_id = f.id
+                                     JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                                      WHERE c.work_id = w.id AND ft.kind = 'subtitle'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?12))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -543,7 +549,7 @@ watch AS MATERIALIZED (
                           OR (w.kind = 'show' AND EXISTS (
                                      SELECT 1 FROM works cw JOIN copies c ON c.work_id = cw.id
                                      JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-                                     JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
+                                     JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'subtitle'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?12))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -709,7 +715,7 @@ watch AS MATERIALIZED (
                UNION SELECT ft.kind, lower(ft.language) FROM found
                JOIN copies c ON c.work_id = found.id JOIN copy_parts p ON p.copy_id = c.id
                JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               JOIN file_tracks ft ON ft.file_id = f.id
+               JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
                  AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
@@ -717,7 +723,7 @@ watch AS MATERIALIZED (
                JOIN works cw ON cw.root_id = found.id AND cw.kind = 'episode' AND found.kind = 'show'
                JOIN copies c ON c.work_id = cw.id JOIN copy_parts p ON p.copy_id = c.id
                JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               JOIN file_tracks ft ON ft.file_id = f.id
+               JOIN file_tracks ft ON ft.file_id = f.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
                  AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id

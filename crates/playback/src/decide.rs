@@ -1529,7 +1529,11 @@ mod tests {
         assert_eq!(chosen_for(&m, None, &["zh-Hant"]), Some(2));
         assert_eq!(chosen_for(&m, None, &["yue-HK"]), Some(1), "Mandarin is never closer to Cantonese");
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "cmn"), audio(2, "aac", 2, "yue-TW")]);
-        assert_eq!(chosen_for(&m, None, &["yue-HK"]), Some(1), "level with it: the first, as before");
+        assert_eq!(chosen_for(&m, None, &["yue-HK"]), Some(2));
+        let m = media(vec![audio(1, "aac", 2, "zh"), audio(2, "aac", 2, "yue-HK")]);
+        assert_eq!(chosen_for(&m, None, &["yue"]), Some(2));
+        let m = media(vec![audio(1, "aac", 2, "cmn"), audio(2, "aac", 2, "fr")]);
+        assert_eq!(chosen_for(&m, None, &["yue", "fr"]), Some(2));
     }
 
     #[test]

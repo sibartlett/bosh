@@ -1211,7 +1211,12 @@ pub(crate) async fn forget(
     let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
     // A scan running holds the files it knows: they're forgotten once it's
     // done, if they still can't play then.
-    match state.catalog.forget_unplayable(&access, work, |location| crate::libraries::scanning(&state, location)).await
+    match state
+        .catalog
+        .forget_unplayable(&access, work, scan::name_after_forget, |location| {
+            crate::libraries::scanning(&state, location)
+        })
+        .await
     {
         Ok(Some(forgot)) => {
             for &library in &forgot.libraries {

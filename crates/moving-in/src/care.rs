@@ -728,7 +728,6 @@ impl MovingIn {
                         let change = CollectionChange {
                             rule: Some(Some(rule)),
                             sort: Some("custom".to_owned()),
-                            by: Some(run.profile),
                             ..CollectionChange::default()
                         };
                         // Not changed here while Plex was asked.
@@ -872,7 +871,10 @@ impl MovingIn {
             (Some(rule), Some(works)) => {
                 let at_most = catalog::COLLECTION_WORKS_AT_MOST as u32;
                 let scope = RuleScope::Library(here.library);
-                let listed = catalog.evaluate_rule(&Access::everything(), run.profile, rule, scope, 0, at_most).await?;
+                let seer =
+                    limits::Seer::new(self.inner.limits.clone(), std::sync::Arc::new(self.inner.accounts.clone()));
+                let access = seer.effective(run.profile, false).await.map_err(failed)?.access;
+                let listed = catalog.evaluate_rule(&access, run.profile, rule, scope, 0, at_most).await?;
                 let ours: HashSet<Uuid> = listed.items.iter().map(|w| w.id).collect();
                 let plex: HashSet<Uuid> = works.iter().copied().collect();
                 let differs = Differs {

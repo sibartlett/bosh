@@ -810,7 +810,13 @@ impl NfoFields {
     /// the catalog's rule ([`catalog::ratings::choose`]). A file read
     /// before ratings had countries has only `content_rating`.
     pub fn rating_in(&self, region: &str) -> Option<(Option<&str>, &str)> {
-        match catalog::ratings::choose(&self.content_ratings, region, |r| r.country.as_deref(), |r| r.rating.as_str()) {
+        match catalog::ratings::choose(
+            &self.content_ratings,
+            region,
+            "movie",
+            |r| r.country.as_deref(),
+            |r| r.rating.as_str(),
+        ) {
             Some(r) => Some((r.country.as_deref(), r.rating.as_str())),
             None => self.content_rating.as_deref().map(|r| (None, r)),
         }

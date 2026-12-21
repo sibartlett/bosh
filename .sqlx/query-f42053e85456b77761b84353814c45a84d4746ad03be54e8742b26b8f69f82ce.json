@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (\n                           SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id\n                           JOIN files f ON f.id = p.file_id\n                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode')) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)\n                             AND f.dynamic_range IS NOT NULL AND f.dynamic_range <> 'sdr')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f42053e85456b77761b84353814c45a84d4746ad03be54e8742b26b8f69f82ce"
+}

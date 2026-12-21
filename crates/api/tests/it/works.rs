@@ -238,6 +238,7 @@ async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
 #[tokio::test]
 async fn a_watched_work_leaves_continue_watching() {
     let s = server().await;
+    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], true);
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
         .bind(s.heat)
         .fetch_one(s.db.read())
@@ -253,6 +254,7 @@ async fn a_watched_work_leaves_continue_watching() {
         credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
+    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     assert_eq!(home["rows"][0]["kind"], "recently_added", "{home}");
     let heat = home["rows"][0]["items"].as_array().unwrap().iter().find(|w| w["title"] == "Heat").unwrap();
@@ -504,4 +506,15 @@ async fn home_has_because_you_watched_and_coming_soon_before_my_list() {
     let other = s.json(ALEX, "/api/v1/home").await;
     let kinds: Vec<&str> = other["rows"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();
     assert!(!kinds.contains(&"because_you_watched") && !kinds.contains(&"coming_soon"), "{kinds:?}");
+}
+
+#[tokio::test]
+async fn a_bokmal_library_reads_norwegian_as_its_own_language() {
+    let s = server().await;
+    s.exec("UPDATE works SET details = json_set(details, '$.original_language', 'no') WHERE id = ?1", &[s.heat]).await;
+    s.exec("UPDATE libraries SET language = 'nb-NO'", &[]).await;
+    let page = format!("/api/v1/works/{}", s.heat);
+    assert_eq!(s.json(SAM, &page).await["original_language"], "nb");
+    s.exec("UPDATE libraries SET language = 'nn'", &[]).await;
+    assert_eq!(s.json(SAM, &page).await["original_language"], "no");
 }

@@ -739,8 +739,8 @@ impl Server {
         let info = catalog::BoxSetInfo {
             name: "The Collection".into(),
             summary: None,
-            poster: None,
-            backdrop: None,
+            posters: vec![],
+            backdrops: vec![],
             parts: vec![
                 part("862", "Toy Story", "1995-11-22"),
                 part("949", "Heat", "1995-12-15"),

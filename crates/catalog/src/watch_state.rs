@@ -66,7 +66,13 @@ pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?P AND k.show_id = x.id
-    WHERE k.libraries IS ?L AND k.rules IS ?R AND k.worked_out_on <= date(?T, 'unixepoch')
+    WHERE (k.libraries IS ?L OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?L IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?L)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?R AND k.worked_out_on <= date(?T, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?T, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?T, 'unixepoch')) AS aired,
@@ -305,7 +311,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
-    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
+    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,
@@ -523,7 +535,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
-    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
+    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,

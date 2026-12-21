@@ -405,7 +405,7 @@ impl Server {
                 BoxSetPartInfo { id: n.to_string(), title: (*title).into(), date: year.map(|y| format!("{y}-06-01")) }
             })
             .collect();
-        let info = BoxSetInfo { name: name.into(), summary: None, poster: None, backdrop: None, parts };
+        let info = BoxSetInfo { name: name.into(), summary: None, posters: vec![], backdrops: vec![], parts };
         assert!(self.catalog.write_box_set_info(set, 1, &info).await.unwrap());
         set
     }

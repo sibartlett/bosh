@@ -468,8 +468,8 @@ release date edited sets the year.
 A work takes one age rating, the same way from a provider's match and a
 local file's: the library's country's, else the United States', else an
 NFO's bare one (in the owner's own system, read as the server's
-country's), else that of the first country by its code, so the same
-ratings always give the same one. A rating is taken over one saying there's none ("NR"), taken
+country's), else the rating with the oldest known age for the work's
+kind, breaking ties by country code. A rating is taken over one saying there's none ("NR"), taken
 only when there's nothing else; a blank one counts as none. It's kept with
 the country it came from (`rating_country`), never the library's in its
 place, so it's read by its own country's table
@@ -496,8 +496,8 @@ for profiles that use another system.
   rated "NR", are given one at start from the ratings their match kept, by the same rule and
   with the same exceptions, for the country of the first library they're
   in, and their ages (and their seasons' and episodes') worked out again.
-  Movies still waiting for their credits are rated by that fetch
-  instead.
+  Movies waiting for credits use their stored ratings at start too,
+  even with no provider connected.
 
 ### Refreshing
 
@@ -516,7 +516,8 @@ A work's original language (`details.original_language`, for "The
 original language" audio and which tracks are the original where a file
 marks none, [playback.md](playback.md#audio), and a page's facts) is
 written with its other details, and left out when the provider
-has none.
+has none. For a page in a Bokmål library the server gives Norwegian
+(`no`) as Bokmål (`nb`), so it isn't listed as a different language.
 
 ### Where to watch
 
@@ -542,7 +543,8 @@ the administrator turns it off.
 ## Artwork
 
 - Pictures are stored once in the blob store by SHA-256, as in Pley; the
-  catalog refers to them by hash.
+  catalog refers to them by hash. Reading and checking a blob takes one
+  of the same two hashing slots as profile pictures and channel logos.
 - **Served one way**, by `/api/v1` and the Jellyfin-compatible API alike:
   asked for by the hash or tag it has now, a picture is kept a year
   (`private, max-age=31536000, immutable`); otherwise it's `private,
@@ -645,6 +647,9 @@ the administrator turns it off.
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
   works' pictures when more are waiting, fetching those first.
+  Box sets keep the provider's alternatives too. A lasting failure moves
+  the picture behind the other candidates of its kind. A passing failure
+  leaves their order alone.
   Pictures are fetched continuously, sixteen at once and up to 40 a second
   (the picture server is a content delivery network), each started as
   another ends. A server that asks to slow down (429 or 503) is waited
@@ -812,8 +817,10 @@ times watched and last watched, and the Jellyfin-compatible API's
   place kept. A movie or an episode has its own.
 - **Kept** per profile and show (`show_watch`), with the access it was
   worked out for, so browsing a large library by what's watched doesn't
-  count every episode. A reader uses a kept state only for the same
-  access, and only until an episode with a copy here airs (its first air
+  count every episode. A reader uses a kept state with the same rules
+  and the same access to the libraries that hold that show. A library
+  home or Home hiding other libraries can therefore use it too. It
+  lasts only until an episode with a copy here airs (its first air
   date after the day it was worked out is kept with it); otherwise, or
   with none kept, the query works the show out as it reads. Triggers
   remove a show's kept state when anything it's worked out from changes:
@@ -1723,7 +1730,7 @@ since a number knows to read it again.
   same way, from the profile's data and what the person can see now, so
   they change when access or availability does, not only when the
   profile's data does: a show's are its watch state, kept per profile
-  only for the access it was worked out for
+  for the same access to that show
   ([A show's watch state](#a-shows-watch-state)). The benchmark library checks it: with episodes 1–8
   in one library and 5–12 in another, someone who sees both has 12; losing
   either, 8; nothing watched changes.

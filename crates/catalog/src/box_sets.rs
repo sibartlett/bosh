@@ -45,9 +45,9 @@ pub const BOX_SET_LISTED_FROM: usize = 2;
 pub struct BoxSetInfo {
     pub name: String,
     pub summary: Option<String>,
-    /// Where its own poster and backdrop are.
-    pub poster: Option<String>,
-    pub backdrop: Option<String>,
+    /// Its poster and backdrop candidates, best first.
+    pub posters: Vec<String>,
+    pub backdrops: Vec<String>,
     /// Its films, in the provider's order.
     pub parts: Vec<BoxSetPartInfo>,
 }
@@ -308,8 +308,8 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
-        for (kind, url) in [("poster", info.poster.as_deref()), ("backdrop", info.backdrop.as_deref())] {
-            provider_picture(&mut tx, &self.context, id, kind, url).await?;
+        for (kind, urls) in [("poster", &info.posters), ("backdrop", &info.backdrops)] {
+            provider_pictures(&mut tx, &self.context, id, kind, urls).await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -681,16 +681,7 @@ impl Catalog {
             sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'owner'", id, kind)
                 .execute(&mut *tx)
                 .await?;
-            // TMDB's stays chosen beneath any other, and fetched: what's shown
-            // when the other is taken back, or a film's to a profile that may
-            // not see the film.
-            sqlx::query!(
-                "UPDATE artwork SET chosen = 1 WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'",
-                id,
-                kind
-            )
-            .execute(&mut *tx)
-            .await?;
+            // The provider's best stays chosen beneath an owner's choice.
             let choice = match &art {
                 BoxSetArt::Automatic => Some("automatic"),
                 BoxSetArt::None => Some("none"),
@@ -1080,44 +1071,67 @@ async fn entries(catalog: &Catalog, ids: Option<&[Uuid]>) -> Result<Vec<BoxSetEn
         .collect())
 }
 
-/// Keeps box set `id`'s picture of `kind` from the provider at `url` (none
-/// removes it). A new one is chosen unless an administrator chose another.
-async fn provider_picture(
+/// Keep fetched pictures and retry dates when the provider lists them again.
+async fn provider_pictures(
     tx: &mut Tx,
     context: &context::Context,
     id: Uuid,
     kind: &str,
-    url: Option<&str>,
+    urls: &[String],
 ) -> Result<(), CatalogError> {
-    let kept = sqlx::query_scalar!(
-        r#"SELECT url AS "url!" FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'
-           AND url IS NOT NULL"#,
-        id,
-        kind
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    if kept.len() == 1 && kept.first().map(String::as_str) == url {
-        return Ok(());
-    }
-    sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'", id, kind)
-        .execute(&mut **tx)
-        .await?;
-    let Some(url) = url else {
-        return Ok(());
-    };
-    // Chosen beneath an administrator's choice too, so it's fetched: what's
-    // shown when that's taken back.
-    let row = context.new_id();
-    let chosen = true;
+    let listed = serde_json::json!(urls).to_string();
     sqlx::query!(
-        "INSERT INTO artwork (id, box_set_id, kind, source, url, rank, chosen, fetch_tier)
-         VALUES (?1, ?2, ?3, 'provider', ?4, 0, ?5, CASE WHEN ?3 = 'poster' THEN 0 ELSE 1 END)",
-        row,
+        "DELETE FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'
+                 AND url NOT IN (SELECT value FROM json_each(?3))",
         id,
         kind,
-        url,
-        chosen
+        listed
+    )
+    .execute(&mut **tx)
+    .await?;
+    for (rank, url) in urls.iter().enumerate() {
+        let rank = i64::try_from(rank).unwrap_or(i64::MAX);
+        let updated = sqlx::query!(
+            "UPDATE artwork SET rank = ?4 WHERE box_set_id = ?1 AND kind = ?2
+                                    AND source = 'provider' AND url = ?3",
+            id,
+            kind,
+            url,
+            rank
+        )
+        .execute(&mut **tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            let row = context.new_id();
+            sqlx::query!(
+                "INSERT INTO artwork (id, box_set_id, kind, source, url, rank, fetch_tier)
+                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, CASE WHEN ?3 = 'poster' THEN 0 ELSE 1 END)",
+                row,
+                id,
+                kind,
+                url,
+                rank
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    rank_set(tx, id, kind, context.now_ms()).await
+}
+
+/// As for a work, move lasting failures behind the other candidates.
+/// Owner choices are applied separately when the set is shown.
+pub(crate) async fn rank_set(tx: &mut Tx, id: Uuid, kind: &str, now: i64) -> Result<(), CatalogError> {
+    let passing = now.saturating_add(context::ms(crate::artwork::FETCH_AGAIN_AT_MOST));
+    sqlx::query!(
+        "UPDATE artwork SET rank = ranked.n, chosen = (ranked.n = 0)
+         FROM (SELECT id AS this, ROW_NUMBER() OVER (
+                   ORDER BY blob IS NULL AND fetch_retry_at IS NOT NULL AND fetch_retry_at > ?3, rank, id) - 1 AS n
+               FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider') AS ranked
+         WHERE id = ranked.this AND (rank != ranked.n OR chosen != (ranked.n = 0))",
+        id,
+        kind,
+        passing
     )
     .execute(&mut **tx)
     .await?;

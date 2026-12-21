@@ -57,9 +57,8 @@ pub fn tag(code: &str) -> Option<String> {
 /// another of the group's is spoken, so there the meant language gains
 /// nothing beyond being as close as the group's code alone when it has
 /// nothing after it (`cmn` as `zh`): `cmn-HK` and `yue-HK` tie. Wanting
-/// one of the group's (`yue`, `nn`, `prs`, or `cmn` itself) ranks by
-/// lookup alone: `yue-HK`, then `yue`, then the group's code alone (`zh`),
-/// then any other track of the group, Mandarin (`cmn`) among them.
+/// one of the group's (`yue`, `nn`, `prs`, or `cmn` itself) ranks
+/// the member above an unspecified group, and skips named siblings.
 pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
     match (wanted.and_then(tag), code.and_then(tag)) {
         (None, None) => Some(0),
@@ -71,7 +70,28 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
             // Only a group's code with no other of the group's after it
             // (`zh-hakka` is Hakka, as `hak` is) means the language it means.
             let wanted_language = normalized(&wanted);
-            let names_other = wanted.split('-').nth(1).map(|first| member(language, first)).is_some_and(|first| {
+            if let Some((_, member)) = wanted_language.as_deref().and_then(|name| name.split_once('-')) {
+                // A named sibling isn't the requested language. Let the next
+                // preference compete instead. An unspecified group is a fallback.
+                let found_language = normalized(&found)?;
+                if found_language == language {
+                    // An extended language outside GROUPED (zh-gan, for
+                    // example) is not an unspecified group either.
+                    if found.split('-').nth(1).is_some_and(|first| !names_no_language(first)) {
+                        return None;
+                    }
+                    if !MEANT.contains(&(language, member)) {
+                        return Some(0);
+                    }
+                    let expanded = format!("{language}-{member}{}", &found[language.len()..]);
+                    return Some(lookup(&wanted, &expanded).unwrap_or(1));
+                }
+                if Some(&found_language) != wanted_language.as_ref() {
+                    return None;
+                }
+                return Some(lookup(&wanted, &found).unwrap_or(1));
+            }
+            let names_other = wanted.split('-').nth(1).is_some_and(|first| {
                 MEANT.iter().all(|(group, meant)| *group != language || *meant != first) && !names_no_language(first)
             });
             let Some(meant) =
@@ -95,7 +115,7 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
             let mut subtags = found.split('-');
             let group = subtags.next().unwrap_or_default();
             let rest: Vec<&str> = subtags.collect();
-            let (found, own) = match rest.first().map(|first| member(group, first)) {
+            let (found, own) = match rest.first().copied() {
                 Some(first) if first == meant => {
                     (std::iter::once(group).chain(rest[1..].iter().copied()).collect::<Vec<_>>().join("-"), true)
                 }
@@ -178,6 +198,22 @@ fn tagged(code: &str) -> Option<(String, String)> {
     // who wants the group, the closest to one who wants it.
     if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
         return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
+    }
+    // The older Chinese tags name the same languages in either direction.
+    let rest = match (code, rest) {
+        ("zho", "hakka") => "hak",
+        ("zho", "min-nan") => "nan",
+        _ => rest,
+    };
+    if !rest.is_empty() {
+        let (first, tail) = rest.split_once('-').unwrap_or((rest, ""));
+        let canonical = member(code, first);
+        if canonical != first {
+            return Some((
+                code.to_owned(),
+                if tail.is_empty() { canonical.to_owned() } else { format!("{canonical}-{tail}") },
+            ));
+        }
     }
     Some((code.to_owned(), rest.to_owned()))
 }
@@ -533,7 +569,7 @@ mod tests {
         assert_eq!(normalized("zh-Hant").as_deref(), Some("zho"));
         assert_eq!(closeness(Some("zh"), Some("yue")), Some(0), "another of the group's");
         assert_eq!(closeness(Some("yue"), Some("zh-yue")), Some(2));
-        assert_eq!(closeness(Some("yue"), Some("cmn")), Some(0), "of the group, not it");
+        assert_eq!(closeness(Some("yue"), Some("cmn")), None, "of the group, not it");
         assert_eq!(closeness(Some("pt-BR"), Some("pob")), Some(2));
         assert_eq!(normalized("nb").as_deref(), Some("nor-nob"), "Bokmål, as its group's");
         assert_eq!(normalized("nn"), normalized("nno"));
@@ -610,43 +646,48 @@ mod tests {
         assert_eq!(closeness(Some("zh-Hant"), Some("yue")), Some(0));
     }
 
-    /// Wanting one of a group's, ranks are lookup's alone: Mandarin is no
-    /// closer for one who wants Cantonese than any other of the group's.
+    /// A specific language beats an unspecified group and excludes siblings.
     #[test]
-    fn wanting_one_of_a_group_ranks_by_lookup_alone() {
+    fn wanting_one_of_a_group_skips_other_languages() {
         let cases = [
             ("yue", "yue", Some(2)),
             ("yue", "zh-yue", Some(2)),
-            ("yue", "zh", Some(1)),
-            ("yue", "yue-HK", Some(0)),
-            ("yue", "cmn", Some(0)),
-            ("yue", "cmn-Hans", Some(0)),
+            ("yue", "zh", Some(0)),
+            ("yue", "yue-HK", Some(1)),
+            ("yue", "cmn", None),
+            ("yue", "cmn-Hans", None),
             ("yue", "nn", None),
             ("yue-HK", "yue-HK", Some(3)),
             ("yue-HK", "yue", Some(2)),
-            ("yue-HK", "zh", Some(1)),
-            ("yue-HK", "yue-TW", Some(0)),
-            ("yue-HK", "cmn", Some(0)),
-            ("yue-HK", "cmn-HK", Some(0)),
+            ("yue-HK", "zh", Some(0)),
+            ("yue-HK", "yue-TW", Some(1)),
+            ("yue-HK", "cmn", None),
+            ("yue-HK", "cmn-HK", None),
             ("yue-HK", "zh-HK", Some(0)),
             ("nn", "nno", Some(2)),
-            ("nn", "no", Some(1)),
-            ("nn", "nb", Some(0)),
-            ("nn", "nb-NO", Some(0)),
-            ("nn", "nn-NO", Some(0)),
+            ("nn", "no-nn", Some(2)),
+            ("cmn-Hans", "zh-Hans", Some(3)),
+            ("nn", "no", Some(0)),
+            ("nn", "nb", None),
+            ("nn", "nb-NO", None),
+            ("nn", "nn-NO", Some(1)),
             ("prs", "prs", Some(2)),
-            ("prs", "fa", Some(1)),
-            ("prs", "pes", Some(0)),
-            ("prs", "pes-IR", Some(0)),
+            ("prs", "fa", Some(0)),
+            ("prs", "pes", None),
+            ("prs", "pes-IR", None),
             ("cmn", "cmn", Some(2)),
-            ("cmn", "zh", Some(1)),
-            ("cmn", "zh-Hans", Some(0)),
-            ("cmn", "yue", Some(0)),
-            ("zh-min-nan", "zh-min-nan", Some(3)),
-            ("zh-min-nan", "zh", Some(1)),
-            ("zh-min-nan", "cmn", Some(0)),
-            ("zh-min-nan", "nan", Some(0)),
-            ("zh-hakka", "cmn", Some(0)),
+            ("cmn", "zh", Some(2)),
+            ("cmn", "zh-Hans", Some(1)),
+            ("cmn", "yue", None),
+            ("cmn", "zh-gan", None),
+            ("yue", "zh-hakka", None),
+            ("zh-min-nan", "zh-min-nan", Some(2)),
+            ("zh-min-nan", "zh", Some(0)),
+            ("zh-min-nan", "cmn", None),
+            ("zh-min-nan", "nan", Some(2)),
+            ("zh-hakka", "cmn", None),
+            ("hak", "zh-hakka", Some(2)),
+            ("nan", "zh-min-nan", Some(2)),
         ];
         for (wanted, track, close) in cases {
             assert_eq!(closeness(Some(wanted), Some(track)), close, "{wanted}: {track}");
@@ -690,7 +731,7 @@ mod tests {
             ("no-NO", "nb", 1),
             ("no-NO", "nb-NO", 0),
             ("no-NO", "nn-NO", 0),
-            ("no-NO", "no-nb", 0),
+            ("no-NO", "no-nb", 1),
             ("fa-IR", "fa-IR", 2),
             ("fa-IR", "pes", 1),
             ("fa-IR", "pes-IR", 0),

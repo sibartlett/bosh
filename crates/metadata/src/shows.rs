@@ -46,15 +46,13 @@ impl Matcher {
     pub(crate) async fn match_shows(
         &self,
         provider: &dyn MetadataProvider,
-        library: Uuid,
-        language: &str,
-        country: &str,
+        detail: &catalog::LibraryDetail,
+        title: Option<Uuid>,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
-        let Some(detail) = self.catalog.library(library).await? else {
-            return Ok(());
-        };
+        let library = detail.library.id;
+        let (language, country) = (detail.language.as_str(), detail.country.as_str());
         let asked_in = provider_language(language, country);
         let tried_before = self.context.now_ms().saturating_sub(context::ms(crate::TRY_AGAIN_AFTER));
         let mut after = None;
@@ -63,7 +61,10 @@ impl Matcher {
                 matched.stopped = true;
                 return Ok(());
             }
-            let works = self.catalog.unmatched_works(library, "show", tried_before, after, BATCH).await?;
+            let works = match title {
+                Some(work) => self.catalog.unmatched_title(library, work, "show", tried_before).await?,
+                None => self.catalog.unmatched_works(library, "show", tried_before, after, BATCH).await?,
+            };
             let Some(last) = works.last() else { break };
             let found_before = matched.matched + matched.merged;
             after = Some((last.added, last.id));
@@ -129,6 +130,12 @@ impl Matcher {
             if let Some(err) = failed {
                 return Err(err);
             }
+            if title.is_some() {
+                return Ok(());
+            }
+        }
+        if title.is_some() {
+            return Ok(());
         }
         self.fill_shows(provider, library, &asked_in, country, &detail.language, stop, matched).await
     }
@@ -342,7 +349,7 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
                 tier: p.tier,
             })
             .collect(),
-        content_rating: choose_rating(&show.content_ratings, country),
+        content_rating: choose_rating(&show.content_ratings, country, "show"),
         rating_wanted: Some(country.to_owned()),
         content_ratings: show.content_ratings.clone(),
         credits: credits(&show.credits),

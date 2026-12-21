@@ -512,7 +512,13 @@ new row needs no client change beyond drawing its type:
 - `GET /api/v1/libraries` may include a boolean `resume_layout` for Home
   and on each video library for Recommended. It predicts a Continue Watching
   row from the profile's accessible cards. Hidden libraries don't lead Home.
-  Omit uncertain results when the sample fills or times out.
+  The server keeps a sample for up to 30 seconds, until the catalog,
+  the profile's data or its access changes. It omits uncertain results
+  when the sample fills or can't be read.
+- A listing's unavailable work with copies gives `unavailable`: `missing`
+  when every copy has a missing file, `offline` when all could play once
+  their folders return, `mixed` when it has both. Only copies the profile
+  sees count.
 - `GET /api/v1/home` answers rows in order
   ([catalog.md](catalog.md#home-and-rows): Continue Watching, Because you
   watched, Coming soon, My List, Live TV now, the collections

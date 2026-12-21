@@ -1286,3 +1286,26 @@ async fn a_refresh_without_a_provider_waits_until_one_is_added() {
     jobs.stop();
     tokio::time::timeout(std::time::Duration::from_secs(15), running).await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn a_movie_waiting_for_credits_takes_its_stored_rating_without_asking_the_provider() {
+    let s = setup().await;
+    s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE works SET credits_refreshed = NULL, content_rating = NULL, rating_country = NULL, min_age = NULL",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let asked = s.fake.requests();
+    s.catalog.rate_all().await.unwrap();
+    let rated: (String, String, i64) = sqlx::query_as("SELECT content_rating, rating_country, min_age FROM works")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(rated, ("R".into(), "US".into(), 17));
+    assert_eq!(s.fake.requests(), asked);
+}

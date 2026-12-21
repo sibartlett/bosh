@@ -306,6 +306,41 @@ impl Catalog {
         .await?)
     }
 
+    /// An opened title still waiting in this library. An episode or
+    /// season identifies its show, even when opened before the job runs.
+    pub async fn unmatched_title(
+        &self,
+        library: Uuid,
+        work: Uuid,
+        kind: &str,
+        tried_before: i64,
+    ) -> Result<Vec<Unmatched>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let row = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64"
+               FROM works opened JOIN works w ON w.id = opened.root_id
+               JOIN library_works lw ON lw.work_id = w.id
+               WHERE opened.id = ?1 AND lw.library_id = ?2 AND w.kind = ?3 AND w.origin = 'unidentified'
+                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?4)"#,
+            work,
+            library,
+            kind,
+            tried_before
+        )
+        .fetch_optional(&mut *read)
+        .await?;
+        let Some(row) = row else { return Ok(Vec::new()) };
+        Ok(vec![Unmatched {
+            id: row.id,
+            kind: row.kind,
+            title: row.title,
+            year: row.year,
+            revision: row.revision,
+            added: row.added,
+            ids: ids_of(&mut read, row.id).await?,
+        }])
+    }
+
     /// Works of `kind` in `library` waiting to be identified, newest first,
     /// after `after` (the last one's `added` and id): those never tried, or
     /// last tried before `tried_before` (milliseconds since 1970).
@@ -1426,7 +1461,7 @@ pub(crate) async fn apply(
         (Some((country, rating)), Some(current)) => found
             .rating_wanted
             .as_deref()
-            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted)),
+            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted, kind)),
     };
     let found_country = found.content_rating.as_ref().map(|(country, _)| country.clone());
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {
