@@ -822,7 +822,7 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
   made for a request): it's left for the owner to check. A work is
-  decided again only while every copy of it is a close call's. Decided again, the movie it's matched to has its
+  decided again only while every copy of it has a close call waiting so. Decided again, the movie it's matched to has its
   runtime asked for whenever it's tied, however many are, and is taken
   over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on

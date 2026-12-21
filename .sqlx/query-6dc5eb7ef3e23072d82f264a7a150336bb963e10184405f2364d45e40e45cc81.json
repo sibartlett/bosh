@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"work!: Uuid\", c.copy_id AS \"copy?: Uuid\"\n               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               WHERE c.id = ?1 AND w.origin = 'provider'",
+  "query": "SELECT w.id AS \"work!: Uuid\", c.copy_id AS \"copy?: Uuid\"\n               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               WHERE c.id = ?1 AND w.origin = 'provider'\n                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       true
     ]
   },
-  "hash": "8ba37bf2ef4268790144a70db3de65b63f492270b13787029fe006ce0508266b"
+  "hash": "6dc5eb7ef3e23072d82f264a7a150336bb963e10184405f2364d45e40e45cc81"
 }

@@ -159,13 +159,15 @@ impl Catalog {
         Ok(CloseCallList { items, total, next })
     }
 
-    /// What the close call `id` matched, if there's one of a work matched.
+    /// What the close call `id` matched, if the list has it: of a work
+    /// matched, its copy not counting as none.
     pub async fn close_call_of(&self, id: Uuid) -> Result<Option<CloseCallOf>, CatalogError> {
         Ok(sqlx::query!(
             r#"SELECT w.id AS "work!: Uuid", c.copy_id AS "copy?: Uuid"
                FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id
                JOIN works w ON w.id = coalesce(p.work_id, c.work_id)
-               WHERE c.id = ?1 AND w.origin = 'provider'"#,
+               WHERE c.id = ?1 AND w.origin = 'provider'
+                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))"#,
             id
         )
         .fetch_optional(self.db.read())
@@ -180,11 +182,12 @@ impl Catalog {
     /// The libraries its work is in; `None` if there's no such close call.
     pub async fn close_call_right(&self, id: Uuid) -> Result<Option<Vec<Uuid>>, CatalogError> {
         let mut tx = self.db.write().await?;
-        // Only one of a work matched, as the list has them.
+        // Only one the list has.
+        if self.close_call_of(id).await?.is_none() {
+            return Ok(None);
+        }
         let Some(gone) = sqlx::query!(
-            r#"DELETE FROM match_close_calls
-               WHERE id = ?1 AND EXISTS (SELECT 1 FROM works w LEFT JOIN copies p ON p.id = copy_id
-                                         WHERE w.id = coalesce(p.work_id, work_id) AND w.origin = 'provider')
+            r#"DELETE FROM match_close_calls WHERE id = ?1
                RETURNING copy_id AS "copy?: Uuid", work_id AS "work?: Uuid""#,
             id
         )
@@ -354,8 +357,8 @@ impl Catalog {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let others = sqlx::query_scalar!(
-            r#"SELECT (SELECT COUNT(*) FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL AND o.id != ?3
-                         AND o.id NOT IN (SELECT copy_id FROM hidden_copies)) AS "n!: i64"
+            r#"SELECT (SELECT COUNT(*) FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL AND o.id != ?3)
+                      AS "n!: i64"
                FROM works w JOIN copies c ON c.work_id = w.id
                WHERE w.id = ?1 AND w.revision = ?2 AND c.id = ?3
                  AND EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = ?3)"#,
@@ -417,9 +420,9 @@ impl Catalog {
     /// `limit` matched by close calls settled without the copy's runtime
     /// while the probe was yet to read its files, which it now has: to
     /// decide again, each work once, by its latest. Not one with a copy
-    /// the owner placed there, whose choice stays, nor one with a copy not
-    /// matched by a close call: a work matched already that close calls
-    /// went into is left for the owner to check.
+    /// the owner placed there, whose choice stays, nor one with a copy whose
+    /// close call doesn't wait for it (or that has none): a work matched
+    /// already that close calls went into is left for the owner to check.
     pub async fn close_calls_to_revisit(
         &self,
         library: Uuid,
@@ -442,7 +445,7 @@ impl Catalog {
                  AND w.kind = 'movie' AND w.origin = 'provider'
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)
                  AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL
-                                 AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id))
+                                 AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id AND x.revisit = 1))
                ORDER BY lw.work_id LIMIT ?3"#,
             library,
             after,
@@ -606,7 +609,7 @@ async fn to_revisit(tx: &mut Transaction<'static, Sqlite>, work: Uuid, revision:
                AND w.kind = 'movie' AND w.origin = 'provider'
                AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)
                AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.part_of IS NULL
-                               AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id))) AS "x!: bool""#,
+                               AND NOT EXISTS (SELECT 1 FROM match_close_calls x WHERE x.copy_id = p.id AND x.revisit = 1))) AS "x!: bool""#,
         work,
         revision
     )

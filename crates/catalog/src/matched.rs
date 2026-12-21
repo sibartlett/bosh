@@ -478,8 +478,8 @@ impl Catalog {
                 };
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, work.id, into, seq, now).await?;
-                // Not decided again: the work it went into was matched
-                // without it (scanning.md#needs-a-match).
+                // Not decided again (scanning.md#needs-a-match): the work
+                // it went into had the id before it, matched or by name.
                 if let Some(close) = close {
                     let close = CloseCall { revisit: false, ..close.clone() };
                     let asked = (work.title.as_str(), work.year);

@@ -406,20 +406,46 @@ async fn choosing_another_for_a_close_call_moves_its_copy_alone() {
 }
 
 #[tokio::test]
-async fn a_copy_that_counts_as_none_is_neither_listed_nor_left_behind() {
+async fn a_choice_for_a_close_call_leaves_a_copy_gone_for_now_where_it_was() {
     let s = server(OWNER).await;
     let (work, sure, close) = wish_twice(&s).await;
     let call = s.get("/api/v1/libraries/close-calls").await["items"][0]["call"].as_str().unwrap().to_owned();
-    // The copy matched sure has gone (its file missing, its folder not
-    // holding): the copy the close call matched is the work's only one, and
-    // takes the work with it.
+    // The copy matched sure is missing, its folder not holding: it may come
+    // back, still Wish, so the copy the close call matched leaves it.
     s.write("UPDATE files SET missing_since = 1 WHERE path LIKE 'Wish (2023) {%'").await;
     let uri = format!("/api/v1/libraries/close-calls/{call}/match");
     let chosen = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1136496" }))).await;
     assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
-    assert_eq!((s.work_of(close).await, s.work_of(sure).await), (work, work), "nothing split off");
+    assert_eq!(s.work_of(sure).await, work);
+    assert_ne!(s.work_of(close).await, work);
     let facts = s.catalog.work_facts(&[work]).await.unwrap().remove(&work).unwrap();
-    assert_eq!(facts.ids, [("tmdb".to_owned(), "1136496".to_owned())]);
+    assert_eq!(facts.ids, [("tmdb".to_owned(), "1022796".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_shows_close_call_is_said_right_for_the_show() {
+    let s = server(OWNER).await;
+    s.write(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (x'000000000000000000000000000000aa', 'show', x'000000000000000000000000000000aa', 'en', 'S', 's',
+                 'provider', 0)",
+    )
+    .await;
+    s.write(
+        "INSERT INTO match_close_calls (id, work_id, decided, provider, settled, chosen)
+         VALUES (x'000000000000000000000000000000bb', x'000000000000000000000000000000aa', 1, 'tmdb', 'votes',
+                 '{\"id\": \"1\", \"title\": \"S\"}')",
+    )
+    .await;
+    let call = Uuid::from_u128(0xbb);
+    let uri = format!("/api/v1/libraries/close-calls/{call}/right");
+    assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    let by_owner: bool = sqlx::query_scalar("SELECT match_by_owner FROM works WHERE id = ?1")
+        .bind(Uuid::from_u128(0xaa))
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert!(by_owner, "the show is the owner's match");
 }
 
 #[tokio::test]
@@ -429,6 +455,8 @@ async fn a_close_call_whose_copy_has_gone_isnt_listed_and_one_said_right_isnt_ch
     let call = s.get("/api/v1/libraries/close-calls").await["items"][0]["call"].as_str().unwrap().to_owned();
     s.write("UPDATE files SET missing_since = 1 WHERE path LIKE 'Wish (2023)/%'").await;
     assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0, "its copy counts as none");
+    let right = s.send(Method::POST, &format!("/api/v1/libraries/close-calls/{call}/right"), None).await;
+    assert_eq!(right.status(), StatusCode::NOT_FOUND, "nor answered");
     s.write("UPDATE files SET missing_since = NULL").await;
     assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 1, "back");
 
