@@ -613,7 +613,7 @@
     }
   },
   "otherApps": {
-    "line": "Jellyfin apps sign in to Bosh as to a Jellyfin server.",
+    "line": "Jellyfin apps connect to Bosh just as they would to a Jellyfin server.",
     "jellyfin": "Jellyfin apps",
     "quickConnectLabel": "Quick Connect",
     "quickConnectOnHint": "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password.",

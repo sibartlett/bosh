@@ -934,7 +934,7 @@ test("a new app password is named, shown once with where to type it, and forgott
   expect(await within(dialog).findByText("Name it for the app it's for.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/account/app-passwords")).toHaveLength(0);
   expect((within(dialog).getByLabelText("What's it for?") as HTMLInputElement).placeholder).toBe("");
-  expect(within(dialog).getByText(/For Jellyfin apps that ask only for a name and password/)).toBeTruthy();
+  expect(within(dialog).getByText(/For an app that asks only for a name and password: it signs in as/)).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("What's it for?"), "Home Assistant");
   await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
   await waitFor(() =>
