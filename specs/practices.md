@@ -54,7 +54,7 @@ Taken unchanged, with Pley's names replaced:
   last step, and the checks fail when a language misses a key.
 - **Notes to the maintainer** (open questions, to-dos, test logs, a
   person's devices or addresses) only in ignored files
-  (`docs/QUESTIONS.md`, `docs/*.local.md`), never in tracked ones
+  (`docs/QUESTIONS.md`, `docs/*.local.md`, `notes/`), never in tracked ones
   (hand checks' results aside: [Devices](#devices)).
 - **Screenshots and recordings** are shown to the user before they go
   anywhere public.

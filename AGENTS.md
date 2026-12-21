@@ -68,14 +68,16 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 
 A change visible in the web client or the mockup needs screenshots for the owner's approval
 ([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with the change
-marked. The owner sees them first: report their paths, and they go in the pull request once approved.
+marked. The owner sees them first: report their paths. Once they're approved, the orchestrator (or the owner) says
+so in the pull request; images go in it only if the owner adds them, as `gh` can't upload them.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
-  aren't the server's. A change to the demo itself is shot from the demo, built from your worktree.
+  aren't the server's. A change to the demo or the mockup is shot from it, built from your worktree.
 - **Scripting the client** (Playwright): calls that change something need the header `X-Requested-With: web`, and
-  setup must be finished first: create the administrator and sign in, then `PUT /api/v1/server/setup` with every
-  field (`{"at": "playback", "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
+  setup must be finished first: `POST /api/v1/auth/setup` with the setup code from the server's log makes the
+  administrator and signs in, then `PUT /api/v1/server/setup` with every field
+  (`{"at": "playback", "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
   Background Fetch but never runs it, so a download stays at 0 bytes: abort the registration, then
   `ctx.addInitScript(() => delete ServiceWorkerRegistration.prototype.backgroundFetch)` so the page fetches the file
   itself.
@@ -89,8 +91,8 @@ marked. The owner sees them first: report their paths, and they go in the pull r
 - **Shared foundations:** when parallel batches would each need the same base (shared components, tokens, a helper
   crate), give that base one owner as its own small pull request that lands first. The others build what doesn't
   depend on it meanwhile.
-- **Design ahead,** while the backlog is running: as a batch builds, look at the next one in #426. If it needs new design, start its design pull
-  request in parallel, so the owner's approval is ready when the build slot frees up.
+- **Design ahead,** while the backlog is running: as a batch builds, look at the next one in #426. If it needs new
+  design, start its design pull request in parallel, so the owner's approval is ready when the build slot frees up.
 
 ### Merging
 
@@ -102,9 +104,8 @@ marked. The owner sees them first: report their paths, and they go in the pull r
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
   point them at `main` first: deleting the branch below closes them, for good.
-- **Checks are filtered by path:** a web-only change runs no Rust workflow, only "Types, tests and build", and the
-  repository checks when it touches English words, top-level CSS or Markdown. Wait for every check listed on the head;
-  fewer than usual is not a missing run.
+- **Checks are filtered by path** (`.github/workflows/`), so a web-only change runs no Rust tests. Wait for every
+  check listed on the head; fewer than usual is not a missing run.
 - **When `main` has moved** in the same area since a pull request's checks ran, check the two together, and look for
   shared pieces both built.
 - **A flaky check** in code the change doesn't touch is rerun once. A CI fix goes on the same branch, not a separate
