@@ -257,3 +257,41 @@ html:is(.tv, .pad) .lo-face:focus :is(img, .lo-initials) {
 html:is(.tv, .pad) .lo-face:focus strong {
   color: var(--color-primary-strong);
 }
+
+.lo-labels {
+  grid-column: 1/-1;
+}
+.lo-labels dd {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.lo-labels span:empty {
+  display: none;
+}
+.lo-labels button {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  margin: -10px 0;
+  color: var(--color-accent);
+  font-weight: 650;
+}
+.lo-labels button:hover {
+  text-decoration: underline;
+}
+.lo-options label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.lo-options input {
+  accent-color: var(--color-accent);
+  width: 20px;
+  height: 20px;
+  flex: none;
+}

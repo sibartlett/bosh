@@ -987,6 +987,81 @@
     .section-links a:hover {
       background: var(--color-sunken);
     }
+    .jump-bar {
+      display: flex;
+      gap: 2px;
+      overflow-x: auto;
+      padding: 6px;
+      margin: 0 -6px 16px;
+      scrollbar-width: thin;
+      font-variant-numeric: tabular-nums;
+    }
+    .jump-bar button {
+      flex: 1 0 auto;
+      min-width: 32px;
+      height: 38px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: var(--radius-md);
+      color: var(--color-accent);
+      background: transparent;
+      font-weight: 650;
+      scroll-margin-inline: 8px;
+    }
+    .jump-bar button:disabled {
+      color: var(--color-muted);
+      opacity: 0.45;
+      cursor: default;
+    }
+    .jump-bar button:enabled:is(:hover, :focus-visible) {
+      background: var(--color-tint-soft);
+    }
+    @media (min-width: 1024px) {
+      html:not(.tv) main.library:has(.jump-alphabet) {
+        padding-right: max(65px, var(--space-gutter));
+      }
+      html:not(.tv) .jump-alphabet {
+        position: fixed;
+        inset: 70px 9px 10px auto;
+        z-index: 3;
+        flex-direction: column;
+        gap: 0;
+        margin: 0;
+        padding: 4px;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: 4px;
+      }
+      html:not(.tv) .jump-alphabet button {
+        flex: 0 0 clamp(24px, calc((100dvh - 92px) / 27), 30px);
+        padding: 0;
+        font-size: var(--text-sm);
+      }
+      html:not(.tv) .jump-alphabet button:first-child {
+        margin-top: auto;
+      }
+      html:not(.tv) .jump-alphabet button:last-child {
+        margin-bottom: auto;
+      }
+      html:not(.tv) .jump-alphabet button[aria-current] {
+        color: var(--color-raised);
+        background: var(--color-accent);
+      }
+      html:not(.tv):has(.jump-alphabet) .mock {
+        right: 65px;
+      }
+    }
+    .tv .jump-bar button {
+      min-width: 48px;
+      height: 52px;
+      font-size: var(--text-lg);
+    }
+    @media (max-width: 680px) {
+      .jump-bar button {
+        min-width: max(44px, calc(100% / 7.5 - 1px));
+        height: 44px;
+      }
+    }
     .movie-filters {
       gap: 12px;
       padding: 0 0 20px;
@@ -1525,7 +1600,11 @@
     :is(.resume-card, .entry):focus-visible {
       outline: 0;
     }
-    :is(.resume-card:focus-visible :is(img, .missing-art), .entry:focus-visible .cover) {
+    :is(
+      .resume-card:focus-visible :is(img, .missing-art),
+      .entry:focus-visible .cover,
+      .entry.jump-target:focus .cover
+    ) {
       outline: 3px solid var(--color-focus);
       outline-offset: 3px;
     }
@@ -6804,6 +6883,101 @@
       // A symbol is one of these, or a path of a feature's own icon.
       return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol] ?? symbol}"/></svg><${level}>${escapeText(title)}</${level}>${description ? `<p>${escapeText(description)}</p>` : ""}${action}</section>`;
     }
+    // The sample catalog is already loaded. The live bars use the server's
+    // sort keys and counts, and request a page starting at the chosen key.
+    const filingTitle = (name) =>
+      name
+        .replace(/^(the|an|a) +/i, "")
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "");
+    const letter = (name) =>
+      filingTitle(name)[0]
+        ?.toUpperCase()
+        .match(/^[A-Z]$/)?.[0] || "#";
+    const byTitle = (a, b) => letter(a).localeCompare(letter(b)) || filingTitle(a).localeCompare(filingTitle(b));
+    // A jump can land mid-row. Keep that exact letter until the page moves,
+    // then follow the first row whose posters are still mostly visible.
+    function markLetter() {
+      const bar = view.querySelector(".jump-alphabet");
+      if (!bar) return;
+      const previous = bar.querySelector("[aria-current]");
+      if (getComputedStyle(bar).position !== "fixed") {
+        previous?.removeAttribute("aria-current");
+        delete bar.dataset.jumpAt;
+        return;
+      }
+      let current = previous;
+      if (bar.dataset.jumpAt !== String(scrollY)) {
+        delete bar.dataset.jumpAt;
+        const top = document.querySelector(".toolbar").getBoundingClientRect().bottom;
+        const covers = view.querySelectorAll(".grid .entry .cover");
+        let index = 0;
+        for (const cover of covers) {
+          const rect = cover.getBoundingClientRect();
+          if (rect.top + rect.height / 2 > top) break;
+          index++;
+        }
+        const key = bar.dataset.letters[Math.min(index, covers.length - 1)];
+        current = [...bar.children].find((button) => button.textContent === key);
+        if (previous !== current) {
+          previous?.removeAttribute("aria-current");
+          current?.setAttribute("aria-current", "location");
+        }
+      }
+      if (current && !bar.contains(document.activeElement) && bar.scrollHeight > bar.clientHeight) {
+        const rail = bar.getBoundingClientRect();
+        const stop = current.getBoundingClientRect();
+        if (stop.top < rail.top || stop.bottom > rail.bottom) current.scrollIntoView({ block: "nearest" });
+      }
+    }
+    window.addEventListener("scroll", markLetter);
+    window.addEventListener("resize", markLetter);
+    function jumpBar(keys, alphabet, reverse = false) {
+      view.querySelector(".jump-bar")?.remove();
+      const starts = new Map();
+      keys.forEach((key, i) => {
+        if (key && !starts.has(key)) starts.set(key, i);
+      });
+      if (starts.size < 2) return;
+      const stops = alphabet ? [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"] : [...starts.keys()];
+      if (!alphabet) stops.sort((a, b) => b - a);
+      if (reverse) stops.reverse();
+      const grid = view.querySelector(".grid");
+      const bar = document.createElement("div");
+      bar.className = alphabet ? "jump-bar jump-alphabet" : "jump-bar";
+      if (alphabet) bar.dataset.letters = keys.join("");
+      bar.setAttribute("role", "group");
+      bar.setAttribute("aria-label", alphabet ? "Jump to a title" : "Jump to a year");
+      for (const key of stops) {
+        const button = document.createElement("button");
+        button.textContent = key;
+        button.disabled = !starts.has(key);
+        button.tabIndex = -1;
+        if (key === "#") button.setAttribute("aria-label", "Numbers and other scripts");
+        button.onclick = () => {
+          const entry = grid.querySelectorAll(".entry")[starts.get(key)];
+          entry.classList.add("jump-target");
+          entry.addEventListener("blur", () => entry.classList.remove("jump-target"), { once: true });
+          entry.focus({ preventScroll: true });
+          entry.scrollIntoView({ block: "center", behavior: "instant" });
+          if (alphabet && getComputedStyle(bar).position === "fixed") {
+            bar.dataset.jumpAt = String(scrollY);
+            bar.querySelector("[aria-current]")?.removeAttribute("aria-current");
+            button.setAttribute("aria-current", "location");
+          }
+        };
+        bar.append(button);
+      }
+      grid.before(bar);
+      if (alphabet) requestAnimationFrame(markLetter);
+      // A keyboard can Tab past the entire strip.
+      bar.querySelector(":enabled").tabIndex = 0;
+      bar.onfocusin = ({ target }) => {
+        bar.querySelector('[tabindex="0"]').tabIndex = -1;
+        target.tabIndex = 0;
+      };
+    }
+
     // A movie library's grid: Movies holds every film; another movie library its own.
     function browseMovies(pool = films, route = "library") {
       const controls = facets
@@ -6824,12 +6998,12 @@
       function refresh(save) {
         const active = facets.filter(([key]) => get(key).value);
         const matching = pool.filter((f) => active.every(([key, , value]) => value(f) === get(key).value));
-        // What can't play now (its folder offline) comes after what can.
-        const away = (f) => (typeof serverSample !== "undefined" && serverSample.unavailable.includes(f[0]) ? 1 : 0);
-        matching.sort(
-          (a, b) => away(a) - away(b) || (get("sort").value === "Newest" ? b[2] - a[2] : a[1].localeCompare(b[1])),
-        );
+        const alphabet = get("sort").value === "Title";
+        matching.sort((a, b) => (alphabet ? byTitle(a[1], b[1]) : b[2] - a[2]));
         if (reverse) matching.reverse();
+        // Keep unavailable copies at the end in either direction.
+        const away = (f) => Number(serverSample.unavailable.includes(f[0]));
+        matching.sort((a, b) => away(a) - away(b));
         get("direction").textContent = (get("sort").value === "Newest") !== reverse ? "↓" : "↑";
         get("direction").setAttribute("aria-pressed", String(reverse));
         get("choices").innerHTML =
@@ -6839,7 +7013,9 @@
                 `<button data-remove="${key}" aria-label="Remove ${label} filter">${get(key).value} ×</button>`,
             )
             .join("") + (active.length ? "<button data-clear>Clear filters</button>" : "");
-        get("count").textContent = matching.length + " " + (matching.length === 1 ? "film" : "films");
+        const count = `${matching.length} ${matching.length === 1 ? "film" : "films"}`;
+        get("count").textContent =
+          route === "library" && window.boshFirstScanActive?.(route) ? count + " so far" : count;
         if (!matching.length && active.length) get("choices").querySelector("[data-clear]").remove();
         view.querySelector(".grid").innerHTML =
           matching.map(entry).join("") ||
@@ -6849,8 +7025,14 @@
             "Remove a filter above, or clear them all to see the full library.",
             "<button data-reset-filters>Clear all filters</button>",
           );
+        jumpBar(
+          matching.map((f) => (alphabet ? letter(f[1]) : f[2])),
+          alphabet,
+          reverse,
+        );
         if (save) {
-          const query = new URLSearchParams();
+          const query = new URLSearchParams(location.search);
+          for (const key of [...facets.map(([key]) => key), "sort", "reverse"]) query.delete(key);
           for (const [key] of active) query.set(key, get(key).value);
           if (get("sort").value === "Newest") query.set("sort", "Newest");
           if (reverse) query.set("reverse", "1");
@@ -6875,6 +7057,7 @@
       }
       get("choices").onclick = (e) => changeFilters(e.target.closest("button"));
       view.querySelector(".grid").onclick = (e) => changeFilters(e.target.closest("[data-reset-filters]"));
+      view.querySelector(".grid").addEventListener("arrivals", () => refresh(false));
       view.onchange = () => refresh(true);
       refresh(false);
     }
@@ -8955,7 +9138,7 @@
       );
     }
     const showSorts = {
-      title: ["Title", (a, b) => a.title.localeCompare(b.title)],
+      title: ["Title", (a, b) => byTitle(a.title, b.title)],
       aired: ["Recently aired", (a, b) => showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],
       year: ["First aired", (a, b) => (b.year || 0) - (a.year || 0)],
     };
@@ -9019,7 +9202,18 @@
             "Remove a filter above, or clear them all to see every show.",
             "<button data-reset-filters>Clear all filters</button>",
           );
+        jumpBar(
+          matching.map((s) =>
+            showSort === "title"
+              ? letter(s.title)
+              : showSort === "year"
+                ? s.year
+                : showSummary(s).lastAired.slice(0, 4),
+          ),
+          showSort === "title",
+        );
       };
+      view.querySelector(".grid").addEventListener("arrivals", refresh);
       view.querySelector(".show-sort").onchange = (e) => {
         showSort = e.target.value;
         refresh();

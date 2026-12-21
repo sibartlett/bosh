@@ -178,28 +178,12 @@
     <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span>` : ""}${kind === "match" ? "" : (year ? " · " : "") + note}</small></a>`;
   }
 
-  // ---- Home's status strip: one slim line above the rows for a move from
-  // Plex and the first scans (moving-in.js builds on it). One action at most.
-  window.boshHomeStrip = ({
-    kind = "",
-    icon,
-    turning = false,
-    lead,
-    leadId = "home-strip-h",
-    parts = [],
-    go,
-    data = "",
-  }) =>
-    `<section class="home-strip${kind ? " is-" + kind : ""}" aria-labelledby="${leadId}"${data}>
-      <span class="home-strip-icon${turning ? " is-turning" : ""}">${draw(icon, "")}</span>
-      <div class="home-strip-body"><h2 class="home-strip-lead" id="${leadId}">${lead}</h2>${parts.some(Boolean) ? `<span class="home-strip-rest">${parts.filter(Boolean).join("")}</span>` : ""}</div>
-      ${
-        !go
-          ? ""
-          : go.dismiss
-            ? `<button type="button" class="home-strip-go" data-scan-dismiss>${go.text}</button>`
-            : `<a class="home-strip-go${go.primary ? " is-primary" : ""}" href="${go.href}"${go.label ? ` aria-label="${go.label}"` : ""}>${go.text}</a>`
-      }
+  // ---- Home's status strip while moving in from Plex ----
+  window.boshHomeStrip = ({ kind, icon, lead, parts, go }) =>
+    `<section class="home-strip is-${kind}" aria-labelledby="home-strip-h" data-move="1">
+      <span class="home-strip-icon">${draw(icon, "")}</span>
+      <div class="home-strip-body"><h2 class="home-strip-lead" id="home-strip-h">${lead}</h2><span class="home-strip-rest">${parts.filter(Boolean).join("")}</span></div>
+      ${go ? `<a class="home-strip-go${go.primary ? " is-primary" : ""}" href="${go.href}">${go.text}</a>` : ""}
     </section>`;
   window.boshStripPaths = paths;
 
@@ -211,6 +195,7 @@
   const scan = state === "filling" ? startScan() : null;
   // A move from Plex puts the scan it waits on in its own strip (moving-in.js).
   window.boshScanStrip = scan ? scan.stripScan : null;
+  window.boshFirstScanActive = scan?.active;
 
   // Posters: the colour first, a mark where the work can't play, and the
   // placeholder where there's no artwork yet.
@@ -434,44 +419,50 @@
       identified: (s) => (s - 20) / 460,
       fetched: (s) => (s - 35) / 520,
     };
-    let seconds = 210,
+    const moviesEnd = 300;
+    const phase = new URLSearchParams(location.search).get("scan");
+    let dismissed = false;
+    let seconds =
+        new Map([
+          ["start", 0],
+          ["partial", 360],
+          ["done", end],
+        ]).get(phase) ?? 210,
       announced = 0,
       timer = null,
       knownTime = false;
-    const fraction = (key) => Math.max(0, Math.min(1, curve[key](seconds)));
+    const duration = (library) => (library === "library" ? moviesEnd : end);
+    const fraction = (key, library) => Math.max(0, Math.min(1, curve[key]((seconds * end) / duration(library))));
     // The sample works, in the order the scanner reaches them.
-    const order = (list, key) =>
-      list
+    const positions = new Map();
+    function order(list, key, library) {
+      const ordered = list
         .map((item, i) => [item, (i * 37 + 11) % list.length])
         .sort((a, b) => a[1] - b[1])
-        .map(([item]) => key(item));
+        .map(([item]) => item);
+      ordered.forEach((item, i) => positions.set(key(item), { library, threshold: (i + 1) / (ordered.length + 1) }));
+      return ordered;
+    }
     const allFilms = films.slice(),
       allShows = shows.slice();
-    const filmOrder = order(allFilms, (f) => f[0]),
-      showOrder = order(allShows, (s) => s.id);
-    const position = (id) => {
-      const f = filmOrder.indexOf(id);
-      if (f >= 0) return (f + 1) / (filmOrder.length + 1);
-      return (showOrder.indexOf(id) + 1) / (showOrder.length + 1);
-    };
-    const arrived = (id) => fraction("grouped") >= position(id);
-    const fetched = (id) => !raws.has(id) && fraction("fetched") >= position(id) * 0.98;
+    const filmOrder = order(allFilms, (film) => film[0], "library");
+    const showOrder = order(allShows, (show) => show.id, "shows");
+    function reached(stage, id, scale = 1) {
+      const position = positions.get(id);
+      return fraction(stage, position?.library) >= (position?.threshold ?? 0) * scale;
+    }
+    const arrived = (id) => reached("grouped", id);
+    const fetched = (id) => !raws.has(id) && reached("fetched", id, 0.98);
     const parsedTitle = (film) => film[1].replace(/:.*/, "").replace(/ \(\d{4}\)$/, "");
     const sync = () => {
-      films.length = 0;
-      films.push(
-        ...allFilms.filter((f) => arrived(f[0])).sort((a, b) => filmOrder.indexOf(a[0]) - filmOrder.indexOf(b[0])),
-      );
-      shows.length = 0;
-      shows.push(
-        ...allShows.filter((s) => arrived(s.id)).sort((a, b) => showOrder.indexOf(a.id) - showOrder.indexOf(b.id)),
-      );
+      films.splice(0, films.length, ...filmOrder.filter((film) => arrived(film[0])));
+      shows.splice(0, shows.length, ...showOrder.filter((show) => arrived(show.id)));
     };
-    for (const list of [collections]) list.length = 0;
+    collections.length = 0;
     sync();
-    const timeLeft = () => {
+    const timeLeft = (library) => {
       if (seconds < 30) return "Working out how long it will take";
-      const left = Math.max(0, end - seconds);
+      const left = Math.max(0, duration(library) - seconds);
       if (!left) return "Finished";
       return left < 60
         ? "Less than a minute left"
@@ -481,69 +472,75 @@
       const part = libraryId ? (share[libraryId] ?? 0) : 1;
       const name = libraryId ? accessibleLibraries.find((l) => l.id === libraryId)?.name : null;
       const files = total * part;
-      const done = seconds >= end;
+      const done = seconds >= duration(libraryId);
+      const ready = fraction("identified", libraryId);
       return `<section class="scan-status${done ? " is-done" : ""}" aria-labelledby="scan-title" data-scan="${libraryId || ""}">
       <div class="scan-head"><span class="scan-chip">${draw(done ? "M5 12.5l4.5 4.5L19 7.5" : paths.scan)}</span>
         <div class="scan-text"><h2 id="scan-title">${done ? "First scan finished" : `First scan of ${name || "your libraries"}`}</h2>
-        <p class="scan-meta"><span data-scan-left>${done ? `${number(allFilms.length)} movies and ${number(allShows.length)} shows are ready.` : timeLeft()}</span>${done ? "" : '<span class="scan-sep" aria-hidden="true">·</span><span>What\'s found so far can be played.</span>'}</p></div>
+        <p class="scan-meta"><span data-scan-left>${done ? `${number(files)} files ready` : timeLeft(libraryId)}</span>${done ? "" : '<span class="scan-sep" aria-hidden="true">·</span><span>What\'s found so far can be played.</span>'}</p></div>
         ${done ? '<button type="button" class="scan-dismiss" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="scan-link" href="#settings/libraries">Details</a>' : ""}</div>
-      ${done ? "" : `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction("identified") * 100}%"></span></span><span class="stage-count"><span data-count>${number(fraction("identified") * files)}</span> of ${number(files)} files ready</span></p>`}
+      ${done ? "" : `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${ready * 100}%"></span></span><span class="stage-count"><span data-count>${number(ready * files)}</span> of ${number(files)} files ready</span></p>`}
     </section>`;
     }
-    // Home's strip: the library with the most left, and how many more fill.
-    const shortLeft = () => {
+    // Home keeps the same lead scan until it finishes.
+    const shortLeft = (compact) => {
       if (seconds < 30) return "";
       const left = Math.max(0, end - seconds);
-      return left < 60 ? "<1 min" : `~${Math.round(left / 60)} min`;
+      const estimate = left < 60 ? "<1 min" : `~${Math.round(left / 60)} min`;
+      return compact ? estimate : estimate + " left";
     };
     const stripLibrary = () => accessibleLibraries.find((l) => l.id === "shows");
-    const stripMore = () => accessibleLibraries.filter((l) => share[l.id] > 0 && l.id !== "shows").length;
-    /**
-     * The scan's part of Home's strip: `named` puts the library's name in, as
-     * a move's strip does; `more`, how many more fill, unless the link says it.
-     */
-    function stripScan(named, more = true) {
-      const library = stripLibrary(),
-        files = total * share.shows,
-        ready = fraction("identified");
-      const left = shortLeft();
-      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${named ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * files)}</span> / ${number(files)}</span><span class="home-strip-bar" role="progressbar" aria-label="${library.name}'s first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft()}. What's found so far can be played.</span></span>${more && stripMore() ? `<span class="home-strip-more">+${stripMore()} more</span>` : ""}`;
-    }
-    function strip() {
+    function stripScan(forMove) {
       const library = stripLibrary();
-      if (seconds >= end)
-        return window.boshHomeStrip({
-          kind: "done",
-          icon: "M5 12.5l4.5 4.5L19 7.5",
-          lead: `<span aria-hidden="true">First scan finished</span><span class="sr-only">First scan of ${library.name} finished</span>`,
-          parts: [
-            `<span class="home-strip-meta">${number(total * share.shows)} files in ${library.name} are ready.</span>`,
-            stripMore() ? `<span class="home-strip-more">+${stripMore()} more</span>` : "",
-          ],
-          go: { dismiss: true, text: "Dismiss" },
-        });
-      return window.boshHomeStrip({
-        icon: paths.scan,
-        turning: true,
-        lead: `First scan of ${library.name}`,
-        parts: [stripScan(false, !mock.admin)],
-        go: mock.admin
-          ? {
-              href: "#settings/libraries",
-              text: stripMore() ? `+${stripMore()} more · Details` : "Details",
-              label: stripMore()
-                ? `+${stripMore()} more · Details of ${stripMore() + 1} first scans`
-                : `Details of ${library.name}'s scan`,
-            }
-          : null,
-      });
+      const files = total * share.shows;
+      const ready = fraction("identified");
+      const left = shortLeft(forMove);
+      const more =
+        forMove && seconds < moviesEnd
+          ? accessibleLibraries.filter((library) => share[library.id] > 0 && library.id !== "shows").length
+          : 0;
+      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${forMove ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * files)}</span> / ${number(files)}</span><span class="home-strip-bar" role="progressbar" aria-label="${library.name}'s first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft()}. What's found so far can be played.</span></span>${more ? `<span class="home-strip-more">+${more} more</span>` : ""}`;
+    }
+    function otherScan() {
+      const movies = accessibleLibraries.find((l) => l.id === "library");
+      if (!movies) return "";
+      return seconds < moviesEnd
+        ? `Also scanning ${movies.name}`
+        : `${movies.name} · ${number(total * share.library)} files ready`;
+    }
+    function strip(waiting = false) {
+      const library = stripLibrary();
+      if (!library || dismissed) return "";
+      const done = seconds >= end;
+      const other = otherScan();
+      const heading = done
+        ? "First scan finished"
+        : waiting
+          ? "Getting ready"
+          : `<span class="scan-verb">Scanning </span>${library.name}`;
+      return `<section class="home-strip getting-ready" aria-labelledby="home-strip-h">
+        <h2 id="home-strip-h">${heading}</h2>
+        ${done ? '<button class="home-strip-go" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="home-strip-go" href="#settings/libraries">See the scan</a>' : ""}
+        <div class="ready-progress">${waiting || done ? `<strong>${library.name}</strong>` : ""}
+        ${done ? ` · ${number(total * share.shows)} files ready` : stripScan(false)}</div>
+        ${other ? `<span class="ready-other">${other}</span>` : ""}
+      </section>`;
     }
     function tick(step = 1) {
       if (seconds >= end) return;
       const before = new Set([...films.map((f) => f[0]), ...shows.map((s) => s.id)]);
       const fetchedBefore = new Set([...allFilms.map((f) => f[0]), ...allShows.map((s) => s.id)].filter(fetched));
+      const previous = seconds;
       seconds = Math.min(end, seconds + step);
       sync();
+      if (previous < moviesEnd && seconds >= moviesEnd) {
+        const line = view.querySelector(".ready-other");
+        if (line) {
+          line.textContent = otherScan();
+          say(line.textContent);
+        }
+        view.querySelector(".home-strip-more")?.remove();
+      }
       // Home's strip: in place, then finished (or, in a move's strip, gone).
       for (const bar of view.querySelectorAll(".home-strip [data-strip-scan]")) {
         const section = bar.closest(".home-strip");
@@ -551,7 +548,11 @@
           if (section.dataset.move) {
             bar.nextElementSibling?.classList.contains("home-strip-more") && bar.nextElementSibling.remove();
             bar.remove();
-          } else section.outerHTML = strip();
+          } else {
+            const focused = section.contains(document.activeElement);
+            section.outerHTML = strip();
+            if (focused) view.querySelector("[data-scan-dismiss]")?.focus({ preventScroll: true });
+          }
           continue;
         }
         const files = total * share.shows,
@@ -560,43 +561,67 @@
         bar.querySelector(".home-strip-bar span").style.inlineSize = ready * 100 + "%";
         bar.querySelector(".home-strip-bar").setAttribute("aria-valuenow", Math.round(ready * 100));
         const left = bar.querySelector("[data-strip-left]");
-        left.textContent = shortLeft();
-        left.hidden = !shortLeft();
+        left.textContent = shortLeft(section.dataset.move);
+        left.hidden = !left.textContent;
         bar.querySelector("[data-strip-said]").textContent = `${timeLeft()}. What's found so far can be played.`;
       }
+      let moviesFinished = false;
       // Counts and bars, in place.
-      for (const section of view.querySelectorAll(".scan-status")) {
-        if (seconds >= end) {
-          section.outerHTML = panel(section.dataset.scan || null);
+      for (const section of view.querySelectorAll(".scan-status:not(.is-done)")) {
+        if (seconds >= duration(section.dataset.scan)) {
+          const focused = section.contains(document.activeElement);
+          section.insertAdjacentHTML("afterend", panel(section.dataset.scan || null));
+          if (focused) section.nextElementSibling.querySelector("[data-scan-dismiss]")?.focus({ preventScroll: true });
+          section.remove();
+          if (section.dataset.scan === "library") moviesFinished = true;
           continue;
         }
         const part = section.dataset.scan ? (share[section.dataset.scan] ?? 0) : 1;
-        section.querySelector("[data-scan-left]").textContent = timeLeft();
+        section.querySelector("[data-scan-left]").textContent = timeLeft(section.dataset.scan);
         for (const li of section.querySelectorAll("[data-stage]")) {
-          li.querySelector("[data-count]").textContent = number(fraction(li.dataset.stage) * total * part);
-          li.querySelector(".stage-bar span").style.inlineSize = fraction(li.dataset.stage) * 100 + "%";
+          li.querySelector("[data-count]").textContent = number(
+            fraction(li.dataset.stage, section.dataset.scan) * total * part,
+          );
+          li.querySelector(".stage-bar span").style.inlineSize =
+            fraction(li.dataset.stage, section.dataset.scan) * 100 + "%";
         }
+      }
+      if (seconds >= end) clearInterval(timer);
+      if (view.querySelector(".waiting-for-titles") && recentFeatures().length) {
+        const focused = view.querySelector(".home-strip")?.contains(document.activeElement);
+        route();
+        if (focused) view.querySelector(".home-strip-go")?.focus({ preventScroll: true });
+        return;
       }
       // Works arriving, and posters replacing placeholders as they're fetched.
       const newFilms = films.filter((f) => !before.has(f[0])),
         newShows = shows.filter((s) => !before.has(s.id));
       const arrive = (html) => html.replace('<a class="entry', '<a class="entry arriving');
-      for (const film of newFilms) {
-        view.querySelector('[data-arrivals="library"]')?.insertAdjacentHTML("afterbegin", arrive(entry(film)));
-        if (location.hash.startsWith("#library") && !location.hash.includes("/"))
-          view.querySelector(".grid")?.insertAdjacentHTML("beforeend", arrive(entry(film)));
+      const movieLibrary = accessibleLibraries.find((library) => library.items === films);
+      if (movieLibrary) {
+        const row = view.querySelector(`[data-arrivals="${movieLibrary.id}"]`);
+        for (const film of newFilms) row?.insertAdjacentHTML("afterbegin", arrive(entry(film)));
       }
-      for (const show of newShows) {
+      for (const show of newShows)
         view.querySelector('[data-arrivals="shows"]')?.insertAdjacentHTML("afterbegin", arrive(showEntry(show)));
-        if (location.hash === "#shows")
-          view.querySelector(".grid")?.insertAdjacentHTML("beforeend", arrive(showEntry(show)));
+      // Recompute filtered jump positions as the scanner adds titles.
+      if (
+        (movieLibrary && location.hash === `#${movieLibrary.id}` && (newFilms.length || moviesFinished)) ||
+        (location.hash === "#shows" && newShows.length)
+      ) {
+        const focused = document.activeElement;
+        const work = focused.closest(".entry")?.dataset.work;
+        const key = focused.closest(".jump-bar") && focused.textContent;
+        view.querySelector(".grid")?.dispatchEvent(new Event("arrivals"));
+        const target = work
+          ? view.querySelector(`.grid [data-work="${CSS.escape(work)}"]`)
+          : key && [...view.querySelectorAll(".jump-bar button")].find((button) => button.textContent === key);
+        if (target) target.focus({ preventScroll: true });
       }
       for (const film of allFilms.filter((f) => fetched(f[0]) && !fetchedBefore.has(f[0])))
         swap(film[0], () => entry(film));
       for (const show of allShows.filter((s) => fetched(s.id) && !fetchedBefore.has(s.id)))
         swap(show.id, () => showEntry(show));
-      const count = view.querySelector("#count");
-      if (count && location.hash === "#library") count.textContent = films.length + " films so far";
       // Said aloud only at milestones, never every tick.
       if (!knownTime && seconds >= 30) {
         knownTime = true;
@@ -605,7 +630,6 @@
       const quarter = Math.floor(fraction("identified") * 4);
       if (seconds >= end) {
         say(`First scan finished. ${allFilms.length} movies and ${allShows.length} shows are ready.`);
-        clearInterval(timer);
       } else if (quarter > announced) {
         announced = quarter;
         say(
@@ -621,9 +645,13 @@
       }
     }
     announced = Math.floor(fraction("identified") * 4);
-    timer = setInterval(() => tick(1), 1000);
+    if (seconds < end) timer = setInterval(() => tick(1), 1000);
     return {
       panel,
+      active: (library) => seconds < duration(library),
+      dismiss: () => {
+        dismissed = true;
+      },
       strip,
       stripScan,
       tick,
@@ -636,19 +664,40 @@
       allShows,
     };
   }
-  function fillingHome() {
-    const recent = (list, render) => list.slice().reverse().map(render).join("");
+  function arrivalsShelf(library, title, list, render, link) {
+    return shelf(title, list.slice().reverse().map(render).join(""), link).replace(
+      '<div class="poster-row">',
+      `<div class="poster-row" data-arrivals="${library}">`,
+    );
+  }
+  function fillingHome(features) {
+    const movieLibrary = accessibleLibraries.find((library) => library.items === films);
+    const showsLibrary = accessibleLibraries.find((library) => library.id === "shows");
+    const rows = [
+      movieLibrary &&
+        arrivalsShelf(
+          movieLibrary.id,
+          `Recently Added in ${movieLibrary.name}`,
+          films,
+          entry,
+          `<a href="#${movieLibrary.id}">All movies</a>`,
+        ),
+      showsLibrary &&
+        arrivalsShelf(
+          showsLibrary.id,
+          `Recently Added in ${showsLibrary.name}`,
+          shows,
+          showEntry,
+          '<a href="#shows">All shows</a>',
+        ),
+    ];
     return (
       '<h1 class="sr-only" tabindex="-1">Home</h1>' +
-      scan.strip() +
-      shelf("Recently Added in Movies", recent(films, entry), '<a href="#library">All movies</a>').replace(
-        '<div class="poster-row">',
-        '<div class="poster-row" data-arrivals="library">',
-      ) +
-      shelf("Recently Added in TV Shows", recent(shows, showEntry), '<a href="#shows">All shows</a>').replace(
-        '<div class="poster-row">',
-        '<div class="poster-row" data-arrivals="shows">',
-      )
+      featureCarousel(features) +
+      scan.strip(!features.length) +
+      (!features.length
+        ? '<p class="waiting-for-titles">You can start watching as soon as the first titles appear.</p>'
+        : rows.filter(Boolean).join(""))
     );
   }
 
@@ -796,7 +845,9 @@
     if (scan) {
       const libraryId = accessibleLibraries.find((l) => l.id === route)?.id;
       if (!route || route === "home") {
-        view.innerHTML = fillingHome();
+        const features = recentFeatures();
+        view.innerHTML = fillingHome(features);
+        mountFeatureCarousel(features);
         view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
       } else if (libraryId && libraryId !== "playlists") {
         view.querySelector(".library-head")?.insertAdjacentHTML("afterend", scan.panel(libraryId));
@@ -806,17 +857,9 @@
           const list = libraryId === "shows" ? shows : films,
             render = libraryId === "shows" ? showEntry : entry;
           const head = view.querySelector(".scan-status");
-          head.insertAdjacentHTML(
-            "afterend",
-            shelf("Recently Added", list.slice().reverse().map(render).join("")).replace(
-              '<div class="poster-row">',
-              `<div class="poster-row" data-arrivals="${libraryId}">`,
-            ),
-          );
+          head.insertAdjacentHTML("afterend", arrivalsShelf(libraryId, "Recently Added", list, render));
           view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
         }
-        const count = view.querySelector("#count");
-        if (count && libraryId === "library") count.textContent = films.length + " films so far";
       }
     }
     if (route === "title") markUnavailable(id);
@@ -827,18 +870,14 @@
     view.addEventListener("click", (e) => {
       const dismiss = e.target.closest("[data-scan-dismiss]");
       if (!dismiss) return;
+      if (dismiss.closest(".getting-ready")) scan.dismiss();
       (dismiss.closest(".home-strip") || dismiss.closest(".scan-status"))?.remove();
+      const details = view.querySelector(".home-feature .hero-copy:not([inert]) .detail-link");
+      if (details) return details.focus();
       const heading = view.querySelector("h1");
       heading?.setAttribute("tabindex", "-1");
       heading?.focus();
     });
-    // Grids redraw on sorting and filtering; keep the "so far" count.
-    view.addEventListener("change", () =>
-      setTimeout(() => {
-        const c = view.querySelector("#count");
-        if (c && location.hash === "#library") c.textContent = films.length + " films so far";
-      }),
-    );
   }
 
   // ---- The mockup's controls for these states ----

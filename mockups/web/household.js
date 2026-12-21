@@ -1191,7 +1191,7 @@
     return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}" data-lbl-age="${hasAge ? "set" : "none"}">
       <div class="pb-head"><h2 id="${scope}-lbl-h">Labels</h2>${saved}</div>
       <p class="area-sub lbl-intro">${mock.admin ? "Your own tags on works, added on a work's page." : "Tags your server's administrators put on works."}</p>
-      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T, hasAge)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? "Done" : any ? "Change" : "Add labels"}</button></div>
+      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${esc(labelsLine(l, T, hasAge))}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? "Done" : any ? "Change" : "Add labels"}</button></div>
       <div class="lbl-body" id="${scope}-lbl-body"${open ? "" : " hidden"}>
       <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg("hidden")}Hide works with these labels</h3>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter((x) => !T || !T.hide.includes(x))].map((x) => chip(x, "hide", T && T.hide.includes(x))).join("") || '<li class="lbl-none">None</li>'}</ul>
@@ -1716,6 +1716,7 @@
   });
 
   window.boshHousehold = {
+    labelsFor: (title, year) => works.find((w) => w.title === title && w.year === Number(year))?.labels,
     accounts,
     profiles,
     accountOf,

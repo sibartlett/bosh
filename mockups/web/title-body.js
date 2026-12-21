@@ -291,6 +291,71 @@
       )}</p><p class="lo-source">Elsewhere, in the United States, from JustWatch</p></section>`;
   }
 
+  // Share the fixtures with the household's access checker.
+  const workLabels = new Map();
+  function labelFact(id, title, year) {
+    const household = window.boshHousehold;
+    if (!mock.admin && !household.profiles[mock.profile.id]?.main) return;
+    if (!workLabels.has(id)) workLabels.set(id, household.labelsFor(title, year) ?? []);
+    const current = workLabels.get(id);
+    const editable = mock.admin && params.get("labels") !== "reader";
+    if (!current.length && !editable) return;
+    const fact = document.createElement("div");
+    fact.className = "lo-labels";
+    fact.innerHTML = "<dt>Labels</dt><dd><span></span></dd>";
+    const value = fact.querySelector("span");
+    const edit = editable ? document.createElement("button") : null;
+    const draw = () => {
+      value.textContent = current.join(" · ");
+      if (edit) edit.textContent = current.length ? "Edit labels" : "Add labels";
+    };
+    draw();
+    view.querySelector(".lo-facts").append(fact);
+    if (!edit) return;
+    fact.querySelector("dd").append(edit);
+    edit.onclick = () => {
+      const admin = window.boshAdmin;
+      const choices = [...new Set([...current, ...household.labels])];
+      admin.openDialog(
+        `<h2 id="adm-dialog-title">Labels for ${esc(title)}</h2>
+        <p class="dialog-lede">Changing labels can change who can watch this title.</p>
+        <form class="dialog-form">
+          <div class="lo-options">${choices.map((name, i) => `<label><input type="checkbox" value="${i}" ${current.includes(name) ? "checked" : ""}>${esc(name)}</label>`).join("")}</div>
+          <div class="field"><label for="lo-new">New label</label><div class="control"><input id="lo-new" autocomplete="off"></div></div>
+          <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Save</button></div>
+        </form>`,
+        false,
+      );
+      const form = admin.dialogEl().querySelector("form");
+      const input = form.querySelector("#lo-new");
+      form.oninput = () => input.setCustomValidity("");
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const selected = Array.from(form.querySelectorAll(":checked"), (box) => choices[box.value]);
+        const name = input.value.trim();
+        const fold = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+        const existing = choices.find((label) => fold(label) === fold(name));
+        if (name && !selected.includes(existing)) selected.push(existing ?? name);
+        const error = /\p{Cc}/u.test(name)
+          ? "Remove control characters from the label."
+          : [...name].length > 50
+            ? "Use 50 characters or fewer."
+            : selected.length > 50 && selected.some((label) => !current.includes(label))
+              ? "Keep at most 50 labels to add another."
+              : "";
+        if (error) {
+          input.setCustomValidity(error);
+          input.reportValidity();
+          return;
+        }
+        if (name && !existing) household.labels.push(name);
+        current.splice(0, current.length, ...selected);
+        draw();
+        admin.closeDialog();
+      };
+    };
+  }
+
   /* ---------- Putting the page in order ---------- */
   function body(route, id) {
     const film = route === "title" && films.find((f) => f[0] === id);
@@ -304,6 +369,7 @@
     sheet.querySelector(".sheet-side dl")?.remove();
     sheet.insertAdjacentHTML("afterend", details(id, show || null));
 
+    labelFact(id, film ? bareTitle(film[1], film[2]) : show.title, film ? film[2] : show.year);
     const one = (sel) => view.querySelector(sel);
     const credits = one(".credits");
     const cast = castRow(id, film ? filmCredits[id].cast : show.cast, route);

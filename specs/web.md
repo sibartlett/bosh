@@ -883,14 +883,18 @@ time left on the end's status.
   ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
-- **Status** above the rows while something long runs that the person
-  started or should know of, in one slim strip, never stacked: a move from
-  Plex with its step, and the first scan it waits on as its progress
-  ([moving-in.md](moving-in.md#progress-and-the-report)); else the first
-  scan (how many files are ready and the time left once the pace is known,
-  with Details to its stages in Settings for administrators; with several,
-  the one with the most left and how many more; works arrive in Recently
-  Added as they're found); a pairing waiting to be confirmed.
+- **Status** in one place above the rows. A move from Plex leads with
+  its step and the first scan it waits on as its progress
+  ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
+  show **Getting ready** until the first playable feature appears.
+  Then a slim strip below the feature names the library being scanned,
+  with files ready and time left once known. Administrators can
+  **See the scan** in Settings. Lead with the scan with the most left
+  until it finishes. Show each visible
+  library's completion as it happens and on returning Home until
+  dismissed. A pairing waiting for confirmation also uses Home's status.
+  Show playable arrivals immediately. The featured title leads once
+  available and its Details takes initial TV focus on a fresh Home.
 
 ## Title logos
 
@@ -982,7 +986,14 @@ and its `logo_tone`.
   ones are in the address, so a filtered view can be bookmarked. Saved
   views per profile.
 - **Alphabet bar** for title sorts, from the letters' counts; a date bar
-  for date sorts.
+  of years for date sorts. Follow the filtered listing and its direction.
+  On desktop the alphabet stays fixed on the right and marks the current
+  letter as the grid scrolls. On smaller screens and TV it sits above the
+  grid, as the year bar does everywhere. Skip empty letters.
+  Use the server's sort titles, folding accents and
+  grouping numbers and other scripts under #. Choose a stop to focus the
+  first matching poster. Load earlier pages going up without losing the
+  focused title. See [Shelf and grid](../DESIGN.md#shelf-and-grid).
 - Keep sorting visible. An expandable filter panel groups watch status, genre,
   year, resolution and dynamic range when available. Active filters remain
   visible and individually removable with the panel closed.
@@ -1027,6 +1038,10 @@ and its `logo_tone`.
 
 What it shows and in what order comes with the work from the server:
 
+- **Labels** end the facts below the hero. Only administrators and main
+  profiles see them. Only administrators can add or remove labels, with
+  changes applied on Save. Respect the limits and access rules in
+  [Accounts](accounts.md#limits). Show only this work's own labels.
 - **Play** (or Resume, with the place); Play says where it plays while
   the cast button sends Play to a device ("Resume on Kitchen TV"), and
   its ▾ holds the other ways to play it: from the start, and just this

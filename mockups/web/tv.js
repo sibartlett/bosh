@@ -202,6 +202,14 @@
       const saved = lastCard.get(card.closest(".poster-row"));
       return all.includes(saved) ? saved : card;
     };
+    if (key === "ArrowDown" && from.matches(".home-feature .detail-link")) {
+      const scan = document.querySelector(".getting-ready .home-strip-go");
+      if (scan) return scan;
+    }
+    if (key === "ArrowUp" && from.closest(".getting-ready")) {
+      const feature = document.querySelector(".home-feature .hero-copy:not([inert]) .detail-link");
+      if (feature) return feature;
+    }
     const grid = from.closest(".grid");
     if (grid && from.matches(".entry")) {
       const y = from.getBoundingClientRect().top;
@@ -495,11 +503,26 @@
   const backKeys = new Set(["GoBack", "BrowserBack"]);
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const bar = e.target.closest?.(".jump-bar");
+    const vertical = bar && getComputedStyle(bar).flexDirection === "column";
+    const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
+    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
+    if (bar && [previousKey, nextKey, "Home", "End"].includes(e.key)) {
+      const keys = [...bar.querySelectorAll(":enabled")];
+      const index = keys.indexOf(e.target);
+      const next =
+        e.key === "Home" ? keys[0] : e.key === "End" ? keys.at(-1) : keys[index + (e.key === nextKey ? 1 : -1)];
+      if (next || vertical || e.key === nextKey) {
+        e.preventDefault();
+        if (next) move(next, e.key);
+        return;
+      }
+    }
     const pad = fromPad.has(e);
     const desktop = !on && !pad;
     if (desktop && e.key === "Tab") leaveArrows();
     if (desktop && (!arrows.includes(e.key) || e.shiftKey || e.isComposing || !browsing())) return;
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const here = document.activeElement;
     if (!desktop && here instanceof HTMLSelectElement && !here.multiple && here.size <= 1) {
       if (e.key === "Enter" || e.key === " ") {
