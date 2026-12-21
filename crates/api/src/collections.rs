@@ -813,7 +813,7 @@ pub(crate) async fn change(
         rule,
         sort: request.sort,
         kept_by: None,
-        by: Some(viewer.profile),
+        by: Some((viewer.profile, take!(crate::profile_limits::effective(&state, &viewer).await).access)),
     };
     let changed = match state.catalog.change_collection(id, change).await {
         Ok(Some(changed)) => changed,

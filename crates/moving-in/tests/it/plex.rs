@@ -2149,7 +2149,11 @@ async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
     // left it: ordinary, holding what Plex listed, recorded as brought so
     // by a move from before moves kept when they last changed it; and on
     // Home, pinned.
-    let change = catalog::CollectionChange { rule: Some(None), by: Some(s.profile), ..Default::default() };
+    let change = catalog::CollectionChange {
+        rule: Some(None),
+        by: Some((s.profile, catalog::Access::everything())),
+        ..Default::default()
+    };
     s.catalog.change_collection(science.id, change).await.unwrap();
     s.catalog.set_rows(catalog::RowPlace::Home, &[science.id]).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
@@ -2201,7 +2205,11 @@ async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
     assert_eq!(outcome("503")["how"], "found_again");
 
     // Changed here since the move: it stays ordinary.
-    let change = catalog::CollectionChange { rule: Some(None), by: Some(s.profile), ..Default::default() };
+    let change = catalog::CollectionChange {
+        rule: Some(None),
+        by: Some((s.profile, catalog::Access::everything())),
+        ..Default::default()
+    };
     s.catalog.change_collection(science.id, change).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
