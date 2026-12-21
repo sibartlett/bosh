@@ -53,22 +53,38 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 - **The pull request** fills in [the template](.github/pull_request_template.md) with a short description, what each review round found and
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
-- **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for a
-  visible web client change and `design-first` for work starting with a design pull request or mockup change.
+- **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for
+  every change that needs [screenshots](#screenshots) and `design-first` for work starting with a design pull request or mockup change.
 - **Commits** contain one logical change each. Start commit subjects and pull request titles with the area
   (`server: …`, `web: …`, `docs: …`) and say what changed for the reader. Give the reason in a short commit body.
   Keep tool attribution and trailers such as `Co-Authored-By` and "Generated with" out of commits, pull requests
   and comments.
-- **Stop** once the pull request is open, and report its address and head commit, and the paths of any screenshots
-  waiting for the owner.
+- **Stop** once the pull request is open and any required screenshots are published and verified.
+  Report its address and head commit, and the paths of the local copies awaiting approval.
 
 ## Screenshots
 
 A change visible in the web client or the mockup needs screenshots for the owner's approval
 ([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with a red box and caption
 marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
-in your worktree; a change to its copy alone doesn't. The owner sees them first: report their paths. Once they're approved, the orchestrator (or the owner) says
-so in the pull request; images go in it only if the owner adds them, as `gh` can't upload them.
+in your worktree; a change to its copy alone doesn't. Publish the comparisons in the pull request
+as part of opening it. The owner approves them before merge. For a nonvisual change, omit the Screenshots
+section and the `visible` label.
+
+1. Use synthetic accounts and sample data. Inspect every image before uploading. Mask credentials, codes,
+   private addresses, identifying details and sensitive links at capture time. Recapture anything unsafe.
+   GitHub attachments are public immediately, even if removed from the description later.
+2. Put only the inspected PNGs in a dedicated directory outside the repository. Name each pair
+   `before-desktop-01-setup.png` and `after-desktop-01-setup.png`, for example. Repeat with `phone` and
+   `tv`. Use lowercase words and hyphens. Start with the main comparison. Include a pair for the existing
+   entry point even for a new page. New states can have just an after image on each device.
+3. Keep the template’s `## Screenshots` heading. With the open pull request’s head checked out and
+   GitHub CLI signed in with push access, run `bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish`.
+   Add `--site` for website-only captures. Omit `--publish` to preview the Markdown. Use a version of
+   `gh pr edit` with `--attach`. This replaces the Screenshots section, so keep other notes outside it.
+4. Check the published comparisons. If publication fails, check for partial uploads, fix the cause and
+   rerun with the complete set. After a visible revision, recapture and republish for fresh approval.
+   The orchestrator or owner records approval on the pull request.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states

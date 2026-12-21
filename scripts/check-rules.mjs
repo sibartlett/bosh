@@ -1,5 +1,6 @@
 // No installed packages needed. CI checks the merged tree against the PR
 // base, and only the branch's commits (not GitHub's synthetic merge).
+import { screenshotError } from "./pr-screenshots.mjs";
 import { checkDocuments } from "./check-doc-links.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -124,6 +125,8 @@ export function checkRules(pr) {
     if (hasTrailer(commit.slice(space + 1)))
       errors.push("Remove attribution trailers from commit " + commit.slice(0, space));
   }
+  const missing = screenshotError(pr);
+  if (missing) errors.push(missing);
   if (hasTrailer(pr?.body ?? "")) errors.push("Remove attribution trailers from the pull request description.");
   return errors;
 }

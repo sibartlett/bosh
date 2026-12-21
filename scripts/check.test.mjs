@@ -1,3 +1,4 @@
+import { captures, gallery, replaceSection, screenshotError } from "./pr-screenshots.mjs";
 import { checkDocuments } from "./check-doc-links.mjs";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
@@ -214,4 +215,49 @@ test("template instructions and repository-root paths are checked even inside a 
     ".github/pull_request_template.md links to missing heading ../AGENTS.md#gone",
     "docs/test.md links to missing path /missing.md",
   ]);
+});
+
+test("visible pull requests need a complete published comparison in Screenshots", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shots-"));
+  try {
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    const urls = new Map();
+    const add = (name) => {
+      writeFileSync(join(dir, name), png);
+      urls.set(name, "https://github.com/user-attachments/assets/" + crypto.randomUUID());
+    };
+    const addPair = (view) => {
+      for (const side of ["before", "after"]) add(side + "-" + view + "-01-home.png");
+    };
+    const check = (body) => screenshotError({ body, labels: [{ name: "visible" }] });
+    expect(screenshotError({ body: "", labels: [] })).toBeUndefined();
+    expect(check("Waiting for the owner")).toBeTruthy();
+    addPair("desktop");
+    expect(() => captures(dir, true)).toThrow();
+    addPair("phone");
+    expect(() => captures(dir, false)).toThrow();
+    const site = captures(dir, true);
+    expect(check(gallery(site, urls, true))).toBeUndefined();
+    expect(check(gallery(site, urls))).toBeTruthy();
+    addPair("tv");
+    for (const view of ["desktop", "phone", "tv"]) add("after-" + view + "-02-new.png");
+    const rows = captures(dir, false);
+    expect(check(gallery(rows))).toBeTruthy();
+    const partial = new Map(urls);
+    partial.delete("after-phone-02-new.png");
+    expect(check(gallery(rows, partial))).toContain("local files");
+    const published = gallery(rows, urls);
+    expect(published).toContain("New state");
+    expect(check(published)).toBeUndefined();
+    expect(check("<!--" + published + "-->")).toBeTruthy();
+    expect(check(published.replace("after phone 01 home", "after phone 02 home"))).toBeTruthy();
+    const body = "Intro\n\n## Screenshots\n\nWaiting\n\n## Reviews\n\nDone";
+    expect(replaceSection(body, published)).toBe("Intro\n\n" + published + "## Reviews\n\nDone");
+    expect(replaceSection("## Screenshots\nold\n# Follow-up", published)).toBe(published + "# Follow-up");
+    expect(() => replaceSection("Intro", published)).toThrow();
+    add("unreviewed.png");
+    expect(() => captures(dir, false)).toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

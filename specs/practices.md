@@ -45,8 +45,9 @@ for what to capture and who approves it.
   person's devices or addresses) only in ignored files
   (`docs/QUESTIONS.md`, `docs/*.local.md`, `notes/`), never in tracked ones
   (hand checks' results aside: [Devices](#devices)).
-- **Screenshots and recordings** are shown to the user before they go
-  anywhere public.
+- **Pull request screenshots** go directly on visible pull requests after a privacy check.
+  The owner approves them before merge ([instructions](../AGENTS.md#screenshots)).
+  Show other screenshots and recordings to the owner before publishing them.
 - **Licensing checks**: `cargo deny` and Pley's license script for Rust, and
   the same for the web app's packages ([the overview's
   rule](overview.md#rules-for-every-part)).
@@ -247,7 +248,9 @@ Checked by hand, in two tiers:
     for the SQLite CLI and refreshing saved queries.
   - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
     the site build and guide checks. CI also exercises navigation and assembles the demo on web changes.
-- **Repository rules** run on every pull request, including description edits. They check migration numbers
+- **Repository rules** run on every pull request, including description and label changes. For `visible`
+  pull requests they require a matching before and after pair on desktop, phone and TV (desktop and
+  phone for the public website). Reviewers check the content and coverage. The rules check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
   They also check local Markdown and MDX links and images against repository paths, including heading links
   in Markdown files. The site build checks published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`

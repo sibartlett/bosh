@@ -3,7 +3,7 @@ name: Repository rules
 # Every PR has a description and commits, regardless of its paths.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
 
 permissions:
   contents: read
