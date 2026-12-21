@@ -314,7 +314,10 @@ The method is the first of these that works:
   made E-AC-3 or AC-3 neither in its own codec nor in the one it was made
   into (where it doesn't play as it is), nor in one the device only
   decodes: a receiver's other one, else AAC, the last resort. A track is copied into a stream only where its streams take its
-  codec too (AAC always). Live TV and offline downloads aren't decided this way: a channel's sound is
+  codec too (AAC always). FLAC, Opus and ALAC keep their channels when
+  copied into fMP4 segments. MPEG-TS needs them converted, and audio
+  alone always uses MPEG-TS because fMP4 segments need video keyframes.
+  Live TV and offline downloads aren't decided this way: a channel's sound is
   its AAC as it comes, else stereo AAC made once for every viewer
   ([live.md](live.md#as-built-tuning)), and a converted download's is
   stereo AAC, made for any device

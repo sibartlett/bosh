@@ -853,6 +853,46 @@ fn dolby_vision_samples_rewrite_and_remux() {
     assert!(tried > 0, "no Dolby Vision HEVC file in {folder:?}");
 }
 
+#[test]
+fn surround_sound_is_copied_into_fmp4() {
+    if !has_encoder("libx264") {
+        return;
+    }
+    for (encoder, codec) in [("flac", "flac"), ("libopus", "opus"), ("alac", "alac")] {
+        if !has_encoder(encoder) {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert!(ffmpeg(
+            dir.path(),
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=320x240:r=24:d=6",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=48000:cl=5.1:d=6",
+                "-c:v",
+                "libx264",
+                "-g",
+                "24",
+                "-c:a",
+                encoder,
+                "source.mkv",
+            ]
+        ));
+        let input = dir.path().join("source.mkv");
+        let (_, segments) =
+            remux(dir.path(), &input, &probe(&input), DolbyVisionMode::Copy, false, SegmentFormat::Fmp4);
+        for segment in segments {
+            let audio = stream(&segment, "a");
+            assert_eq!((audio["codec_name"].as_str(), audio["channels"].as_str()), (codec, "6"));
+        }
+    }
+}
+
 /// AAC copied from MPEG-TS (or AVI), whose frames carry ADTS headers, makes
 /// fMP4 segments from the start and from a later segment: MP4 refuses the
 /// headers ("Malformed AAC bitstream").

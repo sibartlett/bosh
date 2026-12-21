@@ -1561,10 +1561,22 @@ impl Plan {
             return Err("subtitle burn-in requires a video stream".into());
         }
 
+        // fMP4 segments when asked for, but not without video: fragments are
+        // cut at video keyframes, and Apple's players take AAC, AC-3 and
+        // E-AC-3 in MPEG-TS. No warning (what the job makes is in
+        // `JobCreated`).
+        let segment_format = match (req.segment_format, &video) {
+            (SegmentFormat::Fmp4, None) => {
+                tracing::debug!("no video: MPEG-TS segments rather than fMP4");
+                SegmentFormat::Ts
+            }
+            (format, _) => format,
+        };
+
         // ---- audio ----
         let audio = match (&req.audio, media_audio(media, req)) {
             (Some(areq), Some(src)) => {
-                let copy = areq.copies(&src.codec);
+                let copy = areq.mode == AudioMode::Copy && segment_format.carries_audio(&src.codec);
                 let codec = areq.codec;
                 if areq.mode == AudioMode::Copy && !copy {
                     warnings.push(format!("{} audio transcoded to {}", src.codec, codec.display_name()));
@@ -1619,18 +1631,6 @@ impl Plan {
                 let (boundaries, split_at) = uniform_layout(duration_ms, target_ms);
                 (boundaries.clone(), split_at, boundaries)
             }
-        };
-
-        // fMP4 segments when asked for, but not without video: fragments are
-        // cut at video keyframes, and Apple's players take AAC, AC-3 and
-        // E-AC-3 in MPEG-TS. No warning (what the job makes is in
-        // `JobCreated`).
-        let segment_format = match (req.segment_format, &video) {
-            (SegmentFormat::Fmp4, None) => {
-                tracing::debug!("no video: MPEG-TS segments rather than fMP4");
-                SegmentFormat::Ts
-            }
-            (format, _) => format,
         };
 
         Ok(Plan {
@@ -7186,6 +7186,21 @@ mod tests {
         let plan = Plan::build(&req, source, &ff, None).unwrap();
         let args = args_string(&plan, 0, 2);
         (plan, args)
+    }
+
+    #[test]
+    fn surround_tracks_that_need_fmp4_are_converted_in_ts() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        for codec in ["flac", "opus", "alac"] {
+            let media = with_audio(codec, 6, 48_000);
+            let mut req = request();
+            req.audio = Some(AudioRequest { mode: AudioMode::Copy, ..Default::default() });
+            assert!(!Plan::build(&req, &media, &ff, None).unwrap().audio.unwrap().copy);
+            req.segment_format = SegmentFormat::Fmp4;
+            assert!(Plan::build(&req, &media, &ff, None).unwrap().audio.unwrap().copy);
+            req.video = None;
+            assert!(!Plan::build(&req, &media, &ff, None).unwrap().audio.unwrap().copy);
+        }
     }
 
     #[test]

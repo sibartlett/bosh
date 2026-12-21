@@ -1899,8 +1899,9 @@ that went away, say), the frame is grabbed as it is.
 
 ### Audio
 
-**Copy**: `audio.mode = copy` copies AAC, MP3, AC-3 and E-AC-3. Anything else
-asked to be copied is converted, with a warning.
+**Copy**: `audio.mode = copy` copies AAC, MP3, AC-3 and E-AC-3. In fMP4
+segments it can also copy FLAC, Opus and ALAC, keeping all their channels.
+Anything else asked to be copied is converted, with a warning.
 
 **Conversion** uses FFmpeg's own encoders:
 

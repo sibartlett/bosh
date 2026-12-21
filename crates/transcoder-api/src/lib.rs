@@ -1416,13 +1416,6 @@ impl AudioCodec {
 }
 
 impl AudioRequest {
-    /// Whether a track of `source_codec` is copied as asked: only codecs
-    /// every HLS player takes are; others are converted, as
-    /// [`made`](Self::made) says.
-    pub fn copies(&self, source_codec: &str) -> bool {
-        self.mode == AudioMode::Copy && matches!(source_codec, "aac" | "mp3" | "ac3" | "eac3")
-    }
-
     /// The channels and bitrate (kbit/s) the transcoder converts a track of
     /// `source_channels` to as asked: never more channels than the source
     /// has or the codec takes; the bitrate asked for, else the codec's own
@@ -1606,6 +1599,12 @@ pub enum SegmentFormat {
 }
 
 impl SegmentFormat {
+    /// Whether these segments can carry a track of `codec` without conversion.
+    pub fn carries_audio(self, codec: &str) -> bool {
+        matches!(codec, "aac" | "mp3" | "ac3" | "eac3")
+            || (self == Self::Fmp4 && matches!(codec, "flac" | "opus" | "alac"))
+    }
+
     /// The segments' extension.
     pub fn extension(self) -> &'static str {
         match self {
