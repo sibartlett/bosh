@@ -1772,6 +1772,9 @@ pub enum ConversionState {
 /// finds the same conversion (or the file it made).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ConversionStatus {
+    /// What the conversion read for the file's probe, as in [`JobCreated::learned`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub learned: Vec<LearnedVideo>,
     pub id: String,
     pub state: ConversionState,
     /// How far it has come, 0 to 1.

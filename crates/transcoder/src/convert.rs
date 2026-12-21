@@ -348,9 +348,11 @@ impl Conversions {
             media
         };
         let duration_ms = media.duration_ms.unwrap_or(0).max(1);
+        let learned = req.media.as_ref().map(|given| Prober::learned(given, &media)).unwrap_or_default();
         conversion.update(|s| {
             s.state = ConversionState::Running;
             s.duration_ms = duration_ms;
+            s.learned = learned;
             s.video = plan.video_plan(&media, None);
             s.audio = plan.audio_plan(&media);
         });
@@ -784,8 +786,15 @@ mod tests {
         let metrics = Arc::new(crate::metrics::Metrics::default());
         let prober = Arc::new(Prober::new(ff.clone(), metrics, 1));
         let slots = Arc::new(Slots::new(&Limits { max_jobs: 2, max_hw_jobs: 0 }, Background::new()));
+        let mut older = (*prober.probe(&source).await.unwrap()).clone();
+        let video = older.streams.iter_mut().find(|s| s.kind == StreamKind::Video).unwrap();
+        video.rockchip_details = false;
+        video.sample_aspect_ratio = None;
+        // With no start time the conversion reads the file again.
+        older.start_ms = None;
         let conversions = Conversions::new(ff, prober, slots, None, dir.path().join("conversions"));
         let req = JobRequest {
+            media: Some(older),
             input: source.to_string_lossy().into_owned(),
             video: Some(VideoRequest { mode: VideoMode::Copy, ..Default::default() }),
             audio: Some(AudioRequest { mode: AudioMode::Copy, codec: AudioCodec::Aac, ..Default::default() }),
@@ -802,6 +811,8 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
         assert_eq!(status.state, ConversionState::Done, "{:?}", status.error);
+        assert_eq!(status.learned.len(), 1);
+        assert_eq!(status.learned[0].index, 0);
         let file = conversions.file(&id).unwrap();
         assert_eq!(file.extension().unwrap(), "mp4");
         let out = std::process::Command::new("ffprobe")

@@ -79,6 +79,7 @@ impl Auth for ByHeader {
 struct Fake {
     conversions: Arc<Mutex<Vec<JobRequest>>>,
     deleted: Arc<Mutex<Vec<String>>>,
+    reprobe: Arc<Mutex<Option<db::Db>>>,
 }
 
 fn converted() -> Vec<u8> {
@@ -130,8 +131,23 @@ async fn convert(State(fake): State<Fake>, Json(request): Json<JobRequest>) -> R
     Json(done(&format!("c{}", conversions.len()))).into_response()
 }
 
-async fn status(Path(id): Path<String>) -> Response {
-    Json(done(&id)).into_response()
+async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    let reprobe = fake.reprobe.lock().unwrap().take();
+    if let Some(db) = reprobe {
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE files SET probe = json_set(probe, '$.streams[0].sample_aspect_ratio', '1:1')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let mut status = done(&id);
+    status.learned.push(transcoder_api::LearnedVideo {
+        index: 0,
+        sample_aspect_ratio: Some("4:3".into()),
+        mirrored: Some(false),
+    });
+    Json(status).into_response()
 }
 
 async fn delete(State(fake): State<Fake>, Path(id): Path<String>) -> StatusCode {
@@ -481,6 +497,18 @@ fn files_in(folder: &std::path::Path) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_download_keeps_a_newer_probe_when_the_file_changed_during_conversion() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "Phone").await;
+    *s.fake.reprobe.lock().unwrap() = Some(s.db.clone());
+    assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("sam").await;
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let media: MediaInfo = serde_json::from_str(&probe).unwrap();
+    assert_eq!(media.video().unwrap().sample_aspect_ratio.as_deref(), Some("1:1"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collected_it() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -506,6 +534,11 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(request.audio.as_ref().and_then(|a| a.channels), Some(2), "stereo");
     assert_eq!(request.video.as_ref().and_then(|v| v.max_height), Some(1080));
     assert!(request.subtitle.is_none(), "a text subtitle comes beside, not burned in");
+
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let media: MediaInfo = serde_json::from_str(&probe).unwrap();
+    assert_eq!(media.video().unwrap().sample_aspect_ratio.as_deref(), Some("4:3"));
+    assert!(media.video().unwrap().rockchip_details);
 
     // Sam's phone collects it, checking each chunk.
     let sams_download = sams["downloads"][0]["id"].as_str().unwrap().to_owned();

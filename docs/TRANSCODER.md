@@ -558,7 +558,9 @@ download for a device that can't play the original (sound it doesn't decode,
 a picture too big for it), in Matroska or MP4.
 
 - `POST /v1/conversions` returns `ConversionStatus {id, state, progress,
-  duration_ms, size?, error?, video?, audio?}`. The id comes from the input
+  duration_ms, size?, error?, video?, audio?, learned?}`. As for a job,
+  `learned` lists what the conversion read for the file's probe. It can
+  first appear on a later status check. The id comes from the input
   (path, size, modification time) and the request's video, audio and
   subtitle parts, so asking again finds the same conversion (or its file); a
   failed one starts again.
@@ -1251,7 +1253,8 @@ the start-up test.
   pictures (not one copied or encoded in software); so is a turned
   picture whose media info doesn't say whether it is mirrored. Not a
   stream marked `rockchip_details`: a probe reads both and marks its video
-  streams so, and what a job reads it says in `JobCreated.learned`, which
+  streams so. Jobs report what they read in `JobCreated.learned` and
+  conversions in `ConversionStatus.learned`. This is what
   the server keeps with the file's probe, marked, so the file isn't read
   again for it, after a restart included. `probe_version` stays as it is,
   so the server's stored probes aren't all read again for it.
