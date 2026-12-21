@@ -886,9 +886,11 @@ time left on the end's status.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
-  **Getting ready** shows the first scan, files ready and time left
-  once known. Administrators can **See the scan** in Settings. Lead with
-  the scan with the most left until it finishes. Show each visible
+  show **Getting ready** until the first playable feature appears.
+  Then a slim strip below the feature names the library being scanned,
+  with files ready and time left once known. Administrators can
+  **See the scan** in Settings. Lead with the scan with the most left
+  until it finishes. Show each visible
   library's completion as it happens and on returning Home until
   dismissed. A pairing waiting for confirmation also uses Home's status.
   Show playable arrivals immediately. The featured title leads once

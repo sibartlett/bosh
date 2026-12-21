@@ -501,10 +501,11 @@
     </section>`;
     }
     // Home keeps the same lead scan until it finishes.
-    const shortLeft = () => {
+    const shortLeft = (compact) => {
       if (seconds < 30) return "";
       const left = Math.max(0, end - seconds);
-      return left < 60 ? "<1 min" : `~${Math.round(left / 60)} min`;
+      const estimate = left < 60 ? "<1 min" : `~${Math.round(left / 60)} min`;
+      return compact ? estimate : estimate + " left";
     };
     const stripLibrary = () => accessibleLibraries.find((l) => l.id === "shows");
     const stripMore = () =>
@@ -517,7 +518,7 @@
       const library = stripLibrary(),
         files = total * share.shows,
         ready = fraction("identified");
-      const left = shortLeft();
+      const left = shortLeft(named);
       return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${named ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * files)}</span> / ${number(files)}</span><span class="home-strip-bar" role="progressbar" aria-label="${library.name}'s first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft()}. What's found so far can be played.</span></span>${more && stripMore() ? `<span class="home-strip-more">+${stripMore()} more</span>` : ""}`;
     }
     function otherScan() {
@@ -527,15 +528,20 @@
         ? `Also scanning ${movies.name}`
         : `${movies.name} · ${number(total * share.library)} files ready`;
     }
-    function strip() {
+    function strip(waiting = false) {
       const library = stripLibrary();
       if (!library || dismissed) return "";
       const done = seconds >= end;
       const other = otherScan();
+      const heading = done
+        ? "First scan finished"
+        : waiting
+          ? "Getting ready"
+          : `<span class="scan-verb">Scanning </span>${library.name}`;
       return `<section class="home-strip getting-ready" aria-labelledby="home-strip-h">
-        <h2 id="home-strip-h">${done ? "First scan finished" : "Getting ready"}</h2>
+        <h2 id="home-strip-h">${heading}</h2>
         ${done ? '<button class="home-strip-go" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="home-strip-go" href="#settings/libraries">See the scan</a>' : ""}
-        <div class="ready-progress"><strong>${library.name}</strong>
+        <div class="ready-progress">${waiting || done ? `<strong>${library.name}</strong>` : ""}
         ${done ? ` · ${number(total * share.shows)} files ready` : stripScan(false, false)}</div>
         ${other ? `<span class="ready-other">${other}</span>` : ""}
       </section>`;
@@ -575,8 +581,8 @@
         bar.querySelector(".home-strip-bar span").style.inlineSize = ready * 100 + "%";
         bar.querySelector(".home-strip-bar").setAttribute("aria-valuenow", Math.round(ready * 100));
         const left = bar.querySelector("[data-strip-left]");
-        left.textContent = shortLeft();
-        left.hidden = !shortLeft();
+        left.textContent = shortLeft(section.dataset.move);
+        left.hidden = !left.textContent;
         bar.querySelector("[data-strip-said]").textContent = `${timeLeft()}. What's found so far can be played.`;
       }
       // Counts and bars, in place.
@@ -673,7 +679,7 @@
     return (
       '<h1 class="sr-only" tabindex="-1">Home</h1>' +
       featureCarousel(features) +
-      scan.strip() +
+      scan.strip(!features.length) +
       (!features.length
         ? '<p class="waiting-for-titles">You can start watching as soon as the first titles appear.</p>'
         : shelf("Recently Added in Movies", recent(films, entry), '<a href="#library">All movies</a>').replace(

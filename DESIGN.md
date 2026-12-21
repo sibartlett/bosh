@@ -3098,16 +3098,18 @@ browser.
 - Playback progress: a thin `spring` bar on art, a `progress` element named
   "Playback progress".
 - **Getting ready** (`?state=filling#home`). Before anything can play,
-  lead with the first scan and say when watching can start. Once there's
-  something to watch, put the featured title first, then the scan above
-  Recently Added. Use one `sunken` block. Its heading shares a line with
+  use this heading and say when watching can start. Once a feature is
+  available, let it lead. Replace the heading with “Scanning TV Shows”
+  in a slim `sunken` strip between the feature and Recently Added. Offer
   **See the scan** for administrators, opening the stages in Settings.
   On TV start on the featured title's **Details** when present. Down
   reaches the scan action and Up returns.
   - Lead with the library with the most left and keep it there until it
     finishes. Name it beside files ready, a 10px track (14px on TV)
-    and the estimate once known. On phones the track fills the next
-    line, with time left below. Show a visible start to the fill at
+    and the estimate once known. On phones show just the library name
+    beside the count and action. Give the 9px track the full line below,
+    then put the other library and time left at opposite ends of the
+    last line. Show a visible start to the fill at
     small positive percentages. Respect reduced motion.
   - Name the other scan underneath, or give a count for several. Replace
     it with a line for each library as it finishes, even on returning
