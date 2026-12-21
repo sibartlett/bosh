@@ -67,7 +67,13 @@ pub enum DbError {
 /// backup) that has applied one not among them was made by a newer
 /// version.
 pub fn known_migrations() -> Vec<i64> {
-    MIGRATOR.iter().filter(|m| m.migration_type.is_up_migration()).map(|m| m.version).collect()
+    let mut versions = Vec::with_capacity(MIGRATOR.iter().len());
+    for migration in MIGRATOR.iter() {
+        if migration.migration_type.is_up_migration() {
+            versions.push(migration.version);
+        }
+    }
+    versions
 }
 
 /// The database, cheap to clone.

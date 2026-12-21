@@ -180,18 +180,20 @@ pub(crate) async fn list(
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
     let (limit, after) = take!(page_of(&query));
-    let list = match state.catalog.waiting_works_after(query.library, after, limit).await {
-        Ok(list) => list,
-        Err(err) => return internal(&err.to_string()),
-    };
-    let waiting_for =
-        if list.items.is_empty() || crate::not_here::tmdb_connected(&state).await { None } else { Some("provider") };
-    Json(WaitingList {
-        total: list.total,
-        next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
-        items: list.items.into_iter().map(|w| info(&state, w, waiting_for)).collect(),
-    })
-    .into_response()
+    match state.catalog.waiting_works_after(query.library, after, limit).await {
+        Ok(list) => {
+            // Nothing looks them up without a metadata provider.
+            let none = list.items.is_empty() || crate::not_here::tmdb_connected(&state).await;
+            let waiting_for = (!none).then_some("provider");
+            Json(WaitingList {
+                total: list.total,
+                next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
+                items: list.items.into_iter().map(|w| info(&state, w, waiting_for)).collect(),
+            })
+            .into_response()
+        }
+        Err(err) => internal(&err.to_string()),
+    }
 }
 
 /// A match taken by a close call (scanning.md#needs-a-match): a movie's
