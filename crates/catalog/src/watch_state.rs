@@ -60,7 +60,7 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// for each wanted show with an episode counted, kept or worked out now
 /// (`watch_live` has those worked out now, with when the state goes stale,
 /// `watch_kept` those read). Its parameters, each its number in place of
-/// its letter: `?P` the profile, `?T` today (seconds since 1970), `?L` and
+/// its letter: `?P` the profile, `?T` today (YYYY-MM-DD), `?L` and
 /// `?R` the access's libraries and rules.
 pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
@@ -72,10 +72,10 @@ pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
            != (?L IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?L)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?R AND k.worked_out_on <= date(?T, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?T, 'unixepoch'))),
+      AND k.rules IS ?R AND k.worked_out_on <= ?T
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?T)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?T, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?T) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
@@ -198,7 +198,7 @@ impl Catalog {
         shows: &[Uuid],
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
         let mut read = self.db.read().acquire().await?;
-        show_watch_in(&mut read, access, profile, shows, self.context.now_ms() / 1000).await
+        show_watch_in(&mut read, access, profile, shows, &self.context.today()).await
     }
 
     /// The profiles there are, whose show watch states are kept.
@@ -233,7 +233,7 @@ impl Catalog {
                 return Ok(pass);
             }
             let after = pass.after;
-            let today = self.context.now_ms() / 1000;
+            let today = self.context.today();
             // The shows to work out next, read before the write so counting
             // them holds no one up: the write works each out again from
             // what it reads, so one changed meanwhile is still right.
@@ -259,8 +259,8 @@ impl Catalog {
                        WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
                          AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id
                                            AND k.libraries IS ?3 AND k.rules IS ?4
-                                           AND k.worked_out_on <= date(?5, 'unixepoch')
-                                           AND (k.fresh_until IS NULL OR k.fresh_until > date(?5, 'unixepoch')))
+                                           AND k.worked_out_on <= ?5
+                                           AND (k.fresh_until IS NULL OR k.fresh_until > ?5))
                        ORDER BY w.id LIMIT ?6"#,
                     after,
                     profile,
@@ -292,7 +292,7 @@ impl Catalog {
             let mut tx = self.db.write().await?;
             // What a reader would have used, to tell what changes.
             let before = if everything {
-                kept_in(&mut tx, profile, access, today, Some(&wanted)).await?
+                kept_in(&mut tx, profile, access, &today, Some(&wanted)).await?
             } else {
                 HashMap::new()
             };
@@ -317,10 +317,10 @@ watch_kept AS MATERIALIZED (
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
+      AND k.rules IS ?5 AND k.worked_out_on <= ?3
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
@@ -365,7 +365,7 @@ watch AS MATERIALIZED (
                                        worked_out_on, fresh_until)
                SELECT ?2, x.id, ?4, ?5, IFNULL(l.episodes, 0), IFNULL(l.episodes_watched, 0), IFNULL(l.files, 0),
                       IFNULL(l.files_watched, 0), IFNULL(l.seasons, 0), IFNULL(l.times_watched, 0), l.last_watched,
-                      l.last_played, date(?3, 'unixepoch'), l.fresh_until
+                      l.last_played, ?3, l.fresh_until
                FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id
                WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?2)
                  -- A show gone since it was picked has nothing kept.
@@ -380,7 +380,7 @@ watch AS MATERIALIZED (
             .await?
             .rows_affected();
             let changed = if everything {
-                let after = kept_in(&mut tx, profile, access, today, Some(&wanted)).await?;
+                let after = kept_in(&mut tx, profile, access, &today, Some(&wanted)).await?;
                 let differ = after.iter().filter(|(show, state)| before.get(show) != Some(state)).count();
                 let wrong = after.iter().filter(|(show, state)| before.get(show).is_some_and(|b| b != *state)).count();
                 if wrong > 0 {
@@ -453,7 +453,7 @@ watch AS MATERIALIZED (
         profile: Uuid,
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
         let mut read = self.db.read().acquire().await?;
-        kept_in(&mut read, profile, access, self.context.now_ms() / 1000, None).await
+        kept_in(&mut read, profile, access, &self.context.today(), None).await
     }
 
     /// Every show's state for `profile` as `access` sees it, worked out
@@ -464,26 +464,26 @@ watch AS MATERIALIZED (
         access: &Access,
         profile: Uuid,
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         // In a write that's never kept: the kept states are set aside.
         let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM show_watch WHERE profile_id = ?1", profile).execute(&mut *tx).await?;
         let shows = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM works WHERE kind = 'show'"#)
             .fetch_all(&mut *tx)
             .await?;
-        let states = show_watch_in(&mut tx, access, profile, &shows, today).await?;
+        let states = show_watch_in(&mut tx, access, profile, &shows, &today).await?;
         tx.rollback().await?;
         Ok(states)
     }
 }
 
 /// The states kept for `profile` that a reader with `access` would use on
-/// `today` (seconds since 1970), of `shows` (a JSON array) or every show.
+/// `today` (YYYY-MM-DD), of `shows` (a JSON array) or every show.
 async fn kept_in(
     conn: &mut sqlx::SqliteConnection,
     profile: Uuid,
     access: &Access,
-    today: i64,
+    today: &str,
     shows: Option<&str>,
 ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
     let (libraries, rules) = (access.libraries_json(), access.rules_json());
@@ -491,8 +491,8 @@ async fn kept_in(
         r#"SELECT show_id AS "show!: Uuid", episodes, episodes_watched, files, files_watched, seasons,
                   times_watched, last_watched, last_played
            FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3
-             AND k.worked_out_on <= date(?4, 'unixepoch')
-             AND (k.fresh_until IS NULL OR k.fresh_until > date(?4, 'unixepoch'))
+             AND k.worked_out_on <= ?4
+             AND (k.fresh_until IS NULL OR k.fresh_until > ?4)
              AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))"#,
         profile,
         libraries,
@@ -519,13 +519,13 @@ async fn kept_in(
     .collect())
 }
 
-/// [`Catalog::show_watch`] on `conn`, `today` in seconds since 1970.
+/// [`Catalog::show_watch`] on `conn`, `today` as YYYY-MM-DD.
 async fn show_watch_in(
     conn: &mut sqlx::SqliteConnection,
     access: &Access,
     profile: Uuid,
     shows: &[Uuid],
-    today: i64,
+    today: &str,
 ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
     let wanted = ids_json(shows);
     let (libraries, rules) = (access.libraries_json(), access.rules_json());
@@ -541,10 +541,10 @@ watch_kept AS MATERIALIZED (
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
+      AND k.rules IS ?5 AND k.worked_out_on <= ?3
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,

@@ -97,7 +97,7 @@ impl Catalog {
             EpisodesOf::Library(id) => (None, None, Some(id), None),
             EpisodesOf::Ids(ids) => (None, None, None, Some(crate::ids_json(ids))),
         };
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let limit = limit.map_or(-1, i64::from);
         Ok(sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,
@@ -113,7 +113,7 @@ impl Catalog {
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "added?: i64",
                       (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.duration IS NOT NULL AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
-                      coalesce(w.date > date(?7, 'unixepoch'), 0) AS "to_air!: bool",
+                      coalesce(w.date > ?7, 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"

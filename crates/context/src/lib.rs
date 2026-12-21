@@ -224,6 +224,11 @@ impl Context {
         unix_ms(self.clock.now())
     }
 
+    /// Today's calendar date in the server's time zone, as YYYY-MM-DD.
+    pub fn today(&self) -> String {
+        self.zone().date_at(self.now_ms()).to_string()
+    }
+
     /// The server's time zone: UTC until it's set.
     pub fn zone(&self) -> Zone {
         self.zone.get()

@@ -1350,7 +1350,7 @@ impl Evaluation<'_> {
         // A show's episodes count only where the rule looks.
         let scope = self.scope.libraries().map(|l| ids_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
-        let today = self.catalog.context.now_ms() / 1000;
+        let today = self.catalog.context.today();
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
                  -- The shows in the rule's scope, when it reads their watch state.
@@ -1367,10 +1367,10 @@ watch_kept AS MATERIALIZED (
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
+      AND k.rules IS ?5 AND k.worked_out_on <= ?6
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?6)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?6) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
@@ -1458,7 +1458,7 @@ watch AS MATERIALIZED (
     async fn numbers(&self, field: &str) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
-        let today = self.catalog.context.now_ms() / 1000;
+        let today = self.catalog.context.today();
         let scope = self.scope.libraries().map(|l| ids_json(&l));
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
@@ -1476,10 +1476,10 @@ watch_kept AS MATERIALIZED (
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
+      AND k.rules IS ?5 AND k.worked_out_on <= ?6
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?6)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?6) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,

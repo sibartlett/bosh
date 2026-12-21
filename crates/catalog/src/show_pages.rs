@@ -89,17 +89,17 @@ pub struct EpisodeListed {
 impl Catalog {
     /// `show`'s own facts, when it's a show.
     pub async fn show_facts(&self, show: Uuid) -> Result<Option<ShowOwnFacts>, CatalogError> {
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let Some(row) = sqlx::query!(
             r#"SELECT w.episode_order, w.status,
                       (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
                          WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) AS "first_aired?: String",
                       (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id
                          WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0
-                           AND e.date <= date(?2, 'unixepoch')) AS "last_aired?: String",
+                           AND e.date <= ?2) AS "last_aired?: String",
                       (SELECT MIN(e.date) FROM works e
                          WHERE e.root_id = w.id AND e.kind = 'episode'
-                           AND e.date > date(?2, 'unixepoch')) AS "next_aired?: String"
+                           AND e.date > ?2) AS "next_aired?: String"
                FROM works w WHERE w.id = ?1 AND w.kind = 'show'"#,
             show,
             today
@@ -136,12 +136,12 @@ impl Catalog {
         profile: Uuid,
         show: Uuid,
     ) -> Result<Vec<SeasonListed>, CatalogError> {
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
             r#"WITH seen AS (
                    SELECT w.id, w.parent_id, w.date,
-                          (w.date IS NULL OR w.date <= date(?4, 'unixepoch')) AS aired,
+                          (w.date IS NULL OR w.date <= ?4) AS aired,
                           EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                             AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS copied,
                           EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
@@ -237,7 +237,7 @@ impl Catalog {
             return Ok(None);
         };
         let libraries = access.libraries_json();
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let episodes = sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", e."index" AS "number?: i64", e.title, e.summary, e.date, e.runtime,
                       (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n."order" = 'absolute')
@@ -248,7 +248,7 @@ impl Catalog {
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
                       (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
-                      coalesce(e.date > date(?3, 'unixepoch'), 0) AS "to_air!: bool",
+                      coalesce(e.date > ?3, 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"

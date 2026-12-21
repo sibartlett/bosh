@@ -799,9 +799,9 @@ times watched and last watched, and the Jellyfin-compatible API's
 `IsPlayed`, `UnplayedItemCount` and `PlayCount`, `DatePlayed` and
 `IsPlayed` sorts.
 
-- **What counts**: the show's episodes the person sees aired (by today,
-  or with no date) with a copy in a library they see, that their limits
-  let them see. In every library they see, whichever is being browsed,
+- **What counts**: the show's episodes the person sees aired (by today
+  in the server's time zone, or with no date) with a copy in a library
+  they see, that their limits let them see. In every library they see, whichever is being browsed,
   each episode once: browsing "TV 4K" sorts and filters a show by the
   same counts its badge shows. Episodes not yet aired, with no copy, or
   hidden from the person never count, for the filter's "started" too.

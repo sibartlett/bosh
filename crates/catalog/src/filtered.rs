@@ -69,7 +69,7 @@ impl Catalog {
             Some((profile, status)) => (Some(profile), Some(status.name())),
             None => (None, None),
         };
-        let today = self.context.now_ms() / 1000;
+        let today = self.context.today();
         let genre = filter.genre.as_deref();
         let (after_title, after_id) = match after {
             Some((title, id)) => (Some(title), Some(id)),
@@ -92,10 +92,10 @@ watch_kept AS MATERIALIZED (
            != (?5 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?5)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?6 AND k.worked_out_on <= date(?11, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?11, 'unixepoch'))),
+      AND k.rules IS ?6 AND k.worked_out_on <= ?11
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?11)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?11, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?11) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
@@ -237,10 +237,10 @@ watch_kept AS MATERIALIZED (
            != (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?3 AND k.worked_out_on <= date(?8, 'unixepoch')
-      AND (k.fresh_until IS NULL OR k.fresh_until > date(?8, 'unixepoch'))),
+      AND k.rules IS ?3 AND k.worked_out_on <= ?8
+      AND (k.fresh_until IS NULL OR k.fresh_until > ?8)),
 watch_episodes AS MATERIALIZED (
-    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?8, 'unixepoch')) AS aired,
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?8) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
