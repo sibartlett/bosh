@@ -114,7 +114,8 @@ guide, watching, rules, the schedule and recordings,
 `panel` or `mid`, says which plate its logo sits on, [live.md](live.md#logos));
 and web push for downloads' kinds (`/api/v1/notifications/push`,
 [notifications.md](notifications.md#downloads-by-web-push), its messages
-[below](#web-push-messages)).
+[below](#web-push-messages)). The [automation routes](automation.md#the-api)
+cover requests, wants, titles outside the library and import targets.
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the
@@ -136,7 +137,8 @@ questions](#open-questions)
 
 ## Basics
 
-- Every route is under `/api/v1`. Unknown paths under `/api` answer `404`
+- Application routes use `/api/v1`. See [Route families](#route-families) for the health
+  and away-check routes outside that prefix. Unknown paths under `/api` answer `404`
   in this API's error shape.
 - Requests and answers are JSON with `snake_case` keys, unless a route
   says otherwise (media, pictures, the event stream).
@@ -147,9 +149,9 @@ questions](#open-questions)
   means `null`. A field a client doesn't know is ignored.
 - A `PATCH` body names only what changes; `null` clears a field that can be
   cleared.
-- Requests that make something take an optional `Idempotency-Key` header:
-  the same key within 24 hours returns the first answer instead of making
-  it twice, so a client can retry safely.
+- **Planned:** an optional `Idempotency-Key` on creation requests would return
+  the first answer for the same key within 24 hours. Clients cannot rely
+  on that header to prevent duplicates today.
 
 ## Versions
 
@@ -190,9 +192,9 @@ questions](#open-questions)
 
 | Client | How | Token goes |
 |---|---|---|
-| The web client | A passkey, or name and password (and two-step), at `POST /api/v1/auth/sign-in`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale/sign-in` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read: `__Host-bosh_session`, `Secure`, when the page is on HTTPS; `bosh_session` over plain HTTP ([accounts.md](accounts.md#sessions)) |
+| The web client | Name and password at `POST /api/v1/auth/sign-in`, with `POST /api/v1/auth/two-step` when required, or a passkey through `POST /api/v1/auth/passkey/challenge` and `POST /api/v1/auth/passkey`; or the single sign-on provider, from `GET /api/v1/auth/sso/start` to its callback (`/api/v1/auth/sso/callback`); or, in a browser straight on the server's tailnet, Tailscale's `whois`, at `POST /api/v1/auth/tailscale/sign-in` ([accounts.md](accounts.md#single-sign-on)) | An `HttpOnly`, `SameSite=Lax` cookie the page's scripts can't read: `__Host-bosh_session`, `Secure`, when the page is on HTTPS; `bosh_session` over plain HTTP ([accounts.md](accounts.md#sessions)) |
 | Native apps (later) | OAuth 2.1 with PKCE, through the web client's consent page; TVs with the device code flow | `Authorization: Bearer` only |
-| Extensions and tools | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
+| Extensions and tools (planned) | A token made in the web client (Apps and devices → New token), with chosen scopes | `Authorization: Bearer` only |
 
 - The web client's sessions are listed in the web client and can be ended
   there; each session is one device's.
@@ -483,11 +485,12 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
 - `total` counts every match; it's given where the catalog keeps the count
   or it is cheap, and left out otherwise (`total_estimate` may say about how
   many).
-- **Jumping**: lists sorted by title also take `from=M` (the first title
+- **Jumping (planned)**: lists sorted by title also take `from=M` (the first title
   at or after "M"), for alphabet bars; lists sorted by date take a date.
   `GET …/letters` gives each letter's count for the bar.
-- **Sorts and filters** a list takes are described by the server, not
-  hard-coded in clients: `GET /api/v1/libraries/{id}/browse` answers the
+- **Sorts and filters**: the client offers watch status, genre and availability.
+  It reads genres from `GET /api/v1/libraries/{id}/genres`. The planned
+  `GET /api/v1/libraries/{id}/browse` describes the available
   sorts (with their names in the request's language), the filters (with
   their kind: choice, range, toggle, text) and each choice's values with
   counts. A client draws the filter bar from it, so a new filter needs no
@@ -767,16 +770,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   client ignores types it doesn't know.
 - A comment line every 30 seconds keeps proxies from closing the stream.
 
-Families of events: library and work changes, people's data (per
-profile), Home's rows (`home_changed`,
-[catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
-(connections, taken over, taken back), automation (`want_changed`,
-`calendar_changed`; Radarr and Sonarr progress and requests from phase 7;
-approvals from phase 8;
-[automation.md](automation.md#the-api)), sources (health, scans), moving in
-(progress, finished), server (starting, updates, settings, tasks), and
-`notification` for each new one
-([notifications.md](notifications.md#the-api)).
+See `EventType` in the [OpenAPI document](../crates/api/openapi.json)
+for the events the server sends, including `home_changed` for [Home’s rows](catalog.md#rows-and-changes)
+and `want_changed` for [requests](automation.md#the-api). [Calendar changes](automation.md#the-api),
+[request approvals](automation.md#phase-8-approvals) and the general
+[notification event](notifications.md#the-api) are planned.
 
 ## Web push messages
 
@@ -1201,7 +1199,9 @@ not served yet.
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies`; Bosh's address, `/network/address` (`PUT` the owner's alone, 403 `address.ownerOnly`), its checks, `/network/address/away-check` (`again`, `told`) and `/network/address/home-check/…` (409 `address.notAtHome` for a browser away) | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | The phone's check from away | `/away-check/start`, `/away-check/{id}/download`, `/away-check/{id}/report`: no sign-in, the check's id or code its key; 404 for one the server doesn't know, 410 once it ran out, 429 past 10 a minute per address | [remote.md](remote.md#from-away) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 7, *not built*; `/automation/hooks/…` (Radarr's and Sonarr's webhooks, without a token) and, for administrators, `/connections/{id}/webhook` and `/connections/{id}/fulfiller`, built | [automation.md](automation.md#the-api) |
+| Requests and wants | `/wanted`, `/requests`, `/requests/…`, `/search/everywhere`, `/not-here/…`, `/libraries/{id}/import-target` | [automation.md](automation.md#the-api) |
+| Radarr and Sonarr | `/automation/hooks/{connection}/{key}` (webhooks by key), `/connections/{id}/webhook` and `/connections/{id}/fulfiller` (administrators) | [automation.md](automation.md#the-api) |
+| Calendar and following | `/calendar`, `/calendar/feed`, `/calendar/feed/{key}.ics`, `/works/{id}/follow`, *not built* | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |

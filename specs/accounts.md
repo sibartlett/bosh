@@ -13,8 +13,9 @@ catalog's queries everywhere a work shows, in playback and casting; "What
 … sees" with its count, summary and Check a title. And Quick Connect, approved in
 the web client, and app passwords, with Account → Apps and devices
 ([Apps and tools](#apps-and-tools)). Two-step sign-in, single sign-on
-through OpenID Connect, and passkeys (phase 1d's). The data download
-(1d) and tool tokens (1c) come later.
+through OpenID Connect and Tailscale, and passkeys are built.
+[Account email](#account-email), [email invitations](#email-invitations),
+the data download and tool tokens are planned.
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -1479,14 +1480,14 @@ the account's identity confirmed recently, not only its profile:
 
 ## Apps and tools
 
-Three kinds of token besides sessions, and app passwords:
+Jellyfin tokens and app passwords are built. App grants and tool tokens are planned.
 
 | Kind | Made by | Used with | Lasts |
 |---|---|---|---|
 | **App grant** | OAuth 2.1 with PKCE, through the web client's consent page; TVs with a device code | The server's own API: native apps (later), apps by others | Access tokens 1 hour; refresh tokens rotate on use; the grant ends 90 days after last use |
 | **Jellyfin token** | Name and password, or Quick Connect, in a Jellyfin app | The Jellyfin-compatible API only | Until ended, or 180 days after last use |
 | **Tool token** | An administrator, in the web client (Apps and devices → New token), choosing its scopes and API | The server's own API, the Jellyfin-compatible API or the Plex-compatible API ([plex.md](plex.md#tokens)), as chosen | Until ended, or a date set when made |
-| **App password** | Anyone, for their own profile, in the web client (Apps and devices → New app password), named for the app ("Home Assistant") | Typed as the password in a Jellyfin app that asks only for a name and password; it signs in to a Jellyfin token with a Jellyfin app's scopes | Until ended |
+| **App password** | Anyone, for their own profile, in the web client (Apps and devices → New app password), named for the app ("Home Assistant") | Used by an app or tool with the Jellyfin-compatible name-and-password sign-in to obtain a Jellyfin token for one profile | Until ended |
 
 - Every token is for one profile, has scopes, is stored hashed, and is
   listed in [Apps and devices](#apps-and-devices).

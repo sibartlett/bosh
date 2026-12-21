@@ -1,13 +1,7 @@
 # Hand checks
 
-Status: **draft**. Expect changes. Covers what's built so far: watching
-locations and the scheduled walks, scanning, search, play sessions and
-resume, subtitles, copies of several parts, movies' NFOs, the Synology
-package, shows, Activity, Live TV and casting a channel, seek previews,
-markers, collections and box sets, places for addresses, Rockchip
-transcoding, HDR on NVIDIA's GPU and the Mac's, moving in from Plex,
-signing in with Tailscale, and the Jellyfin API's slices. None has
-been run yet (2026-12-04): [Waiting](#waiting) lists them.
+Status: **draft**. [Waiting](#waiting) lists the checks to run on reference
+machines. [Results](#results) explains how to record a run.
 
 CI builds and tests on Linux, Windows and macOS
 ([practices.md](practices.md#ci)), but its runners have none
@@ -773,9 +767,7 @@ Against the Synology unless the results say otherwise.
   and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
 
-**CLI-22 · Offline files on an iPhone** (before the web client's
-downloads are built: it decides what they can promise there;
-[web.md](web.md#offline-downloads))
+**CLI-22 · Offline files on an iPhone**
 - Set up: a test page on an HTTPS address that writes a 2 GB MP4 into the
   Origin Private File System in 8 MiB chunks, plays it from there, and
   shows `navigator.storage.estimate()` and `navigator.storage.persist()`'s
@@ -792,8 +784,7 @@ downloads are built: it decides what they can promise there;
   app keeps it; Safari alone doesn't.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 
-**CLI-23 · Background Fetch on an Android phone** (before the web
-client's downloads are built)
+**CLI-23 · Background Fetch on an Android phone**
 - Set up: CLI-22's test page, installed from Chrome on an Android phone,
   fetching the rest of the file with Background Fetch.
 - Do: start it, close the app, and turn Wi-Fi off and on again partway;
@@ -1120,10 +1111,9 @@ VM with an NVIDIA GPU; the bench has none)
 
 ## Waiting
 
-Every check above but FRE-1 (which waits for someone building on
-FreeBSD) waits on the owner, who runs them on the reference machines;
-none is written up in `bench-results/` yet (2026-12-04). For the phases
-built:
+The owner runs these checks on the reference machines. FRE-1 waits for
+someone building on FreeBSD. A result on another machine can help
+diagnose problems before the reference run.
 
 - **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
   CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-5,
@@ -1150,13 +1140,12 @@ built:
 - **Arrows on a remote and a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
-- **Requests through Radarr and Sonarr**: SVC-4, run once on a Mac with
-  both in Docker (2026-12-18, `bench-results/2026-12-18-mac.md`); again on
-  the reference machines before a release.
+- **Requests through Radarr and Sonarr**: SVC-4, [passed on a Mac with both
+  services in Docker](../bench-results/2026-12-18-mac.md). Repeat on the reference
+  machines before a release.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
-- **Before the web client's downloads are built** (under consideration):
-  CLI-22 and CLI-23.
-- **Download nudges, once a release has them**: CLI-24.
+- **[Offline downloads](web.md#offline-downloads)**: CLI-22 (iPhone storage),
+  CLI-23 (Android Background Fetch) and CLI-24 (download nudges).
 - **Recordings downloaded**: CLI-25.
 
 ## Results

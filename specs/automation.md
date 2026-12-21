@@ -1,17 +1,15 @@
 # Automation
 
-Status: **draft**. Expect changes. Built so far: the minimal
-[wants](#wants) Live TV's recordings make, kept in `crates/live`
-([live.md](live.md#as-built-recordings)); from phase 7, Radarr and Sonarr
-as connections with the `Fulfiller` role
-([integrations.md](integrations.md#radarr-and-sonarr)), their webhooks
-and the administrators' screens for them, with webhooks only marking
-their connection due a read; requests of works here, the wants they
-make, the reads that follow their progress, `fulfiller` wants, the
-wanted list and the Wanting limit (`crates/automation`,
-[As built](#as-built-requests)). Not yet: requests of titles that aren't
-here, the web client's screens for requests, following and the
-calendar.
+Status: **draft**. Live TV makes [wants](#wants) for recordings in `crates/live`
+([recordings](live.md#as-built-recordings)). The server and web client also support
+[requests through Radarr and Sonarr](#as-built-requests). Profiles with permission can
+request works in the library and [titles that aren't here](#titles-that-arent-here).
+The client shows request rows and progress. Administrators configure connections and
+import targets. Webhooks prompt the server to check progress with the service.
+
+[Approvals](#phase-8-approvals), [following](#following) and [the calendar](#the-calendar)
+are planned.
+
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 builds
 requests through Radarr and Sonarr, with no approval and before
@@ -141,6 +139,9 @@ AUTO-7. Nothing in the server depends on automation:
 
 ## The API
 
+The server handles wants, requests, search, import targets and webhooks.
+The calendar, its feed and the routes for following shows are planned.
+
 | Method | Path | What |
 |---|---|---|
 | `GET` | `/api/v1/wanted` | Wants: the profile's own, everyone's for administrators (`all=true`), or every want of a work the profile sees (`work`, a movie, show or season; of recordings' wants, a member's own alone); filtered by `state`, `reason` and `library`; at most `limit` (1 to 1,000, 200 unless asked), with `more` when there were more |
@@ -155,6 +156,8 @@ AUTO-7. Nothing in the server depends on automation:
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
 | `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
+| `GET` | `/api/v1/requests/rows` | [Rows of titles to request](api.md#screens-the-server-composes) |
+| `GET` | `/api/v1/requests/rows/{kind}` | The full list for one row |
 | `GET` | `/api/v1/requests/options` | Whether the profile may request (`may`) and is shown titles that aren't here (`not_here`: `on`; `no_tmdb` when it would be but TMDB isn't connected; `off`), and the libraries it sees that take requests: each with its name and kind (for an administrator, whether or not it may); and whether it has requests it sees now (`requests`; from RQ10, only those it hasn't watched, or for an administrator anyone's), whose page stays while it does, though it may make no more |
 | `GET`, `PUT`, `DELETE` | `/api/v1/libraries/{id}/import-target` | For administrators: where a movies or shows library's requests go (`{ "connection", "root_folder"? }`): a Radarr connection for movies or Sonarr for shows, with the `Fulfiller` role, and a root folder it lists (without one, the connection's own). Cleared or changed, the library's new requests follow it; those made stay with the connection they were sent to |
 | `POST` | `/api/v1/automation/hooks/{connection}/{key}` | A Radarr or Sonarr webhook, by the connection's own key, without a token |
@@ -180,8 +183,8 @@ AUTO-7. Nothing in the server depends on automation:
   the same `state` as the catalog's, with `failure`, `progress` and
   `done_at`.
 - Events: `want_changed` for the profile's wants (and everyone's for
-  administrators), and `calendar_changed` when the profile's coming week
-  changes ([api.md](api.md#events)).
+  administrators). The planned calendar adds `calendar_changed` when the
+  profile’s coming week changes ([api.md](api.md#events)).
 
 ## Phase 7: Requests through Radarr and Sonarr
 

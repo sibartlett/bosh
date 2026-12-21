@@ -211,7 +211,7 @@ rest.
 
 ### Mail server
 
-EM2 provides one server-wide SMTP connection under Settings → Connections.
+The planned mail server (EM2) adds one SMTP connection under Settings → Connections.
 Account emails use it directly. Email
 notifications can use the same transport through the notifier role.
 Neither depends on enabling the other. Changing notification preferences
