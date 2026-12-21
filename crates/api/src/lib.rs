@@ -598,32 +598,36 @@ impl Api {
         // Who manages each profile's downloads, read again on any change but
         // progress, and at least every MANAGERS_KEPT: progress comes often.
         let mut managers: HashMap<Uuid, (i64, Vec<Uuid>)> = HashMap::new();
+        let mut refresh = Vec::new();
         loop {
-            match changes.recv().await {
-                Ok(changed) => {
-                    self.state.hub.publish(events::Event::conversion_changed(&changed, changed.profile));
-                    let audience = activity::audience_of(&self.state.accounts, changed.profile).await;
-                    if let Some(events::Audience::Activity { account, .. }) = &audience {
-                        let now = self.state.context.now_ms();
-                        let kept = managers.get(&changed.profile).filter(|(read, _)| {
-                            changed.progress && now.saturating_sub(*read) < MANAGERS_KEPT.as_millis() as i64
-                        });
-                        if kept.is_none() {
-                            let read = downloads::managers_of(&self.state, *account, changed.profile).await;
-                            managers.insert(changed.profile, (now, read));
-                        }
-                        for manager in
-                            managers.get(&changed.profile).map(|(_, them)| them.as_slice()).unwrap_or_default()
-                        {
-                            self.state.hub.publish(events::Event::conversion_changed(&changed, *manager));
-                        }
+            let changed = match refresh.pop() {
+                Some(changed) => changed,
+                None => match changes.recv().await {
+                    Ok(changed) => changed,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        refresh = downloads.refresh_downloads();
+                        continue;
                     }
-                    if let Some(audience) = audience {
-                        self.state.hub.publish(events::Event::activity_downloads(&changed, audience));
-                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                },
+            };
+            self.state.hub.publish(events::Event::conversion_changed(&changed, changed.profile));
+            let audience = activity::audience_of(&self.state.accounts, changed.profile).await;
+            if let Some(events::Audience::Activity { account, .. }) = &audience {
+                let now = self.state.context.now_ms();
+                let kept = managers.get(&changed.profile).filter(|(read, _)| {
+                    changed.progress && now.saturating_sub(*read) < MANAGERS_KEPT.as_millis() as i64
+                });
+                if kept.is_none() {
+                    let read = downloads::managers_of(&self.state, *account, changed.profile).await;
+                    managers.insert(changed.profile, (now, read));
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                for manager in managers.get(&changed.profile).map(|(_, them)| them.as_slice()).unwrap_or_default() {
+                    self.state.hub.publish(events::Event::conversion_changed(&changed, *manager));
+                }
+            }
+            if let Some(audience) = audience {
+                self.state.hub.publish(events::Event::activity_downloads(&changed, audience));
             }
         }
     }

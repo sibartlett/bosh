@@ -45,7 +45,7 @@ mod convert;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use db::DbError;
@@ -693,7 +693,41 @@ struct Inner {
     /// How the disk `folder` is on is measured: by looking at it, unless
     /// replaced.
     disk: RwLock<DiskSpace>,
-    changes: broadcast::Sender<Changed>,
+    changes: Changes,
+}
+
+/// A lagged receiver knows how many changes it missed but not whose.
+/// Keep the profiles in the burst until every receiver catches up.
+struct Changes {
+    sender: broadcast::Sender<Changed>,
+    profiles: Mutex<HashSet<Uuid>>,
+}
+
+impl Changes {
+    fn new() -> Self {
+        Self { sender: broadcast::channel(CHANGES_KEPT).0, profiles: Mutex::default() }
+    }
+
+    fn send(&self, changed: Changed) {
+        if changed.downloads.is_empty() {
+            return;
+        }
+        let mut profiles = self.profiles.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.sender.is_empty() {
+            profiles.clear();
+        }
+        profiles.insert(changed.profile);
+        let _ = self.sender.send(changed);
+    }
+
+    fn refresh(&self) -> Vec<Changed> {
+        self.profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|&profile| Changed { profile, downloads: Vec::new(), progress: false })
+            .collect()
+    }
 }
 
 /// A disk's free space and size, in bytes, for a path on it; `None` where
@@ -719,7 +753,7 @@ impl Downloads {
                 folder,
                 jobs: OnceLock::new(),
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
-                changes: broadcast::channel(CHANGES_KEPT).0,
+                changes: Changes::new(),
             }),
         }
     }
@@ -749,17 +783,17 @@ impl Downloads {
 
     /// Each change to a profile's downloads, from now on.
     pub fn changes(&self) -> broadcast::Receiver<Changed> {
-        self.inner.changes.subscribe()
+        self.inner.changes.sender.subscribe()
+    }
+
+    /// After a lag, ask each affected profile and its managers to list
+    /// downloads again. An empty list of ids means any download.
+    pub fn refresh_downloads(&self) -> Vec<Changed> {
+        self.inner.changes.refresh()
     }
 
     fn changed(&self, profile: Uuid, downloads: Vec<Uuid>) {
-        self.send(Changed { profile, downloads, progress: false });
-    }
-
-    fn send(&self, changed: Changed) {
-        if !changed.downloads.is_empty() {
-            let _ = self.inner.changes.send(changed);
-        }
+        self.inner.changes.send(Changed { profile, downloads, progress: false });
     }
 
     fn db(&self) -> &db::Db {
@@ -1981,7 +2015,7 @@ impl Downloads {
         if !keyed.collecting {
             self.changed(keyed.profile, vec![keyed.id]);
         } else if passes {
-            self.send(Changed { profile: keyed.profile, downloads: vec![keyed.id], progress: true });
+            self.inner.changes.send(Changed { profile: keyed.profile, downloads: vec![keyed.id], progress: true });
         }
         Ok(())
     }
@@ -2692,6 +2726,26 @@ mod tests {
     use transcoder_api::MediaStream;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_lagged_listener_refreshes_even_the_profile_whose_only_change_it_missed() {
+        let changes = Changes::new();
+        let mut listener = changes.sender.subscribe();
+        let send =
+            |n| changes.send(Changed { profile: Uuid::from_u128(n), downloads: vec![Uuid::nil()], progress: true });
+        send(1);
+        listener.recv().await.unwrap();
+        send(2);
+        for _ in 0..CHANGES_KEPT {
+            send(3);
+        }
+        assert_eq!(listener.recv().await, Err(broadcast::error::RecvError::Lagged(1)));
+        let refresh = changes.refresh();
+        assert_eq!(refresh.len(), 2);
+        for n in [2, 3] {
+            assert!(refresh.contains(&Changed { profile: Uuid::from_u128(n), downloads: vec![], progress: false }));
+        }
+    }
 
     #[test]
     fn a_conversion_has_left_what_its_rate_says() {
