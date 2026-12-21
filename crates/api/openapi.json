@@ -276,6 +276,167 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/email": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account_email",
+        "responses": {
+          "200": {
+            "description": "The main profile’s addresses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Main profile only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "change_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, including delivery status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Main profile and fresh proof required for changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid address or proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/email/verify": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "No address for a stale or unrelated link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Main profile only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/jellyfin-apps/{id}": {
       "delete": {
         "tags": [
@@ -35445,6 +35606,88 @@
           }
         }
       },
+      "EmailAction": {
+        "type": "string",
+        "enum": [
+          "set",
+          "discard",
+          "remove",
+          "resend"
+        ]
+      },
+      "EmailRequest": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EmailAction"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey": {},
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmailView": {
+        "type": "object",
+        "required": [
+          "configured",
+          "has_address",
+          "sent",
+          "expired",
+          "failed"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "has_address": {
+            "type": "boolean"
+          },
+          "pending": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "EnoughFor": {
         "type": "string",
         "description": "What a speed is enough for, from away: the quality ladder's rates\n(playback.md), as playback takes three quarters of what's measured.",
@@ -39888,6 +40131,12 @@
           "password"
         ],
         "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string",
             "description": "The sign-in name."
@@ -49034,6 +49283,12 @@
             "type": "string",
             "description": "The code printed in the server's log."
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string",
             "description": "The sign-in name."
@@ -50079,6 +50334,7 @@
           "invitation",
           "link",
           "confirm",
+          "email",
           "try"
         ]
       },
@@ -51545,6 +51801,33 @@
           "upload": {
             "type": "string",
             "description": "Its id, for restoring it."
+          }
+        }
+      },
+      "VerificationRequest": {
+        "type": "object",
+        "required": [
+          "token",
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "False to inspect the link. Only true spends it."
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "VerificationView": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

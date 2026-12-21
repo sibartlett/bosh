@@ -889,6 +889,7 @@ pub(crate) async fn setup_state(State(state): State<AppState>) -> Response {
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct SetupRequest {
+    email: Option<String>,
     /// The code printed in the server's log.
     code: String,
     /// The sign-in name.
@@ -921,13 +922,24 @@ pub(crate) async fn setup(
     headers: HeaderMap,
     Json(request): Json<SetupRequest>,
 ) -> Response {
+    let email = take!(crate::email::optional(request.email.as_deref()));
     let device = device(&headers, address);
     let result = state
         .accounts
-        .setup(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
+        .setup_with_email(
+            &request.code,
+            &request.name,
+            &request.password,
+            request.profile_name.as_deref(),
+            &device,
+            email,
+        )
         .await;
     match result {
-        Ok(done) => signed_in(&state, &headers, address, done).await,
+        Ok(done) => {
+            crate::email::send(&state, done.me.account, done.me.account, email).await;
+            signed_in(&state, &headers, address, done).await
+        }
         Err(err) => error(err),
     }
 }

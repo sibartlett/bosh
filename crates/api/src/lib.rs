@@ -54,6 +54,7 @@ mod collections;
 mod compress;
 mod connections;
 mod downloads;
+mod email;
 mod error;
 pub mod events;
 pub mod gate;
@@ -1057,6 +1058,8 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(invitations::list, invitations::make))
         .routes(routes!(invitations::withdraw))
         .routes(routes!(household::own_account))
+        .routes(routes!(email::get, email::change))
+        .routes(routes!(email::verify))
         .routes(routes!(household::own_profiles, household::add_own_profile))
         .routes(routes!(household::own_sessions))
         .routes(routes!(household::end_own_session))

@@ -1,5 +1,13 @@
 {
   "mail": {
+    "verify": "Verify your email",
+    "intro": "Confirm this address for your Bosh account on {{server}}.",
+    "action": "Verify email",
+    "expiry": "This link works once and expires in 24 hours.",
+    "fallback": "If the button doesn’t work, open this link.",
+    "ignore": "If you didn’t request this, ignore this email. Your account won’t change.",
+    "invalid": "Enter one valid email address.",
+    "different": "Enter a different email address.",
     "subject": "Bosh mail delivery",
     "body": "Your mail server delivered this message from Bosh.",
     "failed": "Bosh couldn’t complete the mail server request."

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT email_until,email_second FROM sessions WHERE id=?1 AND account_id=?2 AND email_until>?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "email_until",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "email_until"
+          }
+        }
+      },
+      {
+        "name": "email_second",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "email_second"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "77b87c2c77ddd42c91b111b52327a090783615c960de2d4465ba19a6a5e8efd5"
+}

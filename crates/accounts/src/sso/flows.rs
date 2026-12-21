@@ -83,6 +83,7 @@ pub(super) enum Purpose {
         account: Uuid,
     },
     Confirm {
+        email: bool,
         session: Uuid,
         account: Uuid,
     },
@@ -152,6 +153,10 @@ pub enum Start<'a> {
     },
     /// Confirming for administration, or that it's them.
     Confirm {
+        viewer: &'a SessionViewer,
+    },
+    /// Confirming one email change, independently of administration.
+    Email {
         viewer: &'a SessionViewer,
     },
     /// The owner trying a sign-in.
@@ -279,11 +284,15 @@ impl Accounts {
                 }
                 Purpose::Link { session: viewer.session, account: viewer.account }
             }
-            Start::Confirm { viewer } => {
+            Start::Confirm { viewer } | Start::Email { viewer } => {
+                let email = matches!(start, Start::Email { .. });
+                if email {
+                    crate::two_step::main_profile(viewer)?;
+                }
                 if self.link_of(provider, viewer.account).await?.is_none() {
                     return Err(AccountsError::Conflict(Clash::NotLinked));
                 }
-                Purpose::Confirm { session: viewer.session, account: viewer.account }
+                Purpose::Confirm { email, session: viewer.session, account: viewer.account }
             }
             Start::Try { viewer } => {
                 self.owner_only(viewer).await?;
@@ -326,6 +335,7 @@ impl Accounts {
         let default = match purpose {
             Purpose::Try { .. } => "/settings/users/sign-in",
             Purpose::Link { .. } => "/account/sign-in",
+            Purpose::Confirm { email: true, .. } => "/account/email",
             _ => "/",
         };
         let now = self.now();

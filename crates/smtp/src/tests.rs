@@ -21,6 +21,7 @@ pub(super) fn root() -> lettre::transport::smtp::client::Certificate {
 enum Reply {
     Test,
     Accept,
+    Verify,
     Refuse,
     Drop,
     BadLogin,
@@ -68,7 +69,15 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                         message.push_str(&line);
                         continue;
                     }
-                    assert!(message.contains("Subject: Bosh mail delivery"));
+                    if reply == Reply::Verify {
+                        assert!(message.contains("Subject: Verify your email"));
+                        assert!(message.contains("text/plain") && message.contains("text/html"));
+                        assert!(!message.split("text/html").last().unwrap().contains("<test>"));
+                        assert!(message.contains("&lt;test&gt;"));
+                        assert!(message.matches("https://bosh.example.com/").count() >= 2);
+                    } else {
+                        assert!(message.contains("Subject: Bosh mail delivery"));
+                    }
                     assert!(message.contains("To: watcher@example.com"));
                     assert!(message.contains("From: library@example.com"));
                     if reply == Reply::Drop {
@@ -240,4 +249,21 @@ async fn a_server_without_starttls_never_gets_credentials_or_a_saved_connection(
     assert!(mail.configure(Uuid::nil(), None, Some(settings)).await.is_err());
     server.await.unwrap();
     assert!(mail.saved().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn verification_sends_both_parts_and_escapes_the_server_name() {
+    let (mail, _dir) = mail().await;
+    let (settings, task) = listener(false, vec![Reply::Test, Reply::Verify]).await;
+    let actor = Uuid::nil();
+    mail.configure(actor, None, Some(settings)).await.unwrap();
+    mail.send(
+        actor,
+        "watcher@example.com",
+        "en",
+        Template::Verification { name: "<test>".into(), link: "https://bosh.example.com/verify#token".into() },
+    )
+    .await
+    .unwrap();
+    task.await.unwrap();
 }

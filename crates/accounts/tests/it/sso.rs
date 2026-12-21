@@ -776,3 +776,24 @@ async fn a_sign_out_hint_is_bound_to_its_session_renewed_by_confirming_and_goes_
     s.tamper("DELETE FROM sign_in_links").await;
     assert!(s.hints_kept().await.is_empty());
 }
+
+#[tokio::test]
+async fn only_a_fresh_email_trip_grants_one_change() {
+    use accounts::email::{Change, Proof};
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    let mut who = identity("sub-7", "bo", &[]);
+    who.auth_time = Some(1_795_000_000_000);
+    let signed = s.sign_in(who.clone()).await;
+    let bo = s.viewer(&signed).await;
+    let change = || s.accounts.change_email(&bo, Change::Set("bo@example.com"), Proof::Provider, None);
+    assert!(change().await.is_err());
+    let session = token(&signed);
+    let (answer, _) = s.through(Start::Confirm { viewer: &bo }, Ok(who.clone()), Some(&session)).await;
+    assert!(matches!(answer, Finished::Confirmed { .. }));
+    assert!(change().await.is_err());
+    let (answer, _) = s.through(Start::Email { viewer: &bo }, Ok(who), Some(&session)).await;
+    assert!(matches!(answer, Finished::Confirmed { .. }));
+    change().await.unwrap();
+    assert!(change().await.is_err());
+}

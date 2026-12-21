@@ -13,8 +13,8 @@ catalog's queries everywhere a work shows, in playback and casting; "What
 … sees" with its count, summary and Check a title. And Quick Connect, approved in
 the web client, and app passwords, with Account → Apps and devices
 ([Apps and tools](#apps-and-tools)). Two-step sign-in, single sign-on
-through OpenID Connect and Tailscale, and passkeys are built.
-[Account email](#account-email), [email invitations](#email-invitations),
+through OpenID Connect and Tailscale, passkeys and [account email](#account-email) are built.
+[Email invitations](#email-invitations),
 the data download and tool tokens are planned.
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
@@ -86,13 +86,17 @@ from the identity provider. A shared mailbox does not join accounts.
   Require fresh confirmation of the same account for adding, changing,
   canceling a change or removing, including its second step or provider
   where applicable. A household PIN or administrator confirmation is
-  insufficient.
+  insufficient. A provider confirmation for Email is good for one
+  change within two minutes in the same session. Switching profiles
+  clears it. If the provider didn’t check a second factor, Bosh still
+  asks for the account’s second step where enabled.
 - Keep one pending address alongside the verified one. Continue to use
   only the verified address until its replacement is confirmed. Canceling
   a change keeps the old one. Removing email clears both addresses and
   ends email delivery immediately. Recheck the current verified address
   before sending queued notifications.
-- Without a [mail server](integrations.md#mail-server), keep a new address
+- Without a [mail server](integrations.md#mail-server) or a configured
+  [HTTPS address](remote.md#one-address), keep a new address
   pending. Once connected, offer **Send verification link**. With mail
   configured, request verification on creation or change. Failed delivery
   leaves the account usable and the address unverified. Retrying and
