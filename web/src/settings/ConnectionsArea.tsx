@@ -9,6 +9,7 @@ import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
+import { MailSection } from "./MailServer";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { refreshRequests } from "../requests/data";
 import { AreaHead, asError, Section, useSay } from "./common";
@@ -44,6 +45,9 @@ export function ConnectionsArea() {
       )}
       {loading && !error && <Skeleton className="h-56 w-full max-w-[44rem]" />}
       {integrations.data && connections.data && <Tmdb builtIn={builtIn} connection={tmdb} />}
+      {connections.data && integrations.data?.items.some((i) => i.id === "smtp") && (
+        <MailSection items={connections.data.items} />
+      )}
       {connections.data && <Fulfillers connections={fulfillers(connections.data.items)} />}
     </div>
   );

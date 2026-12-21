@@ -12,6 +12,7 @@ name = "bosh"
 path = "src/main.rs"
 
 [dependencies]
+smtp.workspace = true
 accounts.workspace = true
 api.workspace = true
 automation.workspace = true

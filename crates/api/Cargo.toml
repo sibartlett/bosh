@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+smtp.workspace = true
 accounts.workspace = true
 addresses.workspace = true
 automation.workspace = true

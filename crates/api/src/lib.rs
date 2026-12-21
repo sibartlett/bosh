@@ -335,6 +335,7 @@ pub(crate) struct Inner {
     pub(crate) catalog: Catalog,
     /// Search over the catalog, with its index of slips.
     pub(crate) search: catalog::Search,
+    pub(crate) mail: smtp::Mail,
     pub(crate) connections: Connections,
     /// Radarr's and Sonarr's webhooks: set by [`Api::with_hooks`].
     pub(crate) hooks: OnceLock<::automation::Hooks>,
@@ -467,6 +468,7 @@ impl Api {
         let seer =
             limits::Seer::new(limits::ProfileLimits::new(context.clone(), db.clone()), Arc::new(accounts.clone()));
         let state = AppState(Arc::new(Inner {
+            mail: smtp::Mail::new(context.clone(), connections.clone()),
             context,
             db,
             hub,

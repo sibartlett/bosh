@@ -702,12 +702,15 @@ impl Connections {
             (id, connection, health)
         });
         for (id, connection, health) in futures_util::future::join_all(checks).await {
-            // Recorded only for the connection still open: not one closed
-            // or opened again while it was checked.
-            let state = self.state();
-            if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, &connection)) {
-                self.inner.board.set(id, health, self.inner.context.now_ms());
-            }
+            self.report_health(id, &connection, health);
+        }
+    }
+
+    /// Ignore a result that arrived after disconnection or replacement.
+    pub fn report_health(&self, id: Uuid, connection: &Arc<dyn Connection>, health: Health) {
+        let state = self.state();
+        if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, connection)) {
+            self.inner.board.set(id, health, self.inner.context.now_ms());
         }
     }
 

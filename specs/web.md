@@ -2013,7 +2013,12 @@ Settings when it's built, not shown early: Sharing joins People, Servers
 This server, and Notifications Upkeep, with their phases.
 
 A confirmed administrator starts ntfy or Discord from **Connections**.
-As with Automation, open the first setup in **Notifications** and list
+In **Connections → Mail server**, an administrator can test and save
+one outgoing server, check it again, replace it or confirm disconnection.
+A failed test leaves the form intact. The saved view shows the host,
+port, encryption and sender. Replacement starts with empty sign-in fields.
+
+For the planned notification services, open the first setup in **Notifications** and list
 that area in Upkeep during setup. Cancel or Back discards the draft.
 Once one is added, Connections links to Notifications for changes and
 for adding the other. A configured mail server or an email audience

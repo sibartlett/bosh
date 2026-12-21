@@ -52,6 +52,7 @@ scan = { path = "crates/scan" }
 schedulesdirect = { path = "crates/schedulesdirect" }
 seal = { path = "crates/seal" }
 servarr = { path = "crates/servarr" }
+smtp = { path = "crates/smtp" }
 sonarr = { path = "crates/sonarr" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }

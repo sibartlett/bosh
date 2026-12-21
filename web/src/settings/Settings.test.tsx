@@ -1044,3 +1044,71 @@ test("removing your key with Bosh's own to fall back on shows Bosh's own at once
   expect(await screen.findByText("Bosh's own, built into this copy")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove your key…" })).toBeNull();
 });
+
+test("mail setup keeps a failed draft, tests without credentials and asks before disconnecting", async () => {
+  const connection = {
+    id: "mail",
+    integration: "smtp",
+    config: { host: "smtp.example.com", from: "library@example.com", port: 2525, encryption: "STARTTLS" },
+    health: { state: "online" },
+  };
+  let saved = false,
+    failed = false;
+  const sent = signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "smtp" }] } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: saved ? [connection] : [] } }),
+    "POST /api/v1/connections": () => {
+      if (!failed) {
+        failed = true;
+        return { status: 422, body: { code: "invalid", message: "Failed", details: { reason: "smtp.sign_in" } } };
+      }
+      saved = true;
+      return { status: 201, body: { connection, facts: [] } };
+    },
+    "PATCH /api/v1/connections/mail": () => ({ status: 200, body: { connection, facts: [] } }),
+    "DELETE /api/v1/connections/mail": () => {
+      saved = false;
+      return { status: 204 };
+    },
+  });
+  const { client } = start("/settings/connections");
+  await userEvent.click(await screen.findByText("Set up email"));
+  const host = await screen.findByLabelText("SMTP server");
+  await userEvent.type(host, connection.config.host);
+  const port = screen.getByLabelText<HTMLInputElement>("Port");
+  expect(port.value).toBe("587");
+  await userEvent.selectOptions(screen.getByLabelText("Encryption"), "TLS");
+  expect(port.value).toBe("465");
+  await userEvent.clear(port);
+  await userEvent.type(port, "2525");
+  await userEvent.selectOptions(screen.getByLabelText("Encryption"), "STARTTLS");
+  expect(port.value).toBe("2525");
+  await userEvent.type(screen.getByLabelText("From address"), connection.config.from);
+  await userEvent.type(screen.getByLabelText("Username"), "user");
+  await userEvent.type(screen.getByLabelText("Password"), "pass{Enter}");
+  expect(await screen.findByText(/refused the sign-in/)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("pass");
+  await userEvent.click(screen.getByText("Test and save"));
+  await userEvent.click(await screen.findByText("Test connection"));
+  expect(await screen.findByText("Connection successful.")).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/connections/mail")[0]?.body).toEqual({});
+  client.setQueryData(["settings", "connections"], {
+    items: [{ ...connection, health: { state: "offline", reason: "cant_connect" } }],
+  });
+  expect(await screen.findByText(/Couldn’t connect. Check the server/)).toBeTruthy();
+  expect(screen.queryByText("Connection successful.")).toBeNull();
+  await userEvent.click(screen.getByText("Replace…"));
+  expect((await screen.findByLabelText<HTMLInputElement>("Username")).value).toBe("");
+  expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("");
+  await userEvent.click(screen.getByText("Cancel"));
+  const button = await screen.findByText("Disconnect…");
+  await userEvent.click(button);
+  const dialog = await screen.findByRole("dialog");
+  expect(document.activeElement).toBe(within(dialog).getByText("Cancel"));
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(document.activeElement).toBe(button));
+  expect(saved).toBe(true);
+  await userEvent.click(button);
+  await userEvent.click(within(await screen.findByRole("dialog")).getByText("Disconnect"));
+  expect(await screen.findByText("Set up email")).toBeTruthy();
+});
