@@ -2938,7 +2938,7 @@
         const owner = parse().page === "setup";
         return `<div class="field"><label for="new-email">Email address <span class="optional">(optional)</span></label>
           <div class="control"><input type="email" id="new-email" autocomplete="email" aria-describedby="new-email-hint"></div>
-          <p class="hint" id="new-email-hint">${owner ? "You can verify this after you connect a mail server." : "You can change or remove this in Account → Sign-in."}</p></div>`;
+          <p class="hint" id="new-email-hint">${owner ? "You can verify this after you connect a mail server." : "You can change or remove this in Account → Email."}</p></div>`;
       }
 
       function accountScreen({ title, lede, profile, button, errors, invite, fromLink }) {

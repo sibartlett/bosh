@@ -3247,16 +3247,17 @@ apply before any delivery channel is enabled.
   (`#settings/users`) offer an optional email address. Keep the sign-in
   name separate. The person can verify later, even if there is no SMTP
   connection at setup.
-- **Account → Sign-in** (`#account/sign-in`) starts with Email for the
-  account's main profile. Show a verified address and any replacement
+- **Account → Email** (`#account/email`) sits between Sign-in and Sessions
+  under Your account. Only the main profile sees it, even before a mail
+  server is connected. Show a verified address and any replacement
   on separate lines. Label each. Offer the appropriate confirmation
   before changes, including removal. Keep the old address active during
   a change. Distinguish discarding a pending address from removing both addresses.
 - **Verification email** (`mockups/web/verification.html`) names the
   server, shows a single action, expiry, fallback link and what to do
-  if unexpected. The link opens **Verify email** (`#account/sign-in/verify`)
+  if unexpected. The link opens **Verify email** (`#account/email/verify`)
   for explicit confirmation. A stale link offers a new link when possible, or a return to
-  Sign-in. Show unavailable, failed and resend states in the same section.
+  Email. Show unavailable, failed and resend states on the Email page.
 
 ### The account list
 
@@ -3913,7 +3914,7 @@ signs in by itself whether two-step is on or not.
   password**, since 100 wrong codes only
   follow the right password, with **Change your password** (to Account →
   Sign-in) and Not now.
-- **Account → Sign-in** (`index.html#account/sign-in`): Email, Password, then
+- **Account → Sign-in** (`index.html#account/sign-in`): Password, then
   **Two-step sign-in**, then **Passkeys**, then the providers'
   sections. Two-step, off: one line on what it is, **Turn on…**
   (primary), and the line about Jellyfin apps. On: an **On** pill (and

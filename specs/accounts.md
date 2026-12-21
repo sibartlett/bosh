@@ -78,7 +78,8 @@ starts unverified. It does not change the sign-in name, prove identity,
 link accounts, enable email sign-in or grant recovery. Never infer it
 from the identity provider. A shared mailbox does not join accounts.
 
-- Only the account's main profile manages email in **Account → Sign-in**.
+- Only the account's main profile manages email on **Account → Email**.
+  This page is available even before a mail server is connected.
   An administrator can suggest an address at creation but cannot later
   view or replace another account's address through administration.
   Require fresh confirmation of the same account for adding, changing,
@@ -105,7 +106,7 @@ from the identity provider. A shared mailbox does not join accounts.
   Require the matching signed-in account's main profile and an explicit
   confirmation. Check the link again when confirming and replace the
   verified address atomically. Invalid links reveal no address. Offer
-  a fresh link in Sign-in. Never use an unverified address for notices.
+  a fresh link on Account → Email. Never use an unverified address for notices.
 
 ## Roles
 

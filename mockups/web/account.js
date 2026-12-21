@@ -1,6 +1,6 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
 // row. Profile and Quick Connect for every profile; the account's profiles,
-// sign-in, sessions and apps for its main profile. Notifications and Your
+// sign-in, email, sessions and apps for its main profile. Notifications and Your
 // data join the side list when they're built, not before.
 // Loaded after household.js and users.js.
 (() => {
@@ -157,7 +157,8 @@
       "Your account",
       [
         ["profiles", "Profiles", "Everyone watching on this account.", "main"],
-        ["sign-in", "Sign-in", "Email, password, two-step and passkeys.", "main"],
+        ["sign-in", "Sign-in", "Password, two-step and passkeys.", "main"],
+        ["email", "Email", "Manage and verify your email address.", "main"],
         ["sessions", "Sessions", "Browsers signed in.", "main"],
         [...appsItem, "main"],
       ],
@@ -176,7 +177,7 @@
       })
       .join(
         "",
-      )}${isMain() ? "" : `<p class="acc-owned">${esc(possessive(mainOf(myAccount()).name))} profile looks after the account's sign-in and sessions, and every profile's apps.</p>`}</nav>`;
+      )}${isMain() ? "" : `<p class="acc-owned">${esc(possessive(mainOf(myAccount()).name))} profile looks after the account's sign-in, email and sessions, and every profile's apps.</p>`}</nav>`;
   }
   const head = (title, line, back = ["#account", "Account"], extra = "") =>
     `<header class="area-head"><a class="area-back phone-only" href="${back[0]}">${svg("left")}${back[1]}</a><div class="area-title"><h1 tabindex="-1">${esc(title)}</h1>${extra}</div>${line ? `<p class="area-line">${line}</p>` : ""}</header>${S.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${S.flash}</span></p>` : ""}`;
@@ -412,15 +413,12 @@
 
   function signInPage() {
     const a = myAccount();
-    if (location.hash === "#account/sign-in/verify")
-      return head("Verify email", `Signed in as <strong>${esc(a.sign)}</strong>`) + window.boshEmail.section(a);
     const tools = isAdmin() ? S.apps.filter((x) => x.kind === "tool") : [];
     // Single sign-on and Tailscale (sign-on.js): the links, and an account with no password.
     const SO = window.boshSignOn,
       X = window.boshSafety,
       hasPw = SO.hasPassword(a);
     return `${head("Sign-in", `Signed in as <span class="mono">${esc(a.sign)}</span>`)}
-      ${window.boshEmail.section(a)}
       ${
         hasPw
           ? `<section class="pb-section" aria-labelledby="si-pw-h">
@@ -446,6 +444,15 @@
       }
       ${X.passkeysSection(a)}
       ${hasPw ? SO.accountSections(a) : ""}`;
+  }
+
+  function emailPage() {
+    const a = myAccount();
+    const heading =
+      location.hash === "#account/email/verify"
+        ? head("Verify email", `Signed in as <strong>${esc(a.sign)}</strong>`, ["#account/email", "Email"])
+        : head("Email");
+    return heading + window.boshEmail.section(a);
   }
 
   /* ---------- Sessions ---------- */
@@ -658,6 +665,7 @@
         profile: profilePage,
         profiles: () => profilesPage(sub, parts[3]),
         "sign-in": signInPage,
+        email: emailPage,
         sessions: sessionsPage,
         apps: appsPage,
         "quick-connect": () => quickConnectPage(sub, parts[3]),
@@ -672,6 +680,7 @@
   }
   extraPages.account = {
     title: (parts) => {
+      if (parts[1] === "email" && parts[2] === "verify") return "Verify email · Account";
       const s = sections.flatMap((g) => g[1]).find((x) => x[0] === parts[1]);
       return parts[2] && profiles[parts[2]]
         ? profiles[parts[2]].name + " · Account"
@@ -1135,6 +1144,7 @@
     <a href="#account/profiles/robin/can-do">A profile's limits: Can do (Robin)</a>
     <a href="#account/profiles/robin/profile">A profile's limits: Profile (name, PIN, removing)</a>
     <a href="#account/sign-in">Sign-in: password, two-step and passkeys</a>
+    <a href="#account/email">Email</a>
     <a href="#account/sessions">Sessions</a>
     <a href="#account/apps">Apps and devices</a>
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`,

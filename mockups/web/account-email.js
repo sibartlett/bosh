@@ -4,7 +4,7 @@
     H = window.boshHousehold,
     esc = escapeText;
   const sample = new URLSearchParams(location.search).get("email");
-  const home = "#account/sign-in";
+  const home = "#account/email";
   const owner = () => {
     const p = H.profiles[mock.profile.id];
     return p?.main ? H.accountOf(p.account) : null;
@@ -65,25 +65,27 @@
               ? "Check your inbox for a verification link."
               : "Send a link to verify this address.";
       body =
-        active +
+        (e.verified || e.pending
+          ? active
+          : `<p>${online ? "Add an address to receive email from Bosh." : "You can save an address now and verify it once a mail server is connected."}</p>`) +
         (e.pending
           ? `<p><strong>${esc(e.pending)}</strong> <span class="pill">Unverified</span></p>
         <p class="${online && e.failed ? "field-error" : "hint"}">${note}${e.verified ? " Your verified address stays active for now." : ""}</p>`
           : "") +
         `<div class="row-actions">
         ${e.pending && online ? action("send", e.failed ? "Try again" : e.sent ? "Send another link" : "Send verification link", "secondary") : ""}
-        ${action("edit", e.pending || e.verified ? "Change address" : "Add email address", e.pending ? "quiet" : "secondary")}
+        ${action("edit", e.pending ? "Edit pending address" : e.verified ? "Change address" : "Add email address", e.pending ? "quiet" : "secondary")}
         ${e.pending && e.verified ? action("discard", "Discard pending address…") : ""}
         ${e.pending || e.verified ? action("remove", e.pending && e.verified ? "Remove both addresses…" : "Remove address…", "quiet danger") : ""}</div>`;
     }
-    return `<section class="pb-section" id="ae-section" aria-labelledby="ae-title"><div class="pb-head"><h2 tabindex="-1" id="ae-title">Email</h2></div>${body}<p role="status" class="hint" id="ae-feedback"></p></section>`;
+    return `<div id="ae-section" tabindex="-1">${body}<p role="status" class="hint" id="ae-feedback"></p></div>`;
   }
   function redraw(message = "") {
     const a = owner(),
       box = document.getElementById("ae-section");
     if (!a || !box) return;
     box.outerHTML = section(a);
-    document.getElementById(editing === a ? "ae-address" : "ae-title").focus({ preventScroll: true });
+    document.getElementById(editing === a ? "ae-address" : "ae-section").focus({ preventScroll: true });
     document.getElementById("ae-feedback").textContent = message;
   }
   function confirm(a, title, line, label, done, danger = false) {

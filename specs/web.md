@@ -1902,10 +1902,7 @@ Under the profile's picture → Account:
   the downloads, Live TV and Requests lines
   ([DESIGN.md](../DESIGN.md#the-limits-editor)). A profile without limits
   (an administrator's, the owner's) is one page.
-- **Sign-in**: show the optional [account email](accounts.md#account-email)
-  first, with verified and pending addresses clearly labeled. Offer add,
-  change, resend, cancel a pending change and remove as applicable.
-  Explain when sending is unavailable. Then show the password (changing it asks whether to sign out elsewhere,
+- **Sign-in**: show the password (changing it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity and the Tailscale user
   linked (link or unlink, after confirming it's them; the last way in
@@ -1926,6 +1923,12 @@ Under the profile's picture → Account:
   where that is elsewhere ("Passkeys need Bosh's address" and a link to
   this page there, at the address on this network). Turning two-step on offers the account's
   passkeys in place of an app.
+- **Email**: a separate page under Your account, between Sign-in and
+  Sessions, for the main profile only. Show the optional
+  [account email](accounts.md#account-email) with verified and pending
+  addresses clearly labeled. Offer add, change, resend, cancel a pending
+  change and remove as applicable. Allow saving without a mail server
+  and explain when verification is unavailable.
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
 - **Apps and devices**: This browser's name, which the cast menu,
