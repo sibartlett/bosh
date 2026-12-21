@@ -368,6 +368,11 @@ impl Resizer {
         }
     }
 
+    /// Held inside the blocking task, including if its caller goes away.
+    pub(crate) async fn hash_turn(&self) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
+        self.inner.hashing.clone().acquire_owned().await.map_err(io::Error::other)
+    }
+
     /// `bytes`, made as `ask` asks: for a picture that isn't in the blob
     /// store (a profile's, a channel's logo).
     pub async fn bytes(&self, bytes: Vec<u8>, ask: &Ask) -> io::Result<Made> {
@@ -376,7 +381,7 @@ impl Resizer {
         }
         // Hashed off the async threads, but not behind the processor
         // pool's queue; a few at a time, holding the turn to the end.
-        let turn = self.inner.hashing.clone().acquire_owned().await.map_err(io::Error::other)?;
+        let turn = self.hash_turn().await?;
         let (hash, bytes) = tokio::task::spawn_blocking(move || {
             let _turn = turn;
             let hash = hash_of(&bytes);

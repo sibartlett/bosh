@@ -543,7 +543,8 @@ the administrator turns it off.
 ## Artwork
 
 - Pictures are stored once in the blob store by SHA-256, as in Pley; the
-  catalog refers to them by hash.
+  catalog refers to them by hash. Reading and checking a blob takes one
+  of the same two hashing slots as profile pictures and channel logos.
 - **Served one way**, by `/api/v1` and the Jellyfin-compatible API alike:
   asked for by the hash or tag it has now, a picture is kept a year
   (`private, max-age=31536000, immutable`); otherwise it's `private,
