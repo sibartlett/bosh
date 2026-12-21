@@ -111,7 +111,7 @@ impl Catalog {
                       (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                          AND (?5 IS NULL OR lw.library_id = ?5)
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "added?: i64",
-                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.duration IS NOT NULL
+                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.duration IS NOT NULL AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
                       coalesce(w.date > date(?7, 'unixepoch'), 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id

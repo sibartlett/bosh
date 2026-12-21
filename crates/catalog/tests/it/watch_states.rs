@@ -615,3 +615,19 @@ async fn a_pass_goes_on_after_the_show_it_stopped_after() {
     let stopped = catalog.keep_all_watch_states(&catalog::SeesEverything, true, from, &|| true).await.unwrap();
     assert_eq!(stopped.stopped_at, from);
 }
+
+#[tokio::test]
+async fn home_reuses_a_kept_count_only_when_it_sees_the_same_libraries_of_the_show() {
+    let (_dir, db, catalog, _) = setup().await;
+    let profile = PROFILES[0];
+    let show = show_id(1);
+    let both = Access::new(Some(vec![L1, L2]), Vec::new());
+    let one = Access::new(Some(vec![L1]), Vec::new());
+    let expected = catalog.show_watch(&one, profile, &[show]).await.unwrap();
+    catalog.keep_watch_states(profile, &Access::everything(), true, None, &|| false).await.unwrap();
+    // A recognizable count proves the reader used the stored row.
+    run(&db, "UPDATE show_watch SET episodes = 999 WHERE profile_id = ?1 AND show_id = ?2", &[id(profile), id(show)])
+        .await;
+    assert_eq!(catalog.show_watch(&both, profile, &[show]).await.unwrap()[&show].episodes, 999);
+    assert_eq!(catalog.show_watch(&one, profile, &[show]).await.unwrap(), expected);
+}

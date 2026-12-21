@@ -80,7 +80,7 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.extra_type, w.date, w."index" AS "number?: i64",
                       w.runtime AS "runtime?: i64", s.title AS "show?", s.id AS "show_id?: Uuid", p."index" AS "season?: i64",
-                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id
+                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                        ORDER BY c.added DESC, c.id DESC LIMIT 1) AS "copy_duration?: i64",
                       EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id) AS "has_copy!: bool"
                FROM works w

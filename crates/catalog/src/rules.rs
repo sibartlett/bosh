@@ -1197,7 +1197,7 @@ impl Evaluation<'_> {
                        WHERE w.kind = ?1 AND EXISTS (
                            SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
                            JOIN files f ON f.id = p.file_id
-                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))
+                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode')) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                              AND f.width IS NOT NULL
                              AND (CASE WHEN f.width >= 3200 OR f.height >= 1800 THEN '4k'
                                        WHEN f.width >= 1700 OR f.height >= 900 THEN '1080p'
@@ -1218,7 +1218,7 @@ impl Evaluation<'_> {
                        WHERE w.kind = ?1 AND EXISTS (
                            SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
                            JOIN files f ON f.id = p.file_id
-                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))
+                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode')) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                              AND f.dynamic_range IS NOT NULL AND f.dynamic_range <> 'sdr')"#,
                     kind
                 )
@@ -1251,7 +1251,7 @@ impl Evaluation<'_> {
                        WHERE w.kind = ?1 AND EXISTS (
                            SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
                            JOIN file_tracks ft ON ft.file_id = p.file_id
-                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))
+                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode')) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                              AND ft.kind = ?2 AND lower(ft.language) IN (SELECT value FROM json_each(?3)))"#,
                     kind,
                     track,
@@ -1361,7 +1361,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?3 AND k.show_id = x.id
-    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
+    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
@@ -1417,7 +1423,7 @@ watch AS MATERIALIZED (
                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                                           AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7)))))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
-                                             WHERE c.work_id = w.id AND c.edition IS NOT NULL)
+                                             WHERE c.work_id = w.id AND c.edition IS NOT NULL AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN
                             IFNULL((SELECT CASE WHEN ws.files > 0 AND ws.files_watched >= ws.files THEN 'watched'
                                                 WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL
@@ -1464,7 +1470,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?3 AND k.show_id = x.id
-    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
+    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
@@ -1514,7 +1526,7 @@ watch AS MATERIALIZED (
                         WHEN 'critic_rating' THEN w.critic_rating
                         WHEN 'audience_rating' THEN w.audience_rating
                         WHEN 'audience_votes' THEN w.audience_votes
-                        WHEN 'duration' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id),
+                        WHEN 'duration' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)),
                                                       w.runtime) / 60000.0
                         WHEN 'added' THEN COALESCE((SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id),
                                                    w.added)

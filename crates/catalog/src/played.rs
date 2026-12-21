@@ -240,7 +240,7 @@ impl Catalog {
                  FROM works w JOIN copies c ON c.work_id = w.id
                  JOIN copy_parts p ON p.copy_id = c.id
                       AND p.position = (SELECT MIN(q.position) FROM copy_parts q WHERE q.copy_id = c.id)
-                 WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 WHERE w.root_id = ?1 AND w.kind = 'episode' AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
@@ -826,7 +826,7 @@ impl Catalog {
         let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", duration AS "duration!: i64" FROM copies
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0 AND id NOT IN (SELECT copy_id FROM hidden_copies)
                ORDER BY added, id"#,
             wanted
         )

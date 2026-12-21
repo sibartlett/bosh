@@ -86,7 +86,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?10 AND k.show_id = x.id
-    WHERE k.libraries IS ?5 AND k.rules IS ?6 AND k.worked_out_on <= date(?11, 'unixepoch')
+    WHERE (k.libraries IS ?5 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?5 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?5)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?6 AND k.worked_out_on <= date(?11, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?11, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?11, 'unixepoch')) AS aired,
@@ -225,7 +231,13 @@ watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
     FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?7 AND k.show_id = x.id
-    WHERE k.libraries IS ?2 AND k.rules IS ?3 AND k.worked_out_on <= date(?8, 'unixepoch')
+    WHERE (k.libraries IS ?2 OR NOT EXISTS (
+        SELECT 1 FROM libraries b
+        WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
+           != (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
+          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+                      AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
+      AND k.rules IS ?3 AND k.worked_out_on <= date(?8, 'unixepoch')
       AND (k.fresh_until IS NULL OR k.fresh_until > date(?8, 'unixepoch'))),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?8, 'unixepoch')) AS aired,

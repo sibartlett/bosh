@@ -455,3 +455,31 @@ async fn a_stack_missing_a_disc_is_left_by_its_titles_forget_and_counted_as_left
     assert_eq!(s.copies(kill_bill).await, Vec::<String>::new());
     assert_eq!(s.unplayable(kill_bill).await, json!({ "missing": 0, "offline": 0, "playable": 0 }));
 }
+
+#[tokio::test]
+async fn hidden_episodes_dont_give_the_show_track_languages_formats_or_durations() {
+    let s = server(OWNER).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 1234 WHERE work_id = ?1").bind(s.e1).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE files SET width = 3840 WHERE path LIKE '%S01E01%'").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO file_tracks(file_id, stream, kind, language) SELECT id, 1, 'audio', 'fr' FROM files WHERE width = 3840").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let access = catalog::Access::everything();
+    for hidden in [false, true] {
+        if hidden {
+            s.gone("Severance/Season 1/Severance S01E01.mkv").await;
+        }
+        let formats = s.catalog.show_formats(&access, s.severance).await.unwrap();
+        assert_eq!(formats.pictures.is_empty(), hidden);
+        assert_eq!(s.catalog.durations(&[s.e1]).await.unwrap().is_empty(), hidden);
+        let filters = s.catalog.query_filters(&access, &["show".into()], None).await.unwrap();
+        assert_eq!(filters.audio_languages.is_empty(), hidden);
+        let query = catalog::WorksQuery {
+            kinds: vec!["show".into()],
+            audio_languages: vec!["fr".into()],
+            limit: 10,
+            ..Default::default()
+        };
+        assert_eq!(s.catalog.query_works(&access, &query).await.unwrap().items.is_empty(), hidden);
+    }
+}

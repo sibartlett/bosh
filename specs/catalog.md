@@ -817,8 +817,10 @@ times watched and last watched, and the Jellyfin-compatible API's
   place kept. A movie or an episode has its own.
 - **Kept** per profile and show (`show_watch`), with the access it was
   worked out for, so browsing a large library by what's watched doesn't
-  count every episode. A reader uses a kept state only for the same
-  access, and only until an episode with a copy here airs (its first air
+  count every episode. A reader uses a kept state with the same rules
+  and the same access to the libraries that hold that show. A library
+  home or Home hiding other libraries can therefore use it too. It
+  lasts only until an episode with a copy here airs (its first air
   date after the day it was worked out is kept with it); otherwise, or
   with none kept, the query works the show out as it reads. Triggers
   remove a show's kept state when anything it's worked out from changes:
@@ -1728,7 +1730,7 @@ since a number knows to read it again.
   same way, from the profile's data and what the person can see now, so
   they change when access or availability does, not only when the
   profile's data does: a show's are its watch state, kept per profile
-  only for the access it was worked out for
+  for the same access to that show
   ([A show's watch state](#a-shows-watch-state)). The benchmark library checks it: with episodes 1–8
   in one library and 5–12 in another, someone who sees both has 12; losing
   either, 8; nothing watched changes.
