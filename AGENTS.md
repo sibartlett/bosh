@@ -8,9 +8,13 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 1. **What's next:** the pinned [Backlog issue (#426)](https://github.com/sibartlett/bosh/issues/426). It lists batches
    in order, says whether the backlog is running or paused, and holds the questions waiting on the owner. Start a batch
    only when the owner says so.
-2. **What to build:** [PLAN.md](PLAN.md) groups work and dependencies. The backlog sets the order. For behavior,
-   read the relevant spec in `specs/`. Interface work also reads
-   [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md), and the mockup in `mockups/web`.
+2. **What to build:** [PLAN.md](PLAN.md) groups work and dependencies. The backlog sets the order. For behavior and
+   implementation status, read the [relevant spec](PLAN.md#specs). For interface work, read the
+   [product principles](PRODUCT.md#product-principles), then follow the guide for the surface.
+   - Web client and mockup: read the [client principles](DESIGN.md#principles), use the
+     [navigation table](DESIGN.md) to find the relevant sections and check the [mockup](mockups/web/).
+   - Public website and guides: read [copy and icons](site/DESIGN.md#copy-and-icons) and the
+     [section for the page](site/DESIGN.md).
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 
 For specs, comments and developer docs, follow the [writing guidance](specs/practices.md#docs).
@@ -95,7 +99,7 @@ so in the pull request; images go in it only if the owner adds them, as `gh` can
 - **Server-only and docs changes** merge once every check passes on the head, the reviews are done, and no question
   waits on the owner.
 - **Anything visible in the web client or the mockup,** and a new page or layout change on the public website,
-  waits for the owner to approve its [screenshots](#screenshots). Design pull requests (mockup and DESIGN.md) are always the owner's to approve.
+  waits for the owner to approve its [screenshots](#screenshots). Design pull requests (mockup or either design guide) are always the owner's to approve.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
@@ -133,28 +137,18 @@ in GitHub's GraphQL API).
 
 ## Rules that are easy to miss
 
-- **Name no particular tool or app** ([DESIGN.md](DESIGN.md#principles)) in interface text, server messages or the
-  mockup when a general word will do: "a tool", "a Jellyfin app", "your identity provider", or the name the person gave
-  it (a token's, a connection's). Name a product when the person needs its name to act, such as what they move in from
-  (Plex), the kind of app that works with Bosh (Jellyfin apps), a service they connect (Radarr, Sonarr, Tailscale), what
-  Bosh runs on or with (Docker, FFmpeg, Intel Quick Sync, NVIDIA), casting (AirPlay, Google Cast) and where metadata and
-  ids come from (TMDB, IMDb, TVDB). Names an app or device gives itself ("Swiftfin · iPad") are shown as they are. A
-  tool that signs in with a tool token is always "a tool" or its token's name. No examples ("like Infuse"), and no
-  products as placeholders. Specs may name them.
-- **Web client copy:** A page's lede is one short sentence, or none. It never lists the fields below it. No hints or
-  notices that repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
-- **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete
-  examples to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
-  language. Preserve the first-person voice of the founder's note.
-- **No emoji in the web client or on the public website,** including symbols some systems draw as emoji (↗, ➜, ✓).
-  Use [drawn icons](DESIGN.md#icons-and-the-brand) in the client. On marketing pages use the sprite in
-  `site/src/layouts/Site.astro` (add a `<symbol>` when it lacks one). In the guides use Starlight's `<Icon>`.
+- **Use general names** for tools and apps in interface text, server messages and the mockup whenever possible.
+  Follow the [naming exceptions and client copy rules](DESIGN.md#principles) and the
+  [website copy rules](site/DESIGN.md#copy-and-icons).
+- **No emoji in the web client or on the public website**, including symbols some systems draw as emoji (↗, ➜, ✓).
+  Use [client icons](DESIGN.md#icons-and-the-brand) or [website icons](site/DESIGN.md#copy-and-icons).
 - **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
   is not.
 - **Design work** runs impeccable's critique on every surface, lists the taste calls for the owner with a
-  recommendation, and adds each new page to DESIGN.md. Keep web client pages in the mockup too.
+  recommendation, and adds each new page to the [client](DESIGN.md) or [website](site/DESIGN.md) design guide.
+  Keep web client pages in the mockup too.
 - **`crates/transcoder`** mirrors Pley's layout. Don't split or reorganize it.
 - **Finish before starting:** leave nothing half done. A batch is merged and its leftovers filed before whoever ran
   it takes on new work. Batches run side by side only when the owner started each, or the backlog is running.
