@@ -7,13 +7,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
-import { api, call, Failure, type WorkDetail, workQuery } from "./api";
+import { api, call, Failure, isAdmin, type WorkDetail, workQuery } from "./api";
 import { PosterCard, Shelf } from "./browse";
 import { caseless } from "./caseless";
 import { andList, channels, compact, decimal, isHdr, resolution } from "./format";
 import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
 import { NothingHere } from "./nothingHere";
+import { useMe } from "./requests/data";
+import { EditLabels } from "./EditLabels";
 import { NotHereCardView } from "./requests/NotHere";
 import type { components } from "./schema";
 import { useSetCurrentLibrary } from "./shell";
@@ -80,10 +82,25 @@ export function facts(...given: (Fact | null | false | undefined)[]): Fact[] {
  * The details under the hero: the tagline and bylines (the lead) beside the
  * facts. With no lead, the facts keep narrow columns; with neither, nothing.
  */
-export function Details({ tagline, bylines, facts }: { tagline?: string | null; bylines: ReactNode[]; facts: Fact[] }) {
+export function Details({
+  work,
+  tagline,
+  bylines,
+  facts,
+}: {
+  work: WorkDetail;
+  tagline?: string | null;
+  bylines: ReactNode[];
+  facts: Fact[];
+}) {
   const { t } = useTranslation("work");
+  const me = useMe();
+  const admin = isAdmin(me);
+  const labels = work.labels ?? [];
+  const showLabels = work.kind !== "extra" && (admin || (me?.profile.main && labels.length > 0));
   const lead = !!tagline || bylines.length > 0;
-  if (!lead && facts.length === 0) return null;
+  const hasFacts = facts.length > 0 || showLabels;
+  if (!lead && !hasFacts) return null;
   return (
     <section className={lead ? "about" : "about no-lead"} aria-label={t("about.label")}>
       {lead && (
@@ -98,7 +115,7 @@ export function Details({ tagline, bylines, facts }: { tagline?: string | null; 
           ))}
         </div>
       )}
-      {facts.length > 0 && (
+      {hasFacts && (
         <dl className="about-facts">
           {facts.map((fact) => (
             <div key={fact.term} className={fact.wide ? "wide" : undefined}>
@@ -106,6 +123,15 @@ export function Details({ tagline, bylines, facts }: { tagline?: string | null; 
               <dd>{fact.value}</dd>
             </div>
           ))}
+          {showLabels && (
+            <div className="work-labels">
+              <dt>{t("labels.term")}</dt>
+              <dd>
+                {labels.length > 0 && <span dir="auto">{labels.join(" · ")}</span>}
+                {admin && <EditLabels work={work} labels={labels} />}
+              </dd>
+            </div>
+          )}
         </dl>
       )}
     </section>

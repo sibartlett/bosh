@@ -36,6 +36,16 @@ If you want to review movies without a rating first, leave **Show unrated
 works** off. Check **Labels** for exceptions that let a profile see a
 title beyond its age limit.
 
+## Label a movie or show
+
+On a movie or show page, look for **Labels** below the play controls.
+Your main profile can see the labels. Only administrators can change them.
+
+As an administrator, choose **Add labels** or **Edit labels**. Select the
+labels you want to keep, clear any you want to remove, or type a **New label**.
+Choose **Save**. The page lists the labels you kept. A change can affect
+who can watch, so check the title on the affected profile’s **Sees** tab.
+
 ## Check a title
 
 In **What Maya sees**, find **Check a title**. On a small screen, choose

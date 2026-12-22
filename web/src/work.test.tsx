@@ -261,7 +261,7 @@ test("a sparse film's details have only what it has, and no row of faces", async
     within(details)
       .getAllByRole("term")
       .map((dt) => dt.textContent),
-  ).toEqual(["Released", "Picture and sound"]);
+  ).toEqual(["Released", "Picture and sound", "Labels"]);
   expect(details.classList.contains("no-lead")).toBe(true);
   expect(screen.queryByRole("region", { name: "Cast & crew" })).toBeNull();
 });
@@ -1769,4 +1769,60 @@ test("Forget's dialog says nothing is left when the files are back while it's op
   const dialog = await screen.findByRole("dialog", { name: "Nothing is left to forget." });
   expect(within(dialog).getByText("Tenet has no files left that can't play.")).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: /^Forget/ })).toBeNull();
+});
+
+test("labels stay in the dialog until Save and use the server's spelling", async () => {
+  const put = vi.fn(() => ({ status: 200, body: { items: ["Family", "Winter"] } }));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: ["Scary"] } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: ["Family", "Scary"] } }),
+    "PUT /api/v1/works/w1/labels": put,
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const edit = await screen.findByRole("button", { name: "Edit labels" });
+  await user.click(edit);
+  const box = await screen.findByRole("checkbox", { name: "Family" });
+  expect(screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  await user.click(box);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(put).not.toHaveBeenCalled();
+  await user.click(edit);
+  const dialog = within(screen.getByRole("dialog", { name: "Labels for Tenet" }));
+  expect(((await dialog.findByRole("checkbox", { name: "Family" })) as HTMLInputElement).checked).toBe(false);
+  await user.click(dialog.getByRole("checkbox", { name: "Scary" }));
+  await user.click(dialog.getByRole("checkbox", { name: "Family" }));
+  await user.type(dialog.getByRole("textbox", { name: "New label" }), " Winter ");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  await screen.findByText("Family · Winter");
+  expect(put).toHaveBeenCalledWith({ labels: ["Family", "Winter"] }, expect.anything());
+  expect(document.activeElement).toBe(edit);
+});
+
+test.each([true, false])("only main member profiles see labels, read only (main %s)", async (main) => {
+  signedIn(
+    { "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: ["Scary"] } }) },
+    { ...member, profile: { ...member.profile, main } },
+  );
+  start("/works/w1");
+  const details = within(await screen.findByRole("region", { name: "Details" }));
+  expect(!!details.queryByText("Scary")).toBe(main);
+  expect(details.queryByRole("button", { name: "Edit labels" })).toBeNull();
+});
+
+test("a merged title over the limit can lose labels but cannot gain one", async () => {
+  const labels = Array.from({ length: 52 }, (_, i) => String(i));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Edit labels" }));
+  const input = screen.getByRole("textbox", { name: "New label" });
+  await user.type(input, "Winter");
+  expect(screen.getByText(/Keep at most 50/)).toBeTruthy();
+  await user.clear(input);
+  await user.click(screen.getByRole("checkbox", { name: "0" }));
+  expect(screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("false");
 });

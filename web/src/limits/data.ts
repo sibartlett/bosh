@@ -10,6 +10,8 @@ import { date } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
+export { labelsQuery, LABELS_AT_MOST, sameLabel, hasLabel } from "./labelData";
+
 export type Limits = components["schemas"]["Limits"];
 export type AgeLimit = components["schemas"]["AgeLimit"];
 export type LimitsInfo = components["schemas"]["ProfileLimitsInfo"];
@@ -28,8 +30,6 @@ export const AGE_AT_MOST = 21;
 export const STREAMS_AT_MOST = 20;
 /** The earliest birth year a birthday limit takes. */
 export const BORN_SINCE = 1900;
-/** Labels a list holds, at most. */
-export const LABELS_AT_MOST = 50;
 
 export function limitsQuery(profile: string) {
   return {
@@ -52,12 +52,6 @@ export function checkQuery(profile: string, q: string) {
       call(api.GET("/api/v1/profiles/{id}/sees/check", { params: { path: { id: profile }, query: { q } } })),
   };
 }
-
-/** The server's labels: for administrators and accounts' main profiles. */
-export const labelsQuery = {
-  queryKey: ["labels"],
-  queryFn: () => call(api.GET("/api/v1/labels")),
-};
 
 /** Each country's ratings, youngest first. */
 export const ratingsQuery = {
@@ -154,15 +148,6 @@ export function startingCountry(
   if (has(region)) return region as string;
   if (has("US")) return "US";
   return systems[0]?.country ?? "US";
-}
-
-/** Labels equal without regard to ASCII case, as the server matches them. */
-export function sameLabel(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase();
-}
-
-export function hasLabel(list: readonly string[], label: string): boolean {
-  return list.some((x) => sameLabel(x, label));
 }
 
 /**

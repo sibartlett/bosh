@@ -1069,7 +1069,7 @@ and its `logo_tone`.
 
 What it shows and in what order comes with the work from the server:
 
-- **Labels (planned on the title page)** end the facts below the hero. Only administrators and main
+- **Labels** end the facts below the hero. Only administrators and main
   profiles see them. Only administrators can add or remove labels, with
   changes applied on Save. Respect the limits and access rules in
   [Accounts](accounts.md#limits). Show only this work's own labels.

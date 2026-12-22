@@ -312,6 +312,7 @@ function Loaded({
         story={wide ? null : show.summary}
       />
       <Details
+        work={work}
         tagline={show.tagline}
         bylines={bylines(show, "show")}
         facts={[
