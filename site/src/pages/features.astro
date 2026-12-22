@@ -46,12 +46,13 @@ const sections = [
           <h2 id="library-title">Watch your library</h2>
           <p>Point Bosh at your media folders. It matches movies and shows, fills in artwork and credits, and groups episodes into seasons.</p>
           <ul class="feature-list">
-            <li>Search by title, actor, or director. On Home, find suggestions based on what you’ve watched and see when new episodes air.</li>
+            <li>Search by title, actor, or director. Sort your library, reverse the order, or jump to a letter or year.</li>
             <li>Connect Radarr for movies or Sonarr for shows. Choose who can <a href="/docs/using-bosh/request-a-title/">request a title or a missing season</a> and track it until it’s ready.</li>
-            <li>Save titles to My List, group them into collections, or pick up where you left off with Continue Watching.</li>
+            <li>Save titles to My List or group them into collections. On Home, find recommendations, see upcoming episodes, and pick up where you left off.</li>
+            <li><a href="/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes">Follow a show</a> to see new episodes in the notification bell. Choose push alerts or, if your server offers them, email, ntfy, or Discord.</li>
             <li>Choose audio and subtitles. Play the original where your device supports it, or let Bosh adjust playback quality.</li>
           </ul>
-          <a class="feature-link" href="/demo/collections/demo-open-movies">Browse the Open Movies collection <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+          <a class="feature-link" href="/demo/collections/demo-open-movies">Edit the Open Movies collection in the demo as Alex <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
         <figure class="feature-figure">
           <picture>
@@ -69,7 +70,7 @@ const sections = [
           <ol class="feature-list">
             <li>On your laptop, pick a movie or season, choose a size, and send it to your tablet.</li>
             <li>Open Bosh on the tablet while you’re online and wait for the download to finish.</li>
-            <li>When you’re offline, open Downloads on the tablet and press Play.</li>
+            <li>When the tablet loses its connection, Bosh opens Downloads automatically. Pick a movie or episode and press Play.</li>
           </ol>
           <p>On iPhone and iPad, <a href="/docs/using-bosh/install-the-web-app/">install the web app</a> first. On Android and computers, you can also <a href="/docs/using-bosh/watch-offline/">watch offline</a> in a supported browser.</p>
           <a class="feature-link" href="/demo/downloads/other">See sample downloads <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
@@ -106,7 +107,7 @@ const sections = [
         <div class="feature-copy">
           <h2 id="household-title">Give everyone a profile</h2>
           <p>Keep each person’s place in a show, My List, and playback preferences separate.</p>
-          <a class="feature-link" href="/demo/settings/users/a/demo-account/demo-jamie/sees">Explore Maya’s age limit as Alex <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+          <a class="feature-link" href="/demo/settings/users/a/demo-account/demo-jamie/sees">Change Maya’s viewing limits in the demo as Alex <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
           <figure class="feature-figure feature-age-figure">
             <img src="/assets/preview-features-age.webp" width="442" height="344" alt="Maya’s age limit set by birthday, with rating and fixed-age options also visible" loading="lazy" decoding="async">
             <figcaption>Maya’s limit rises from 8 to 9 in her birthday month.</figcaption>
@@ -119,7 +120,7 @@ const sections = [
           </div>
           <div>
             <dt>For managing the household</dt>
-            <dd>Invite someone to the server, choose which libraries they can see, and protect profiles with a PIN.</dd>
+            <dd>Invite someone with a private link, or by email once you connect a mail server. Choose which libraries they can see, and protect profiles with a PIN.</dd>
           </div>
           <div>
             <dt>Age limits that fit your household</dt>
@@ -129,7 +130,7 @@ const sections = [
                 <li><strong>By fixed age.</strong> Allow titles rated for age 12 and under, for example.</li>
                 <li><strong>By birth month and year.</strong> A limit of 8 rises to 9 at the start of the next birthday month. It goes up each year and ends at 21.</li>
               </ul>
-              <p>Choose whether unrated titles appear, and use labels to allow or hide particular titles.</p>
+              <p>Choose whether unrated titles appear. Label movies and shows, then choose which labels to hide or allow for each profile. In the demo as Alex, <a href="/demo/works/spring">edit the labels on <i>Spring</i></a>, then <a href="/demo/settings/users/a/demo-account/demo-jamie/sees">hide titles with one of them from Maya</a>.</p>
             </dd>
           </div>
         </dl>
@@ -213,7 +214,7 @@ const sections = [
           </li>
           <li>
             <h3>Review and import</h3>
-            <p>Check the preview before you start. For Live TV, connect your tuners and guides to bring over recording rules.</p>
+            <p>Connect your tuners and guides to include recording rules. Preview what will transfer. After the move, check the report for missing titles and any viewing limits that need your attention.</p>
           </li>
         </ol>
       </div>
@@ -242,7 +243,7 @@ const sections = [
     <DemoInvite
       headingId="features-demo-title"
       title="Try it with a sample library"
-      lede="Play a short, schedule a sample recording, or switch profiles in the browser demo."
+      lede="Start as Alex to edit a movie’s details or schedule a sample recording, then switch profiles to see what Maya can watch."
     />
   </main>
 </Site>
