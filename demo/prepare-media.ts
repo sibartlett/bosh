@@ -353,57 +353,28 @@ const pictures = new Set([
 for (const file of pictures) await prepareSizes(file);
 await Bun.write(join(output, mediaIndex), JSON.stringify(assets));
 
-// Encode each new stream once. The third file pairs the two without re-encoding.
+/** The sample episode's other files, each made again when a file it comes from is newer. */
 async function preparePlayback(video: string) {
-  async function variant(file: string, args: string[]) {
+  async function variant(file: string, sources: string[], args: string[]) {
     const dest = join(output, file);
-    if (!(await Bun.file(dest).exists())) {
+    const made = Bun.file(dest);
+    const changed = Math.max(...sources.map((source) => Bun.file(source).lastModified));
+    if (!(await made.exists()) || made.lastModified < changed) {
       await withStaging(".encode-", async (staging) => {
         const staged = join(staging, file);
-        await run(["ffmpeg", "-v", "error", ...args, "-movflags", "+faststart", staged]);
+        const inputs = sources.flatMap((source) => ["-i", source]);
+        await run(["ffmpeg", "-v", "error", ...inputs, ...args, "-movflags", "+faststart", staged]);
         await rename(staged, dest);
       });
     }
     return dest;
   }
-  const small = await variant(videoFile(sampleEpisode, smallHeight), [
-    "-i",
-    video,
-    "-vf",
-    `scale=854:${smallHeight},setsar=1`,
-    "-c:v",
-    "libx264",
-    "-crf",
-    "23",
-    "-maxrate",
-    "2M",
-    "-bufsize",
-    "4M",
-    "-c:a",
-    "copy",
-  ]);
-  const mono = await variant(videoFile(sampleEpisode, videoHeight, true), [
-    "-i",
-    video,
-    "-c:v",
-    "copy",
-    "-ac",
-    "1",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "96k",
-  ]);
-  await variant(videoFile(sampleEpisode, smallHeight, true), [
-    "-i",
-    small,
-    "-i",
-    mono,
-    "-map",
-    "0:v:0",
-    "-map",
-    "1:a:0",
-    "-c",
-    "copy",
-  ]);
+  const scaled = ["-vf", `scale=854:${smallHeight},setsar=1`];
+  const x264 = ["-c:v", "libx264", "-crf", "23", "-maxrate", "2M", "-bufsize", "4M"];
+  const small = await variant(videoFile(sampleEpisode, smallHeight), [video], [...scaled, ...x264, "-c:a", "copy"]);
+  const oneChannel = ["-c:v", "copy", "-ac", "1", "-c:a", "aac", "-b:a", "96k"];
+  const mono = await variant(videoFile(sampleEpisode, videoHeight, true), [video], oneChannel);
+  // The two paired, without encoding either again.
+  const paired = ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
+  await variant(videoFile(sampleEpisode, smallHeight, true), [small, mono], paired);
 }
