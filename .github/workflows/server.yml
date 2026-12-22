@@ -202,7 +202,13 @@ jobs:
           INPUTS_HASH: ${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'crates/db/**', '.github/workflows/server.yml') }}
           TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
         run: |
-          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-normal-"
+          # Start x64 clean. Restoring the old prefix would keep duplicate
+          # outputs from before mbx 2.5 changed MSVC discovery.
+          generation=normal
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            generation=msvc-v2
+          fi
+          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-$generation-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "key=$prefix$INPUTS_HASH" >> "$GITHUB_OUTPUT"
       # Windows keeps compiler outputs on the Dev Drive. Other runners use
