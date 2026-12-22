@@ -51,11 +51,10 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       shelves.set(name, [...(shelves.get(name) ?? []), c]);
     }
     return [...shelves.values()].map((together) => {
-      const { id, title, sort } = together[0]!;
-      // Each work once, in the order they share, else one collection after the other.
+      const { id, title } = together[0]!;
+      // One after the other, each work once: collections made by hand share no order.
       const ids = [...new Set(together.flatMap((c) => members(c)))];
-      const shared = together.every((c) => c.sort === sort) ? sort : "custom";
-      return { kind: "collection", collection: id, title, items: data.inOrder(ids, shared).map(data.card) };
+      return { kind: "collection", collection: id, title, items: ids.map(data.card) };
     });
   }
   function pin(place: string, id: string, on: unknown) {

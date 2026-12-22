@@ -210,7 +210,7 @@ export function createHousehold(
     };
   }
 
-  /** Maya's age limit in a line, as the server words it but for when a birthday next raises it. */
+  /** Maya's age limit in a line, as the server words it, without its own country's rating for that age or the next birthday. */
   function ageWords(age: number) {
     const limit = childLimit();
     if (limit?.how !== "rating")

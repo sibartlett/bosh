@@ -6,28 +6,36 @@ type CrewRole = "creator" | "director" | "writer" | "producer" | "composer";
 type DemoRating = "All ages" | "7+" | "13+" | "16+";
 type TitleMetadata = { date?: string; audioLanguage?: string; contentRating: DemoRating; credits: Credit[] };
 
-// The server's US rows (crates/catalog/src/ratings.rs).
-const usMovies = { G: 0, PG: 10, "PG-13": 13, R: 17, "NC-17": 18 };
-const usTv = { "TV-Y": 0, "TV-G": 0, "TV-Y7": 7, "TV-PG": 10, "TV-14": 14, "TV-MA": 17 };
-const plain = (rating: string) =>
-  rating
+// The server's rows for Canada, where the demo's is set (crates/catalog/src/ratings.rs), but for those named by an age.
+const movieRatings: Record<string, number> = { G: 0, PG: 10, R: 18, A: 18 };
+const showRatings: Record<string, number> = { G: 0, PG: 8, C: 0 };
+
+/** The ratings a limit can be picked from. */
+export const ratingSystems: Schema["RatingSystems"] = {
+  items: [
+    {
+      country: "US",
+      ratings: [
+        { rating: "G", age: 0 },
+        { rating: "PG", age: 10 },
+        { rating: "PG-13", age: 13 },
+        { rating: "R", age: 17 },
+      ],
+    },
+  ],
+};
+
+/** The age a title's rating is for, as the server reads one: by name, else by the number in it. Null for unrated. */
+export function ratedFor(rating: string | null | undefined, show = false): number | null {
+  if (!rating) return null;
+  if (rating === "All ages") return 0;
+  const name = rating
     .trim()
     .replace(/^rated /i, "")
     .replace(/[ \-_/.]/g, "")
     .toUpperCase();
-const knownRatings = new Map(
-  Object.entries({ "All ages": 0, ...usMovies, ...usTv }).map(([rating, age]) => [plain(rating), age]),
-);
-
-/** The ratings a limit can be picked from. */
-export const ratingSystems: Schema["RatingSystems"] = {
-  items: [{ country: "US", ratings: Object.entries(usMovies).map(([rating, age]) => ({ rating, age })) }],
-};
-
-/** The age a rating is for, as the server reads one: by name, else by the number in it. Null for unrated. */
-export function ratedFor(rating: string | null | undefined): number | null {
-  if (!rating) return null;
-  const age = knownRatings.get(plain(rating)) ?? Number.parseInt(/\d{1,3}/.exec(rating)?.[0] ?? "", 10);
+  const [first, other] = show ? [showRatings, movieRatings] : [movieRatings, showRatings];
+  const age = first[name] ?? other[name] ?? Number.parseInt(/\d{1,3}/.exec(rating)?.[0] ?? "", 10);
   return age <= 21 ? age : null;
 }
 

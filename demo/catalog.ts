@@ -2,7 +2,7 @@ import type { components } from "../web/src/schema";
 import { hasLabel } from "../web/src/limits/labelNames";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata } from "./metadata";
 import { orderedLibraries, type LibraryState, type Limits } from "./library";
 import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
@@ -123,8 +123,9 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
   const { match, fields } = lib.edits[id] ?? {};
   const own = id === showId ? showMetadata : titleMetadata[match ?? id];
   const rating = fields?.content_rating !== undefined ? fields.content_rating : own?.contentRating;
-  if (ratedFor(rating) === null) return unrated ? undefined : "It isn’t rated, and Maya doesn’t see unrated works.";
-  if (!withinAge(rating, age)) return `Rated ${rating}, above Maya’s age limit of ${age}.`;
+  const rated = ratedFor(rating, id === showId);
+  if (rated === null) return unrated ? undefined : "It isn’t rated, and Maya doesn’t see unrated works.";
+  if (rated > age) return `Rated ${rating}, above Maya’s age limit of ${age}.`;
 }
 
 export function catalog(
@@ -594,7 +595,7 @@ export function catalog(
           case "times_watched":
             return Number(work.watched);
           case "content_rating":
-            return ratedFor(detail(work.id)?.content_rating) ?? 0;
+            return ratedFor(detail(work.id)?.content_rating, work.id === showId) ?? 0;
           case "random":
             return (index * 17 + startedAt) % 31;
           default:

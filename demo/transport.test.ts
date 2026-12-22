@@ -1129,9 +1129,8 @@ test("an edited rating is read as the server reads it, by name or by the number 
   for (const [rating, sees] of [
     ["G", true],
     ["Rated G", true],
-    ["TV-Y", true],
+    ["14A", false],
     ["pg", false],
-    ["TV-MA", false],
     ["PG-13", false],
     ["TV-14", false],
     ["TV-7", true],
@@ -1148,10 +1147,21 @@ test("an edited rating is read as the server reads it, by name or by the number 
   });
   await rate("PG-13");
   expect((await check()).sees).toBe(true);
-  // One the server knows by name isn't unrated.
+  // One known by name isn't unrated. One from another country with no number in it is.
   await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, unrated: true });
-  await rate("TV-MA");
+  await rate("R");
   expect((await check()).sees).toBe(false);
+  await rate("TV-MA");
+  expect((await check()).sees).toBe(true);
+});
+
+test("a show's PG is for younger viewers than a movie's, as the server's table has it", async () => {
+  const { get, change } = libraryVisit();
+  const sees = async (id: string) => {
+    await change(`/works/${id}/fields`, "PATCH", { set: { content_rating: "PG" } });
+    return (await get(`/profiles/demo-jamie/sees/check?q=${id}`)).items[0].sees;
+  };
+  expect([await sees("caminandes"), await sees("spring")]).toEqual([true, false]);
 });
 
 test("collections of one name share a row on Home, each title once, and keep their own in the library", async () => {
@@ -1169,9 +1179,9 @@ test("collections of one name share a row on Home, each title once, and keep the
     ["spring", "charge"],
     ["charge", "sintel"],
   ]);
-  // Sorted alike, they share that order.
+  // Made by hand, they share no order, even sorted alike.
   for (const { id } of (await get("/rows/home")).items) await change(`/collections/${id}`, "PATCH", { sort: "title" });
-  expect(await rows("/home")).toEqual([["charge", "sintel", "spring"]]);
+  expect(await rows("/home")).toEqual([["charge", "spring", "sintel"]]);
 });
 
 test("collections sort by when they were made and last changed", async () => {
