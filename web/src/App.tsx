@@ -292,9 +292,12 @@ function InShell() {
   return (
     <SignedIn>
       {(me) => (
-        <Shell me={me}>
-          <Outlet context={me} />
-        </Shell>
+        <>
+          <Shell me={me}>
+            <Outlet context={me} />
+          </Shell>
+          <AddressOffer me={me} />
+        </>
       )}
     </SignedIn>
   );
@@ -366,7 +369,6 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
       {children(me.data)}
-      <AddressOffer me={me.data} />
     </ResumeSetup>
   );
 }
