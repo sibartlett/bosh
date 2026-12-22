@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useOutletContext } from "react-router";
 import { Failure, isAdmin, type Me } from "../api";
+import { triedAgain } from "../confirm/confirmation";
 import { t } from "../i18n";
 import { Button, buttonClass } from "./Button";
 import { cx } from "./cx";
@@ -81,7 +82,14 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
         (retry || log) && (
           <div className="flex flex-wrap gap-2">
             {retry && (
-              <Button kind="secondary" onClick={retry}>
+              <Button
+                kind="secondary"
+                onClick={() => {
+                  // What was refused for confirming, and cancelled, asks again: the person did.
+                  triedAgain();
+                  retry();
+                }}
+              >
                 {t("notice.tryAgain")}
               </Button>
             )}

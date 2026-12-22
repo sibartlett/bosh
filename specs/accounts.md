@@ -1479,7 +1479,8 @@ the account's identity confirmed recently, not only its profile:
   Recordings and the player read nothing that's administration, and a
   read a page makes by itself elsewhere, refused for confirming, is left
   unanswered rather than asking (the web client;
-  [web.md](web.md#administration)).
+  [web.md](web.md#administration)). Canceled, the page's own reads don't
+  ask again until the person tries again or opens another page.
 - **Notification availability** follows the active profile's role.
   Only the main profile can use [account email](#account-email).
 - **Everyday settings never ask**: the profile's own (language, tracks,

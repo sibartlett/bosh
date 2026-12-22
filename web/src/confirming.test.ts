@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { confirming } from "./api";
-import { isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
+import { isAsking, pageShown, promptMounted, settleConfirmation, triedAgain } from "./confirm/confirmation";
 
 /** Prompts a test put in the page, taken out after it whatever happened. */
 let mounted: (() => void)[] = [];
@@ -89,4 +89,51 @@ test("a read sent from Settings, refused once the person has gone, doesn't ask",
   answer(refused());
   expect((await asked).status).toBe(403);
   expect(isAsking()).toBe(false);
+});
+
+test("cancelled, a page's own reads don't ask again until the person tries again or leaves", async () => {
+  prompt();
+  pageShown("/settings/network");
+  const read = () => confirming(async () => refused(), "read");
+  const first = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  expect((await first).status).toBe(403);
+  // The page asks the server again by itself.
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
+
+  // A change still asks.
+  const change = confirming(async () => refused());
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await change;
+
+  triedAgain();
+  const again = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await again;
+
+  pageShown("/settings/users");
+  const elsewhere = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await elsewhere;
+});
+
+test("a background read never asks, and waits on an asking already open", async () => {
+  prompt();
+  pageShown("/settings/network");
+  expect((await confirming(async () => refused(), "background")).status).toBe(403);
+  expect(isAsking()).toBe(false);
+
+  let sends = 0;
+  const asked = confirming(async () => refused());
+  await expect.poll(isAsking).toBe(true);
+  const waiting = confirming(async () => (++sends > 1 ? fine() : refused()), "background");
+  await expect.poll(() => sends).toBe(1);
+  settleConfirmation(true);
+  await asked;
+  expect((await waiting).status).toBe(200);
 });

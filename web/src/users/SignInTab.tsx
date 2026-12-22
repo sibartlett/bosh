@@ -17,6 +17,7 @@ import { signInOptionsQuery, signInSettingsQuery } from "../twoStep/data";
 import { PasskeysSettings } from "../passkeys/Settings";
 import { PasswordSettings, TwoStepSettings } from "../twoStep/SettingsSections";
 import { Badge, Button, Icon, mono, Notice, Problem, Skeleton, Switch } from "../ui";
+import { triedAgain } from "../confirm/confirmation";
 import { isOwner, tailscaleSettingsQuery } from "./data";
 import { UsersTabPage } from "./parts";
 
@@ -92,7 +93,10 @@ function TailscaleSection({ owner }: { owner: boolean }) {
               <Button
                 kind="secondary"
                 busy={settings.isFetching && t("tailscale.checking")}
-                onClick={() => void settings.refetch()}
+                onClick={() => {
+                  triedAgain();
+                  void settings.refetch();
+                }}
               >
                 {t("tailscale.checkAgain")}
               </Button>

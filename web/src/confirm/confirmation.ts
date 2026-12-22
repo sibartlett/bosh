@@ -9,6 +9,12 @@ let asking: Asking | null = null;
 /** How many times administration was confirmed, and the prompt cancelled, since the page loaded. */
 let confirmations = 0;
 let cancellations = 0;
+/**
+ * Whether the prompt was cancelled on the administration page shown: what
+ * that page reads again by itself (a poll) doesn't open it again. Until
+ * the person goes to another page, tries again or confirms.
+ */
+let declined = false;
 /** How many prompts are in the page to ask; with none, nothing can answer. */
 let prompts = 0;
 const listeners = new Set<() => void>();
@@ -43,9 +49,15 @@ export function confirmAdministration(): Promise<boolean> {
  * prompt was closed while the password was checked): the server has it.
  */
 export function settleConfirmation(confirmedNow: boolean) {
-  if (confirmedNow) confirmations += 1;
+  if (confirmedNow) {
+    confirmations += 1;
+    declined = false;
+  }
   if (!asking) return;
-  if (!confirmedNow) cancellations += 1;
+  if (!confirmedNow) {
+    cancellations += 1;
+    declined = administering();
+  }
   const { settle } = asking;
   asking = null;
   settle(confirmedNow);
@@ -60,12 +72,23 @@ const ADMINISTRATION = /^\/(settings|activity|setup)(\/|$)/;
 
 /** The page shown now, from the prompt in it. */
 export function pageShown(pathname: string) {
+  if (pathname !== shown) declined = false;
   shown = pathname;
 }
 
 /** Whether the page shown is one where administration is done: where a read may ask too. */
 export function administering(): boolean {
   return ADMINISTRATION.test(shown);
+}
+
+/** Whether a read the page shown makes by itself may open the prompt. */
+export function readsAsk(): boolean {
+  return administering() && !declined;
+}
+
+/** The person asked to try again: what's read for that may ask, though they cancelled before. */
+export function triedAgain() {
+  declined = false;
 }
 
 /** Whether a request is waiting on the password. */
@@ -81,6 +104,8 @@ export function subscribe(listener: () => void): () => void {
 
 /** A prompt in the page, from mounting to unmounting. */
 export function promptMounted(): () => void {
+  // A new page, or someone else signing in: nothing here was cancelled yet.
+  if (prompts === 0) declined = false;
   prompts += 1;
   return () => {
     prompts -= 1;

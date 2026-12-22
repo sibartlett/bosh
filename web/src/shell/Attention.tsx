@@ -14,7 +14,7 @@ import { useTvMode } from "./tv";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { failedQuery, whoAndWhen } from "../requests/data";
-import { proxiesQuery } from "../settings/proxies";
+import { proxiesInBarQuery } from "../settings/proxies";
 import { isOwner } from "../users/data";
 import { BAR_BUTTON } from "./barButton";
 
@@ -22,7 +22,7 @@ function useTasks(me: Me) {
   const admin = isAdmin(me);
   const failed = useQuery({ ...failedQuery(me), enabled: admin });
   const owner = isOwner(me);
-  const proxies = useQuery({ ...proxiesQuery, enabled: owner, refetchInterval: 60_000 });
+  const proxies = useQuery({ ...proxiesInBarQuery, enabled: owner });
   const suggested = owner && proxies.isSuccess && proxies.data.suggested;
   const { t } = useTranslation("shell");
   const folders = useFolders(admin);
