@@ -117,7 +117,7 @@ export function NotificationsArea({ main }: { main: boolean }) {
           <Button kind="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
             {t(on || columns.length > 2 ? "nt.test" : "nt.local")}
           </Button>
-          {test.isSuccess && <p role="status">{t("nt.sent")}</p>}
+          <p role="status">{test.isSuccess && t("nt.sent")}</p>
           {test.error && <p role="alert">{test.error.message}</p>}
         </div>
       </section>
