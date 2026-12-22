@@ -96,20 +96,24 @@ export function CastingNotices({ status }: { status: Status }) {
     <>
       {!status.reachable && (
         <Notice tone="problem" title={t("network.unreachable")}>
-          <Trans
-            t={t}
-            i18nKey="network.unreachableMore"
-            components={{ listen: <code className="font-mono">{LISTEN}</code> }}
-          />
+          <p>
+            <Trans
+              t={t}
+              i18nKey="network.unreachableMore"
+              components={{ listen: <code className="font-mono">{LISTEN}</code> }}
+            />
+          </p>
         </Notice>
       )}
       {status.docker_bridge && (
         <Notice tone="trouble" title={t("network.bridge")}>
-          <Trans
-            t={t}
-            i18nKey="network.bridgeMore"
-            components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }}
-          />
+          <p>
+            <Trans
+              t={t}
+              i18nKey="network.bridgeMore"
+              components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }}
+            />
+          </p>
         </Notice>
       )}
     </>
