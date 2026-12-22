@@ -399,9 +399,9 @@ pub trait Notifier: Send + Sync {
 - **Personal destinations** belong to a profile. In Account →
   Notifications, a profile can set its topic and optional access token
   for the configured ntfy server, or its own Discord webhook. Each is
-  a secret. Replacing one sends what was waiting to the new one. Show the
-  ntfy origin before asking for credentials. Warn
-  that other readers of the topic or channel can see the message.
+  a secret. Replacing one sends what was waiting to the new one at once,
+  with its tries starting again. Show the ntfy origin before asking for
+  credentials. Warn that other readers of the topic or channel can see the message.
 - **Losing access**. When the audience narrows or a role changes,
   immediately stop setup, tests, delivery and retries for profiles
   that no longer qualify. Drop their queued sends. Keep saved
@@ -519,7 +519,8 @@ server even if a client omits the corresponding controls.
   on the summary in Bosh.
 - A send that a limit keeps back (the mail limits, or a service that said
   to slow down) waits without spending a try or holding up other channels,
-  and is grouped with others waiting.
+  and is grouped with others waiting. One that went nowhere doesn't count
+  toward the hourly limit.
 - An email the mail server may have accepted isn't sent again. It's marked
   as failed. An ntfy or Discord message whose answer is lost is tried
   again, so it can arrive twice.

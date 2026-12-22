@@ -8,7 +8,7 @@ use notifications::{
     routes::{self, ServiceView},
 };
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 #[utoipa::path(get,path="/notifications/destinations",operation_id="notification_destinations",tag="notifications",
  responses((status=200,description="Available and paused channels",body=Vec<ServiceView>),(status=401,description="Session required",body=ApiError)),extensions(("x-access"=json!("session"))))]
@@ -268,23 +268,23 @@ pub(super) async fn deliver(
     };
     if let (Some(profile), Some(address)) = (owner, route.address.as_deref()) {
         // Counted only once the mail server's own limits have let it through.
-        let full = AtomicBool::new(false);
+        let counted = Mutex::new(Ok(true));
         let allowed = async {
             if !allowed.await {
                 return false;
             }
-            let room = routes::reserve_email(&state.db, address, state.context.now_ms(), test);
-            let room = room.await.unwrap_or_else(|err| {
-                tracing::error!("an address's emails can't be counted: {err}");
-                false
-            });
-            full.store(!room, Ordering::Relaxed);
-            room
+            let room = routes::reserve_email(&state.db, address, state.context.now_ms(), test).await;
+            let sends = matches!(room, Ok(true));
+            *counted.lock().unwrap_or_else(PoisonError::into_inner) = room;
+            sends
         };
         let notice = smtp::Template::Notice { title, body };
-        return Ok(match state.mail.send_if(profile, address, language, notice, allowed).await {
+        let sent = state.mail.send_if(profile, address, language, notice, allowed).await;
+        if !counted.into_inner().unwrap_or_else(PoisonError::into_inner)? {
+            return Ok(Outcome::Later(EMAILS_FULL));
+        }
+        return Ok(match sent {
             Ok(()) => Outcome::Delivered,
-            Err(_) if full.load(Ordering::Relaxed) => Outcome::Later(EMAILS_FULL),
             Err(smtp::Failure::Limited) => Outcome::Later(smtp::LIMITED_FOR),
             Err(smtp::Failure::Unconfirmed) => Outcome::GivenUp,
             Err(_) => Outcome::Failed,

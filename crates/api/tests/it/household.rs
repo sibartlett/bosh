@@ -2020,9 +2020,16 @@ async fn a_delivery_kept_back_by_a_limit_or_a_new_destination_still_goes() {
         assert!(delivery::due(&s.db, now + 59_999).await.unwrap().is_empty());
         now += 60_000;
     }
+    for _ in 0..2 {
+        let due = delivery::due(&s.db, i64::MAX).await.unwrap();
+        assert!(!due[0].finish(&s.db, now, Outcome::Failed).await.unwrap());
+    }
+    let stale = delivery::due(&s.db, i64::MAX).await.unwrap().remove(0);
+    assert_eq!(stale.tries, 2);
     save("second").await;
     let due = delivery::due(&s.db, now).await.unwrap();
-    assert_eq!(due.len(), 1, "a new webhook gets what waited for the old one");
+    assert_eq!((due.len(), due[0].tries), (1, 0), "a new webhook gets what waited for the old one");
+    assert!(!stale.finish(&s.db, now, Outcome::Failed).await.unwrap(), "its first try, not the old one's third");
     assert!(due[0].held, "those kept back go together");
     assert!(due[0].finish(&s.db, now, Outcome::GivenUp).await.unwrap());
     assert!(delivery::due(&s.db, i64::MAX).await.unwrap().is_empty());

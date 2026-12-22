@@ -17,6 +17,7 @@ use lettre::{
         client::{AsyncSmtpConnection, TlsParameters},
         commands,
         extension::ClientId,
+        response::Severity,
     },
 };
 use serde::Deserialize;
@@ -191,7 +192,8 @@ impl Connection for Live {
     }
     fn health(&self) -> BoxFuture<'_, Health> {
         Box::pin(async move {
-            let _permit = self.0.budget.acquire(Priority::Interactive).await;
+            // Beside the sends' connections: waiting for theirs would show a
+            // busy server as one that isn't answering.
             let result = self.0.check().await;
             health(result).unwrap_or_else(|| Health::offline(Failure::Connect.reason()))
         })
@@ -324,7 +326,7 @@ impl Server {
     }
     async fn deliver(&self, message: Message, allowed: impl Future<Output = bool>) -> Result<(), Failure> {
         let _permit = self.slot(Priority::Background).await?;
-        let mut connection = timeout(WAIT, async {
+        let (mut connection, addressed) = timeout(WAIT, async {
             if !allowed.await {
                 return Err(Failure::Unavailable);
             }
@@ -332,38 +334,41 @@ impl Server {
             if self.closed.load(Ordering::Acquire) {
                 return Err(Failure::Unavailable);
             }
-            match address(&mut connection, message.envelope()).await {
-                Ok(()) => Ok(connection),
-                Err(e) if e.status().is_some() => {
-                    goodbye(connection).await;
-                    Err(Failure::Rejected)
-                }
-                Err(e) => Err(classify(e)),
-            }
+            let addressed = address(&mut connection, message.envelope()).await;
+            Ok((connection, addressed))
         })
         .await
         .map_err(|_| Failure::Timeout)??;
+        if let Err(failure) = addressed {
+            if failure == Failure::Rejected {
+                goodbye(connection).await;
+            }
+            return Err(failure);
+        }
         // From here the server may accept it, whatever we hear.
         match timeout(WAIT, connection.message(&message.formatted())).await {
-            Ok(Ok(_)) => {
+            Ok(Ok(reply)) if reply.code().severity == Severity::PositiveCompletion => {
                 goodbye(connection).await;
                 Ok(())
             }
             Ok(Err(e)) if e.status().is_some() => Err(Failure::Rejected),
-            Ok(Err(_)) | Err(_) => Err(Failure::Unconfirmed),
+            _ => Err(Failure::Unconfirmed),
         }
     }
 }
 
 /// Everything before the message itself: nothing is accepted yet. Messages
 /// and addresses are always ASCII, so no extension is needed.
-async fn address(connection: &mut AsyncSmtpConnection, envelope: &Envelope) -> Result<(), Error> {
-    connection.command(commands::Mail::new(envelope.from().cloned(), vec![])).await?;
+async fn address(connection: &mut AsyncSmtpConnection, envelope: &Envelope) -> Result<(), Failure> {
+    let refused = |e: Error| if e.status().is_some() { Failure::Rejected } else { classify(e) };
+    connection.command(commands::Mail::new(envelope.from().cloned(), vec![])).await.map_err(refused)?;
     for to in envelope.to() {
-        connection.command(commands::Rcpt::new(to.clone(), vec![])).await?;
+        connection.command(commands::Rcpt::new(to.clone(), vec![])).await.map_err(refused)?;
     }
-    connection.command(commands::Data).await?;
-    Ok(())
+    let ready = connection.command(commands::Data).await.map_err(refused)?;
+    // Another positive reply answers an earlier command: the message would
+    // be read as commands.
+    if ready.code().severity == Severity::PositiveIntermediate { Ok(()) } else { Err(Failure::Connect) }
 }
 
 /// A server slow to say goodbye doesn't change what happened before.

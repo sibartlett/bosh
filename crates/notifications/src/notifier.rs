@@ -26,7 +26,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const SEND_WAIT: Duration = Duration::from_secs(10);
 const ANSWER_AT_MOST: usize = 64 * 1024;
 
-/// The least a message waits after the service answered `429`.
+/// How long a message waits after a `429` that gives no time.
 const SLOWED_FOR: Duration = Duration::from_millis(crate::push::RETRY_AFTER.unsigned_abs());
 
 pub struct Service(pub &'static str);
@@ -232,7 +232,7 @@ impl Target {
         match answer {
             Ok(a) if a.status.is_success() => Outcome::Delivered,
             Ok(a) if a.status == StatusCode::TOO_MANY_REQUESTS => {
-                Outcome::Later(http.budget().paused().unwrap_or_default().max(SLOWED_FOR))
+                Outcome::Later(http.budget().paused().unwrap_or(SLOWED_FOR))
             }
             Err(OutsideError::Busy) => Outcome::Later(http.budget().paused().unwrap_or(WAIT)),
             _ => Outcome::Failed,
@@ -344,7 +344,8 @@ mod tests {
         let (origin, task) = service(&["429 Too Many Requests\r\nRetry-After: 600"]).await;
         let (connections, id, _dir) = connected(&origin).await;
         let degraded = || matches!(connections.health().get(id), Some(Health::Degraded { .. }));
-        assert_eq!(sent(&connections, id, &origin).await, Outcome::Later(SLOWED_FOR));
+        let first = sent(&connections, id, &origin).await;
+        assert!(matches!(first, Outcome::Later(wait) if wait <= Duration::from_secs(600)), "{first:?}");
         assert!(degraded());
         task.await.unwrap();
         let next = tokio::time::timeout(Duration::from_secs(4), sent(&connections, id, &origin)).await.unwrap();

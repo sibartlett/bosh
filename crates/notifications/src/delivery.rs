@@ -114,10 +114,23 @@ impl Delivery {
         let id = self.story.id;
         let device = self.device;
         let push = self.service == "push";
-        let spent = i64::from(outcome == Outcome::Failed);
-        let tries = self.tries + spent;
-        let failed = outcome == Outcome::GivenUp || tries >= i64::from(TRIES);
         let mut tx = db.write().await?;
+        // Replacing the destination since this was read starts it afresh.
+        let before = if push {
+            self.tries
+        } else {
+            sqlx::query_scalar!(
+                "SELECT tries FROM notification_outbox WHERE story=?1 AND service=?2 AND shared=?3",
+                id,
+                self.service,
+                self.shared
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(self.tries)
+        };
+        let tries = before + i64::from(outcome == Outcome::Failed);
+        let failed = outcome == Outcome::GivenUp || tries >= i64::from(TRIES);
         if failed || matches!(outcome, Outcome::Delivered | Outcome::Dropped) {
             let removed = if push {
                 sqlx::query!("DELETE FROM notification_push WHERE story=?1 AND device=?2", id, device)
@@ -178,8 +191,8 @@ impl Delivery {
                 // Held, those a limit keeps back go as one.
                 let held = self.held || matches!(outcome, Outcome::Later(_));
                 sqlx::query!(
-                    "UPDATE notification_outbox SET tries=tries+?1,due=?2,held=?6 WHERE story=?3 AND service=?4 AND shared=?5",
-                    spent,
+                    "UPDATE notification_outbox SET tries=?1,due=?2,held=?6 WHERE story=?3 AND service=?4 AND shared=?5",
+                    tries,
                     due,
                     id,
                     self.service,
