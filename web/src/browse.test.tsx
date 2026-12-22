@@ -2192,16 +2192,19 @@ test("a library jump skips empty letters, focuses the match and keeps earlier ti
   signedIn({
     "GET /api/v1/libraries/l1/letters": (_, url) => ({
       status: 200,
-      body: url.searchParams.has("sort")
-        ? [
-            { value: "2020", count: 1 },
-            { value: "1995", count: 1 },
-          ]
-        : [
-            { value: "H", count: 1 },
-            { value: "I", count: 0 },
-            { value: "T", count: 1 },
-          ],
+      body:
+        url.searchParams.get("sort") === "duration"
+          ? []
+          : url.searchParams.has("sort")
+            ? [
+                { value: "2020", count: 1 },
+                { value: "1995", count: 1 },
+              ]
+            : [
+                { value: "H", count: 1 },
+                { value: "I", count: 0 },
+                { value: "T", count: 1 },
+              ],
     }),
     "GET /api/v1/libraries/l1/works": (_, url) => {
       requests.push(url.search);

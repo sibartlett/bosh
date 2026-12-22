@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 
 use context::Zone;
 use jobs::CpuPool;
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksFilter, WorksSort, rules};
@@ -112,7 +111,7 @@ impl LibraryOrder {
 
 fn fold_title(title: &mut String) {
     if !title.is_ascii() {
-        *title = title.nfd().filter(|c| !is_combining_mark(*c)).collect();
+        *title = title.chars().filter_map(crate::search::unaccented).collect();
     }
     if letter(title) == '#' {
         title.insert(0, '#');

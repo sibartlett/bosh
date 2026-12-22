@@ -12,3 +12,10 @@ export const SORTS = [
   "last_watched",
   "random",
 ] as const;
+
+export type Sort = (typeof SORTS)[number];
+
+/** Whether choosing a sort starts it from the highest or newest. */
+export function startsDescending(sort: Sort) {
+  return !["title", "content_rating", "random"].includes(sort);
+}

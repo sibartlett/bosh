@@ -125,6 +125,8 @@ function Library({ id, me }: { id: string; me: Me }) {
   const { t } = useTranslation("library");
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
+  // Movies and shows have Filters, sorts and the bar; the other kinds' come with them.
+  const filterable = library?.kind === "movies" || library?.kind === "shows";
   const client = useQueryClient();
   // A scan asked for here is queued until the server, asked after the ask
   // succeeded, says none of the library's folders' scans is queued or
@@ -154,8 +156,6 @@ function Library({ id, me }: { id: string; me: Me }) {
   useEffect(() => {
     if (settled) forgetScan();
   }, [settled, forgetScan]);
-  // Filters chosen ask for their own pages; with none, the library's,
-  // which a scan fills as it goes.
   const [filters, setFilters] = useFilters();
   const filtered = filtering(filters);
   const { sort, descending } = useOrder();
@@ -163,7 +163,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   const navigate = useNavigate();
   const from: string | undefined = location.state?.libraryFrom;
   const options = { ...filters, ...(sort === "title" ? {} : { sort }), ...(descending ? { descending } : {}) };
-  const plain = !filtered && !from && sort === "title" && !descending;
+  // A filter, sort or jump asks for its own pages; with none, the
+  // library's, which a scan fills as it goes.
+  const plain = !from && Object.keys(options).length === 0;
   const listed = JSON.stringify([options, from && location.key]);
   const works = useInfiniteQuery({
     queryKey: plain ? ["works", id] : ["works", id, "filtered", listed],
@@ -175,7 +177,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const stops = useQuery({
     queryKey: ["works", id, "filtered", "letters", options],
     queryFn: () => call(api.GET("/api/v1/libraries/{id}/letters", { params: { path: { id }, query: options } })),
-    enabled: !!library && ["title", "year", "released", "added", "last_watched"].includes(sort),
+    enabled: filterable,
   });
   // A jump replaces the starting place for this history entry. Back
   // restores its loaded pages without jumping or stealing focus again.
@@ -269,8 +271,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   // place while it's scanned clears the query's own error.
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
   const [nextFailed, setNextFailed] = useState<Error | null>(null);
-  // Another filter is another list: what failed under the last one is gone.
-
+  // Another filter, sort or jump is another list: what failed under the last one is gone.
   const [failedFor, setFailedFor] = useState(listed);
   if (failedFor !== listed) {
     setFailedFor(listed);
@@ -302,8 +303,6 @@ function Library({ id, me }: { id: string; me: Me }) {
     (work) => !seen.has(work.id) && seen.add(work.id),
   );
   const total = works.data?.pages[0]?.total;
-  // Movies and shows have Filters; the other kinds' come with them.
-  const filterable = library?.kind === "movies" || library?.kind === "shows";
   const noun = (n: number) =>
     library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
   // At the bar's end, so the head and its sections stay put from tab to tab.
@@ -338,8 +337,8 @@ function Library({ id, me }: { id: string; me: Me }) {
           {scanNow && <span className="tools-end">{scanNow}</span>}
         </div>
       )}
-      {filterable && stops.error && <Stale error={stops.error} retry={() => void refreshStops()} className="mb-4" />}
-      {filterable && stops.data && (
+      {stops.error && <Stale error={stops.error} retry={() => void refreshStops()} className="mb-4" />}
+      {stops.data && (
         <JumpBar
           key={JSON.stringify(options)}
           stops={stops.data}

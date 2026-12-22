@@ -10,13 +10,11 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "./api";
 import { Field, Icon, IconButton } from "./ui";
-import { SORTS as sorts } from "./workSorts";
-
-type Sort = (typeof sorts)[number];
+import { SORTS, startsDescending, type Sort } from "./workSorts";
 
 export function useOrder() {
   const [params, setParams] = useSearchParams();
-  const sort = sorts.find((value) => value === params.get("sort")) ?? "title";
+  const sort = SORTS.find((value) => value === params.get("sort")) ?? "title";
   const descending = params.get("descending") === "1";
   function change(value: Sort, reverse: boolean) {
     const next = new URLSearchParams(params);
@@ -40,11 +38,11 @@ function LibrarySort() {
             id={id}
             value={sort}
             onChange={(event) => {
-              const next = sorts.find((value) => value === event.target.value);
-              if (next) change(next, !["title", "content_rating", "random"].includes(next));
+              const next = SORTS.find((value) => value === event.target.value);
+              if (next) change(next, startsDescending(next));
             }}
           >
-            {sorts.map((value) => (
+            {SORTS.map((value) => (
               <option key={value} value={value}>
                 {t(`sorts.${value}`)}
               </option>

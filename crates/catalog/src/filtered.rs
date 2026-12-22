@@ -70,18 +70,9 @@ impl Catalog {
         let end = start.saturating_add(limit as usize).min(rows.len());
         let page = &rows[start..end];
         let next = page.last().filter(|_| end < rows.len()).map(|r| (r.sort_title.clone(), r.id));
-        let items = self.library_cards(access, page).await?;
-        Ok(WorksPage { items, next, total })
-    }
-
-    pub async fn library_cards(
-        &self,
-        access: &Access,
-        page: &[WorksAfter],
-    ) -> Result<Vec<crate::WorkSummary>, CatalogError> {
         let ids: Vec<_> = page.iter().map(|r| r.id).collect();
-        let mut cards = self.work_summaries(access, &ids).await?;
-        Ok(ids.iter().filter_map(|id| cards.remove(id)).collect())
+        let mut found = self.work_summaries(access, &ids).await?;
+        Ok(WorksPage { items: ids.iter().filter_map(|id| found.remove(id)).collect(), next, total })
     }
 
     // Read only the sort keys for the filtered set. The bar and both
@@ -163,7 +154,10 @@ watch AS MATERIALIZED (
                        WHEN 'added' THEN lw.added
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
-                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)),
+                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
+                                                              AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state); others, their own.
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'

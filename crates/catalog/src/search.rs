@@ -1106,18 +1106,25 @@ pub fn fold(text: &str) -> Vec<String> {
         if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
             continue;
         }
-        // An accent written apart, after its letter.
-        if ('\u{300}'..='\u{36f}').contains(&c) {
-            continue;
+        if let Some(c) = unaccented(c) {
+            add(c, &mut word, &mut words);
         }
-        let mut parts = std::iter::once(c).nfd();
-        let base = parts.next().filter(|b| b.is_ascii_alphabetic() && parts.all(is_combining_mark));
-        add(base.unwrap_or(c), &mut word, &mut words);
     }
     if !word.is_empty() {
         words.push(word);
     }
     words
+}
+
+/// `c` without its accent if it's a Latin letter; none for an accent
+/// written apart, after its letter. Other scripts' letters are kept.
+pub(crate) fn unaccented(c: char) -> Option<char> {
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        return None;
+    }
+    let mut parts = std::iter::once(c).nfd();
+    let base = parts.next().filter(|b| b.is_ascii_alphabetic() && parts.all(is_combining_mark));
+    Some(base.unwrap_or(c))
 }
 
 /// `word` with its ASCII letters and digits in fullwidth forms.

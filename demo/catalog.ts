@@ -36,6 +36,9 @@ const featuredLimit = 6;
 export const demoUrl = (path: string) => `${import.meta.env.BASE_URL ?? "/demo/"}${path}`;
 export const mediaUrl = (file: string) => demoUrl(`media/${file}`);
 
+/** A title as the server sorts it: folded, without its leading article. */
+const sortTitle = (title: string) => foldName(title.trim()).replace(/^(the|a|an) +/, "");
+
 const artworkPicture = (picture: (typeof artwork)[number], width = 0, height = 0): Schema["PictureInfo"] => {
   const file = artworkFile(picture);
   return { address: mediaUrl(file), hash: file, width: picture.width ?? width, height: picture.height ?? height };
@@ -456,7 +459,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     if (letters && !["title", "year", "released", "added", "last_watched"].includes(sort)) return [];
     const direction = params.get("descending") === "true" ? -1 : 1;
     const rows = items.map((work, index) => {
-      const title = foldName(work.title).replace(/^(the|a|an) +/, "");
+      const title = sortTitle(work.title);
       const film = filmById(work.id);
       const at = state.watch[work.id]?.at;
       let date = String(work.year);
@@ -523,12 +526,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     if (sort !== "title" && sort !== "release") return movieIds;
     const key = (id: string) => {
       const film = filmById(id)!;
-      return sort === "release"
-        ? (film.metadata.date ?? String(film.year))
-        : film.title
-            .trim()
-            .toLowerCase()
-            .replace(/^(the|a|an) +/, "");
+      return sort === "release" ? (film.metadata.date ?? String(film.year)) : sortTitle(film.title);
     };
     return [...movieIds].sort((a, b) => key(a).localeCompare(key(b)));
   }

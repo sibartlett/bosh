@@ -30,9 +30,7 @@ use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
 pub(crate) const TICKS_PER_MS: i64 = 10_000;
-/// A catalog page read while walking a library.
-const PAGE: u32 = 200;
-/// The most works a listing walks through.
+/// The most works a listing reads.
 const WALK_AT_MOST: usize = 100_000;
 /// The most items one answer lists.
 const LIMIT_AT_MOST: usize = 2000;
@@ -804,29 +802,14 @@ fn wants(kinds: Option<&[&str]>, kind: &str) -> bool {
     kinds.is_none_or(|k| k.contains(&kind))
 }
 
-/// The top-level works of `library`, by sort title, walking the
-/// catalog's pages until there are `at_least` (all of them for
-/// `usize::MAX`, up to [`WALK_AT_MOST`]); and how many it has, up to
-/// that too.
-async fn walk(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    library: Uuid,
-    at_least: usize,
-    into: &mut Vec<Listed>,
-) -> JfResult<usize> {
-    let mut after = None;
-    let mut total = None;
-    let before = into.len();
-    loop {
-        let page = jellyfin.inner.catalog.library_works(&caller.limits.access, library, after, PAGE, false).await?;
-        let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0).min(WALK_AT_MOST));
-        into.extend(page.items.into_iter().map(|w| Listed::of(w, Some(library))));
-        match page.next {
-            Some(next) if into.len() - before < at_least.min(WALK_AT_MOST) => after = Some(next),
-            _ => return Ok(total),
-        }
-    }
+/// The top-level works of `library`, by sort title, up to
+/// [`WALK_AT_MOST`]. In one page: each page reads the whole library's
+/// sort keys.
+async fn walk(jellyfin: &Jellyfin, caller: &Caller, library: Uuid, into: &mut Vec<Listed>) -> JfResult<()> {
+    let limit = u32::try_from(WALK_AT_MOST).unwrap_or(u32::MAX);
+    let page = jellyfin.inner.catalog.library_works(&caller.limits.access, library, None, limit, false).await?;
+    into.extend(page.items.into_iter().map(|w| Listed::of(w, Some(library))));
+    Ok(())
 }
 
 /// Every season of every show in `shows`, as listed.
@@ -862,14 +845,14 @@ async fn library_works(
 ) -> JfResult<()> {
     if library.kind == "movies" {
         if wants(kinds, "movie") {
-            walk(jellyfin, caller, library.id, usize::MAX, into).await?;
+            walk(jellyfin, caller, library.id, into).await?;
         }
         return Ok(());
     }
     let mut shows = Vec::new();
     let seasons = recursive && kinds.is_some_and(|k| k.contains(&"season"));
     if wants(kinds, "show") || seasons {
-        walk(jellyfin, caller, library.id, usize::MAX, &mut shows).await?;
+        walk(jellyfin, caller, library.id, &mut shows).await?;
     }
     if seasons {
         seasons_of(jellyfin, caller, &shows, into).await?;

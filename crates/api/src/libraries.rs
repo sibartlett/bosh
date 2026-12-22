@@ -1785,18 +1785,14 @@ async fn listing(
     ) else {
         return bad();
     };
-    let cursor = |text: &str| paging::read_keys(text).map(|(id, (key, sort_title))| WorksAfter { id, key, sort_title });
-    let place = match (query.after.as_deref(), query.before.as_deref(), query.from.as_deref()) {
+    let key = |(id, (key, sort_title))| WorksAfter { id, key, sort_title };
+    let after = take!(paging::after(query.after.as_deref())).map(key);
+    let before = take!(paging::after(query.before.as_deref())).map(key);
+    let place = match (after, before, query.from.as_deref()) {
         (None, None, None) => LibraryPlace::Start,
         _ if letters => return bad(),
-        (Some(text), None, None) => match cursor(text) {
-            Some(key) => LibraryPlace::After(key),
-            None => return paging::bad_after(),
-        },
-        (None, Some(text), None) => match cursor(text) {
-            Some(key) => LibraryPlace::Before(key),
-            None => return paging::bad_after(),
-        },
+        (Some(key), None, None) => LibraryPlace::After(key),
+        (None, Some(key), None) => LibraryPlace::Before(key),
         (None, None, Some(from)) => match order.from(from) {
             Some(place) => place,
             None => return bad(),
@@ -1835,11 +1831,8 @@ async fn listing(
     let write = |r: &WorksAfter| paging::write_keys(r.id, &(&r.key, &r.sort_title));
     let previous = page.rows.first().filter(|_| page.start > 0).map(write);
     let next = page.rows.last().filter(|_| page.start + page.rows.len() < page.total).map(write);
-    let works = match state.catalog.library_cards(access, &page.rows).await {
-        Ok(works) => works,
-        Err(err) => return internal(&err),
-    };
-    let items = match cards(&state, viewer.profile, access, works, false).await {
+    let ids: Vec<Uuid> = page.rows.iter().map(|r| r.id).collect();
+    let items = match crate::collections::in_order(&state, viewer.profile, access, &ids).await {
         Ok(items) => items,
         Err(err) => return internal(&err),
     };

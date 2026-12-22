@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, Catalog, EpisodesOf, RuleScope, SmartRule, WorksQuery, WorksSort};
+use catalog::{
+    Access, Catalog, EpisodesOf, LibraryOrder, LibraryPlace, RuleScope, SmartRule, WorksFilter, WorksQuery, WorksSort,
+};
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -200,6 +202,42 @@ async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
     };
     assert_eq!(sorted(&all).await, [RONIN, HEAT]);
     assert_eq!(sorted(&limited).await, [HEAT, RONIN]);
+    let cpu = jobs::CpuPool::new(1);
+    // A library sorts by its own reading of the same keys.
+    let sorts = [
+        ("title", WorksSort::Name),
+        ("year", WorksSort::Year),
+        ("released", WorksSort::Released),
+        ("added", WorksSort::Added),
+        ("audience_rating", WorksSort::AudienceRating),
+        ("critic_rating", WorksSort::CriticRating),
+        ("content_rating", WorksSort::RatingAge),
+        ("duration", WorksSort::Runtime),
+        ("times_watched", WorksSort::TimesWatched),
+        ("last_watched", WorksSort::LastPlayed),
+    ];
+    for (name, sort) in sorts {
+        for (access, descending) in [(&all, false), (&all, true), (&limited, false), (&limited, true)] {
+            let listing = WorksQuery {
+                kinds: vec!["movie".into(), "show".into()],
+                libraries: Some(vec![SEEN]),
+                profile: Some(PROFILE),
+                limit: 10,
+                sort,
+                descending,
+                ..Default::default()
+            };
+            let listed = f.catalog.query_works(access, &listing).await.unwrap();
+            let order = LibraryOrder::named(name, descending, PROFILE).unwrap();
+            let (filter, page) = (WorksFilter::default(), (LibraryPlace::Start, 10));
+            let window = f.catalog.library_window(&cpu, access, SEEN, &filter, order, page).await.unwrap();
+            assert_eq!(
+                window.rows.iter().map(|w| w.id).collect::<Vec<_>>(),
+                listed.items.iter().map(|w| w.id).collect::<Vec<_>>(),
+                "{name}, descending: {descending}"
+            );
+        }
+    }
 
     for (access, movie, episode) in [(&all, 170, 55), (&limited, 100, 40)] {
         let durations = f.catalog.durations(access, &[HEAT, EPISODE]).await.unwrap();

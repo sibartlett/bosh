@@ -1589,7 +1589,8 @@ progress.home-strip-bar {
   font: 500 var(--text-sm) var(--font-sans);
   color: var(--color-ink-soft);
 }
-.filter-panel select {
+.filter-panel select,
+.library-sort select {
   min-height: 40px;
   /* The end's room and the arrow are the app's select (styles.css). */
   padding-block: 6px;
@@ -1818,14 +1819,6 @@ progress.home-strip-bar {
   flex-direction: row;
   align-items: center;
   gap: 6px;
-}
-.library-sort select {
-  min-height: 40px;
-  padding: 0 8px;
-  border: 1px solid var(--color-line-control);
-  border-radius: var(--radius-md);
-  background: var(--color-raised);
-  color: var(--color-ink);
 }
 .library-earlier {
   text-align: center;

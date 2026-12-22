@@ -23,6 +23,7 @@ import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
+import { SORTS, startsDescending } from "../workSorts";
 import {
   Button,
   buttonClass,
@@ -62,7 +63,6 @@ import {
   readRule,
   ruleWords,
   sortWords,
-  SORTS,
   writeRule,
   complete,
   type Rule,
@@ -397,15 +397,10 @@ function Editor(props: {
     (by): { by: string; descending: boolean }[] =>
       by === "random"
         ? [{ by, descending: false }]
-        : by === "title" || by === "content_rating"
-          ? [
-              { by, descending: false },
-              { by, descending: true },
-            ]
-          : [
-              { by, descending: true },
-              { by, descending: false },
-            ],
+        : [
+            { by, descending: startsDescending(by) },
+            { by, descending: !startsDescending(by) },
+          ],
   );
   const previewBody = (
     <>

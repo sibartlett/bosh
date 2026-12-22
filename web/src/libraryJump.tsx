@@ -26,6 +26,8 @@ export function JumpBar({
   const bar = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<string>();
   const [current, setCurrent] = useState<string>();
+  // Whether the page has scrolled since the last jump landed.
+  const left = useRef(false);
   const available = stops.filter((s) => s.count);
   const entry = available.find((s) => s.value === (tab ?? current))?.value ?? available[0]?.value;
   const visible = available.length > 1;
@@ -36,18 +38,21 @@ export function JumpBar({
     const grid = el.closest(".library");
     // Focusing the target and inserting rows above it can both scroll
     // the window. Only follow the top row once those moves have settled.
-    let pinned = chosen ? window.scrollY : null;
+    let pinned = chosen && !left.current ? window.scrollY : null;
     let settling = true;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         settling = false;
-        pinned = chosen && grid?.querySelector(".jump-target") ? window.scrollY : null;
+        pinned = pinned !== null && grid?.querySelector(".jump-target") ? window.scrollY : null;
         mark();
       });
     });
     const mark = () => {
       if (!verticalJumpBar(el)) return;
-      if (!settling && pinned !== window.scrollY) pinned = null;
+      if (!settling && pinned !== null && pinned !== window.scrollY) {
+        pinned = null;
+        left.current = true;
+      }
       const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
       const cell = [...(grid?.querySelectorAll(".poster-grid li") ?? [])].find((li) => {
         const r = li.getBoundingClientRect();
@@ -106,7 +111,10 @@ export function JumpBar({
             setTab(value);
             event.currentTarget.scrollIntoView?.({ inline: "nearest", block: "nearest" });
           }}
-          onClick={() => jump(value)}
+          onClick={() => {
+            left.current = false;
+            jump(value);
+          }}
         >
           {value}
         </button>
