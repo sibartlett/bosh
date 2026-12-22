@@ -132,8 +132,7 @@ impl PictureQuery {
 )]
 pub(crate) async fn sign_in_art(State(state): State<AppState>) -> Response {
     let picture = match shared_backdrop(&state).await {
-        Ok(Some(hash)) => small(&state, &hash).await,
-        Ok(None) => None,
+        Ok(picture) => picture,
         Err(err) => {
             tracing::error!("can't choose the sign-in page's backdrop: {err}");
             None
@@ -146,6 +145,9 @@ pub(crate) async fn sign_in_art(State(state): State<AppState>) -> Response {
 
 /// How wide the sign-in page's backdrop is, at most: it's blurred.
 const SIGN_IN_ART: u32 = 320;
+
+/// How many pictures are tried for it on a request, in case some can't be made small.
+const SIGN_IN_ART_TRIES: usize = 4;
 
 /// The picture `hash`, no wider than [`SIGN_IN_ART`]; none when it isn't
 /// there, or is too large to be made smaller: the original isn't given to
@@ -165,9 +167,9 @@ async fn small(state: &AppState, hash: &str) -> Option<Response> {
     }
 }
 
-/// The hash of a backdrop every profile may see, of those that can be made
-/// small; none while artwork before sign-in is off.
-async fn shared_backdrop(state: &AppState) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+/// A backdrop every profile may see, the newest that can be made small; none
+/// while artwork before sign-in is off.
+async fn shared_backdrop(state: &AppState) -> Result<Option<Response>, Box<dyn std::error::Error + Send + Sync>> {
     if !state.accounts.sign_in_art().await? {
         return Ok(None);
     }
@@ -182,12 +184,19 @@ async fn shared_backdrop(state: &AppState) -> Result<Option<String>, Box<dyn std
             return Ok(None);
         }
     }
+    let mut tries = SIGN_IN_ART_TRIES;
     for library in state.catalog.libraries_seen(&access).await? {
         let recent = state.catalog.recently_added(&access, library.id, 24).await?;
         let ids: Vec<_> = recent.iter().map(|work| work.id).collect();
         let mut pictures = state.catalog.chosen_pictures(&ids, "backdrop").await?;
-        if let Some(picture) = ids.iter().filter_map(|id| pictures.remove(id)).find(can_be_small) {
-            return Ok(Some(picture.hash));
+        for picture in ids.iter().filter_map(|id| pictures.remove(id)).filter(can_be_small) {
+            if tries == 0 {
+                return Ok(None);
+            }
+            tries -= 1;
+            if let Some(picture) = small(state, &picture.hash).await {
+                return Ok(Some(picture));
+            }
         }
     }
     Ok(None)
