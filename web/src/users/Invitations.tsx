@@ -786,6 +786,11 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
   const { main } = useAddresses();
   const i = made.invitation;
   const client = useQueryClient();
+  // The last answer about the email, kept through a retry that's canceled.
+  const [delivery, setDelivery] = useState(i.delivery);
+  const refused = (error: Error) => error instanceof Failure && [401, 403, 404].includes(error.status);
+  // Canceling the password prompt isn't a refusal: nothing was sent, and the link stays.
+  const canceled = (error: Error) => error instanceof Failure && error.code === "confirmation_required";
   const retry = useMutation({
     gcTime: 0,
     mutationFn: () =>
@@ -795,15 +800,17 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
           body: { code: made.code },
         }),
       ),
+    onSuccess: setDelivery,
+    onError: (error) => {
+      if (!canceled(error)) setDelivery("unknown");
+    },
     onSettled: () => void client.invalidateQueries({ queryKey: invitationsQuery.queryKey }),
   });
   // The invitation may have been used or withdrawn in another browser.
   // Once the server refuses a retry, drop the stale recipient and link.
-  // Canceling the password prompt isn't a refusal: nothing was sent, and the link stays.
-  const canceled = retry.error instanceof Failure && retry.error.code === "confirmation_required";
-  if (!canceled && retry.error instanceof Failure && [401, 403, 404].includes(retry.error.status))
+  if (retry.error && !canceled(retry.error) && refused(retry.error))
     return <Navigate to="/settings/users/invitations" replace />;
-  const status = retry.error && !canceled ? "unknown" : deliveryStatus(retry.data ?? i.delivery ?? "");
+  const status = deliveryStatus(delivery ?? "");
 
   const copy = async () => {
     const field = document.getElementById(id) as HTMLInputElement | null;
