@@ -52,7 +52,7 @@ const known = new Set<string>([
 ]);
 
 export function HomePage({ me }: { me: Me }) {
-  const { t } = useTranslation(["home", "collections"]);
+  const { t } = useTranslation(["home", "collections", "shell"]);
   usePageTitle(t("title"));
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
@@ -142,10 +142,16 @@ export function HomePage({ me }: { me: Me }) {
   const empty = rows.length === 0 && features.length === 0 && !noting(removed);
   // A library being added keeps its form as the first titles come.
   const emptyState = (empty || adding) && (
-    <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
-      {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-        ? t("empty.body")
-        : t("empty.unsupported")}
+    <EmptyState
+      icon="movie"
+      title={empty ? t("empty.title") : t("shell:addLibrary.title")}
+      action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
+    >
+      {!empty
+        ? null
+        : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+          ? t("empty.body")
+          : t("empty.unsupported")}
     </EmptyState>
   );
   return (

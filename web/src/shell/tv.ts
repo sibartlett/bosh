@@ -414,7 +414,7 @@ function focusFirst(key?: string) {
   }
   const main = document.querySelector("main");
   if (!main) {
-    if (!openPlayer()) waitForContent(document.body);
+    if (!openPlayer()) waitForContent(document.body, key);
     return;
   }
   // An area chosen from the list beside it: focus stays on the list.

@@ -283,6 +283,7 @@ test("a library being added on an empty Home keeps its form as a first scan star
   rows = [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [heat] }];
   stream.send("works_changed", { libraries: ["l1"], library: "l1" });
   await screen.findByRole("link", { name: "Heat, 1995, just found" });
+  expect(screen.queryByText("Nothing here yet")).toBeNull();
   expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Anime");
 });
 
