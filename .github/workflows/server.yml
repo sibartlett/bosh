@@ -59,6 +59,7 @@ env:
 # rustup installs it, and the stable one installed first only provides rustup.
 jobs:
   lint:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/experiment/windows-link-timing'
     name: Format, lints and licenses
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -91,6 +92,7 @@ jobs:
   # SQLx invokes plain Cargo, which needs a writable target independent
   # of Clippy's read-only mbx outputs. Run the two checks in parallel.
   sqlx:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/experiment/windows-link-timing'
     name: Saved queries match the schema
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -120,6 +122,7 @@ jobs:
           cargo sqlx prepare --workspace --check
 
   test:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/experiment/windows-link-timing'
     name: Tests (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -262,3 +265,130 @@ jobs:
       - name: Disk left
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
+
+  measure:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        edit: [unchanged, api, db]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    timeout-minutes: 45
+    env:
+      # Backtraces keep file and line, without the rest of the debug info:
+      # less to build, link and cache. Build scripts and proc macros take
+      # the same, so a crate both use is still built once (Cargo.toml's
+      # [profile.dev.build-override]).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
+      # Panicking tests print their backtrace. Errors (anyhow's) still
+      # capture none, as before: that would slow the tests that make many
+      # (the transcoder's fuzzing), and their messages say where they arose.
+      RUST_BACKTRACE: 1
+      RUST_LIB_BACKTRACE: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: a9bbba6c5e409d0df503c57b079407ab14bb1223
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - run: rustup toolchain install
+      # The mbx store, its import and export bundles and Cargo's build
+      # share a trusted Dev Drive so restores need no cross-volume copy.
+      # Leave room for the bundle and the unpacked build together.
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 60GB
+          mount-path: ../dev-drive
+          trusted-dev-drive: true
+          env-mapping: |
+            MBX_CACHE_DIR,{{ DEV_DRIVE }}/mbx
+            CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
+            TMP,{{ DEV_DRIVE }}/tmp
+            TEMP,{{ DEV_DRIVE }}/tmp
+      - run: New-Item -ItemType Directory -Force -Path $env:TMP
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        id: cache
+        with:
+          version: 2.4.0
+          github-cache-mode: objects
+          cache-key: server-windows-${{ runner.arch }}-221344005709727bd1b5bbb431158ef7e9e9df659c63cfc1f662c08beebda7a1-normal-387263324613f121a87b285048c1b6c22f5cfc9f1a2f3cf5ff16c2e863ec3f6c
+          incremental: true
+          save-on-workflow-dispatch: false
+      - if: steps.cache.outputs.cache-hit != 'true' || steps.cache.outputs.cache-save-eligible != 'false'
+        run: throw "Expected an exact read-only restore"
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: Apply isolated edit
+        shell: bash
+        run: |
+          case "${{ matrix.edit }}" in
+            unchanged) exit 0 ;;
+            api) sed -i 's/let limit = paging::limit(query.limit)?;/let requested = query.limit; let limit = paging::limit(requested)?;/' crates/api/src/needs_match.rs ;;
+            db) sed -i 's/MIGRATOR.iter().filter/let migrations = MIGRATOR.iter(); migrations.filter/' crates/db/src/lib.rs ;;
+          esac
+          git diff
+          ! git diff --quiet || exit 1
+      - name: Trace compiler and linker processes
+        run: logman start BoshBuild -p Microsoft-Windows-Kernel-Process 0x10 5 -o "$env:TMP\build.etl" -ets
+      - name: Build test binaries
+        run: mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
+      - name: Report linker lifetimes
+        run: |
+          logman stop BoshBuild -ets
+          if ($LASTEXITCODE) { throw "Trace stop failed" }
+          $starts = @{}
+          $links = 0
+          $compilers = 0
+          Get-WinEvent -Path "$env:TMP\build.etl" -Oldest | ForEach-Object {
+            if ($_.ProviderName -ne 'Microsoft-Windows-Kernel-Process' -or $_.Id -notin 1,2) { return }
+            $data = @{}
+            foreach ($field in ([xml]$_.ToXml()).Event.EventData.Data) {
+              $data[$field.GetAttribute('Name')] = $field.InnerText
+            }
+            $key = $data.ProcessID
+            if (!$key) { return }
+            if ($_.Id -eq 1) {
+              $crate = ''
+              if ($data.CommandLine -match '--crate-name ([a-zA-Z0-9_]+)') { $crate = $Matches[1] }
+              if ($data.ImageName -match '(^|\\)rustc\.exe$') { $compilers++ }
+              if ($data.CommandLine -match 'extra-filename=(-[a-f0-9]+)') { $crate += $Matches[1] }
+              if ($data.CommandLine -match 'crates[\\/]([a-z0-9_-]+)[\\/]tests[\\/]it') { $crate = $Matches[1] + '/' + $crate }
+              $starts[$key] = @{ time = $_.TimeCreated; crate = $crate; parent = $data.ParentProcessID; image = $data.ImageName }
+            } elseif ($starts.ContainsKey($key)) {
+              $start = $starts[$key]
+              if ($start.image -match '(^|\\)rust-lld\.exe$') {
+                $links++
+                $crate = $starts[$start.parent].crate
+                "LINK $crate $($start.time.Ticks) $($_.TimeCreated.Ticks)"
+              }
+              $starts.Remove($key)
+            }
+          }
+          "Observed rustc $compilers completed links $links"
+          if (!$compilers) { throw "No compiler trace" }
+          if (!$links -and '${{ matrix.edit }}' -ne 'unchanged') { throw "No links captured" }
+      - name: Report compilation outcomes
+        if: always()
+        run: |
+          $dir = mbx cache dir
+          Get-ChildItem "$dir/sessions/v1/*.jsonl" | Get-Content | ConvertFrom-Json -AsHashtable |
+            Where-Object type -eq action | ForEach-Object {
+              $name = $_.crate_name
+              if ($name -eq 'it') {
+                foreach ($path in $_.diagnostic.inputs.Keys) {
+                  if ($path -match 'crates/([a-z0-9_-]+)/tests/it/main.rs$') { $name = $Matches[1] + '/it' }
+                }
+              }
+              "UNIT $name $($_.unit_kind) $($_.outcome.kind) $($_.duration_ns) $($_.ts_ms)"
+            }
+          mbx analyze
+          mbx explain --last
