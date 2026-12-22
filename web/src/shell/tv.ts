@@ -344,12 +344,15 @@ function currentRail() {
   return rail && available(rail) ? rail : undefined;
 }
 
-const starts =
-  "#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, [data-page-start]";
+const featuredDetails = ".home-feature .hero-copy:not([inert]) .detail-link";
+const starts = `#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, ${featuredDetails}, [data-page-start]`;
 
 function preferredStart(main: Element) {
-  const details = main.querySelector<HTMLElement>(".home-feature .hero-copy:not([inert]) .detail-link");
-  return details && available(details) ? details : [...main.querySelectorAll<HTMLElement>(starts)].find(available);
+  if (main.querySelector(".getting-ready")) {
+    const details = main.querySelector<HTMLElement>(featuredDetails);
+    if (details && available(details)) return details;
+  }
+  return [...main.querySelectorAll<HTMLElement>(starts)].find(available);
 }
 
 function pageControls(main: Element) {

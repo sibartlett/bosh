@@ -891,7 +891,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   and skeletons. Clip longer text visually and keep the full name
   available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling
-  back to Details on the featured arrival. If loading fails, focus goes
+  back to Details on the featured arrival. While the first-scan strip is
+  visible, the featured arrival’s Details takes priority. If loading fails, focus goes
   to Try again. After a successful retry, restore the usual Home focus.
   Leave focus alone if the viewer already moved elsewhere.
 - **Rows** as the server composes them
