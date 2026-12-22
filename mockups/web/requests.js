@@ -1609,15 +1609,11 @@
   }
   // Automation is listed once a connection exists, or while the first is added.
   const automationListed = () => connected() || !!RQ.adding?.form.startsWith("new-");
-  function listArea() {
-    const adm = A();
-    if (!adm?.addArea) return;
-    adm.addArea(
-      ["automation", "Automation", "What fetches requested films and shows, and where they go."],
-      "Media",
-      automationListed(),
-    );
-  }
+  A().addArea(
+    ["automation", "Automation", "What fetches requested films and shows, and where they go."],
+    "Media",
+    automationListed,
+  );
   window.boshAreas ||= {};
   window.boshAreas.automation = {
     title: (parts) =>
@@ -1630,7 +1626,6 @@
       // A form's draft lasts while its form is open: leaving it, or opening another, starts afresh.
       const form = parts[2] === "new" ? `new-${parts[3] === "sonarr" ? "sonarr" : "radarr"}` : parts[2];
       if (RQ.adding?.form !== form) RQ.adding = form ? { form } : null;
-      listArea();
       if (!automationListed())
         return `${A().areaHead("automation")}<p class="area-sub">Add Radarr or Sonarr from Connections first.</p>`;
       return automationPage(parts);
@@ -1820,7 +1815,6 @@
       const made = RQ.adding?.made && conn(RQ.adding.made);
       if (made) RQ.connections.splice(RQ.connections.indexOf(made), 1);
       RQ.adding = null;
-      listArea();
       location.hash = connected() ? "#settings/automation" : "#settings/connections";
     } else if (t.dataset.rqHookCopy) {
       const c = conn(t.dataset.rqHookCopy);
@@ -1853,7 +1847,6 @@
           // Its libraries take no requests until another takes its place.
           for (const [lib, t] of Object.entries(RQ.targets)) if (t.connection === c.id) delete RQ.targets[lib];
           RQ.saved = `Removed ${c.name}.`;
-          listArea();
           paintDestinations();
           location.hash = connected() ? "#settings/automation" : "#settings/connections";
         },
@@ -1943,7 +1936,6 @@
         });
         RQ.saved = `Saved ${c.name}.`;
       }
-      listArea();
       paintDestinations();
       location.hash = "#settings/automation";
     }
@@ -2010,13 +2002,9 @@
       const made = RQ.adding.form.startsWith("new-") && RQ.adding.made && conn(RQ.adding.made);
       if (made) RQ.connections.splice(RQ.connections.indexOf(made), 1);
       RQ.adding = null;
-      if (automationListed() !== was) {
-        listArea();
-        if (r0 === "settings") route();
-      }
+      if (r0 === "settings" && automationListed() !== was) route();
     }
   });
-  listArea();
   // A phone turned wide, or a wide window narrowed, redraws the page of a title that isn't here.
   matchMedia("(max-width: 680px)").addEventListener("change", () => {
     if (location.hash.startsWith("#tmdb/")) route();

@@ -70,11 +70,16 @@
   };
 
   // A field's error, drawn under it and announced. A form clears its own first.
+  function clearFieldError(input) {
+    input.removeAttribute("aria-invalid");
+    input.closest(".field").querySelector(".field-error")?.remove();
+  }
   function fieldError(input, text) {
+    clearFieldError(input);
     input.setAttribute("aria-invalid", "true");
-    const field = input.closest(".field");
-    field.querySelector(".field-error")?.remove();
-    field.insertAdjacentHTML("beforeend", `<p class="field-error" role="alert">${svg("alert")}${text}</p>`);
+    input
+      .closest(".field")
+      .insertAdjacentHTML("beforeend", `<p class="field-error" role="alert">${svg("alert")}${text}</p>`);
     input.focus();
   }
   function clearErrors(form) {
@@ -378,6 +383,7 @@
     say,
     later,
     fieldError,
+    clearFieldError,
     clearErrors,
     cap,
     num,
@@ -420,15 +426,13 @@
   ];
   const areaOf = (id) => areas.find((a) => a[0] === id);
   // An area another script draws joins the list, and its group, when it's built
-  // and has something to show (requests.js: Automation, once Radarr or Sonarr is added).
-  function addArea(area, group, listed = true) {
-    const at = areas.findIndex((a) => a[0] === area[0]);
-    if (at < 0) areas.push(area);
-    const ids = groups.find((g) => g[0] === group)?.[1];
-    if (!ids) return;
-    const i = ids.indexOf(area[0]);
-    if (listed && i < 0) ids.push(area[0]);
-    if (!listed && i >= 0) ids.splice(i, 1);
+  // while `listed` says it has something to show, asked each time the list is drawn
+  // (requests.js: Automation, once Radarr or Sonarr is added).
+  const listed = {};
+  function addArea(area, group, shown) {
+    areas.push(area);
+    groups.find((g) => g[0] === group)[1].push(area[0]);
+    listed[area[0]] = shown;
   }
   // The areas in four groups: what's watched,
   // who watches, the server itself, and keeping it going. An area joins
@@ -527,6 +531,7 @@
         .map(
           ([group, ids], g) => `<p class="nav-group" id="nav-group-${g}">${group}</p>
       <ul aria-labelledby="nav-group-${g}">${ids
+        .filter((id) => listed[id]?.() ?? true)
         .map(areaOf)
         .map(
           ([id, name, line]) =>
@@ -586,7 +591,6 @@
       history.replaceState(null, "", "#settings/libraries");
       return renderSettings(["settings", "libraries"]);
     }
-    window.boshNotifications?.listArea(parts);
     let body;
     if (!area)
       body = `<header class="area-head"><h1 tabindex="-1">Settings</h1><p class="area-line">For administrators: the whole server's settings.</p></header>`;
@@ -607,9 +611,9 @@
       body =
         sub === "smtp"
           ? window.boshMail.page(
-              parts[3] === "notifications" ? ["#settings/notifications", "Notifications"] : undefined,
+              parts[3] === "notifications" ? ["#settings/notifications/email", "Notifications"] : undefined,
             )
-          : connectionsPage() + window.boshNotifications.connections() + window.boshMail.section();
+          : connectionsPage() + (window.boshNotifications?.connections() ?? "") + window.boshMail.section();
     // Areas other scripts draw (users.js, backups.js): boshAreas[id] = { page(parts), mount(parts) }.
     else if (window.boshAreas?.[area]) body = window.boshAreas[area].page(parts);
     else body = areaHead(area);
@@ -1128,8 +1132,8 @@
 
   /* Playback */
 
-  function sw(id, label, checked, desc) {
-    return `<div class="switch-row"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${checked ? " checked" : ""}${desc ? ` aria-describedby="${id}-desc"` : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label>${desc ? `<p class="hint" id="${id}-desc">${desc}</p>` : ""}</div>`;
+  function sw(id, label, checked, desc, disabled = false) {
+    return `<div class="switch-row"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${checked ? " checked" : ""}${disabled ? " disabled" : ""}${desc ? ` aria-describedby="${id}-desc"` : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label>${desc ? `<p class="hint" id="${id}-desc">${desc}</p>` : ""}</div>`;
   }
   function savedMark(key) {
     return `<span class="saved-note" id="saved-${key}"${S.pb.saved[key] ? "" : " hidden"}>${svg("check")}Saved</span>`;
@@ -1712,7 +1716,7 @@
     st.override = value !== st.was;
     st.on = sameMeta(st, draft.saved[key]) ? draft.saved[key].on : undefined;
     redrawSource(key);
-    clearFieldError(key);
+    clearMetaError(key);
     refreshSave();
   }
   // A dialog another file draws (a collection's Choose artwork) says whether
@@ -1728,7 +1732,7 @@
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
-  function clearFieldError(key) {
+  function clearMetaError(key) {
     const input = dialog.querySelector("#meta-" + key);
     if (!input || input.getAttribute("aria-invalid") !== "true") return;
     input.removeAttribute("aria-invalid");
@@ -2299,7 +2303,7 @@
       draft.now[key] = { ...draft.saved[key] };
       dialog.querySelector("#meta-" + key).value = draft.now[key].value;
       redrawSource(key);
-      clearFieldError(key);
+      clearMetaError(key);
       refreshSave();
       dialog.querySelector(`#meta-${key}-src [data-revert]`)?.focus();
       return;

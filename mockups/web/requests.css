@@ -676,7 +676,7 @@ a.rq-line.rq-why span {
      lines up from group to group. */
   min-width: 17rem;
 }
-/* Arrived at from a card or the indicator: the line is tinted a moment. */
+/* Arrived at from a card or the bell: the line is tinted a moment. */
 .rq-row.rq-arrived {
   animation: rq-arrived 1.6s ease-out;
 }
