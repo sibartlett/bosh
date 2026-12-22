@@ -1121,7 +1121,7 @@ test("mail setup keeps a failed draft, tests without credentials and asks before
   const { client } = start("/settings/connections");
   await userEvent.click(await screen.findByText("Set up email"));
   const host = await screen.findByLabelText("SMTP server");
-  await userEvent.type(host, connection.config.host);
+  await userEvent.type(host, ` ${connection.config.host} `);
   const port = screen.getByLabelText<HTMLInputElement>("Port");
   expect(port.value).toBe("587");
   await userEvent.selectOptions(screen.getByLabelText("Encryption"), "TLS");
@@ -1134,16 +1134,21 @@ test("mail setup keeps a failed draft, tests without credentials and asks before
   await userEvent.type(screen.getByLabelText("Username"), "user");
   await userEvent.type(screen.getByLabelText("Password"), "pass{Enter}");
   expect(await screen.findByText(/refused the sign-in/)).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/connections")[0]?.body).toMatchObject({
+    settings: { host: connection.config.host },
+  });
   expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("pass");
   await userEvent.click(screen.getByText("Test and save"));
   await userEvent.click(await screen.findByText("Test connection"));
-  expect(await screen.findByText("Connection successful.")).toBeTruthy();
+  // Shown, and read out by the page's live region.
+  await waitFor(() => expect(screen.getAllByText("Connection successful.")).toHaveLength(2));
+  expect(screen.getAllByText("Connection successful.").some((e) => e.getAttribute("role") === "status")).toBe(true);
   expect(sentTo(sent, "PATCH /api/v1/connections/mail")[0]?.body).toEqual({});
   client.setQueryData(["settings", "connections"], {
     items: [{ ...connection, health: { state: "offline", reason: "cant_connect" } }],
   });
   expect(await screen.findByText(/Couldn’t connect. Check the server/)).toBeTruthy();
-  expect(screen.queryByText("Connection successful.")).toBeNull();
+  expect(screen.queryByText("Connection successful.", { ignore: "[role=status]" })).toBeNull();
   await userEvent.click(screen.getByText("Replace…"));
   expect((await screen.findByLabelText<HTMLInputElement>("Username")).value).toBe("");
   expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("");
