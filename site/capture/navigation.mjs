@@ -481,18 +481,22 @@ for (const engine of [chromium, webkit]) {
       await focus("[data-nav-rows] button");
       assert.equal(await page.evaluate(() => document.activeElement.textContent), opener);
     });
-    await journey(browser, "offline", "my-list", true, async ({ page, key, focus }) => {
+    await journey(browser, "offline", "my-list", true, async ({ page, key }) => {
       await page.locator(".dl-empty").waitFor();
-      await page.locator(".dl-offline-line:not(.is-back)").waitFor();
+      await page.locator(".dl-offline-line").waitFor();
       await key("ArrowLeft", ".dl-page summary");
       await key("ArrowLeft", "[data-tv=rail] a[aria-current]");
       await key("ArrowRight", ".dl-page summary");
-      await page.route("**/api/v1/server", (route) => route.fulfill({ json: { version: "test" } }));
-      await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      await page.locator(".dl-offline-line.is-back a").waitFor();
       assert.equal(new URL(page.url()).pathname, "/downloads");
-      await focus(".dl-page summary");
-      await key("ArrowUp", '.dl-offline-line a[href="/"]');
+      // The session expired while offline. Reconnecting should check it and open sign-in without a click or reload.
+      await page.route("**/api/v1/auth/setup", (route) => route.fulfill({ json: { needed: false } }));
+      await page.route("**/api/v1/me", (route) => route.fulfill({ status: 401, json: { error: "unauthorized" } }));
+      await page.route("**/api/v1/server", (route) => route.fulfill({ json: { version: "test" } }));
+      const documentBefore = await page.locator("html").elementHandle();
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator('input[name="name"]').waitFor();
+      assert.equal(new URL(page.url()).pathname, "/sign-in");
+      assert.ok(await documentBefore.evaluate((el) => el === document.documentElement));
     });
     await journey(browser, "undo", "", true, async ({ page, focus, key }) => {
       await focus(".resume-card");
