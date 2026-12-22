@@ -18,7 +18,6 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 pub use reqwest::header::HeaderValue;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
 pub use reqwest::{Method, StatusCode};
-use tokio::time::Instant;
 use url::{Host, Url};
 
 use crate::budget::{Budget, Priority};
@@ -150,18 +149,13 @@ const LOOKUP_WITHIN: Duration = Duration::from_secs(9);
 /// first one down both have to outlast that.
 const CHECK_AFTER: Duration = Duration::from_secs(3);
 
-async fn resolve(name: &str, until: Instant) -> Option<Vec<SocketAddr>> {
-    let addresses = tokio::time::timeout_at(until, tokio::net::lookup_host((name, 0))).await.ok()?.ok()?;
-    Some(addresses.collect()).filter(|found: &Vec<_>| !found.is_empty())
-}
-
-async fn dns_answers(until: Instant) -> bool {
-    resolve(CHECK_NAME, until).await.is_some()
+async fn resolve(name: &str) -> Option<Vec<SocketAddr>> {
+    let addresses: Vec<_> = tokio::net::lookup_host((name, 0)).await.ok()?.collect();
+    Some(addresses).filter(|found| !found.is_empty())
 }
 
 async fn lookup(name: &str) -> Result<impl Iterator<Item = SocketAddr>, OutsideError> {
-    let until = Instant::now() + LOOKUP_WITHIN;
-    classify(&DNS_DOWN, resolve(name, until), dns_answers(until)).await.map(Vec::into_iter)
+    classify(&DNS_DOWN, resolve(name), resolve(CHECK_NAME)).await.map(Vec::into_iter)
 }
 
 /// Where `host` is, for an integration that opens its own connection (mail):
@@ -173,20 +167,28 @@ pub async fn addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, Outside
 async fn classify(
     down: &AtomicBool,
     answer: impl Future<Output = Option<Vec<SocketAddr>>>,
-    check: impl Future<Output = bool>,
+    check: impl Future<Output = Option<Vec<SocketAddr>>>,
 ) -> Result<Vec<SocketAddr>, OutsideError> {
-    let (mut answer, mut check) = (pin!(answer), pin!(check));
     let mut checked = None;
-    let found = match tokio::time::timeout(CHECK_AFTER, &mut answer).await {
-        Ok(found) => found,
-        Err(_) => tokio::select! {
-            found = &mut answer => found,
-            works = &mut check => {
-                checked = Some(works);
-                answer.await
-            }
-        },
-    };
+    let found = tokio::time::timeout(LOOKUP_WITHIN, async {
+        let (mut answer, mut check) = (pin!(answer), pin!(check));
+        let found = match tokio::time::timeout(CHECK_AFTER, &mut answer).await {
+            Ok(found) => found,
+            Err(_) => tokio::select! {
+                found = &mut answer => found,
+                works = &mut check => {
+                    checked = Some(works.is_some());
+                    answer.await
+                }
+            },
+        };
+        if found.is_none() && checked.is_none() {
+            checked = Some(check.await.is_some());
+        }
+        found
+    })
+    .await
+    .unwrap_or_default();
     if let Some(addresses) = found {
         // A name on the local network, or in the hosts file, says nothing
         // about the DNS that finds the rest.
@@ -195,10 +197,7 @@ async fn classify(
         }
         return Ok(addresses);
     }
-    let works = match checked {
-        Some(works) => works,
-        None => check.await,
-    };
+    let works = checked == Some(true);
     down.store(!works, Ordering::Relaxed);
     Err(if works { OutsideError::NameNotFound } else { OutsideError::DnsDown })
 }
@@ -206,7 +205,7 @@ async fn classify(
 /// Looks again while DNS is down: nothing else may be asking for a name,
 /// and the notice would stay after it's back.
 pub(crate) async fn recheck_dns() {
-    if dns_down() && dns_answers(Instant::now() + LOOKUP_WITHIN).await {
+    if dns_down() && matches!(tokio::time::timeout(LOOKUP_WITHIN, resolve(CHECK_NAME)).await, Ok(Some(_))) {
         DNS_DOWN.store(false, Ordering::Relaxed);
     }
 }
@@ -711,7 +710,8 @@ mod tests {
     async fn dns_is_checked_only_on_failure_and_a_public_address_or_the_check_clears_it() {
         let down = AtomicBool::new(false);
         for works in [false, true, false] {
-            let err = classify(&down, async { None }, async { works }).await.unwrap_err();
+            let check = async { works.then(|| found("1.1.1.1")).flatten() };
+            let err = classify(&down, async { None }, check).await.unwrap_err();
             assert_eq!(err, if works { OutsideError::NameNotFound } else { OutsideError::DnsDown });
             assert_ne!(down.load(Ordering::Relaxed), works);
         }
@@ -725,34 +725,28 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_slow_lookup_is_waited_for_past_a_dead_dns_server() {
         let down = AtomicBool::new(false);
-        let after = |seconds| tokio::time::sleep(Duration::from_secs(seconds));
-        // The system's second DNS server answers after five seconds.
-        for check in [1, 5] {
-            let started = Instant::now();
-            let answer = async {
-                after(5).await;
-                found("1.1.1.1")
-            };
-            let check = async {
-                after(check).await;
-                true
-            };
-            assert_eq!(classify(&down, answer, check).await.ok(), found("1.1.1.1"));
-            assert_eq!(started.elapsed(), Duration::from_secs(5));
+        let after = |seconds, answer: Option<Vec<SocketAddr>>| async move {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            answer
+        };
+        let public = || found("1.1.1.1");
+        // The system's second DNS server answers after five seconds, and
+        // what it says is taken without waiting for the check.
+        for check in [1, 60] {
+            let looked = classify(&down, after(5, public()), after(check, public()));
+            let answer = tokio::time::timeout(Duration::from_secs(6), looked).await.expect("in time");
+            assert_eq!(answer.ok(), public());
         }
-        // It says there's no such name, so DNS works.
-        let started = Instant::now();
-        let gone = async {
-            after(5).await;
-            None
-        };
-        let check = async {
-            after(5).await;
-            true
-        };
-        assert_eq!(classify(&down, gone, check).await.unwrap_err(), OutsideError::NameNotFound);
-        assert!(started.elapsed() < LOOKUP_WITHIN, "both within the connect deadline");
-        assert!(!down.load(Ordering::Relaxed));
+        // No such name, or no answer about it: DNS works for the check.
+        for answer in [5, 60] {
+            let looked = classify(&down, after(answer, None), after(5, public())).await;
+            assert_eq!(looked.unwrap_err(), OutsideError::NameNotFound);
+            assert!(!down.load(Ordering::Relaxed));
+        }
+        let looked = classify(&down, after(60, public()), after(60, public()));
+        let answer = tokio::time::timeout(CONNECT_TIMEOUT, looked).await.expect("within the connect deadline");
+        assert_eq!(answer.unwrap_err(), OutsideError::DnsDown);
+        assert!(down.load(Ordering::Relaxed));
     }
 
     #[tokio::test]
