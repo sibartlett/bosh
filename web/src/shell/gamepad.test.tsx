@@ -1066,6 +1066,37 @@ test("pending focus survives a slow load and respects a move to the sidebar", as
   }
 });
 
+test("TV starts on featured Details with Continue Watching and a scan", async () => {
+  render(
+    <main>
+      <div className="home-continue">
+        <button className="resume-card" data-n="0">
+          Resume
+        </button>
+      </div>
+      <section className="home-feature" data-nav-vertical="">
+        <div className="hero-copy">
+          <a className="detail-link" data-n="3" href="/works/film">
+            Details
+          </a>
+        </div>
+      </section>
+      <section data-nav-vertical="" data-n="11">
+        <a href="/settings/libraries" data-n="11">
+          See the scan
+        </a>
+      </section>
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  await vi.waitFor(() => expect(focused()).toBe("3"));
+  press(pad, "down");
+  expect(focused()).toBe("11");
+  press(pad, "up");
+  expect(focused()).toBe("3");
+});
+
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
   const { rerender } = render(
     <main>

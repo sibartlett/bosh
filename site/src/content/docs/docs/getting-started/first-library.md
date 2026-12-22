@@ -59,7 +59,9 @@ in **Settings → Network**.
 
 Choose **Finish setup**. While the first scan runs, you’ll see how many
 files are ready and, once Bosh can estimate it, how much time remains.
-Choose **Go to Home** to start watching while the scan continues.
+Choose **Go to Home**. While **Getting ready** is showing, wait for the
+first titles to appear. You can start watching while the scan continues.
+Choose **See the scan** to check progress in **Settings → Libraries**.
 
 Open the movie’s **Details** and choose **Play**. Check the sound, then
 skip ahead to make sure playback continues.
