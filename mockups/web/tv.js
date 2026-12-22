@@ -661,9 +661,8 @@
     const here = document.activeElement;
     if (here && here !== document.body && !here.matches("main,h1") && shown(here)) return false;
     if (scope() !== document || playerOpen()) return false;
-    const task = document.querySelector(
-      "[data-mv-pick-open], .mv-pin-input, #mv-comes-h, #mail-host, #mail-test, #ae-section [data-email-action], #ae-section a",
-    );
+    // Where a page starts, when the rules below wouldn't find it.
+    const task = document.querySelector("[data-tv-first]");
     if (task) {
       if (task.matches("h2")) task.tabIndex = -1;
       task.focus();
@@ -676,6 +675,8 @@
         ".home-feature .hero-copy:not([inert]) .detail-link, main .action, main .profile-choice",
       ) ||
       document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
+      // Settings and Account open on their area in the list.
+      [...document.querySelectorAll(".settings-nav [aria-current=page]")].find(shown) ||
       candidates(null).find((el) => el.closest("main") && el.getAttribute("aria-disabled") !== "true");
     if (!first) {
       const controls = candidates(null);
