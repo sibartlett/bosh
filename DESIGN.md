@@ -459,8 +459,8 @@ and balance; numbers that change in place (times, counts) are tabular.
   motion) and lifting under the pointer or focus.
 - **The end of setup** (`signin.html#ready`): centered under a `tint`
   light, the app icon stamped in, "Simon's server is ready" at `title`
-  size, a line on what's happening now ("It's reading your 2 libraries
-  now, about 9 minutes for a first look"), and Go to Home; Home doesn't
+  size, the library name above a live count ("60 of 240 files ready")
+  with time left once known, and Go to Home; Home doesn't
   open by itself. With no library yet, Add a library leads and Go to Home
   follows. After bringing a Plex server over, **Choose what comes over** leads
   ([Moving in](#moving-in)).
@@ -469,7 +469,7 @@ and balance; numbers that change in place (times, counts) are tabular.
   behind the logo. The backdrop is blurred heavily (36px) so it reads as
   color and light, not as a face or a scene, under a light `night` tint
   that deepens toward the edges; the logo turns white over it. Without a
-  backdrop, or with the owner's switch off, plain `night`. No Light or
+  backdrop, or with **Show artwork behind sign-in** off (the default), plain `night`. No Light or
   dark here: the page follows the system.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
@@ -481,7 +481,10 @@ and balance; numbers that change in place (times, counts) are tabular.
   precede **Where to find the code**, which opens after a wrong code.
   **Playback limits** summarizes the detected limits and opens to show
   the hardware and steppers. Software-only conversion starts expanded.
-  A failed check always shows its warning and retry action.
+  A failed check always shows its warning and retry action. **Look for TVs
+  and speakers** stays outside the limits, above Finish setup. An invitation
+  from another version uses the expired invitation layout with its own
+  heading and a request for a replacement.
 - **Fields side by side** share their rows, so the controls line up
   however their labels wrap; they stack on phones.
 - **The window's title** is the page's heading, then Bosh: "Zoolander ·

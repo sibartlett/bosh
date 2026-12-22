@@ -135,6 +135,15 @@ messages](#web-push-messages) · [Remote control](#remote-control) · [Languages
 document](#the-openapi-document) · [Box sets](#box-sets) · [Collections](#collections) · [Route families](#route-families) · [Open
 questions](#open-questions)
 
+The public `GET /api/v1/server/sign-in-art` returns one small backdrop
+or 204 when disabled (the default) or unavailable. It accepts no choice
+of title. Administrators control `sign_in_art` in `/server/settings`.
+`PUT /api/v1/server/setup` accepts an optional `changed` list of steps.
+Only those steps take their done or skipped state from this write.
+Changing the step excluded by How to start requires changing `start`
+in the same write, so a stale page cannot switch paths.
+Omitting the list replaces all steps. Finished progress stays fixed.
+
 ## Basics
 
 - Application routes use `/api/v1`. See [Route families](#route-families) for the health
@@ -1197,7 +1206,7 @@ not served yet.
 
 | Family | Path | Spec |
 |---|---|---|
-| Server | `/server`, `/server/settings`, `/server/setup`, `/server/backups`, `/server/logs`, `/server/history` | This page; settings with each part; first-run setup in [web.md](web.md#first-run-setup); backups and logs in [ops.md](ops.md); how long plays are kept in [ops.md](ops.md#history-and-the-dashboards-numbers) |
+| Server | `/server`, `/server/settings`, `/server/sign-in-art`, `/server/setup`, `/server/backups`, `/server/logs`, `/server/history` | This page; settings with each part; first-run setup in [web.md](web.md#first-run-setup); backups and logs in [ops.md](ops.md); how long plays are kept in [ops.md](ops.md#history-and-the-dashboards-numbers) |
 | Health | `/health/live`, `/health/ready`, outside `/api/v1` | [ops.md](ops.md#health) |
 | The check from away's signed answer | `/.well-known/away-check?nonce=…`, outside `/api/v1`: no sign-in, rate limited per address (30 a minute), answering any origin | [remote.md](remote.md#from-away) |
 | Signing in, account, profiles, sessions, apps | `/auth/…` (single sign-on's `/auth/sso/…` among them), `/me`, `/account/…` (its sessions, sign-in and links, app passwords, the apps signed in and Jellyfin apps), `/profiles/…` | [accounts.md](accounts.md) |

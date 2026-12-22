@@ -31,6 +31,10 @@ Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
 to add your own folders. To keep your Plex watch history, follow
 [Move from Plex](/docs/getting-started/move-from-plex/) instead.
 
+In development builds, **Settings → Server → Show artwork behind sign-in**
+lets you add a background from a title every profile can see. Leave it off
+if you don’t want anyone to see a picture before signing in.
+
 ## Add a movie folder
 
 Start with a folder that contains at least one movie. If you’ve already
@@ -49,7 +53,13 @@ If you can’t find the folder, [check the path and permissions](/docs/managing-
 ## Play your first movie
 
 In setup, choose **Continue** to reach **Playback**. Keep the suggested
-limits for now, then choose **Finish setup** and **Go to Home**.
+limits for now. In development builds, turn on **Look for TVs and speakers**
+if you want to cast to devices on your network. You can change this later
+in **Settings → Network**.
+
+Choose **Finish setup**. While the first scan runs, you’ll see how many
+files are ready and, once Bosh can estimate it, how much time remains.
+Choose **Go to Home** to start watching while the scan continues.
 
 Open the movie’s **Details** and choose **Play**. Check the sound, then
 skip ahead to make sure playback continues.

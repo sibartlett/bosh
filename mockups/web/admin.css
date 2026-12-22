@@ -1262,59 +1262,6 @@ details[open] > summary .chev {
 .adm .switch-row {
   margin-top: 12px;
 }
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-  font-size: var(--text-base);
-  font-weight: 500;
-}
-.switch input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.switch .track {
-  position: relative;
-  flex: none;
-  width: 44px;
-  height: 26px;
-  border-radius: var(--radius-full);
-  background: var(--color-raised);
-  border: 1px solid var(--color-line-control);
-  transition: background-color 0.2s;
-}
-.switch .track:after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-full);
-  background: var(--color-ink-soft);
-  transition: transform 0.2s;
-}
-.switch input:checked + .track {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-}
-.switch input:checked + .track:after {
-  transform: translateX(18px);
-  background: var(--color-on-night);
-}
-.switch input:focus-visible + .track {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .switch .track,
-  .switch .track:after {
-    transition: none;
-  }
-}
 .adm .switch-row .hint {
   margin-left: 56px;
 }

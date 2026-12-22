@@ -1233,6 +1233,10 @@
         <div class="pb-head"><h2 id="sv-name-h">Name</h2>${serverSaved("name")}</div>
         <div class="field sv-name"><label for="sv-name">Server name</label><input id="sv-name" value="${esc(serverSample.name)}" autocomplete="off" aria-describedby="sv-name-hint"><p class="hint" id="sv-name-hint">People see it when they sign in, and in their apps.</p></div>
       </section>
+      <section class="pb-section" aria-labelledby="sv-art-h">
+        <div class="pb-head"><h2 id="sv-art-h">Sign-in page</h2></div>
+        ${sw("sv-art", "Show artwork behind sign-in", false, "Anyone who opens the sign-in page can see this picture. Bosh chooses a backdrop from a title every profile can see.")}
+      </section>
       <section class="pb-section" aria-labelledby="sv-place-h">
         <div class="pb-head"><h2 id="sv-place-h">Language and country</h2>${serverSaved("place")}</div>
         <p class="area-sub">The language Bosh uses for titles and summaries, and the country for age ratings and streaming services. Bosh's own screens stay in English.</p>
